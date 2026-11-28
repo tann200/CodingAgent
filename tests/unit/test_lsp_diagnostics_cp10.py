@@ -269,11 +269,14 @@ class TestLSPClientDiagnosticsCache:
     @pytest.mark.asyncio
     async def test_get_diagnostics_populates_cache(self, tmp_path):
         client = LSPClient(server_cmd=["pylsp"], workspace_root=tmp_path)
-        uri = "file:///test/main.py"
+        target = tmp_path / "main.py"
+        target.write_text("x = unknown\n")
+        uri = target.as_uri()
         # Simulate available server returning diagnostics
         client._started = True
         client._proc = MagicMock()
         client._proc.returncode = None
+        client._proc.stdin.drain = AsyncMock()
 
         mock_diag = {
             "severity": 1,

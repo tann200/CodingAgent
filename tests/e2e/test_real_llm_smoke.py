@@ -7,6 +7,8 @@ to include in the test suite and will only run when a real API key is available
 import os
 import pytest
 
+pytestmark = pytest.mark.real_llm
+
 
 _SKIP_REASON = (
     "Real-LLM smoke test requires CODINGAGENT_LLM_API_KEY environment variable. "

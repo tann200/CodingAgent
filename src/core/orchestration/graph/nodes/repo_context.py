@@ -104,16 +104,16 @@ def _ensure_repo_index(working_dir: str) -> None:
                 return
         elif resolved in _INDEXED_WORKDIRS:
             return
-        # Recorded before the call so a failure cannot cause a re-walk on every
-        # loop entry.
-        _INDEXED_WORKDIRS[resolved] = rev
-    try:
-        from src.core.indexing.repo_indexer import index_repository
+        try:
+            from src.core.indexing.repo_indexer import index_repository
+            from src.core.io_utils import is_private_mode
 
-        index_repository(resolved, incremental=True)
-        logger.info("repo_context: repository indexed (%s)", resolved)
-    except Exception as exc:
-        logger.debug("repo_context: repo indexing skipped (non-critical): %s", exc)
+            index_repository(resolved, incremental=True)
+            if not is_private_mode():
+                _INDEXED_WORKDIRS[resolved] = rev
+            logger.info("repo_context: repository indexed (%s)", resolved)
+        except Exception as exc:
+            logger.debug("repo_context: repo indexing skipped (non-critical): %s", exc)
 
 
 def build_repo_context_block(state: Mapping[str, Any], task: str) -> str:
@@ -292,9 +292,9 @@ async def _retrieve_context(
             async def _fetch_test_files() -> list[Any]:
                 results: list[Any] = []
                 try:
-                    if SymbolGraph is None:
+                    if SymbolGraph is None or not workdir:
                         return results
-                    symbol_graph = SymbolGraph(workdir)
+                    symbol_graph = await asyncio.to_thread(SymbolGraph, workdir, repository_index=True)
                     for symbol_query in symbol_queries[:2]:
                         tests = await run_with_correlation(
                             loop,
@@ -302,10 +302,10 @@ async def _retrieve_context(
                             lambda sq=symbol_query: symbol_graph.find_tests_for_module(sq),
                         )
                         if tests and isinstance(tests, list):
-                            results.extend(tests[:2])
+                            results.extend(t["file"] for t in tests[:2] if isinstance(t, dict) and t.get("file"))
                     # Include top PageRank central file overview when symbol graph is populated
                     if getattr(symbol_graph, "nodes", None):
-                        graph_map = symbol_graph.get_call_graph_context(top_n=5)
+                        graph_map = await asyncio.to_thread(symbol_graph.get_call_graph_context, top_n=5)
                         if graph_map:
                             retrieved_snippets.append(
                                 {

@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional
 from datetime import datetime
 
+from src.core.security.redaction import is_secret_path
+
 logger = logging.getLogger(__name__)
 
 try:
@@ -309,10 +311,15 @@ def walk_language_files(
         for entry in entries:
             try:
                 if entry.is_dir(follow_symlinks=False):
-                    if entry.name in ignore_dirs:
+                    if entry.name in ignore_dirs or is_secret_path(entry.path):
                         continue
                     stack.append(Path(entry.path))
-                elif entry.name.endswith(suffixes):
+                elif (
+                    entry.name.endswith(suffixes)
+                    and entry.is_file(follow_symlinks=False)
+                    and entry.stat(follow_symlinks=False).st_nlink == 1
+                    and not is_secret_path(entry.path)
+                ):
                     rel_path = os.path.relpath(entry.path, base_str)
                     found[rel_path] = Path(entry.path)
             except OSError as exc:
@@ -636,11 +643,16 @@ def _refresh_file_in_index_unlocked(file_path: str, working_dir: str) -> bool:
         p = Path(file_path)
         if not p.is_absolute():
             p = Path(working_dir) / file_path
+        root = Path(working_dir).resolve()
+        from src.tools._workspace_guard import check_file_safety
+
+        if p.is_symlink() or check_file_safety(p.absolute(), workdir=root):
+            return False
         p = p.resolve()
         try:
-            rel = str(p.relative_to(Path(working_dir).resolve()))
+            rel = str(p.relative_to(root))
         except ValueError:
-            rel = str(p)
+            return False
 
         # Load existing index, update the file entry, save atomically.
         ctx_dir = Path(working_dir) / _get_ctx_dir_name()

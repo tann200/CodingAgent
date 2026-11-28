@@ -29,7 +29,7 @@ import threading
 from pathlib import Path
 from typing import AsyncIterator, Dict, Optional
 
-from src.core.indexing.lsp_client import LSPClient, _DummyLSPClient
+from src.core.indexing.lsp_client import LSPClient, _DummyLSPClient, _MAX_AUTO_RESTARTS
 
 logger = logging.getLogger(__name__)
 
@@ -145,6 +145,9 @@ class LSPManager:
                     isinstance(existing, LSPClient)
                     and not existing.available
                     and not existing._shutting_down
+                    and existing._proc is None
+                    and existing._restart_count < _MAX_AUTO_RESTARTS
+                    and (existing._restart_task is None or existing._restart_task.done())
                 ):
                     existing._started = False
                     await existing.start()
@@ -221,12 +224,20 @@ class LSPManager:
         if not p.is_absolute():
             p = self._workspace / p
         p = p.resolve()
+        if not p.is_relative_to(self._workspace):
+            return
         language = self.language_for_file(str(p))
         if not language:
             return
         client = self._clients.get(language)
         if isinstance(client, LSPClient) and client.available:
-            await client.notify_file_changed(p.as_uri(), text=text)
+            if not p.exists():
+                await client.notify_file_closed(p.as_uri())
+            else:
+                from src.tools._workspace_guard import check_file_safety
+
+                if p.is_file() and not check_file_safety(path, workdir=self._workspace):
+                    await client.notify_file_changed(p.as_uri(), text=text)
 
     @staticmethod
     def language_for_file(path: str) -> str:
@@ -262,15 +273,25 @@ def notify_active_lsp_file_changed(path: str | Path, working_dir: str | Path) ->
         root = Path(working_dir).resolve()
         with _MANAGERS_THREAD_LOCK:
             mgr = _MANAGERS.get(str(root))
-        if mgr is None or not mgr._clients:
+        if mgr is None:
             return
-        try:
-            loop = asyncio.get_running_loop()
-            loop.create_task(mgr.notify_file_changed(path))
-        except RuntimeError:
-            asyncio.run(mgr.notify_file_changed(path))
-    except Exception:
-        pass
+        client = mgr._clients.get(mgr.language_for_file(str(path)))
+        if isinstance(client, LSPClient) and client.owner_loop and client.owner_loop.is_running():
+            loop = client.owner_loop
+            loop.call_soon_threadsafe(lambda: loop.create_task(mgr.notify_file_changed(path)))
+    except RuntimeError:
+        logger.debug("LSP notification skipped during shutdown")
+
+
+async def shutdown_runtime_clients() -> None:
+    """Close singleton clients owned by the persistent tool RPC loop."""
+    with _MANAGERS_THREAD_LOCK:
+        managers = list(_MANAGERS.values())
+    loop = asyncio.get_running_loop()
+    await asyncio.gather(*(
+        mgr.shutdown_all() for mgr in managers
+        if any(isinstance(c, LSPClient) and c.owner_loop is loop for c in mgr._clients.values())
+    ))
 
 
 def get_lsp_manager(workspace: Optional[Path] = None) -> LSPManager:

@@ -22,6 +22,26 @@ def sanitize_conversation_messages(
 
     for message in conversation:
         role = str(message.get("role") or "")
+        if role == "system":
+            # Legacy system-role summaries were dropped by the live prompt
+            # assembler. Normalize them to the canonical user-data marker.
+            try:
+                from src.core.memory.compaction_marker import (
+                    is_compaction_summary,
+                    migrate_history,
+                )
+
+                if is_compaction_summary(message):
+                    canonical = migrate_history([message])[0]
+                    sanitized.append(
+                        {
+                            "role": "assistant",
+                            "content": sanitize_text(str(canonical.get("content", ""))),
+                        }
+                    )
+            except Exception:
+                pass
+            continue
         if role == "user":
             sanitized.append(
                 {

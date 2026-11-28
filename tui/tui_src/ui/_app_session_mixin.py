@@ -53,8 +53,7 @@ class AppSessionMixin(AgentAppProtocol):
         TASK-05: enriched payload includes version, session_id, turn_count,
         input_tokens, output_tokens for SessionListScreen + resumption.
         """
-        import json
-        import tempfile
+        from src.core.session_snapshot import StoredSession, save_session
 
         try:
             with self._bridge._history_lock:
@@ -65,7 +64,6 @@ class AppSessionMixin(AgentAppProtocol):
                 (text[:60] for role, text in history if role == "user"), ""
             )
             task_name = getattr(self, "_session_custom_title", None) or first_user
-            # TASK-05: pull turn count and token totals from bridge accessors
             turn_count = self._bridge.get_turn_count()
             input_tokens, output_tokens = self._bridge.get_usage_totals()
             created_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -85,89 +83,27 @@ class AppSessionMixin(AgentAppProtocol):
                     git_sha = res.stdout.strip()
             except Exception:
                 pass
-            payload = {
-                "version": 1,
-                "session_id": self._session_id,
-                "timestamp": time.time(),
-                "created_at": created_at,
-                "task_name": task_name,
-                "message_count": len(history),
-                "turn_count": turn_count,
-                "input_tokens": input_tokens,
-                "output_tokens": output_tokens,
-                "messages": [{"role": r, "content": t} for r, t in history],
-                "working_dir": wd_str,
-                **({"git_sha": git_sha} if git_sha else {}),
-            }
-            try:
-                from src.core.security.redaction import redact_data
-
-                payload = redact_data(payload)
-            except Exception:
-                pass
-            p = self._get_sessions_dir() / f"session_{self._session_id}.json"
-
-            # Ensure parent dir immediately before writing
-            p.parent.mkdir(parents=True, exist_ok=True)
-
-            # Prefer central atomic writer; fall back to mkstemp+replace
-            try:
-                from src.core.io_utils import atomic_write_json
-
-                logger.debug("app: attempting atomic_write_json for %s", p)
-                ok = atomic_write_json(p, payload, logger=logger)
-                if ok:
-                    logger.info("Session snapshot written atomically: %s", p)
-                    return
-                logger.warning(
-                    "app: atomic_write_json returned False for %s; falling back",
-                    p,
-                )
-            except Exception as _e:
-                import traceback as _traceback
-
-                logger.debug(
-                    "app: atomic_write_json unavailable or failed for %s; falling back: %s\n%s",
-                    p,
-                    _e,
-                    _traceback.format_exc(),
-                )
-
-            fd = None
-            tmp_path = None
-            try:
-                fd, tmp_path = tempfile.mkstemp(dir=str(p.parent), suffix=".tmp")
-                try:
-                    try:
-                        fobj = os.fdopen(fd, "w", encoding="utf-8")
-                    except Exception:
-                        if fd is not None:
-                            os.close(fd)
-                        raise
-                    with fobj:
-                        json.dump(payload, fobj, ensure_ascii=False)
-                        try:
-                            fobj.flush()
-                            os.fsync(fobj.fileno())
-                        except Exception:
-                            pass
-                    os.replace(tmp_path, str(p))
-                except Exception:
-                    try:
-                        if fd is not None:
-                            os.close(fd)
-                    except Exception:
-                        pass
-                    raise
-            except Exception as e:
-                logger.error("Session snapshot save failed: %s", e)
-                try:
-                    if tmp_path and os.path.exists(tmp_path):
-                        os.unlink(tmp_path)
-                except Exception:
-                    pass
-        except Exception:
-            pass
+            snapshot = StoredSession(
+                version=1,
+                session_id=str(self._session_id),
+                task_name=task_name,
+                working_dir=wd_str,
+                messages=[{"role": role, "content": text} for role, text in history],
+                message_count=len(history),
+                turn_count=turn_count,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                created_at=created_at,
+                timestamp=time.time(),
+                git_sha=git_sha,
+            )
+            path = save_session(
+                snapshot,
+                path=self._get_sessions_dir() / f"session_{snapshot.session_id}.json",
+            )
+            logger.info("Session snapshot written atomically: %s", path)
+        except Exception as exc:
+            logger.error("Session snapshot save failed: %s", exc)
 
     # ── §10.3 New session ─────────────────────────────────────────────────
 

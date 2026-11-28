@@ -147,11 +147,16 @@ def test_swebench_run_tests_uses_verbose_report_flags(tmp_path: Path):
         problem_statement="fix",
         fail_to_pass=["test_mod.py::test_x"],
     )
-    with patch("src.core.evaluation.swebench.subprocess.run") as mock_run:
-        mock_run.return_value = SimpleNamespace(returncode=0, stdout="PASSED", stderr="")
+    captured: dict[str, object] = {}
+
+    def fake_run_eval(command, **kwargs):
+        captured["command"] = command
+        return SimpleNamespace(returncode=0, stdout="PASSED", stderr="", error=None)
+
+    with patch("src.core.evaluation.swebench.run_eval_command", fake_run_eval):
         rc, _ = _run_tests(tmp_path, inst, timeout=10)
     assert rc == 0
-    cmd = mock_run.call_args[0][0]
+    cmd = str(captured["command"])
     assert "-v" in cmd and "-rA" in cmd
 
 

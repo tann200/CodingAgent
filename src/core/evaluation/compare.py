@@ -44,6 +44,7 @@ def run_models(
     *,
     samples: int = 1,
     workdir: Optional[str] = None,
+    **eval_kwargs: Any,
 ) -> Dict[str, Dict[str, Any]]:
     """Run the scenario suite against each factory, best-of-``samples``.
 
@@ -65,9 +66,11 @@ def run_models(
             (base / label.replace("/", "_")).mkdir(parents=True, exist_ok=True)
         best_results = []
         passatk = []
-        evaluator = ScenarioEvaluator(workdir=label_dir)
+        evaluator = ScenarioEvaluator(workdir=label_dir, **eval_kwargs)
         for scenario in scenario_list:
-            best, stats = cli._run_scenario_best(scenario, factory, samples, label_dir)
+            best, stats = cli._run_scenario_best(
+                scenario, factory, samples, label_dir, **eval_kwargs
+            )
             best_results.append(best)
             passatk.append(stats)
         evaluator.cleanup()

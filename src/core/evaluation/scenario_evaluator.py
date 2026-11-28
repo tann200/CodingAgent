@@ -9,14 +9,13 @@ import json
 import logging
 import math
 import os
-import shlex
-import subprocess
-import sys
 import tempfile
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+
+from src.core.evaluation._command_runner import run_eval_command
 
 logger = logging.getLogger(__name__)
 
@@ -149,11 +148,32 @@ class ScenarioEvaluator:
         summary = evaluator.get_summary(results)
     """
 
-    def __init__(self, workdir: Optional[str] = None, *, debug: Optional[bool] = None):
+    def __init__(
+        self,
+        workdir: Optional[str] = None,
+        *,
+        debug: Optional[bool] = None,
+        seed: Optional[int] = None,
+        deterministic: bool = False,
+    ):
         self._own_tempdir = workdir is None
         self.workdir = Path(workdir) if workdir else Path(tempfile.mkdtemp())
         self.scenarios: List[Scenario] = []
         self.results: List[ScenarioResult] = []
+        if seed is None:
+            raw_seed = os.getenv("CODINGAGENT_EVAL_SEED", "").strip()
+            try:
+                seed = int(raw_seed) if raw_seed else None
+            except ValueError:
+                seed = None
+        self.seed = seed
+        if not deterministic:
+            deterministic = os.getenv("CODINGAGENT_EVAL_DETERMINISTIC", "").strip().lower() in (
+                "1",
+                "true",
+                "yes",
+            )
+        self.deterministic = bool(deterministic)
         if debug is None:
             self.debug = os.getenv("CODINGAGENT_EVAL_DEBUG", "").strip().lower() in (
                 "1",
@@ -238,26 +258,19 @@ class ScenarioEvaluator:
         verify_ran = bool(scenario.test_command)
         verify_ok = False
         if scenario.test_command:
-            try:
-                cmd_parts = shlex.split(scenario.test_command)
-                if cmd_parts and cmd_parts[0] == "python":
-                    cmd_parts[0] = sys.executable
-                result = subprocess.run(
-                    cmd_parts,
-                    shell=False,
-                    cwd=scenario_dir,
-                    capture_output=True,
-                    text=True,
-                    timeout=60,
-                )
-                output = result.stdout + result.stderr
-                if result.returncode != 0:
-                    return False, f"Test command failed: {output}", edit_ok, True, False
-                verify_ok = True
-            except subprocess.TimeoutExpired:
-                return False, "Test command timed out", edit_ok, True, False
-            except Exception as e:
-                return False, f"Test command error: {str(e)}", edit_ok, True, False
+            result = run_eval_command(
+                scenario.test_command,
+                cwd=scenario_dir,
+                timeout=60,
+                seed=self.seed,
+                deterministic=self.deterministic,
+            )
+            if result.error:
+                return False, f"Test command error: {result.error}", edit_ok, True, False
+            output = result.stdout + result.stderr
+            if result.returncode != 0:
+                return False, f"Test command failed: {output}", edit_ok, True, False
+            verify_ok = True
 
         return True, output, edit_ok, verify_ran, verify_ok
 
@@ -554,19 +567,19 @@ class ScenarioEvaluator:
                         logger.debug(f"ScenarioEvaluator: agent.close() failed: {close_err}")
             # Cleanup
             if scenario_dir and scenario.cleanup_command:
-                try:
-                    cleanup_parts = shlex.split(scenario.cleanup_command)
-                    if cleanup_parts and cleanup_parts[0] == "python":
-                        cleanup_parts[0] = sys.executable
-                    subprocess.run(
-                        cleanup_parts,
-                        shell=False,
-                        cwd=scenario_dir,
-                        capture_output=True,
-                        timeout=30,
+                cleanup_result = run_eval_command(
+                    scenario.cleanup_command,
+                    cwd=scenario_dir,
+                    timeout=30,
+                    seed=self.seed,
+                    deterministic=self.deterministic,
+                )
+                if cleanup_result.error or cleanup_result.returncode != 0:
+                    logger.warning(
+                        "Cleanup failed for %s: %s",
+                        scenario.name,
+                        cleanup_result.error or cleanup_result.stderr.strip(),
                     )
-                except Exception as e:
-                    logger.warning(f"Cleanup failed for {scenario.name}: {e}")
 
     def run_evaluation(
         self,
@@ -683,9 +696,10 @@ from src.core.evaluation.default_scenarios import get_default_scenarios  # noqa:
 def run_benchmark(
     agent_factory: Callable[[], Any],
     scenarios: Optional[List[Scenario]] = None,
+    **evaluator_kwargs: Any,
 ) -> Dict[str, Any]:
     """Run a quick benchmark with default scenarios."""
-    evaluator = ScenarioEvaluator()
+    evaluator = ScenarioEvaluator(**evaluator_kwargs)
 
     if scenarios is None:
         scenarios = get_default_scenarios()
@@ -748,6 +762,7 @@ def run_pass_at_k(
     n: int,
     k: int,
     workdir: Optional[str] = None,
+    **evaluator_kwargs: Any,
 ) -> Dict[str, Any]:
     """Run *scenario* n times and return pass@k alongside raw counts.
 
@@ -778,7 +793,7 @@ def run_pass_at_k(
         for attempt in range(n):
             attempt_dir = base / f"{scenario.name}_attempt_{attempt}"
             attempt_dir.mkdir(parents=True, exist_ok=True)
-            evaluator = ScenarioEvaluator(workdir=str(attempt_dir))
+            evaluator = ScenarioEvaluator(workdir=str(attempt_dir), **evaluator_kwargs)
             result = evaluator.run_scenario(scenario, agent_factory)
             results.append(result)
 

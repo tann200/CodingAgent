@@ -81,32 +81,36 @@ def _sync_msg_mgr_with_final_history(orch: Any, final_state: Dict[str, Any]) -> 
         msgs_before = list(orch.msg_mgr.messages)
         msg_count_before = len(msgs_before)
 
-        # Detect compaction: final_history became shorter/replaced and starts with compacted summary
-        is_compacted = False
-        if len(final_history) <= msg_count_before and final_history:
-            first_content = str(final_history[0].get("content") or "")
-            if (
-                len(final_history) < msg_count_before
-                or "<summary>" in first_content
-                or "Conversation summary:" in first_content
-                or "This session is being continued from a previous conversation" in first_content
-            ):
-                is_compacted = True
+        # Detect compaction through the shared marker parser so every producer
+        # (auto, LLM, graph, MessageManager, legacy snapshots) is recognized.
+        try:
+            from src.core.memory.compaction_marker import (
+                is_compaction_summary,
+                migrate_history,
+            )
+
+            normalized_history = migrate_history(final_history)
+            is_compacted = len(normalized_history) <= msg_count_before and any(
+                is_compaction_summary(turn) for turn in normalized_history[:2]
+            )
+        except Exception:
+            normalized_history = final_history
+            is_compacted = len(final_history) < msg_count_before
 
         if is_compacted:
             if hasattr(orch.msg_mgr, "clear"):
                 orch.msg_mgr.clear()
             else:
                 orch.msg_mgr.messages.clear()
-            for turn in final_history:
+            for turn in normalized_history:
                 extras = {k: turn[k] for k in ("tool_calls", "tool_call_id", "name") if k in turn and turn[k] is not None}
                 orch.msg_mgr.append(turn.get("role", "user"), turn.get("content", ""), **extras)
             return
 
-        if len(final_history) <= msg_count_before:
+        if len(normalized_history) <= msg_count_before:
             return
 
-        new_turns = final_history[msg_count_before:]
+        new_turns = normalized_history[msg_count_before:]
         for turn in new_turns:
             extras = {k: turn[k] for k in ("tool_calls", "tool_call_id", "name") if k in turn and turn[k] is not None}
             orch.msg_mgr.append(turn.get("role", "user"), turn.get("content", ""), **extras)

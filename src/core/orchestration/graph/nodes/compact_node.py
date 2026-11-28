@@ -119,7 +119,7 @@ def _build_checkpoint_summary(
     folded_groups: List[List[Dict[str, Any]]],
     state: Mapping[str, Any],
 ) -> Dict[str, Any]:
-    """Build a structured <context_checkpoint> system summary for folded TurnGroups."""
+    """Build a canonical versioned marker containing a <context_checkpoint> summary."""
     tools_used: List[str] = []
     folded_msg_count = 0
     for grp in folded_groups:
@@ -150,9 +150,11 @@ def _build_checkpoint_summary(
     if tools_used:
         lines.append(f"Tools executed in compacted turns: {', '.join(tools_used[:12])}")
     lines.append("</context_checkpoint>")
-    from src.core.security.untrusted_envelopes import wrap_untrusted
+    from src.core.memory.compaction_marker import serialize_compaction_summary
 
-    return {"role": "system", "content": wrap_untrusted("compaction_summary", "\n".join(lines))}
+    return serialize_compaction_summary(
+        "\n".join(lines), source="graph", preserved_count=folded_msg_count
+    )
 
 
 def compact_history_atomic(

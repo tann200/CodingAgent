@@ -34,7 +34,7 @@ def load_last_user_task(workdir: Optional[str], *, dbg_fn: Optional[Callable[[st
 
     # 2. Fallback: newest sessions with a real user message.
     try:
-        from src.core.orchestration.session_store import list_sessions, load_session
+        from src.core.session_snapshot import list_sessions, load_session
 
         for s in list_sessions(limit=10):
             loaded = load_session(s.session_id)
@@ -110,7 +110,7 @@ def run_headless(
     if resume_session:
         try:
             from pathlib import Path as _Path
-            from src.core.orchestration.session_store import load_session, StoredSession
+            from src.core.session_snapshot import load_session, StoredSession
 
             # Check if it's a file path
             _session_path = _Path(resume_session)

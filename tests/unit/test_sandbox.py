@@ -37,10 +37,14 @@ class TestSandboxExecDetection:
 
     def test_sandbox_exec_not_available_when_missing(self):
         import importlib
-        with patch("shutil.which", return_value=None):
-            importlib.reload(sbox)
-            assert sbox._sandbox_exec_available() is False
-            # Restore
+        try:
+            with patch("shutil.which", return_value=None):
+                importlib.reload(sbox)
+                assert sbox._sandbox_exec_available() is False
+        finally:
+            # Restore outside the patched `shutil.which`; reloading inside the
+            # patch permanently leaves the module without its sandbox backend
+            # and breaks later tests that need the real enforcing sandbox.
             importlib.reload(sbox)
 
 

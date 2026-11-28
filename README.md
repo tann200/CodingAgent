@@ -2,7 +2,7 @@
 
 CodingAgent is a local Python coding agent with a Textual terminal UI and a headless CLI. It runs LLM-backed coding tasks against a selected working directory, exposing file, patch, shell, repository, LSP, planning, memory, and verification tools through an orchestration layer.
 
-This document is generated from the live codebase. For architecture, see [ARCHITECTURE.md](ARCHITECTURE.md). For the current engineering assessment, see [docs/audit/2026-10-09-engineering-audit.md](docs/audit/2026-10-09-engineering-audit.md).
+This document is generated from the live codebase. For architecture, see [ARCHITECTURE.md](ARCHITECTURE.md). For the current engineering assessment, see [docs/audit/2026-11-28-full-engineering-audit.md](docs/audit/2026-11-28-full-engineering-audit.md) and the [follow-up verification audit](docs/audit/2026-11-28-follow-up-audit.md).
 
 ## Requirements
 
@@ -96,17 +96,33 @@ codingagent --task "Plan an upgrade" --dry-run
 
 `--autonomous` does not approve gated tools unless their canonical names are explicitly passed with `--autonomous-approve`. Do not use `--autonomous-approve '*'` unless you accept every gated action.
 
-Shell containment fails closed by default when an enforcing sandbox backend is unavailable (or can be configured via `CODINGAGENT_SANDBOX_ALLOW_UNENFORCED=1`). Inside enforcing sandboxes (`bwrap` / macOS `sandbox-exec`), host credential directories (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.docker`, `$XDG_CONFIG_HOME/{gh,gcloud,op,sops/age}`) are masked by default; pass `--sandbox-expose <path>` (repeatable) to expose a specific path read-only when required. File reads/writes and `grep` enforce lexical + realpath checks blocking secret files (while keeping `.env.example`/`.sample`/`.template` and `*.pub` readable), `.git` internals, dangling symlink writes, and multi-hardlink (`st_nlink > 1`) files. Treat server-enabled deployments as trusted local use only.
+Shell containment fails closed by default when an enforcing sandbox backend is unavailable (or can be configured via `CODINGAGENT_SANDBOX_ALLOW_UNENFORCED=1`). Inside enforcing sandboxes (`bwrap` / macOS `sandbox-exec`), host credential directories (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.docker`, `$XDG_CONFIG_HOME/{gh,gcloud,op,sops/age}`) are masked by default; pass `--sandbox-expose <path>` (repeatable) to expose a specific path read-only when required. File reads/writes and `grep` enforce lexical + realpath checks blocking secret files (while keeping `.env.example`/`.sample`/`.template` and `*.pub` readable), `.git` internals, dangling symlink writes, and multi-hardlink (`st_nlink > 1`) files. Evaluation and SWE-bench test commands use the same sandbox analyzer and OS backend with a minimal scrubbed environment; a missing enforcing backend is a verification error, not a silent host fallback. Treat server-enabled deployments as trusted local use only.
 
 ## Test And Quality Commands
 
 ```bash
-python -m pytest tests/unit -q -p no:logging
-python -m pytest tests/integration -q -p no:logging -m "not real_llm and not lmstudio and not ollama"
-python -m pytest tests/acceptance -q -p no:logging
+python -m pytest tests/unit tests/integration tests/acceptance tests/e2e \
+  -p no:logging -m 'not real_llm and not lmstudio and not ollama' \
+  --timeout=60 -o addopts='' -q --tb=short
 python -m ruff check src tests tui --select=E,F,W --ignore=E501
 python -m mypy src tui/tui_src --ignore-missing-imports --follow-imports=silent --disable-error-code=import-untyped --no-error-summary
 ```
+
+The offline gate excludes `real_llm`, `lmstudio`, and `ollama` tests. `tests/integration/test_live_provider_adapters.py` also registers `gemini`/`google` but remains `real_llm`-marked, so the same filter excludes it. Live checks must be requested explicitly and skip cleanly when the endpoint, model, or credential is unavailable:
+
+```bash
+OLLAMA_BASE_URL=http://127.0.0.1:11434 \
+  python -m pytest tests/integration/test_live_provider_adapters.py \
+  -m ollama -p no:logging -o addopts='' -q
+python -m pytest tests/integration/test_live_provider_adapters.py \
+  -m lmstudio -p no:logging -o addopts='' -q
+python -m pytest tests/e2e/test_crud_lm_studio.py \
+  -m lmstudio -p no:logging -o addopts='' -q
+python -m pytest tests/integration/test_live_provider_adapters.py \
+  -m gemini -p no:logging -o addopts='' -q
+```
+
+On 2026-11-28 the Ollama selection passed against `http://127.0.0.1:11434` using `qwen3.5:9b` (`1 passed`), and the Gemini selection passed with a low-token `gemini-2.5-flash` call using a locally stored credential (`1 passed`); no credential was printed. After Gemma 4 E4B Instruct was loaded into LM Studio, the LM Studio adapter integration test passed (`1 passed`) and the updated LM Studio E2E smoke suite passed (`2 passed`) against `gemma-4-e4b-it`. `doctor --provider lm_studio --model gemma-4-e4b-it --validate-tools --json` reported `status: healthy`, `live_n_ctx: 16384`, a nano/compact-flat policy with 10 valid tool schemas, and `server_acceptance_ok: true`. The older hardcoded Qwen LM Studio case was updated because that model could not be loaded on this 16 GB host. These are adapter-generation and schema-acceptance proofs, not unattended task-completion certification.
 
 The CI workflow defines the maintained quality (including TUI single-source tree enforcement), mock integration, mock E2E, acceptance, platform smoke, benchmark, and optional live-provider jobs. Full test collection requires the `server` extras because server tests import FastAPI and Uvicorn.
 
@@ -120,15 +136,16 @@ The CI workflow defines the maintained quality (including TUI single-source tree
 - `tui/`: Textual UI and bridge to the core event bus.
 - `src/config/`: providers, toolsets, roles, skills, formatters, and LSP configuration.
 - `tests/`: unit, integration, E2E, benchmark, acceptance, and real-provider test suites.
-- `docs/audit/`: audit instructions and the current source-derived audit.
+- `docs/audit/`: audit instructions and the source-derived audit reports.
 
 ## Current Limitations
 
 - The live execution engine uses a native async 6-stage `AgentRunner` (`initialize -> agent_loop -> [approval | verify | compact | finalize] -> END`) across all model profiles (`nano` `<8.5B` and `compact` `9-14B` with 10 flat tools, `standard` `15-70B` dense/MoE with 14 flat tools, and `frontier` with 18 flat tools); read-only `git_read` and `lsp` are dynamically omitted outside `.git` workspaces or without an installed LSP server, `check_background_task` and `read_tool_output` are omitted until a background task or evicted output exists in the session, and `frontier-flat` exposes `load_tool_group(group="git-write|memory|ast")` for on-demand specialized tools. `ModelRuntimePolicy` scales budgets, read-only wave parallelism, content-type tool output reduction (with on-demand `read_tool_output(handle)` inspection and Context-Aware Read Guard previews on `read_file`), and targeted vs. full verification rather than diverging pipeline topology.
-- Session persistence uses a single canonical SQLite `SessionStore` (WAL + FTS5) with portable redacted JSONL export/import (`jsonl_io.py`), transactional file rollback via `RollbackManager`, on-demand `TurnGroup`-atomic compaction (`CompactionEngine`), and strictly opt-in `VectorStore` semantic embeddings (`CODINGAGENT_ENABLE_VECTOR_STORE=1`).
+- Session persistence uses a single canonical SQLite `SessionStore` (WAL + FTS5) with portable redacted JSONL export/import (`jsonl_io.py`), transactional file rollback via `RollbackManager`, on-demand `TurnGroup`-atomic compaction (`CompactionEngine`), and strictly opt-in `VectorStore` semantic embeddings (`CODINGAGENT_ENABLE_VECTOR_STORE=1`). Files under the sessions directory are redacted JSON projections (`src/core/session_snapshot.py`) for CLI/TUI listing and resume; they are not a second session store. All compaction producers and readers share one v2, nonce-fenced untrusted-data marker (`src/core/memory/compaction_marker.py`); legacy shapes are migrated on read, never interpreted as instructions.
 - Mutating task completion is governed by evidence-based completion contracts, polyglot verification with Deferred Rollback during bounded retries, and a fail-closed Transaction Settlement Guard in `finalize` that rolls back unverified snapshots on failure or cancellation.
 - Code retrieval is symbol-oriented and is not guaranteed before every planning or editing path.
   It can match parts of a camelCase identifier. If an edit temporarily leaves a file unparseable, lookup may return its last successfully indexed symbols until the file parses again or is removed.
-- HTTP task execution, when enabled, must remain loopback-bound and restricted to approved workspace roots; it is not a multi-tenant service boundary.
+  Repository context can also show files ranked by imports and matching test filenames. Active language servers receive edit and deletion notifications, so later LSP queries see the updated documents.
+- HTTP task execution, when enabled, must remain loopback-bound and restricted to approved workspace roots; it is not a multi-tenant service boundary. Acceptance coverage exercises a real in-process `Orchestrator` behind the HTTP app with a scripted model adapter, authentication, workdir rejection, `agent.end`, and cancellation. Actual uvicorn deployment, multi-client HTTP/WS traffic, reverse-proxy configuration, and external exposure have not been accepted.
 
 See the audit for evidence, severity, and the prioritized remediation roadmap.

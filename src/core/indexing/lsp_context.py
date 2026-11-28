@@ -50,7 +50,7 @@ def _get_symbols(workdir: Path) -> List[Dict[str, Any]]:
     try:
         from src.core.indexing.symbol_graph import SymbolGraph
 
-        sg = SymbolGraph(workdir=str(workdir))
+        sg = SymbolGraph(workdir=str(workdir), repository_index=True)
         symbols = []
         # SymbolGraph.nodes is file-level:
         # {file_path: {"symbols": {"classes": [..], "functions": [..], "imports": [..]}}}
@@ -207,7 +207,7 @@ def get_lsp_diagnostics_block(
         combined: Dict[str, list] = {}
         for client in all_clients:
             cache: Dict[str, list] = getattr(client, "_diagnostics_cache", {})
-            for uri, diags in cache.items():
+            for uri, diags in cache.copy().items():
                 combined.setdefault(uri, []).extend(diags)
 
         if not combined:
@@ -215,7 +215,7 @@ def get_lsp_diagnostics_block(
 
         # Filter to requested files if specified
         if files:
-            file_uris = {Path(f).resolve().as_uri() for f in files}
+            file_uris = {(workdir / f).resolve().as_uri() for f in files}
             combined = {k: v for k, v in combined.items() if k in file_uris}
 
         if not combined:

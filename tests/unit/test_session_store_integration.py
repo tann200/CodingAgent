@@ -4,7 +4,7 @@ Integration tests for SessionStore wiring in Orchestrator, planning_node, and de
 
 import json
 import builtins
-from src.core.memory.sqlite_session_store import SqliteSessionStore as SessionStore
+from src.core.memory.session_store import SessionStore
 
 # ruff: noqa: E501
 from src.core.orchestration.orchestrator import Orchestrator

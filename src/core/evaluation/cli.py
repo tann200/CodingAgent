@@ -20,10 +20,12 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import inspect
 import json
+import os
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, cast
 
 from src.core.evaluation import regression
 from src.core.evaluation.scenario_evaluator import (
@@ -34,37 +36,84 @@ from src.core.evaluation.scenario_evaluator import (
 )
 
 
-def default_agent_factory() -> Any:
+def default_agent_factory(
+    *, seed: Optional[int] = None, deterministic: bool = False
+) -> Any:
     """Return a fresh ``Orchestrator`` for a live evaluation run."""
     from src.core.orchestration.orchestrator import Orchestrator
 
-    import os
-
     workdir = os.environ.get("EVAL_WORKDIR") or None
-    return Orchestrator(working_dir=workdir, dry_run=False)
+    return Orchestrator(
+        working_dir=workdir,
+        dry_run=False,
+        seed=seed,
+        deterministic=deterministic,
+    )
 
 
-def _resolve_agent_factory(spec: str) -> Callable[[], Any]:
-    """Resolve a ``module:attribute`` factory spec (default if empty)."""
+def _resolve_agent_factory(
+    spec: str,
+    *,
+    seed: Optional[int] = None,
+    deterministic: bool = False,
+) -> Callable[[], Any]:
+    """Resolve a ``module:attribute`` factory spec (default if empty).
+
+    Seed/determinism are forwarded only to factories that accept them; legacy
+    zero-argument factories keep working unchanged.
+    """
     if not spec or spec == "default":
-        return default_agent_factory
-    if ":" not in spec:
-        raise argparse.ArgumentTypeError(
-            f"--agent must be 'module:callable', got {spec!r}"
-        )
-    module_name, attr = spec.split(":", 1)
+        factory: Callable[..., Any] = default_agent_factory
+    else:
+        if ":" not in spec:
+            raise argparse.ArgumentTypeError(
+                f"--agent must be 'module:callable', got {spec!r}"
+            )
+        module_name, attr = spec.split(":", 1)
+        try:
+            module = importlib.import_module(module_name)
+        except ImportError as exc:
+            raise argparse.ArgumentTypeError(
+                f"cannot import agent module {module_name!r}: {exc}"
+            ) from exc
+        candidate = getattr(module, attr, None)
+        if candidate is None or not callable(candidate):
+            raise argparse.ArgumentTypeError(
+                f"{module_name}:{attr} is not callable (imported via {module_name!r})"
+            )
+        factory = cast(Callable[..., Any], candidate)
+
+    if seed is None and not deterministic:
+        return factory
     try:
-        module = importlib.import_module(module_name)
-    except ImportError as exc:
-        raise argparse.ArgumentTypeError(
-            f"cannot import agent module {module_name!r}: {exc}"
-        ) from exc
-    factory = getattr(module, attr, None)
-    if factory is None or not callable(factory):
-        raise argparse.ArgumentTypeError(
-            f"{module_name}:{attr} is not callable (imported via {module_name!r})"
-        )
-    return factory
+        parameters = inspect.signature(factory).parameters
+    except (TypeError, ValueError):
+        return factory
+    accepts_kwargs = any(
+        p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters.values()
+    )
+    supports_seed = accepts_kwargs or "seed" in parameters
+    supports_deterministic = accepts_kwargs or "deterministic" in parameters
+    if not supports_seed and not supports_deterministic:
+        return factory
+
+    def wrapped() -> Any:
+        kwargs: Dict[str, Any] = {}
+        if supports_seed:
+            kwargs["seed"] = seed
+        if supports_deterministic:
+            kwargs["deterministic"] = deterministic
+        return factory(**kwargs)
+
+    return wrapped
+
+
+def _eval_kwargs(args: argparse.Namespace) -> Dict[str, Any]:
+    """Build shared seed/determinism kwargs from parsed CLI arguments."""
+    return {
+        "seed": getattr(args, "seed", None),
+        "deterministic": bool(getattr(args, "deterministic", False)),
+    }
 
 
 def _select_scenarios(
@@ -90,10 +139,11 @@ def _run_scenario_best(
     agent_factory: Callable[[], Any],
     samples: int,
     workdir: Optional[str],
+    **eval_kwargs: Any,
 ) -> tuple:
     """Run *scenario* ``samples`` times, returning best + pass@k summary."""
     if samples <= 1:
-        evaluator = ScenarioEvaluator(workdir=workdir)
+        evaluator = ScenarioEvaluator(workdir=workdir, **eval_kwargs)
         result = evaluator.run_scenario(scenario, agent_factory)
         evaluator.cleanup()
         return result, None
@@ -103,6 +153,7 @@ def _run_scenario_best(
         n=samples,
         k=1,
         workdir=workdir,
+        **eval_kwargs,
     )
     # Best-of-n candidate result for regression comparison: pass if any pass.
     results = out["results"]
@@ -120,14 +171,15 @@ def _run(
     scenarios: List[Scenario],
     samples: int,
     workdir: Optional[str],
+    **eval_kwargs: Any,
 ) -> Dict[str, Any]:
     """Execute the selected scenarios and return report data."""
     best_results = []
     passatk = []
-    evaluator = ScenarioEvaluator(workdir=workdir)
+    evaluator = ScenarioEvaluator(workdir=workdir, **eval_kwargs)
     for scenario in scenarios:
         best, stats = _run_scenario_best(
-            scenario, agent_factory, samples=samples, workdir=workdir
+            scenario, agent_factory, samples=samples, workdir=workdir, **eval_kwargs
         )
         best_results.append(best)
         passatk.append(stats)
@@ -165,6 +217,20 @@ def _print_report(report: Dict[str, Any], samples: int) -> None:
                 )
 
 
+def _add_eval_flags(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=os.getenv("CODINGAGENT_EVAL_SEED") or None,
+        help="Deterministic evaluation seed (or CODINGAGENT_EVAL_SEED)",
+    )
+    parser.add_argument(
+        "--deterministic",
+        action="store_true",
+        help="Use a fixed hash seed and request deterministic agent behavior",
+    )
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m src.core.evaluation",
@@ -189,6 +255,7 @@ def _build_parser() -> argparse.ArgumentParser:
     run_p.add_argument(
         "--baseline", default=None, help="Baseline JSON; exit 1 on regression"
     )
+    _add_eval_flags(run_p)
 
     save_p = sub.add_parser("baseline-save", help="Run and save a golden baseline")
     save_p.add_argument("--agent", default="default", help="module:callable factory")
@@ -201,6 +268,7 @@ def _build_parser() -> argparse.ArgumentParser:
     save_p.add_argument("--workdir", default=None)
     save_p.add_argument("--output", required=True, help="Baseline JSON path")
     save_p.add_argument("--metadata", nargs="*", default=[], help="k=v run metadata")
+    _add_eval_flags(save_p)
 
     sw = sub.add_parser("swebench", help="Run SWE-bench style instances")
     sw.add_argument("--source", required=True, help="Instances JSON/JSONL/dir")
@@ -211,6 +279,7 @@ def _build_parser() -> argparse.ArgumentParser:
     sw.add_argument(
         "--baseline", default=None, help="Baseline JSON; exit 1 on regression"
     )
+    _add_eval_flags(sw)
 
     cp = sub.add_parser("compare", help="Compare multiple models on the same suite")
     cp.add_argument(
@@ -226,6 +295,7 @@ def _build_parser() -> argparse.ArgumentParser:
     cp.add_argument("--samples", type=int, default=1)
     cp.add_argument("--workdir", default=None)
     cp.add_argument("--output", default=None, help="Write JSON comparison report here")
+    _add_eval_flags(cp)
 
     bd = sub.add_parser(
         "bench-diff",
@@ -256,7 +326,8 @@ def _cmd_list(args: argparse.Namespace) -> int:
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
-    factory = _resolve_agent_factory(args.agent)
+    eval_kwargs = _eval_kwargs(args)
+    factory = _resolve_agent_factory(args.agent, **eval_kwargs)
     scenarios = _select_scenarios(
         names=args.scenarios, category=args.category, difficulty=args.difficulty
     )
@@ -268,6 +339,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         scenarios=scenarios,
         samples=args.samples,
         workdir=args.workdir,
+        **eval_kwargs,
     )
     _print_report(report, args.samples)
     if args.output:
@@ -300,6 +372,8 @@ def _write_report(path: str, report: Dict[str, Any], args: argparse.Namespace) -
         "request": {
             "agent": args.agent,
             "samples": args.samples,
+            "seed": getattr(args, "seed", None),
+            "deterministic": bool(getattr(args, "deterministic", False)),
             "scenarios": [r.scenario_name for r in report["best_results"]],
         },
         "summary": report["summary"],
@@ -319,7 +393,8 @@ def _write_report(path: str, report: Dict[str, Any], args: argparse.Namespace) -
 
 
 def _cmd_baseline_save(args: argparse.Namespace) -> int:
-    factory = _resolve_agent_factory(args.agent)
+    eval_kwargs = _eval_kwargs(args)
+    factory = _resolve_agent_factory(args.agent, **eval_kwargs)
     scenarios = _select_scenarios(
         names=args.scenarios, category=args.category, difficulty=args.difficulty
     )
@@ -331,9 +406,13 @@ def _cmd_baseline_save(args: argparse.Namespace) -> int:
         scenarios=scenarios,
         samples=args.samples,
         workdir=args.workdir,
+        **eval_kwargs,
     )
     _print_report(report, args.samples)
-    metadata: Dict[str, Any] = {}
+    metadata: Dict[str, Any] = {
+        "seed": eval_kwargs["seed"],
+        "deterministic": eval_kwargs["deterministic"],
+    }
     for kv in args.metadata:
         if "=" in kv:
             k, _, v = kv.partition("=")
@@ -351,7 +430,8 @@ def _cmd_baseline_save(args: argparse.Namespace) -> int:
 def _cmd_swebench(args: argparse.Namespace) -> int:
     from src.core.evaluation.swebench import SWEBenchRunner, load_instances
 
-    factory = _resolve_agent_factory(args.agent)
+    eval_kwargs = _eval_kwargs(args)
+    factory = _resolve_agent_factory(args.agent, **eval_kwargs)
     instances = load_instances(args.source)
     if args.limit is not None:
         instances = instances[: args.limit]
@@ -359,7 +439,7 @@ def _cmd_swebench(args: argparse.Namespace) -> int:
         print("No SWE-bench instances to run.", file=sys.stderr)
         return 2
 
-    runner = SWEBenchRunner(workdir=args.workdir)
+    runner = SWEBenchRunner(workdir=args.workdir, **eval_kwargs)
     results = []
     for instance in instances:
         result = runner.run_instance(instance, factory)
@@ -381,6 +461,7 @@ def _cmd_swebench(args: argparse.Namespace) -> int:
         doc = {
             "created_at": datetime.now().isoformat(),
             "kind": "swebench",
+            "request": eval_kwargs,
             "summary": summary,
             "results": results,
         }
@@ -406,6 +487,7 @@ def _cmd_swebench(args: argparse.Namespace) -> int:
 
 
 def _cmd_compare(args: argparse.Namespace) -> int:
+    eval_kwargs = _eval_kwargs(args)
     from src.core.evaluation.compare import (
         _print_comparison,
         compare_models,
@@ -418,18 +500,18 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         label, sep, spec = entry.partition("=")
         if not sep or not label:
             label, spec = spec or entry, entry
-        factories[label] = _resolve_agent_factory(spec)
+        factories[label] = _resolve_agent_factory(spec, **eval_kwargs)
 
     scenarios = _select_scenarios(
         names=args.scenarios, category=args.category, difficulty=args.difficulty
     )
     runs = run_models(
-        factories, scenarios, samples=args.samples, workdir=args.workdir
+        factories, scenarios, samples=args.samples, workdir=args.workdir, **eval_kwargs
     )
     comparison = compare_models(runs)
     _print_comparison(comparison, runs)
     if args.output:
-        path = save_comparison(args.output, runs, comparison)
+        path = save_comparison(args.output, runs, comparison, metadata=eval_kwargs)
         print(f"Comparison report written to {path}")
     return 0
 
@@ -468,6 +550,8 @@ def _cmd_bench_diff(args: argparse.Namespace) -> int:
             print(f"  Regressed : {', '.join(verdict.hard_regressions)}")
         if verdict.improvements:
             print(f"  Improved  : {', '.join(verdict.improvements)}")
+        if verdict.missing_scenarios:
+            print(f"  Missing   : {', '.join(verdict.missing_scenarios)}")
         if verdict.duration_delta_seconds is not None:
             print(f"  Duration  : {verdict.duration_delta_seconds:+.2f}s")
         if verdict.tokens_delta is not None:

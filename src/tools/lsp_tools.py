@@ -75,6 +75,18 @@ def _get_manager(working_dir: Optional[str] = None):
     return get_lsp_manager(workspace=root)
 
 
+async def _query(working_dir: Optional[str], path: Path, method: str, *args: Any) -> Any:
+    from src.core.indexing.lsp_runtime import run_rpc
+
+    async def request():
+        mgr = _get_manager(working_dir)
+        client = await mgr.get_client_for_file(str(path))
+        if not client.available:
+            return None
+        async with mgr.limit_concurrency():
+            return await getattr(client, method)(path.as_uri(), *args)
+
+    return await run_rpc(request())
 
 
 # ---------------------------------------------------------------------------
@@ -111,13 +123,9 @@ async def lsp_diagnostics(
     if path_err is not None or resolved is None:
         return path_err or {"ok": False, "status": "error", "error": "Invalid path"}
     try:
-        mgr = _get_manager(working_dir)
-        client = await mgr.get_client_for_file(str(resolved))
-        if not client.available:
+        diags = await _query(working_dir, resolved, "get_diagnostics")
+        if diags is None:
             return ok(_UNAVAILABLE_MSG)
-        uri = resolved.as_uri()
-        async with mgr.limit_concurrency():
-            diags = await client.get_diagnostics(uri)
         if not diags:
             return ok("No diagnostics — file looks clean.")
         lines = []
@@ -164,13 +172,9 @@ async def lsp_references(
     if path_err is not None or resolved is None:
         return path_err or {"ok": False, "status": "error", "error": "Invalid path"}
     try:
-        mgr = _get_manager(working_dir)
-        client = await mgr.get_client_for_file(str(resolved))
-        if not client.available:
+        refs = await _query(working_dir, resolved, "get_references", line, col)
+        if refs is None:
             return ok(_UNAVAILABLE_MSG)
-        uri = resolved.as_uri()
-        async with mgr.limit_concurrency():
-            refs = await client.get_references(uri, line, col)
         if not refs:
             return ok("No references found.")
         lines = [f"  {r.uri}:{r.start_line + 1}:{r.start_col + 1}" for r in refs]
@@ -212,13 +216,9 @@ async def lsp_definition(
     if path_err is not None or resolved is None:
         return path_err or {"ok": False, "status": "error", "error": "Invalid path"}
     try:
-        mgr = _get_manager(working_dir)
-        client = await mgr.get_client_for_file(str(resolved))
-        if not client.available:
+        locs = await _query(working_dir, resolved, "get_definition", line, col)
+        if locs is None:
             return ok(_UNAVAILABLE_MSG)
-        uri = resolved.as_uri()
-        async with mgr.limit_concurrency():
-            locs = await client.get_definition(uri, line, col)
         if not locs:
             return ok("No definition found.")
         lines = [
@@ -256,13 +256,9 @@ async def lsp_symbols(
     if path_err is not None or resolved is None:
         return path_err or {"ok": False, "status": "error", "error": "Invalid path"}
     try:
-        mgr = _get_manager(working_dir)
-        client = await mgr.get_client_for_file(str(resolved))
-        if not client.available:
+        syms = await _query(working_dir, resolved, "get_symbols")
+        if syms is None:
             return ok(_UNAVAILABLE_MSG)
-        uri = resolved.as_uri()
-        async with mgr.limit_concurrency():
-            syms = await client.get_symbols(uri)
         if not syms:
             return ok("No symbols found.")
         lines = [
@@ -308,13 +304,9 @@ async def lsp_hover(
     if path_err is not None or resolved is None:
         return path_err or {"ok": False, "status": "error", "error": "Invalid path"}
     try:
-        mgr = _get_manager(working_dir)
-        client = await mgr.get_client_for_file(str(resolved))
-        if not client.available:
+        text = await _query(working_dir, resolved, "get_hover", line, col)
+        if text is None:
             return ok(_UNAVAILABLE_MSG)
-        uri = resolved.as_uri()
-        async with mgr.limit_concurrency():
-            text = await client.get_hover(uri, line, col)
         if not text:
             return ok("No hover information available.")
         return ok(f"Hover at {path}:{line + 1}:{col + 1}:\n{text}")
@@ -359,13 +351,9 @@ async def lsp_rename(
     if path_err is not None or resolved is None:
         return path_err or {"ok": False, "status": "error", "error": "Invalid path"}
     try:
-        mgr = _get_manager(working_dir)
-        client = await mgr.get_client_for_file(str(resolved))
-        if not client.available:
+        edit = await _query(working_dir, resolved, "rename", line, col, new_name)
+        if edit is None:
             return ok(_UNAVAILABLE_MSG)
-        uri = resolved.as_uri()
-        async with mgr.limit_concurrency():
-            edit = await client.rename(uri, line, col, new_name)
         if not edit.changes:
             return ok("No rename edits produced — symbol may not support renaming.")
 

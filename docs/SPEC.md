@@ -6,6 +6,8 @@
 - [`AGENTS.md`](file:///Users/tann200/PycharmProjects/CodingAgent/AGENTS.md) (Contributor Rules & Development Commands)
 - [`ARCHITECTURE.md`](file:///Users/tann200/PycharmProjects/CodingAgent/ARCHITECTURE.md) (Runtime Overview)
 - [`docs/audit/2026-11-16-full-engineering-audit.md`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/audit/2026-11-16-full-engineering-audit.md) (2026-11-16 Full-Repository Audit)
+- [`docs/audit/2026-11-28-full-engineering-audit.md`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/audit/2026-11-28-full-engineering-audit.md) (2026-11-28 Full-Repository Audit)
+- [`docs/audit/2026-11-28-follow-up-audit.md`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/audit/2026-11-28-follow-up-audit.md) (Follow-up Audit And Verification Results)
 - [`docs/TASKLIST.md`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/TASKLIST.md) (Detailed Remediation & Gap-Closure Tasklist)
 
 ---
@@ -129,12 +131,13 @@ All mutating file/AST/LSP/Git tools (`write_file`, `edit_file`, `edit_file_atomi
 
 ### 5.3 Memory, Indexing & LSP
 - **Atomic Compaction:** `auto_compactor.compact_messages()` and `MessageManager._truncate_to_window()` MUST slice strictly on `TurnGroup` boundaries (preserving `[assistant(tool_calls), role="tool"...]`), include `tool_calls` payloads in token estimates, and bound summary growth across repeated compactions.
-- **Session Store Parity & Security:** `SqliteSessionStore` and `JsonlSessionStore` MUST validate `session_id` (`^[A-Za-z0-9._-]+$`), implement consistent method signatures and return schemas (`get_snapshot`, `fork_session`, `save_plan`, `load_plan`, `get_recent_sessions`, `search_mistakes`), redact secrets across all error/plan/state/search surfaces, and order SQLite queries deterministically (`ORDER BY created_at, id`).
+- **Single Compaction Protocol:** Every producer and reader (`auto_compactor`, `compaction_engine`, `distiller`, `compact_node`, inference-loop helpers, `MessageManager`, message assembly, and session projection) MUST use `src.core.memory.compaction_marker.py`. The canonical wire form MUST be a version-2, nonce-fenced untrusted-data envelope with `source="data"`, escaped forged closers, a bounded body, and canonical `role="assistant"`. Legacy marker shapes MUST be parsed as data and migrated on read; summary text MUST NOT be interpreted as instructions.
+- **Single Session Store & Projection Security:** All persistent session state MUST pass through the SQLite-backed `src.core.memory.session_store` facade (or `NullSessionStore` in private mode). JSON files in the sessions directory MUST be produced only by `src.core.session_snapshot` as redacted, mode-`0600` projections for CLI/TUI listing and resume; they MUST NOT be treated as a second source of truth. The projection serializer MUST validate `session_id` (`^[A-Za-z0-9._-]{1,128}$`, rejecting `..`), load by exact ID only, fail closed when redaction fails, write zero bytes in private mode, and preserve the v1 schema for backward compatibility. Canonical SQLite queries MUST be deterministic (`ORDER BY created_at, id`) and redact secrets across error/plan/state/search surfaces.
 - **Indexing & LSP Freshness:**
   - `VectorStore` MUST store `embed_model`/`dim` metadata and never compute cosine similarity across mismatched dimensions (e.g., 8-dim stub vs 384-dim ST).
   - `repo_indexer.refresh_file_in_index()` MUST hold a file/thread lock during read-modify-write and retain prior valid metadata during transient syntax errors.
-  - `SymbolGraph` MUST walk via pruned `walk_language_files`, persist once per batch rebuild (not $O(N^2)$), and feed repository awareness cleanly into planning/context.
-  - `LSPClient` MUST synchronize all `stdin` writes with `self._lock`, clear `_open_documents` on restart, send `textDocument/didChange` on file edits, and avoid binding `asyncio.Lock` across separate event loops.
+  - Production `SymbolGraph` queries MUST use the same repository index snapshot as symbol retrieval, without a second source scan or cache write. Explicit standalone graph rebuilds MUST use pruned `walk_language_files` and persist once per batch.
+  - `LSPClient` MUST synchronize `stdin` writes, clear document versions and cached diagnostics on restart, and deliver `textDocument/didChange` and `didClose` on the loop that owns the server transport.
 
 ---
 
@@ -167,8 +170,8 @@ All mutating file/AST/LSP/Git tools (`write_file`, `edit_file`, `edit_file_atomi
 
 - **Observability Alignment:** `OtelExporter` and `tracer.py` MUST subscribe to canonical topic names (`tool.execute.*`), read `ToolExecute*` payload fields (`tool`, `title`, `content`, `raw_output`, `error`), initialize at most one `TracerProvider`, and redact span attributes before export.
 - **Evaluation Ground Truth:**
-  - `ScenarioEvaluator` MUST validate behaviors via executable `test_command` / AST / test assertions rather than trivial keyword substrings, record uncaught agent exceptions as `"error"` (never `"pass"`), always call `agent.close()` in `finally:`, and fail `regression.py` when baseline scenarios are missing.
-  - `swebench.py` MUST exclude `.codingAgent/` artifacts from generated patches, parse JSON-encoded `FAIL_TO_PASS`/`PASS_TO_PASS` lists reliably, use `pytest -v -rA` (or JUnit XML) for test grading, and guard `git` commands with `--` and timeouts.
+  - `ScenarioEvaluator` MUST validate behaviors via executable `test_command` / AST / test assertions rather than trivial keyword substrings, record uncaught agent exceptions as `"error"` (never `"pass"`), always call `agent.close()` in `finally:`, and fail `regression.py` when baseline scenarios are missing. Dropped baseline scenarios MUST be hard regressions in `diff_runs()`.
+  - `swebench.py` MUST exclude `.codingAgent/` artifacts from generated patches, parse JSON-encoded `FAIL_TO_PASS`/`PASS_TO_PASS` lists reliably, use `pytest -v -rA` (or JUnit XML) for test grading, and guard `git` commands with `--` and timeouts. Scenario verification/cleanup and SWE-bench test commands MUST NOT use raw `subprocess.run()`; they MUST pass through `src.core.evaluation._command_runner.run_eval_command()`, which applies the shared shell analyzer and segment validation, executes via `run_sandboxed()` with network disabled, supplies a minimal secret-free environment, caps/redacts output, and fails closed when no enforcing sandbox exists. `--seed` / `--deterministic` MUST propagate to the hash seed, compatible agent factories, and run metadata.
 - **Test Harness Hygiene:**
   - `tests/conftest.py` MUST NOT globally disable `CODINGAGENT_SANDBOX_ALLOW_UNENFORCED=1` or permanently mutate `os.environ["HOME"]`.
-  - CI MUST cover `tests/acceptance/`, full-package `mypy` (or `pyright`), TUI pilot `post_message` flows, and real `POST /task` integration without masking contract failures behind over-mocked stubs.
+  - CI MUST cover `tests/acceptance/`, full-package `mypy` (or `pyright`), TUI pilot `post_message` flows, and real `POST /task` integration without masking contract failures behind over-mocked stubs. Tests that make real provider calls MUST be excluded by the standard offline marker filter (`not real_llm and not lmstudio and not ollama`), skip cleanly when credentials or endpoints are absent, and be run only through an explicit marker-scoped command.

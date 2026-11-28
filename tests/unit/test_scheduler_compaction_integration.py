@@ -71,10 +71,14 @@ def test_scheduler_compaction_integration_end_to_end(monkeypatch, tmp_path):
     while time.time() < deadline and "payload" not in captured:
         time.sleep(0.1)
 
-    # The MessageManager must now contain the compacted history (system summary + recent + continuation)
+    # The MessageManager must now contain the compacted history
+    # (canonical assistant marker + recent + continuation).
     assert isinstance(fo.msg_mgr.messages, list)
-    # compaction inserts a system message as the first element
-    assert fo.msg_mgr.messages[0]["role"] == "system"
+    # Compaction inserts the canonical marker as the first element. It uses
+    # the assistant role so the assembled user/assistant sequence alternates.
+    from src.core.memory.compaction_marker import is_compaction_summary
+
+    assert is_compaction_summary(fo.msg_mgr.messages[0])
 
     # Event payload must have been published and include token metrics
     assert "payload" in captured

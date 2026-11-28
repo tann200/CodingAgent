@@ -265,9 +265,13 @@ def diff_runs(
 
     Exit codes:
       - ``0`` (``improved``): zero hard regressions and ``pass_rate_delta >= threshold``
-      - ``1`` (``regressed``): any hard regression (``pass`` -> ``fail``/``error``)
-        or ``pass_rate_delta <= -threshold``
+      - ``1`` (``regressed``): any hard regression (``pass`` -> ``fail``/``error``),
+        a baseline scenario missing from the candidate, or
+        ``pass_rate_delta <= -threshold``
       - ``2`` (``noise``): zero hard regressions and ``|pass_rate_delta| < threshold``
+
+    Dropped scenarios are hard regressions: silently shrinking the run must not
+    turn a regression into an improvement or noise.
     """
     base_map: Dict[str, Dict[str, Any]] = baseline.get("scenarios") or {}
     cand_map: Dict[str, Dict[str, Any]] = candidate.get("scenarios") or {}
@@ -301,7 +305,8 @@ def diff_runs(
             unchanged.append(name)
 
     missing_scenarios = sorted(name for name in base_map if name not in cand_map)
-    hard_regressions.sort()
+    hard_regressions.extend(missing_scenarios)
+    hard_regressions = sorted(set(hard_regressions))
     improvements.sort()
     unchanged.sort()
     new_scenarios.sort()

@@ -157,12 +157,17 @@ def _prepare_next_round_state(
                 )
                 if _tail_user is not None:
                     _recent = _recent[:-1] if len(_recent) > 1 else []
+                while _recent and _recent[0].get("role") in ("tool", "assistant"):
+                    _recent.pop(0)
+                from src.core.memory.compaction_marker import serialize_compaction_summary
+
                 _next_history = (
                     [
-                        {
-                            "role": "system",
-                            "content": "[COMPACTED] <summary>\n" + _prose + "\n</summary>",
-                        }
+                        serialize_compaction_summary(
+                            f"<summary>\nConversation summary:\n{_prose}\n</summary>",
+                            source="round_loop",
+                            preserved_count=len(_recent),
+                        )
                     ]
                     + _recent
                     + [

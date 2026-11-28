@@ -21,7 +21,7 @@ from src.core.orchestration.graph.checkpoint_saver import (
     save_thread_state,
 )
 from src.core.orchestration.session_cost_tracker import SessionCostTracker
-from src.core.orchestration.session_store import (
+from src.core.session_snapshot import (
     StoredSession,
     load_session,
     save_session,

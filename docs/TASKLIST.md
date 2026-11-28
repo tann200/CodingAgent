@@ -2,20 +2,28 @@
 
 **Derived From:**
 - [`docs/audit/2026-11-16-full-engineering-audit.md`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/audit/2026-11-16-full-engineering-audit.md)
+- [`docs/audit/2026-11-28-full-engineering-audit.md`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/audit/2026-11-28-full-engineering-audit.md)
+- [`docs/audit/2026-11-28-follow-up-audit.md`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/audit/2026-11-28-follow-up-audit.md)
 - [`docs/SPEC.md`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md)
 - 2025–2026 Local-AI Coding Agent Gap Analysis (vs. `Aider`, `OpenCode`, `Cline`, `Goose`, `Nanocoder`, `Qwen Code`, `Mistral Vibe`, `Pi-Mono`)
 
 **Execution Rule:** Every task MUST comply with [`docs/SPEC.md`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md) and pass:
 ```bash
-.venv/bin/python -m pytest tests/unit -q -p no:logging
-.venv/bin/python -m pytest tests/integration -q -p no:logging -m "not real_llm and not lmstudio and not ollama"
+.venv/bin/python -m pytest tests/unit tests/integration tests/acceptance tests/e2e \
+  -p no:logging -m 'not real_llm and not lmstudio and not ollama' \
+  --timeout=60 -o addopts='' -q --tb=short
 .venv/bin/python -m ruff check src tests tui --select=E,F,W --ignore=E501
 .venv/bin/python -m mypy src tui/tui_src --ignore-missing-imports --follow-imports=silent --disable-error-code=import-untyped --no-error-summary
 ```
 
 ---
 
-## Live Status Dashboard (Verified on `main` @ `ad6090d`, 2026-11-28)
+## Live Status Dashboard (Historical baseline `main` @ `ad6090d`, 2026-11-28)
+
+The table below records the original task closure baseline. Current verification
+is against `0299829` plus the follow-up working tree; see
+[`docs/audit/2026-11-28-follow-up-audit.md`](audit/2026-11-28-follow-up-audit.md)
+for the authoritative PASS/FAIL state and remaining gaps.
 
 | Tier / Scope | Tasks | Status | Commit Evidence / Notes |
 | :--- | :--- | :---: | :--- |
@@ -531,8 +539,9 @@ Derived from 2026 small-model research (`Qwen3.8-9B-Distill`, `Qwen3.5-9B`, `Gem
 2. **Documentation synced in the same commit:** Every task changing commands, flags, tools, config, runtime paths, component boundaries, or safety guarantees must update `README.md`, `ARCHITECTURE.md`, and/or `docs/SPEC.md` factually in the same commit.
 3. **Full-Repo Quality & CI Gate:**
 ```bash
-.venv/bin/python -m pytest tests/unit -q -p no:logging
-.venv/bin/python -m pytest tests/integration -q -p no:logging -m "not real_llm and not lmstudio and not ollama"
+.venv/bin/python -m pytest tests/unit tests/integration tests/acceptance tests/e2e \
+  -p no:logging -m 'not real_llm and not lmstudio and not ollama' \
+  --timeout=60 -o addopts='' -q --tb=short
 .venv/bin/python -m ruff check src tests tui --select=E,F,W --ignore=E501
 .venv/bin/python -m mypy src tui/tui_src --ignore-missing-imports --follow-imports=silent --disable-error-code=import-untyped --no-error-summary
 ```
@@ -660,5 +669,12 @@ All prioritized Tiers 0–6 tasks (`TASK-01` – `TASK-45`) and all 6 top codeba
 ### Follow-up: [November 28 audit roadmap](audit/2026-11-28-full-engineering-audit.md#14-prioritized-fix-list--engineering-roadmap)
 
 - `REM-10` (`7b95f9f`): server session serialization, authenticated metrics, and scheduler dispatch/persistence. Regression coverage: `tests/unit/test_rem10_server_ws_and_scheduler.py`.
-- `REM-11` (in progress), §8 finding 3: full and incremental repository scans now serialize with post-write refreshes, keep the last valid parse during edits, and split camelCase queries before case folding. Regression coverage: `tests/unit/test_repo_indexer.py` and `tests/unit/test_production_path.py`.
-- Remaining in `REM-11`: populate and refresh `SymbolGraph` on the production path, repair LSP lifecycle notifications, and update stale prompt/skill tool references.
+- `REM-11`, §8 finding 3 (`d88dbb5`): full and incremental repository scans serialize with post-write refreshes, keep the last valid parse during edits, and split camelCase queries before case folding. Regression coverage: `tests/unit/test_repo_indexer.py` and `tests/unit/test_production_path.py`.
+- `REM-11`, §8 findings 1, 2 and 4: production graph views now use the flat index for import ranking and related-test lookup. LSP tool calls use a persistent loop, including cross-thread edits, document closure on deletion, and bounded crash recovery. Bundled roles, templates, and skills reference the active flat tools. Coverage: `tests/unit/test_rem11_repository_awareness.py`, `test_lsp_auto_restart.py`, and `test_task14_prompt_toolset_alignment.py`.
+- `REM-12` (audit roadmap items 1 and 13): the two legacy LSP test doubles now use awaitable `proc.wait()` mocks, and the duplicate JSON session store is gone. `src/core/session_snapshot.py` preserves the v1 snapshot format as a redacted `0600` projection of canonical SQLite state; CLI, TUI snapshots/forks, and the orchestrator bootstrap use one store facade. Coverage: `tests/unit/test_spec19_mcp_lsp_improvements.py`, `tests/unit/test_session_snapshot.py`, `test_session_store_integration.py`, `test_cli_subcommands.py`, `test_rem07_private_mode_and_redaction.py`, and `test_session_title_persistence.py`.
+- `REM-13` (audit roadmap items 2–4, 6, 8–10): evaluation commands now share the bash security analyzer and OS sandbox through `src/core/evaluation/_command_runner.py`, use a minimal scrubbed environment, redact/cap output, and fail closed without an enforcing backend. Seed/determinism propagate through CLI, evaluator, compatible agent factories, SWE-bench grading, and report metadata. `bench-diff` treats `missing_scenarios` as hard regressions. Coverage: `tests/unit/test_eval_command_runner.py`, `test_scenario_evaluator.py`, `test_swebench_integration.py`, `test_task17_eval_otel_ci.py`, and `test_task28_bench_diff_and_context_report.py` (`107 passed` in the focused evaluator selection).
+- `REM-14` (audit roadmap item 5 and 7): all compaction producers/readers use `src/core/memory/compaction_marker.py` with one versioned, nonce-fenced untrusted-data envelope, legacy migration, forged-closer escaping, a bounded body, and canonical `assistant` role. Coverage: `tests/unit/test_compaction_marker.py` plus the compaction/message-manager/scheduler/distillation suites.
+- `REM-15` (audit roadmap item 12): live pytest coverage was added in `tests/integration/test_live_provider_adapters.py`, registered as `real_llm` plus provider markers and excluded from the standard offline filter. Ollama (`-m ollama`, `qwen3.5:9b`) passed (`1 passed`); Gemini (`-m gemini`, `gemini-2.5-flash`, low-token call using a locally stored credential) passed (`1 passed`); no key was printed. After Gemma 4 E4B Instruct was loaded in LM Studio, the LM Studio integration case passed (`1 passed`) and the updated `tests/e2e/test_crud_lm_studio.py` passed (`2 passed`) against `gemma-4-e4b-it`; those tests now honor `LM_STUDIO_BASE_URL` / `LMSTUDIO_BASE_URL` and `CODINGAGENT_LMSTUDIO_MODEL`, and skip cleanly when the endpoint or model is absent. The previous hardcoded Qwen case failed with insufficient-resource model loading on this 16 GB host. `doctor --provider lm_studio --model gemma-4-e4b-it --validate-tools --json` reported `status: healthy`, `live_n_ctx: 16384`, 10 valid tool schemas, and `server_acceptance_ok: true`. `tests/e2e/test_real_llm_smoke.py` is `real_llm`; live checks remain outside the offline gate.
+- `REM-16` (audit roadmap item 12, server portion): `tests/acceptance/test_live_server_orchestrator.py` exercises the production HTTP app, executor, event bus, and a real in-process `Orchestrator` with a scripted adapter (`2 passed`): authenticated `POST /task` completion, workdir `403`, `agent.end`, and cancelled envelope. Real uvicorn, multi-client HTTP/WS traffic, deployment auth, reverse proxy, and external exposure remain unverified.
+- Final offline gate after these changes: `4957 passed, 1 skipped, 13 deselected, 3 subtests passed in 83.35s`; `ruff` and `mypy` passed. See `docs/audit/2026-11-28-follow-up-audit.md` §12 for exact commands and blocked items.
+- Next: context budgeting parity, real OS sandbox validation on Linux/Windows, Windows/TUI pilot, unattended failure-to-exit-code and adversarial approval-gate certification, live uvicorn/multi-client server acceptance, dead-code cleanup, CI `F821` removal, and real end-to-end performance measurement.

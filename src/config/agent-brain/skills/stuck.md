@@ -6,11 +6,8 @@ Apply this skill when the agent detects it is **stuck** — i.e. repeating the s
 action or producing the same failed output three or more times without progress.
 Indicators include:
 
-- `no_plan_fail_count ≥ 2` in `AgentState`
 - Identical tool calls in consecutive turns
-- A loop detected by `_check_loop_prevention()`
-- Debug attempts (`total_debug_attempts`) exceeding the budget
-- Consecutive `STATUS:failed` results for the same plan step
+- The same verification failure after multiple edits
 
 ## Strategy
 
@@ -29,14 +26,14 @@ reformulate the plan or escalate to the user.
    files or specification documents fresh — avoid relying solely on context-window
    content that may have drifted.
 
-4. **Check what changed.**  Run `git_status` or `bash("git diff --stat HEAD")`
+4. **Check what changed.**  Use `git_read(action="status")` if available, or inspect the edited files
    to see exactly what the agent has modified so far.  Compare this to what the
    task requires.
 
 5. **Diagnose the root cause.**  Ask: Why did the last attempt fail?
    - Wrong file path?  → Use `glob` to find the correct path.
    - Wrong API / interface?  → Re-read the relevant module.
-   - Syntax error in generated code?  → Run `syntax_check` before writing.
+   - Syntax error in generated code?  → Inspect the reported line and the lines immediately before it.
    - Tool not available?  → List available tools and choose an alternative.
 
 6. **Reformulate.**  If the current plan is broken, drop it and produce a minimal
@@ -60,11 +57,3 @@ reformulate the plan or escalate to the user.
   understanding the error message.
 - **Do not** generate a new full plan without referencing the partial progress
   already achieved.
-
-## Integration with AgentState
-
-The orchestrator increments `no_plan_fail_count` and `total_debug_attempts`
-automatically.  This skill is triggered when these counters exceed their
-respective thresholds (configurable in `initial_state`; defaults: 3 and 5).
-After applying this skill, expect the graph to route through `analysis_node`
-for deeper context before re-entering `planning_node`.

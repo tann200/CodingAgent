@@ -203,6 +203,8 @@ class LSPClient:
         self._started = False
         self._lock: Optional[asyncio.Lock] = None
         self._lock_loop: Optional[asyncio.AbstractEventLoop] = None
+        self.owner_loop: Optional[asyncio.AbstractEventLoop] = None
+        self._restart_task: Optional[asyncio.Future] = None
         # P4-2: auto-restart state
         self._shutting_down: bool = False
         self._restart_count: int = 0
@@ -225,6 +227,10 @@ class LSPClient:
         """Start the server subprocess and send the ``initialize`` handshake."""
         if self._started:
             return
+        self.owner_loop = asyncio.get_running_loop()
+        self._open_documents.clear()
+        self._document_versions.clear()
+        self._diagnostics_cache.clear()
         try:
             self._proc = await asyncio.create_subprocess_exec(
                 *self._cmd,
@@ -264,22 +270,28 @@ class LSPClient:
         )
         if init_result is not None:
             await self._notify("initialized", {})
-            self._started = True
+            self._started = self._proc.returncode is None and not self._reader_task.done()
+            if not self._started:
+                await self._discard_failed_start()
+                return
             logger.info("LSPClient: started %s for %s", self._cmd[0], self._root)
         else:
             logger.warning("LSPClient: initialize timed out for %s", self._cmd[0])
-            if self._reader_task:
-                self._reader_task.cancel()
-                self._reader_task = None
-            if self._stderr_task:
-                self._stderr_task.cancel()
-                self._stderr_task = None
-            if self._proc:
-                try:
-                    self._proc.kill()
-                except Exception:
-                    pass
-                self._proc = None
+            await self._discard_failed_start()
+
+    async def _discard_failed_start(self) -> None:
+        tasks = [t for t in (self._reader_task, self._stderr_task) if t is not None]
+        self._reader_task = self._stderr_task = None
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        if self._proc:
+            try:
+                self._proc.kill()
+            except ProcessLookupError:
+                pass
+            await self._proc.wait()
+            self._proc = None
 
     async def get_diagnostics(self, file_uri: str) -> List[Diagnostic]:
         """Return diagnostics for *file_uri* (pull model via textDocument/diagnostic).
@@ -302,6 +314,8 @@ class LSPClient:
             return self._diagnostics_cache.get(file_uri, [])
         items = result.get("items") or []
         diags = [self._parse_diagnostic(d) for d in items]
+        if file_uri not in self._open_documents:
+            return []
         self._diagnostics_cache[file_uri] = diags
         return diags
 
@@ -416,11 +430,15 @@ class LSPClient:
 
     async def shutdown(self) -> None:
         self._shutting_down = True
+        if self._restart_task and not self._restart_task.done():
+            self._restart_task.cancel()
+            await asyncio.gather(self._restart_task, return_exceptions=True)
         if self._proc is None:
             return
         try:
-            await self._request("shutdown", {})
-            await self._notify("exit", {})
+            if self.available:
+                await self._request("shutdown", {}, timeout=1)
+                await self._notify("exit", {})
         except Exception as exc:
             logger.debug("LSPClient: shutdown request failed: %s", exc)
         if self._reader_task:
@@ -430,10 +448,14 @@ class LSPClient:
             self._stderr_task.cancel()
             self._stderr_task = None
         self._open_documents.clear()
+        self._document_versions.clear()
+        self._diagnostics_cache.clear()
         try:
             self._proc.kill()
         except Exception as exc:
             logger.debug("LSPClient: process kill failed: %s", exc)
+        await self._proc.wait()
+        self._proc = None
         self._started = False
 
     # ------------------------------------------------------------------
@@ -497,15 +519,16 @@ class LSPClient:
         req_id = self._next_id()
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         self._pending[req_id] = fut
-        await self._send(
-            {"jsonrpc": "2.0", "id": req_id, "method": method, "params": params}
-        )
         try:
+            await self._send(
+                {"jsonrpc": "2.0", "id": req_id, "method": method, "params": params}
+            )
             return await asyncio.wait_for(fut, timeout=timeout)
-        except (asyncio.TimeoutError, Exception) as exc:
-            self._pending.pop(req_id, None)
+        except Exception as exc:
             logger.debug("LSPClient: request %s timed out or failed: %s", method, exc)
             return None
+        finally:
+            self._pending.pop(req_id, None)
 
     async def _notify(self, method: str, params: Any) -> None:
         await self._send({"jsonrpc": "2.0", "method": method, "params": params})
@@ -536,6 +559,8 @@ class LSPClient:
         assert self._proc is not None
         assert self._proc.stdout is not None
         reader = self._proc.stdout
+        proc = self._proc
+        cancelled = False
         try:
             while True:
                 header = b""
@@ -581,11 +606,12 @@ class LSPClient:
                         params = msg.get("params") or {}
                         uri = params.get("uri", "")
                         raw_diags = params.get("diagnostics") or []
-                        if uri:
+                        if uri in self._open_documents:
                             self._diagnostics_cache[uri] = [
                                 self._parse_diagnostic(d) for d in raw_diags
                             ]
         except asyncio.CancelledError:
+            cancelled = True
             logger.debug("LSPClient: reader loop cancelled")
         except Exception as exc:
             logger.debug("LSPClient: reader loop exited: %s", exc)
@@ -598,16 +624,28 @@ class LSPClient:
             self._pending.clear()
             # P4-2: Schedule auto-restart if the server crashed unexpectedly.
             crashed = (
-                self._proc is not None
-                and self._proc.returncode is not None
+                self._started and not cancelled
                 and not self._shutting_down
                 and self._restart_count < _MAX_AUTO_RESTARTS
             )
+            self._started = False
+            self._open_documents.clear()
+            self._document_versions.clear()
+            self._diagnostics_cache.clear()
             if crashed:
-                try:
-                    asyncio.ensure_future(self._restart())
-                except RuntimeError:
-                    pass  # no running loop — nothing to schedule
+                if proc.returncode is None:
+                    # EOF may precede the process-exit callback. A server that
+                    # closes stdout but stays alive cannot service requests.
+                    try:
+                        await asyncio.wait_for(proc.wait(), timeout=1)
+                    except asyncio.TimeoutError:
+                        try:
+                            proc.kill()
+                        except ProcessLookupError:
+                            pass
+                        await proc.wait()
+                if not self._shutting_down:
+                    self._restart_task = asyncio.ensure_future(self._restart())
 
     async def _stderr_loop(self) -> None:
         """Read stderr from language server and log to debug."""
@@ -687,6 +725,14 @@ class LSPClient:
                 "contentChanges": [{"text": text}],
             },
         )
+
+    async def notify_file_closed(self, file_uri: str) -> None:
+        self._diagnostics_cache.pop(file_uri, None)
+        self._document_versions.pop(file_uri, None)
+        if file_uri in self._open_documents:
+            self._open_documents.remove(file_uri)
+            if self.available:
+                await self._notify("textDocument/didClose", {"textDocument": {"uri": file_uri}})
 
     # ------------------------------------------------------------------
     # Parsers

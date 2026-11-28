@@ -39,6 +39,7 @@ def _crashed_proc(returncode: int | None = 1) -> MagicMock:
     proc.returncode = returncode
     proc.stdin = MagicMock()
     proc.stdout = MagicMock()
+    proc.wait = AsyncMock(return_value=returncode)
     return proc
 
 

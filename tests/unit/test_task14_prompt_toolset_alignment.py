@@ -14,6 +14,8 @@ _BANNED_REFS = (
     "file_search",
     "list_directory",
     ".agent-context",
+    "list_files", "find_files", "run_tests", "find_references", "git_status",
+    "`batch`", '"tool": "batch"', "analysis_node", "planning_node",
 )
 
 # Backtick-quoted lowercase identifiers in tool-calling instructions must map to live tools

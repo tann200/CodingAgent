@@ -9,7 +9,7 @@ The core strategy involves proactive management of the agent's context to preven
 ## Execution Steps
 1.  **Forced Amnesia Acknowledgment:** Understand that conversational history is volatile. Any crucial architectural decisions or context must be explicitly written to persistent memory files (e.g., `.codingAgent/memory.md` or `.codingAgent/DECISIONS.md`).
 2.  **Search-First Mandate:**
-    *   **Avoid guessing file paths:** Always use directory listing tools (e.g., `list_files`) to ascertain file locations.
+    *   **Avoid guessing file paths:** Use `glob` to find files when their locations are unknown.
     *   **Targeted Reads:** Never read files blindly. Utilize structural search tools (e.g., `grep`) to pinpoint exact symbols or line numbers before reading a file to avoid dumping large, irrelevant content into the context.
     *   **Atomic Context Gating:** Only load specific, relevant sections of a file into the context window when a change is needed, rather than the entire file.
 3.  **Token Efficiency:**

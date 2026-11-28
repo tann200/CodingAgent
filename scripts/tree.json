@@ -649,10 +649,6 @@
       "path": "src/core/orchestration/session_registry.py",
       "is_dir": false
     },
-    "src/core/orchestration/session_store.py": {
-      "path": "src/core/orchestration/session_store.py",
-      "is_dir": false
-    },
     "src/core/orchestration/session_watcher.py": {
       "path": "src/core/orchestration/session_watcher.py",
       "is_dir": false
@@ -747,6 +743,10 @@
     },
     "src/core/prompts/system_prompt_builder.py": {
       "path": "src/core/prompts/system_prompt_builder.py",
+      "is_dir": false
+    },
+    "src/core/session_snapshot.py": {
+      "path": "src/core/session_snapshot.py",
       "is_dir": false
     },
     "src/core/settings": {

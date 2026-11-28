@@ -17,21 +17,21 @@ import pytest
 
 from src.cli import \
     diff_cmd, mcp_cmd, session_cmd, status_cmd
-from src.core.orchestration.session_store import save_session  # noqa: E402
+from src.core.session_snapshot import save_session  # noqa: E402
 from src.main import _parse_args  # noqa: E402
 
 
 @pytest.fixture
 def session_dir(tmp_path: Path, monkeypatch):
     """Point the session store at a fresh temp dir."""
-    import src.core.orchestration.session_store as ss
+    import src.core.session_snapshot as ss
 
     monkeypatch.setattr(ss, "_SESSIONS_DIR", tmp_path)
     return tmp_path
 
 
 def _seed_session(session_dir: Path, session_id: str, task_name: str, messages) -> None:
-    from src.core.orchestration.session_store import StoredSession
+    from src.core.session_snapshot import StoredSession
 
     s = StoredSession(
         version=1,
@@ -323,7 +323,7 @@ class TestContinue:
 
         _seed_session(session_dir, "sess1", "t", [{"role": "user", "content": "do work"}])
         monkeypatch.setattr(
-            "src.core.orchestration.session_store._SESSIONS_DIR", session_dir
+            "src.core.session_snapshot._SESSIONS_DIR", session_dir
         )
         # monkeypatch the default workdir to a dir whose .codingAgent has no plan
         monkeypatch.setattr(main_mod.os, "getcwd", lambda: str(session_dir))
@@ -334,7 +334,7 @@ class TestContinue:
 
         _seed_session(session_dir, "sess1", "t", [])
         monkeypatch.setattr(
-            "src.core.orchestration.session_store._SESSIONS_DIR", session_dir
+            "src.core.session_snapshot._SESSIONS_DIR", session_dir
         )
         monkeypatch.setattr(main_mod.os, "getcwd", lambda: str(session_dir))
         assert main_mod._load_last_user_task(str(session_dir)) == ""

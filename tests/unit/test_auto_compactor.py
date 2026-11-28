@@ -161,18 +161,19 @@ class TestCompactMessages:
         result = compact_messages(msgs, config)
         assert result.removed_message_count > 0
 
-    def test_compacted_messages_starts_with_system(self):
+    def test_compacted_messages_starts_with_canonical_marker(self):
         config = AutoCompactConfig(preserve_recent=4, max_tokens=100)
         msgs = _big_messages(20)
         result = compact_messages(msgs, config)
-        assert result.compacted_messages[0]["role"] == "system"
+        assert result.compacted_messages[0]["role"] == "assistant"
+        assert result.compacted_messages[0]["content"].startswith("<compaction_summary nonce=")
 
     def test_continuation_preamble_present(self):
         config = AutoCompactConfig(preserve_recent=4, max_tokens=100)
         msgs = _big_messages(20)
         result = compact_messages(msgs, config)
         system_content = result.compacted_messages[0]["content"]
-        assert system_content.startswith(COMPACT_CONTINUATION_PREAMBLE)
+        assert COMPACT_CONTINUATION_PREAMBLE in system_content
 
     def test_recent_messages_note_present(self):
         config = AutoCompactConfig(preserve_recent=4, max_tokens=100)
@@ -370,7 +371,8 @@ class TestInferPendingWork:
 class TestGetCompactContinuationMessage:
     def test_contains_preamble(self):
         msg = get_compact_continuation_message("<summary>\nsome summary\n</summary>")
-        assert msg.startswith(COMPACT_CONTINUATION_PREAMBLE)
+        assert msg.startswith("<compaction_summary nonce=")
+        assert COMPACT_CONTINUATION_PREAMBLE in msg
 
     def test_contains_resume_instruction_when_enabled(self):
         msg = get_compact_continuation_message(

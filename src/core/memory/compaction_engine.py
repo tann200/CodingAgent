@@ -123,7 +123,9 @@ class CompactionEngine:
             if isinstance(output, dict):
                 raw_hist = output.get("_compacted_history") or output.get("history")
                 if isinstance(raw_hist, list) and raw_hist:
-                    compacted = list(raw_hist)
+                    from src.core.memory.compaction_marker import migrate_history
+
+                    compacted = migrate_history(raw_hist)
                     return CompactionResult(
                         success=True,
                         compacted_history=compacted,
@@ -162,11 +164,14 @@ class CompactionEngine:
             tail = [m for g in groups[-self._keep_recent_groups :] for m in g]
         except Exception:
             tail = self._history[-4:]
+        from src.core.memory.compaction_marker import serialize_compaction_summary
+
         return [
-            {
-                "role": "system",
-                "content": f"[COMPACTED] <summary>\n{prose}\n</summary>",
-            }
+            serialize_compaction_summary(
+                f"<summary>\nConversation summary:\n{prose}\n</summary>",
+                source="llm",
+                preserved_count=len(tail),
+            )
         ] + tail
 
     def _run_deterministic_compaction(self, tokens_before: int) -> CompactionResult:

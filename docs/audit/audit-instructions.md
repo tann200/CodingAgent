@@ -461,3 +461,116 @@ Each task must include:
 * location in the repository
 * estimated complexity
 * expected impact
+
+---
+
+# Evidence Discipline For Full-Repository Audits (2026-11-28)
+
+The following rules supplement the category list above. They were applied to the
+`02998294b4ff20df9ea325863b5dcc44874dc571` audit and MUST be followed for any
+later audit that claims to verify the same system.
+
+## 1. Freeze the exact artifact before reading conclusions
+
+1. Start with `git rev-parse HEAD`, `git status --short`, and
+   `git rev-list --left-right --count <previous-baseline>...HEAD`.
+2. Name both artifacts explicitly:
+   - `B:` = committed baseline at the recorded `HEAD`.
+   - `T:` = current working tree, including uncommitted and untracked files.
+3. A dirty tree is never described as a clean commit. If uncommitted work is
+   under audit, its files are listed and conclusions are given separately for
+   `B:` and `T:`.
+4. Check local branches for unpushed commits with `git branch -vv` and
+   `git log --oneline --decorate --all --not --remotes`. A branch fully
+   contained in `origin/main` is not reported as unpushed.
+
+## 2. Isolate test evidence when the baseline is not checked out
+
+If the committed baseline must be tested without disturbing the user's dirty
+working tree, copy it to a temporary directory outside the repository:
+
+* copy tracked source at the recorded `HEAD` only;
+* run tests there with the project virtual environment;
+* if a test needs Git metadata, run `git init` plus one local commit **only in
+  the temporary copy** and disclose that fact in the report;
+* never reset, stash, revert, commit, or clean the user's repository.
+
+## 3. Prefer offline evidence, then disclose blocked evidence
+
+Run, in order:
+
+1. static source and documentation comparison;
+2. focused tests for changed modules and production paths;
+3. offline unit, integration, acceptance, and e2e suites with provider markers
+   excluded;
+4. benchmarks only as synthetic measurements, never as live performance proof;
+5. live provider tests only with explicit user permission and only against
+   providers the user approved.
+
+Every check is **PASS** or **FAIL**. A FAIL reason MUST be exactly one of:
+
+* `defect` (`defekt`) — code, tests, or documentation demonstrably disagree;
+* `unverified` (`tõendamata`) — no evidence exists for the claim, but no
+  external action was attempted;
+* `blocked` (`blokeeritud`) — evidence requires an action the audit was not
+  allowed or able to perform.
+
+The English label is canonical in English reports; the token in parentheses is
+retained for compatibility with earlier audit reports.
+
+## 4. Evidence type and location are mandatory
+
+Every table row must state:
+
+* evidence type: `static analysis`, `executed test`, or `measurement`;
+* exact file and line range or test node ID;
+* command and result for executed tests;
+* whether the evidence came from `B:` or `T:`.
+
+A claim such as "fixed" is valid only when current source **and** a passing
+test support it. A commit message, changelog, or task status alone is not
+evidence.
+
+## 5. Mock and scripted-adapter limits MUST be stated explicitly
+
+For each mocked boundary, state both what it proves and what it does not:
+
+* provider mocks and scripted adapters prove payload shape, parsing, framing,
+  cancellation, error plumbing, and exit-envelope logic, not model competence,
+  real token/VRAM use, or provider latency;
+* permission mocks prove configured policy routing and fail-closed harvesting,
+  not real OS sandbox enforcement or resistance to adversarial model output;
+* storage mocks and temporary SQLite prove schema, validation, redaction, and
+  atomic-write logic, not multi-process concurrency or production secrets;
+* server `TestClient` proves dependency order, locks, and event filtering, not
+  live multi-client HTTP, reverse proxies, or deployment exposure.
+
+Live provider runs must record provider, model, endpoint, test command, result,
+and whether any repository mutation occurred. An unreachable local provider is
+reported as `blocked` (`blokeeritud`); a reachable provider with a model failure
+is `defect` (`defekt`) only when the failure is reproducible in the tested code
+path.
+
+## 6. Documentation is part of the audited artifact
+
+Compare `README.md`, `ARCHITECTURE.md`, `docs/SPEC.md`, and `docs/TASKLIST.md`
+against live code. Mark optimistic or stale capability/status claims as
+`FAIL — defect` (`defekt`), and update documentation only after the underlying
+behavior is verified. Do not restore old documentation claims without validating
+every claim against current code.
+
+## 7. Deliverables
+
+The saved report MUST contain:
+
+1. executive decisions for supervised local, unattended, and server use;
+2. PASS/FAIL check table with mandatory reason tags and evidence;
+3. findings grouped as Critical, High, Medium, Low;
+4. a dependency-ordered remediation plan where each task has description,
+   file locations, prerequisites, complexity, and impact;
+5. an explicit section on mock limitations and live-provider results;
+6. a final statement of what was changed versus what remains documented only.
+
+All report and documentation text is written in English. Compliance labels may
+retain legacy Estonian tokens in parentheses when an earlier report requires
+them, but explanations, evidence, and conclusions are English.

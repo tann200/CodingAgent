@@ -19,15 +19,15 @@ from __future__ import annotations
 
 import json
 import logging
-import shlex
 import shutil
 import subprocess
-import sys
 import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+from src.core.evaluation._command_runner import run_eval_command
 
 logger = logging.getLogger(__name__)
 
@@ -287,29 +287,32 @@ def _apply_test_patch(repo_dir: Path, test_patch: Optional[str]) -> Optional[str
     return None
 
 
-def _run_tests(repo_dir: Path, instance: SWEBenchInstance, timeout: int) -> Tuple[int, str]:
-    """Run the instance tests; returns ``(returncode, output)``."""
+def _run_tests(
+    repo_dir: Path,
+    instance: SWEBenchInstance,
+    timeout: int,
+    *,
+    seed: Optional[int] = None,
+    deterministic: bool = False,
+) -> Tuple[int, str]:
+    """Run the instance tests in the shared sandbox; returns ``(returncode, output)``."""
     if instance.test_command:
-        cmd = shlex.split(instance.test_command)
-        if cmd and cmd[0] == "python":
-            cmd[0] = sys.executable
+        command = instance.test_command
     else:
         test_ids = list(dict.fromkeys(instance.fail_to_pass + instance.pass_to_pass))
-        cmd = [sys.executable, "-m", "pytest", "-v", "-rA", "--no-header", "--tb=short"]
-        cmd.extend(test_ids)
-    try:
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            cwd=str(repo_dir),
-            timeout=timeout,
-        )
-        return result.returncode, result.stdout + result.stderr
-    except subprocess.TimeoutExpired:
-        return -1, "test command timed out"
-    except Exception as exc:  # pragma: no cover - defensive
-        return -1, f"test command error: {exc}"
+        command = "pytest -v -rA --no-header --tb=short"
+        if test_ids:
+            command += " " + " ".join(test_ids)
+    result = run_eval_command(
+        command,
+        cwd=repo_dir,
+        timeout=timeout,
+        seed=seed,
+        deterministic=deterministic,
+    )
+    if result.error:
+        return -1, result.error
+    return result.returncode, result.stdout + result.stderr
 
 
 def grade_runnable(
@@ -317,6 +320,8 @@ def grade_runnable(
     instance: SWEBenchInstance,
     *,
     timeout: int = 300,
+    seed: Optional[int] = None,
+    deterministic: bool = False,
 ) -> GradeResult:
     """Grade an agent run that completed in ``repo_dir``.
 
@@ -338,7 +343,9 @@ def grade_runnable(
             status="error", patch=patch, error=f"test_patch apply failed: {apply_err}"
         )
 
-    returncode, output = _run_tests(repo_dir, instance, timeout=timeout)
+    returncode, output = _run_tests(
+        repo_dir, instance, timeout=timeout, seed=seed, deterministic=deterministic
+    )
     if returncode == -1:
         return GradeResult(status="error", patch=patch, output=output, error=output)
 
@@ -380,10 +387,18 @@ class SWEBenchRunner:
     """Execute SWE-bench instances against an agent factory, producing records
     compatible with the shared evaluation CLI / regression baselines."""
 
-    def __init__(self, workdir: Optional[str] = None):
+    def __init__(
+        self,
+        workdir: Optional[str] = None,
+        *,
+        seed: Optional[int] = None,
+        deterministic: bool = False,
+    ):
         self._owns_workdir = workdir is None
         self.workdir = Path(workdir) if workdir else Path(tempfile.mkdtemp(prefix="swebench_"))
         self.workdir.mkdir(parents=True, exist_ok=True)
+        self.seed = seed
+        self.deterministic = bool(deterministic)
 
     def cleanup(self) -> None:
         """Remove runner-owned temporary workspace if created by this runner."""
@@ -438,7 +453,12 @@ class SWEBenchRunner:
                     except Exception:
                         pass
 
-        grade = grade_runnable(repo_dir, instance)
+        grade = grade_runnable(
+            repo_dir,
+            instance,
+            seed=self.seed,
+            deterministic=self.deterministic,
+        )
         result = self._result(
             instance,
             start,

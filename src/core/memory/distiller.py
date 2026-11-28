@@ -378,19 +378,20 @@ def distill_context(
                         _kept_count += len(_grp)
                     _kept_groups.reverse()
                     _recent = [m for _grp in _kept_groups for m in _grp]
-                    while _recent and _recent[0].get("role") == "tool":
+                    while _recent and _recent[0].get("role") in ("tool", "assistant"):
                         _recent.pop(0)
-                # OP-8: Prefix the compacted message with [COMPACTED] so the TUI
-                # and log consumers can identify it as a synthetic summary rather
-                # than an original conversation turn.
+                    if _recent and _recent[-1].get("role") == "user" and len(_recent) > 1:
+                        _recent = _recent[:-1]
+                # All compactors emit the same versioned, untrusted-data marker.
+                from src.core.memory.compaction_marker import serialize_compaction_summary
+
                 _compacted_history = (
                     [
-                        {
-                            "role": "system",
-                            "content": "[COMPACTED] <summary>\n"
-                            + summary
-                            + "\n</summary>",
-                        }
+                        serialize_compaction_summary(
+                            f"<summary>\nConversation summary:\n{summary}\n</summary>",
+                            source="llm",
+                            preserved_count=len(_recent),
+                        )
                     ]
                     + _recent
                     + [

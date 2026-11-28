@@ -301,3 +301,99 @@ Major regressions from 2026-11-16 are **verified fixed** in live code at `acd483
     - **Location:** `src/cli/*`, `src/core/inference/kv_cache_governor.py`, `adapters/mlx_adapter.py`, `tui/tui_src/ui/*`
     - **Estimated Complexity:** Medium–High (3 days)
     - **Expected Impact:** Elevates local-first DX, TUI responsiveness, and operator control to production-grade polish.
+
+---
+
+## Post-Audit Closure Addendum — 2026-11-28
+
+This addendum records only items that were reassessed after the follow-up audit.
+Historical findings above remain unchanged as evidence of the audited commits.
+
+### Closed: LSP test gate (roadmap item 11, partial)
+
+The two failing legacy tests in `tests/unit/test_spec19_mcp_lsp_improvements.py`
+used non-awaitable `MagicMock.wait()` objects. The test doubles now use
+`AsyncMock(return_value=0)`, matching `asyncio.subprocess.Process`. Source
+evidence: `tests/unit/test_spec19_mcp_lsp_improvements.py` init-timeout and
+rename/didOpen tests. Verification: targeted LSP suite passed, and the full
+offline suite passed after the change.
+
+### Closed: duplicate session store (roadmap item 13, partial)
+
+`src/core/orchestration/session_store.py` was removed. The v1 JSON snapshot
+format now lives in `src/core/session_snapshot.py` as a redacted, mode-`0600`
+projection, not a second store. Canonical state remains in
+`src/core/memory/session_store.py` / `SqliteSessionStore`, with
+`NullSessionStore` for `--private`. CLI `session`, headless resume, TUI snapshot
+save/fork, and orchestrator bootstrap use the single facade. The serializer
+validates exact IDs, fails closed when redaction fails, and writes nothing in
+private mode.
+
+Source evidence: `src/core/session_snapshot.py`,
+`src/cli/session_cmd.py`, `src/cli/headless_runner.py`,
+`src/core/orchestration/orchestrator_bootstrap.py`,
+`tui/tui_src/ui/_app_session_mixin.py`, `tui/tui_src/ui/screens/session_screen.py`,
+`tui/tui_src/ui/_slash_session_commands_mixin.py`.
+
+Verification: `tests/unit/test_session_snapshot.py`,
+`test_session_store_integration.py`, `test_cli_subcommands.py`,
+`test_rem07_private_mode_and_redaction.py`,
+`test_session_title_persistence.py`, and `test_session_screen_fork_isolation.py`
+all passed.
+
+### Reassessed: live provider evidence (roadmap item 12, partial)
+
+Ollama was reachable at `http://127.0.0.1:11434` with `qwen3.5:9b`.
+`scripts/validate_ollama.py` returned two successful live `generate` responses
+with valid JSON and token usage. `doctor --provider ollama --model qwen3.5:9b
+--validate-tools --json` reported `server_acceptance_ok: true`, `live_n_ctx:
+32768`, compact tier with 10 valid tool schemas, 16 GB RAM, and 12 GB VRAM.
+After the user loaded Gemma 4 E4B Instruct, LM Studio was also reachable at
+`http://127.0.0.1:1234/v1` with `gemma-4-e4b-it`. Its marker-scoped integration
+pytest case passed (`1 passed`), the updated E2E smoke suite passed (`2 passed`),
+and `doctor --provider lm_studio --model gemma-4-e4b-it --validate-tools --json`
+reported `status: healthy`, `live_n_ctx: 16384`, nano tier with 10 valid tool
+schemas, and `server_acceptance_ok: true`. This closes adapter/protocol
+availability for both local runners only; unattended completion contracts,
+cloud-provider billing paths, live server `POST /task`, and Windows TUI behavior
+remain unverified or blocked.
+
+### Closed: evaluator safety and determinism (roadmap items 2–4)
+
+`src/core/evaluation/_command_runner.py` is now the sole command path for
+scenario verification/cleanup and SWE-bench test grading. It applies the shared
+shell analyzer and segment validation, runs through `run_sandboxed()` with a
+minimal scrubbed environment and network disabled, caps/redacts output, and
+fails closed without an enforcing backend. CLI/evaluator/SWE-bench seed and
+determinism propagate to the fixed hash seed, compatible factories, and report
+metadata. `regression.diff_runs()` treats `missing_scenarios` as hard
+regressions. Verification: `tests/unit/test_eval_command_runner.py` and the
+focused evaluator selection (`107 passed`), included in the final offline gate.
+
+Source evidence: `src/core/evaluation/_command_runner.py`,
+`scenario_evaluator.py`, `swebench.py`, `regression.py`, `cli.py`, `compare.py`.
+
+### Closed: one compaction protocol (roadmap item 5)
+
+All compaction producers and readers now share
+`src/core/memory/compaction_marker.py`: one version-2, nonce-fenced
+untrusted-data envelope with escaped forged closers, a bounded body, adjacent
+duplicate merging, legacy migration, and canonical `role="assistant"`.
+Verification: `tests/unit/test_compaction_marker.py` and the compaction,
+message-manager, scheduler, and distillation suites, all included in the final
+offline gate.
+
+### Reassessed: live pytest and server acceptance (roadmap items 7, 8, 12)
+
+`tests/integration/test_live_provider_adapters.py` passed one real Ollama call
+(`qwen3.5:9b`), one real LM Studio call (`gemma-4-e4b-it`), and one authorized
+low-token Gemini call (`gemini-2.5-flash`), with provider markers and clean
+skips; none is in the offline gate. `tests/e2e/test_crud_lm_studio.py` was updated
+from the resource-blocked hardcoded Qwen load to the loaded Gemma model and
+passed two live cases.
+`tests/acceptance/test_live_server_orchestrator.py` passed two tests using the
+production HTTP app and a real in-process `Orchestrator` with a scripted
+adapter, covering authenticated completion, workdir rejection, `agent.end`, and
+cancellation. Uvicorn, multi-client HTTP/WS, deployment auth, reverse proxy,
+external exposure, unattended completion contracts, and Windows TUI behavior
+remain unverified.

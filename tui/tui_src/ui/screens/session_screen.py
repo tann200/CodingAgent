@@ -22,7 +22,6 @@ are additive and do not interfere with the parent's bindings.
 
 from __future__ import annotations
 
-import json
 import logging
 import subprocess
 import time
@@ -184,15 +183,25 @@ class SessionScreen(SessionListScreen):
             ts = int(time.time())
             fork_name = f"session_fork_{ts}.json"
             fork_path = Path(sessions_dir) / fork_name
-            fork_data = dict(data)
-            fork_data["session_id"] = str(uuid.uuid4())
-            fork_data["forked_from"] = str(path.name)
-            fork_data["timestamp"] = ts
-            fork_data["task_name"] = f"[fork] {data.get('task_name', 'session')}"
-            fork_path.write_text(
-                json.dumps(fork_data, ensure_ascii=False, indent=2),
-                encoding="utf-8",
+            from src.core.session_snapshot import StoredSession, save_session
+
+            fork_session_id = str(uuid.uuid4())
+            fork_snapshot = StoredSession(
+                version=int(data.get("version", 1)),
+                session_id=fork_session_id,
+                task_name=f"[fork] {data.get('task_name', 'session')}",
+                working_dir=str(data.get("working_dir", "")),
+                messages=list(data.get("messages") or []),
+                message_count=int(data.get("message_count") or len(data.get("messages") or [])),
+                turn_count=int(data.get("turn_count") or 0),
+                input_tokens=int(data.get("input_tokens") or 0),
+                output_tokens=int(data.get("output_tokens") or 0),
+                created_at=str(data.get("created_at") or ""),
+                timestamp=float(ts),
+                git_sha=data.get("git_sha"),
+                forked_from=str(path.name),
             )
+            save_session(fork_snapshot, path=fork_path)
             self.app.notify(f"Session forked → {fork_name}")
             self._load_sessions()
             self._render_list()

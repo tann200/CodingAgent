@@ -1,0 +1,742 @@
+# CodingAgent Follow-up Engineering Audit — 2026-11-28
+
+## 0. Scope and Evidence Base
+
+| Item | Value |
+|---|---|
+| Audit-start `HEAD` | `02998294b4ff20df9ea325863b5dcc44874dc571` |
+| Comparison base | `fd5f4c5aa0d6101571091c67c5d934b561bcf135` |
+| Previous audit commit | `acd483604683f86a02e89f93514f7170006bd8a8` |
+| Previous audit report | `docs/audit/2026-11-28-full-engineering-audit.md` |
+| `fd5f4c5...HEAD` | `0 7` — seven new commits, none reverted |
+| Audit-time working tree | **Not clean**: 25 modified/untracked REM-11 files |
+| Audit mode | Read-only at audit time: no commits, reverts, fixes, uploads, external model calls, or external-system actions were performed without later explicit user authorization |
+| Evidence prefixes | `B:` = isolated copy of committed `0299829`; `T:` = current working tree |
+
+The working tree contained an in-progress REM-11 implementation: a read-only
+`SymbolGraph` projection of `repo_index.json`, a persistent process-owned asyncio
+loop for LSP tool RPCs, `didChange`/`didClose` notifications, crash recovery, and
+prompt/skill updates. Therefore committed-baseline and working-tree results are
+reported separately.
+
+### Commands and results
+
+- `B` unit: `4829 passed, 1 skipped, 3 subtests passed`.
+- `B` integration: `83 passed, 3 deselected`.
+- `B` e2e/acceptance: `22 passed, 5 skipped`.
+- `B` benchmarks: `16 passed`.
+- `T` targeted REM-11/production/LSP/indexing/prompt suite: `199 passed`.
+- `T` static checks: `ruff check src tests tui --select=E,F,W --ignore=E501` passed;
+  `mypy src tui/tui_src --ignore-missing-imports --follow-imports=silent --disable-error-code=import-untyped --no-error-summary` passed.
+- `T` full offline gate before remediation:
+
+  ```bash
+  .venv/bin/python -m pytest tests/unit tests/integration tests/acceptance tests/e2e \
+    -p no:logging -m 'not real_llm and not lmstudio and not ollama' \
+    --timeout=60 -o addopts='' -q --tb=short
+  ```
+
+  Result: `2 failed, 4932 passed, 6 skipped, 5 deselected, 3 subtests passed`.
+
+The committed baseline was copied to
+`/private/var/folders/sz/w8v_f91d32g6syq1pdmp176m0000gn/T/opencode/audit.UM6Txf/src`.
+A `git init` plus one local commit was performed **only in that temporary copy**
+so Git-metadata-dependent tests could run; the audited repository was not
+modified.
+
+### Local branch/push status
+
+- `main` is at `0299829` and is **7 commits ahead of `origin/main`**:
+  `7292ed3`, `6d2bfcd`, `a6da664`, `7b95f9f`, `d88dbb5`, `02e4b2e`, `0299829`.
+- `backup/pre-docs-sync-20261009-195934` is at `0c67999` and is fully contained
+  in `origin/main`; it has no unpushed commits.
+- No remote push was performed.
+
+---
+
+## 1. Executive Summary
+
+### 1.1 Usage decisions
+
+| Mode | Committed `0299829` | Audit-time working tree `T` |
+|---|---|---|
+| Supervised local use | **PASS — conditional**: acceptable in a trusted workspace with human confirmation and a local provider | **FAIL — defect**: full offline gate is red because of two LSP tests; not release-ready |
+| Unattended local use | **FAIL — unverified**: no live provider/model-competence or failure-to-exit-code evidence | **FAIL — defect/unverified**: same gap plus red LSP gate |
+| Server use | **FAIL — blocked**: no live `POST /task`, multi-client, or deployment-auth evidence | **FAIL — blocked/defect**: same gaps plus red gate |
+
+Overall, CodingAgent is not production-ready. The committed baseline is suitable
+only for carefully supervised local work. The REM-11 working tree has the right
+architectural direction but must be stabilized and committed before release.
+
+### 1.2 PASS/FAIL check table
+
+Status format is **`0299829` / audit-time working tree**. Every FAIL has one of:
+`defect` (`defekt`), `unverified` (`tõendamata`), `blocked` (`blokeeritud`).
+Evidence types are `static analysis`, `executed test`, or `measurement`.
+
+| # | Check | Status | Evidence: type; file range / test |
+|---:|---|---|---|
+| 1 | Audit reproduction and commit frame | **PASS / PASS** | executed command; `git rev-parse HEAD`, `git status --short`, `git rev-list --left-right --count fd5f4c5...HEAD` |
+| 2 | Strict CLI/dispatch boundary | **PASS / PASS** | static; `B:src/main.py:127-453`, `B:src/cli/arg_parser.py:11-16,490`; `B:tests/unit/test_rem09_routing_compaction_cli_and_auth.py:264-281` |
+| 3 | Canonical six-stage `AgentRunner` | **PASS / PASS** | static + executed tests; `B:src/core/orchestration/runner.py:135-275`, `B:src/core/orchestration/graph/builder.py:55-103` |
+| 4 | Failed/cancelled run propagation and completion contract | **PASS / PASS** | static + test; `B:src/core/orchestration/inference_loop_rounds.py:212-263`, `B:src/core/orchestration/inference_loop_responses.py:263-302`, `B:tests/unit/test_rem02_failure_propagation_and_contracts.py:33-186` |
+| 5 | Single tool pipeline; permission/plan-mode fail-closed | **PASS / PASS** | static + test; `B:src/core/orchestration/tool_execution_pipeline.py:103-245`, `B:src/core/orchestration/pipeline/permissions.py:62-140`, `B:tests/unit/test_rem03_shell_and_failclosed_pipeline.py:105-122` |
+| 6 | Shell parser, GTFOBins, background sandbox | **PASS / PASS** | static + test; `B:src/tools/_bash_safety.py:174-245,287-378,645-675`, `B:tests/unit/test_rem03_shell_and_failclosed_pipeline.py:20-104` |
+| 7 | Real OS sandbox on all platforms | **FAIL — unverified / FAIL — unverified** | static + mock test; `B:src/tools/sandbox.py:114-225,304-391`; no live Linux/`bwrap` or Windows run |
+| 8 | File safety, atomic write, rollback, worktree | **PASS / PASS** | static + test; `B:tests/unit/test_rem06_rollback_worktree_and_file_integrity.py:38-282`, `B:src/tools/_file_io.py`, `B:src/core/orchestration/rollback_manager.py` |
+| 9 | Workspace trust, MCP provenance, GGUF, SWE-bench clone | **PASS / PASS** | static + test; `B:tests/unit/test_rem04_trust_boundaries_and_injection.py:34-395`; `git clone -- ...` now validated |
+| 10 | Live external MCP/web actions | **FAIL — blocked / FAIL — blocked** | read-only audit forbids external calls; `B:src/core/mcp/manager.py`, `B:src/tools/web_tools.py` |
+| 11 | `--private`, redaction, session-ID validation | **PASS / PASS** | static + test; `B:tests/unit/test_rem07_private_mode_and_redaction.py:35-210` |
+| 12 | Server auth/metrics/session lock/scheduler — static and mock | **PASS / PASS** | static + test; `B:src/server/task_endpoints.py:138-171,541-556`, `B:src/server/app.py:144-159`, `B:tests/unit/test_rem10_server_ws_and_scheduler.py:25-363` |
+| 13 | Live `POST /task` with a real `Orchestrator` | **FAIL — blocked / FAIL — blocked** | tests are mock/TestClient-level only; no live HTTP harness was run |
+| 14 | TUI deadlock/markup/controls — static and `run_test` | **PASS / PASS** | static + test; `B:tests/unit/test_rem05_tui_deadlocks_and_controls.py:27-234`, `B:tui/tui_src/ui/app.py:700-735` |
+| 15 | Windows terminal/TUI behavior | **FAIL — blocked / FAIL — blocked** | measurement absent; no Windows host |
+| 16 | Streaming payloads, SSE UTF-8, Ollama error guard, circuit breaker | **PASS / PASS** | static + test; `B:src/core/inference/adapters/openai_compat_adapter.py:670-676`, `B:src/core/inference/adapters/anthropic_adapter.py:446`, `B:src/core/inference/adapters/ollama_adapter.py:537-548`, `B:tests/unit/test_rem01_streaming_and_circuit_breaker.py:18-155` |
+| 17 | Real LM Studio/Ollama/cloud model, Qwen/Gemma metadata, VRAM | **FAIL — unverified / FAIL — unverified** | static only at audit time; `B:src/config/providers.json:1-70`; no external provider calls in the audit phase |
+| 18 | Prompt/tool alignment and dynamic token budget | **PASS / PASS** | static + test; `B:src/core/context/context_builder.py:567-649`, `B:src/core/context/context_prompt_sections_mixin.py:342-357,476-492`, `B:tests/unit/test_task14_prompt_toolset_alignment.py:1-100`; `T` prompt edits passed targeted tests |
+| 19 | One unified compaction marker | **FAIL — defect / FAIL — defect** | static; `B:src/core/memory/auto_compactor.py:34,652`, `B:src/core/orchestration/inference_loop_rounds.py:164`, `B:src/core/orchestration/message_manager.py:224`, `B:src/core/memory/distiller.py:383-390`, `B:src/core/memory/compaction_engine.py:168`, `B:src/core/orchestration/graph/nodes/compact_node.py:122-143` |
+| 20 | Session-store unification | **FAIL — defect / FAIL — defect** | static; `B:src/cli/session_cmd.py:42,63,90` imports `src.core.orchestration.session_store`, while the orchestrator uses `B:src/core/memory/sqlite_session_store.py:58` |
+| 21 | Repository index and `SymbolGraph` | **FAIL — defect / PASS** | `B:src/core/indexing/symbol_graph.py:101`, `B:src/core/orchestration/graph/nodes/repo_context.py:295-297` left the graph empty; `T:src/core/indexing/symbol_graph.py:106-169`, `T:src/core/orchestration/graph/nodes/repo_context.py:174-203,297-313`; `T:tests/unit/test_rem11_repository_awareness.py:13-82` |
+| 22 | LSP lifecycle/design | **FAIL — defect / PASS** | `B` lacked cross-loop `didChange`, `didClose`, and crash recovery; `T:src/core/indexing/lsp_runtime.py:1-41`, `T:src/core/indexing/lsp_client.py:205-293,433-457,625-735`; stdio peer test `T:tests/unit/test_rem11_repository_awareness.py:42-125` |
+| 23 | Full offline test gate | **PASS / FAIL — defect** | executed command; `T` result before remediation: `2 failed, 4932 passed, 6 skipped, 5 deselected, 3 subtests passed` |
+| 24 | Evaluation harness safety and determinism | **FAIL — defect / FAIL — defect** | static; `B:src/core/evaluation/scenario_evaluator.py:245-252,561-570` and `B:src/core/evaluation/swebench.py:301-307` use `subprocess.run` without sandboxing or clean `env`; no seed; `B:src/core/evaluation/regression.py:328-338` ignores `missing_scenarios` |
+| 25 | CI quality gate | **PASS / partially FAIL — defect** | `B:.github/workflows/ci.yml:91,142,172` installs `.[dev,server]`; `B:pyproject.toml:75` ignores `F821` in tests |
+| 26 | Performance/token claims | **FAIL — unverified / FAIL — unverified** | benchmarks were executed but synthetic; real VRAM/latency/token measurements absent |
+| 27 | Documentation factual accuracy | **FAIL — defect / FAIL — defect** | `B:docs/TASKLIST.md:18-27,657-664` claims all tasks DONE; `T:docs/TASKLIST.md:664` claimed REM-11 coverage while the full gate was red; `README.md:130-132` promised LSP updates absent in the committed baseline |
+
+---
+
+## 2. Architecture Strengths
+
+1. **Clear startup boundary.** `src.main:main` is the single CLI/TUI/headless/server
+   dispatch point; core does not import TUI modules. Evidence:
+   `B:src/main.py:127-453`, `test_rem09_routing_compaction_cli_and_auth.py`.
+2. **Canonical six-stage runner.**
+   `initialize -> agent_loop -> [approval | verify | compact | finalize] -> END`
+   is shared by all tiers; the legacy plan/debug/analysis graph is disabled.
+   Evidence: `B:src/core/orchestration/runner.py:135-275`,
+   `B:src/core/orchestration/graph/builder.py:55-103`.
+3. **Centralized tool execution.** Model-controlled calls go through
+   `Orchestrator.execute_tool()` -> `tool_execution_pipeline.py` -> `ToolRegistry`.
+   Evidence: `B:src/core/orchestration/tool_execution_pipeline.py:103-245`.
+4. **Fail-closed security repairs are present.** Shell newline separation,
+   GTFOBins checks, trust provenance, private mode, redaction, server auth, and
+   scheduler logic are covered by committed `REM-01`…`REM-10` tests.
+5. **Index writer lock and partial parse retention.** Commit `d88dbb5` serialized
+   repository index updates and retained the last good symbols during transient
+   syntax errors.
+6. **REM-11 design direction is sound.** The working tree derives a read-only
+   `SymbolGraph` view from the latest `repo_index.json` without a second source
+   scan or persisted graph cache, and routes LSP RPCs through a persistent
+   process-owned asyncio loop. It was not yet release-stable at audit time.
+
+### Actual runtime path
+
+```text
+codingagent -> src.main:main
+  -> subcommand / --task headless / TUI AgentApp
+  -> Orchestrator.run_agent_once()
+  -> AgentRunner (six stages)
+  -> frontier_loop_node -> Orchestrator.execute_tool()
+  -> tool_execution_pipeline -> ToolRegistry -> src/tools/*
+  -> typed events -> TUI AgentBridge / server SSE+WS
+
+Server: POST /task -> task_endpoints -> Orchestrator -> same AgentRunner -> event delivery
+Repo context (T): repo_index.json -> SymbolGraph view -> import ranking / related tests
+LSP (T): tool worker thread -> lsp_runtime loop -> LSPClient -> stdio server
+```
+
+---
+
+## 3. Critical Findings
+
+### CRIT-1 — The REM-11 working tree failed the full offline gate
+
+- **Status at audit time:** `FAIL — defect`.
+- **Evidence:** executed full offline suite: `2 failed, 4932 passed,
+  6 skipped, 5 deselected, 3 subtests passed`.
+- **Failing tests:**
+  - `tests/unit/test_spec19_mcp_lsp_improvements.py::test_lsp_client_init_timeout_terminates_subprocess`
+  - `tests/unit/test_spec19_mcp_lsp_improvements.py::test_lsp_client_did_open_and_rename_document_changes`
+- **Cause:** new `await self._proc.wait()` calls at
+  `T:src/core/indexing/lsp_client.py:293` and `:457` assume a real
+  `asyncio.subprocess.Process`; the legacy `MagicMock` test doubles return a
+  non-awaitable `MagicMock`, producing
+  `TypeError: object MagicMock can't be used in 'await' expression`.
+- **Impact:** there was no clean commit whose REM-11 behavior could be certified.
+
+### CRIT-2 — Unattended and server use are not evidenced
+
+- **Status:** `FAIL — unverified` / `FAIL — blocked`.
+- **Evidence:** all provider, permission, and server tests are scripted or mocked.
+  No live LM Studio, Ollama, cloud model, live `POST /task`, multi-client WS, or
+  auth flow was executed during the read-only audit phase.
+- **Impact:** one cannot claim that the model respects the completion contract
+  under real load, that the approval gate is robust in unattended mode, or that
+  the server is safe for shared use.
+
+---
+
+## 4. High-Risk Findings
+
+### HIGH-1 — Competing session stores
+
+- **Status at audit time:** `FAIL — defect`.
+- **Evidence:** static; `B:src/cli/session_cmd.py:42,63,90` and
+  `B:src/cli/headless_runner.py:37,113` import
+  `src.core.orchestration.session_store`, while the orchestrator path uses
+  `B:src/core/memory/sqlite_session_store.py:58`. TUI snapshots are JSON files
+  written through the old module.
+- **Impact:** `/fork`, `/sessions`, CLI `session`, and TUI can observe different
+  state. The previous audit already flagged this; no committed fix existed.
+- **Fix detail:** keep the SQLite-backed facade in
+  `src/core/memory/session_store.py` (`SqliteSessionStore` + `NullSessionStore`)
+  as the only session backend. Replace the old JSON persistence with a
+  compatibility snapshot adapter over SQLite, migrate CLI/TUI callers, remove
+  duplicate file-writing logic, and test resume/fork/delete/private mode through
+  the canonical store.
+
+### HIGH-2 — Evaluation harness runs on the host with inherited environment
+
+- **Status:** `FAIL — defect`.
+- **Evidence:** static; `B:src/core/evaluation/scenario_evaluator.py:245-252,561-570`
+  and `B:src/core/evaluation/swebench.py:301-307` call `subprocess.run` without
+  sandboxing or `env=` scrubbing.
+- **Impact:** LLM-generated test/cleanup commands could read host secrets;
+  evaluation is not hermetic. SWE-bench `git clone -- ...` and timeouts were
+  already hardened.
+- **Fix detail:** route evaluator commands through the shared bash sandbox,
+  pass a minimal explicit environment, enforce workspace/workdir confinement,
+  and add a regression test asserting secrets are absent from the child env.
+
+### HIGH-3 — Evaluation regression can report a false improvement
+
+- **Status:** `FAIL — defect`.
+- **Evidence:** static; `B:src/core/evaluation/regression.py:303,328-338`
+  computes `missing_scenarios` but does not use it in the verdict; the eval CLI
+  has no seed/determinism propagation.
+- **Impact:** dropped scenarios can be classified as noise or improvement.
+- **Fix detail:** treat any missing or added scenario as a hard regression,
+  expose a seed through eval CLI/config, and record seed/config in run metadata.
+
+### HIGH-4 — Compaction markers are fragmented
+
+- **Status:** `FAIL — defect`.
+- **Evidence:** static; `COMPACT_CONTINUATION_PREAMBLE` at
+  `B:src/core/memory/auto_compactor.py:34,652`, `[COMPACTED]` at
+  `B:src/core/orchestration/inference_loop_rounds.py:164`,
+  `<context_checkpoint>` at `B:src/core/orchestration/message_manager.py:224`,
+  `<compacted_context>` at `B:src/core/memory/distiller.py:383-390`, and related
+  logic in `B:src/core/memory/compaction_engine.py:168` and
+  `B:src/core/orchestration/graph/nodes/compact_node.py:122-143`.
+- **Impact:** old summaries can be invisible to new compaction paths or applied
+  twice; long-session context hygiene is not deterministic.
+- **Fix detail:** introduce one versioned marker type and parser, migrate old
+  markers on read, make all compaction paths call the same serializer, and test
+  mixed old/new marker histories.
+
+### HIGH-5 — Live server behavior remains blocked
+
+- **Status:** `FAIL — blocked`.
+- **Evidence:** `B:tests/unit/test_rem10_server_ws_and_scheduler.py:25-363` covers
+  auth order, locks, metrics, and WS filtering only at mock/unit level.
+- **Impact:** server is a trusted-local control plane, not a production API.
+- **Fix detail:** add a live acceptance test using an in-process real
+  `Orchestrator` with a scripted adapter, then repeat with an approved local
+  provider; cover loopback binding, auth, workdir allowlist, cancel, SSE/WS,
+  multi-client isolation, and failure exit envelopes.
+
+### HIGH-6 — Windows and interactive TUI are unverified
+
+- **Status:** `FAIL — blocked`.
+- **Evidence:** `B:tests/unit/test_rem05_tui_deadlocks_and_controls.py:27-234`
+  proves logic through `app.run_test()` only.
+- **Impact:** no evidence for Windows terminal focus, key handling, rendering,
+  clipboard, zoom, or responsive behavior.
+- **Fix detail:** run a Windows pilot covering `/undo`, `/queue`, provider/model
+  switching, focus changes, and terminal sanitization; record OS/terminal/Textual
+  versions.
+
+---
+
+## 5. Medium and Low Findings
+
+| ID | Finding | Status | Evidence and fix detail |
+|---|---|---|---|
+| MED-1 | Retrieval is not mandatory before every planning/edit step | `FAIL — unverified` | `README.md:130-132` states the limitation. Decide explicitly whether to enforce retrieval or keep it documented as best-effort; add a live-path test if enforced. |
+| MED-2 | Dead or partially integrated components enlarge audit surface | `FAIL — defect` | `src/tools/_capabilities.py` (1,076 LOC), `src/core/orchestration/tool_execution_service.py` (466 LOC), LangGraph checkpoint methods, `ConfigWatcher`, `LSP_TOOL_SCHEMAS`, `create_governor_from_gguf`. Remove or label retired after the gate is green. |
+| MED-3 | CI ignores `F821` in tests | `FAIL — defect` | `pyproject.toml:75`; remove the ignore after fixing undefined names, then enforce in CI. |
+| MED-4 | Performance claims are synthetic | `FAIL — unverified` | Benchmarks exist but no real VRAM, latency, or token-waste measurements. Measure before changing README claims. |
+| MED-5 | `load_session()` fallback can match unrelated IDs by substring | `FAIL — defect` | `B:src/core/orchestration/session_store.py:125-145` uses `if safe_sid in p.stem`; require exact `session_{safe_sid}.json` and migrate legacy IDs explicitly. |
+| LOW-1 | Documentation is more optimistic than the test gate | `FAIL — defect` | `docs/TASKLIST.md` status dashboard and REM-11 notes should distinguish committed, dirty-tree, verified, and blocked states. |
+| LOW-2 | `SqliteSessionStore` docstring calls itself archival/not default | `FAIL — defect` | `B:src/core/memory/sqlite_session_store.py:45-49` conflicts with the canonical facade in `src/core/memory/session_store.py`; update the docstring. |
+
+---
+
+## 6. Missing Capabilities
+
+1. Live provider qualification: Qwen/Gemma/LM Studio/Ollama/cloud tool calling,
+   streaming, token accounting, and VRAM/context fit.
+2. Real unattended-mode certification: failure-to-exit-code mapping and approval
+   gate resistance to adversarial prompts.
+3. Real `POST /task` acceptance with an internal `Orchestrator`, not a mock.
+4. One session store and one compaction protocol.
+5. Hermetic evaluation harness with sandboxing, seed, and
+   `missing_scenarios` counted as regression.
+6. Deterministic plan-step/debug control: the live path is a frontier loop, not
+   a full plan/step/debug graph.
+7. Real performance measurements: CLI startup, retrieval latency, KV/VRAM, and
+   token waste.
+
+---
+
+## 7. Workflow and Tool-System Reliability
+
+- **PASS:** failed/cancelled runs now propagate through `ok=False`, `status`, and
+  `error` (`REM-02`); completion contracts require deliverables and red-to-green
+  debt.
+- **PASS:** approval routing, verification cancel checks, `/compact` history
+  write-back, headless TTY fail-fast, and OAuth refresh lock are committed
+  (`REM-09`).
+- **FAIL — defect at audit time:** REM-11 LSP shutdown/timeout paths broke two
+  legacy unit tests.
+- **FAIL — unverified:** no evidence that a live model in unattended mode avoids
+  bypassing unverified snapshots or chooses correct tool calls.
+- **PASS:** tool pipeline, preflight aliases, permission fail-closed, file
+  safety, pre-write snapshots, binary rollback, and plan-mode blocks are covered
+  by `REM-03`, `REM-06`, and `REM-08` tests.
+- **PASS:** prompt/tool alignment passed `test_task14_prompt_toolset_alignment.py`;
+  working-tree prompt edits passed the targeted suite.
+
+---
+
+## 8. Repository Awareness and Memory
+
+1. **Committed baseline:** `SymbolGraph` is effectively empty —
+   `B:src/core/indexing/symbol_graph.py:101` and
+   `B:src/core/orchestration/graph/nodes/repo_context.py:295-297`; `FAIL — defect`.
+2. **Working tree:** `T:src/core/indexing/symbol_graph.py:106-169` projects
+   `repo_index.json`, and `T:src/core/orchestration/graph/nodes/repo_context.py:174-203,297-313`
+   uses it for import ranking and related-test lookup. Targeted test
+   `T:tests/unit/test_rem11_repository_awareness.py:13-82` passes.
+3. **LSP:** `T:src/core/indexing/lsp_runtime.py:1-41` addresses cross-loop RPCs;
+   `didClose`, diagnostics clearing, and restart were added. The targeted stdio
+   test passes, but two legacy tests failed before remediation.
+4. **Memory:** redaction, `--private` zero-write, session-ID regex, and `0o600`
+   atomic writes are covered (`REM-07`). `ContextBuilder` passes
+   `conversation_quota`; the cache boundary exists. Session-store and compaction
+   unification remain open.
+5. **Unverified:** no real 8K/26B model evidence that `conversation_quota`,
+   `ToolOutputStore`, and pruning preserve the correct content.
+
+---
+
+## 9. What Mocks Prove and Do Not Prove
+
+- **Provider mocks / scripted adapters** prove payload shape, tool-call parsing,
+  SSE framing, error/cancel plumbing, and exit-envelope logic inside the
+  process. They do **not** prove real model competence, real token/VRAM cost,
+  latency, or live auth refresh.
+- **Permission mocks** prove configured `PermissionMode`/plan-mode routing and
+  fail-closed harvesting. They do **not** prove OS sandbox enforcement or
+  resistance to adversarial model output.
+- **Storage mocks / temporary SQLite** prove schema, redaction, validation, and
+  atomic-write logic. They do **not** prove multi-process concurrency, production
+  secrets, or TUI/CLI store unity.
+- **Server `TestClient`** proves auth dependency order, session locks, and WS
+  event filtering. It does **not** prove live multi-client HTTP, reverse proxy
+  behavior, or deployment exposure guards.
+- **Local e2e/acceptance tests** use scripted adapters and patched
+  subprocess/provider boundaries. They prove scripted protocol and pipeline
+  behavior, not real LM Studio/Ollama/cloud model competence, token/VRAM usage,
+  or Windows behavior.
+
+---
+
+## 10. Prioritized Engineering Roadmap
+
+Each task lists description, location, prerequisite, complexity, impact, and
+verification. Dependencies are ordered: do not start a later phase before its
+prerequisites are green.
+
+### Phase 0 — Clean auditable artifact
+
+#### 1. Repair the LSP test gate and produce a clean commit
+
+- **Description:** make `LSPClient` lifecycle code and legacy test doubles agree
+  on `await proc.wait()`, then rerun the full offline suite.
+- **Locations:** `src/core/indexing/lsp_client.py`,
+  `tests/unit/test_spec19_mcp_lsp_improvements.py`,
+  `tests/unit/test_rem11_repository_awareness.py`.
+- **Prerequisite:** none; this blocks every later certification.
+- **Complexity:** low/medium.
+- **Impact:** restores a reliable release gate.
+- **Verification:** targeted LSP tests, then full offline command from §0.
+
+### Phase 1 — Critical stability and security verification
+
+#### 2. Live provider/model gate
+
+- **Description:** qualify LM Studio/Ollama/cloud adapters with real streaming,
+  tool calls, error-to-`ok=False`, token usage, and `num_ctx`/KV behavior;
+  separately record Qwen/Gemma metadata and VRAM.
+- **Locations:** `src/core/inference/adapters/*`, `src/config/providers.json`,
+  `tests/e2e/*`, `src/core/evaluation/*`.
+- **Prerequisite:** Phase 0 plus explicit permission for external calls/hardware.
+- **Complexity:** medium; blocked without permission.
+- **Impact:** makes supervised and unattended decisions evidence-based.
+- **Verification:** run only approved provider markers; record provider, model,
+  endpoint, result, and any repository mutation.
+
+#### 3. Hermetic evaluation and deterministic verdicts
+
+- **Description:** sandbox evaluator commands, scrub `env`, propagate seed, and
+  count `missing_scenarios` as regression.
+- **Locations:** `src/core/evaluation/scenario_evaluator.py:245-252,561-570`,
+  `swebench.py:301-307`, `regression.py:303,328-338`, `cli.py`.
+- **Prerequisite:** Phase 0.
+- **Complexity:** medium.
+- **Impact:** benchmark and `bench-diff` become trustworthy.
+- **Verification:** unit tests for env/sandbox/seed plus a `bench-diff` fixture
+  with a dropped scenario expected to exit `regressed`.
+
+#### 4. Live server acceptance
+
+- **Description:** exercise `POST /task`, SSE/WS, auth, session lock, cancel, and
+  workdir allowlist with a real internal `Orchestrator`; use a scripted adapter
+  first, then an approved local provider.
+- **Locations:** `src/server/task_endpoints.py`, `app.py`,
+  `websocket_handler.py`, `tests/acceptance/test_system_validation.py`.
+- **Prerequisite:** Phase 0; Phase 2 provider evidence for full confidence.
+- **Complexity:** medium.
+- **Impact:** server can be restricted to loopback, auth, and approved roots with
+  evidence.
+- **Verification:** live HTTP acceptance test that asserts failures produce
+  correct exit envelopes.
+
+### Phase 2 — Robustness
+
+#### 5. One session store and one compaction protocol
+
+- **Description:** point `session_cmd.py`, `headless_runner.py`, and TUI snapshot
+  paths at the SQLite-backed canonical facade; remove duplicate JSON persistence;
+  select one versioned compaction marker and migrate old markers on read.
+- **Locations:** `src/core/orchestration/session_store.py`,
+  `src/cli/session_cmd.py`, `src/cli/headless_runner.py`,
+  `tui/tui_src/ui/_app_session_mixin.py`,
+  `tui/tui_src/ui/screens/session_list.py`,
+  `tui/tui_src/ui/screens/subagent_detail.py`,
+  `src/tools/subagent_payloads.py`, `src/core/memory/*`,
+  `src/core/orchestration/message_manager.py:224`,
+  `src/core/orchestration/graph/nodes/compact_node.py:122-143`.
+- **Prerequisite:** Phase 0.
+- **Complexity:** medium/high.
+- **Impact:** consistent sessions and deterministic context hygiene.
+- **Verification:** unit tests for save/list/load/resume/fork/delete/private mode
+  using only the canonical store; mixed-marker compaction test.
+
+#### 6. Windows and interactive TUI pilot
+
+- **Description:** verify focus, keys, `/undo`, `/queue`, provider/model switch,
+  and terminal sanitization in a Windows terminal.
+- **Locations:** `tui/tui_src/ui/*`.
+- **Prerequisite:** Phase 0 plus Windows host.
+- **Complexity:** medium.
+- **Impact:** removes the platform blocker.
+- **Verification:** signed manual test matrix with OS/terminal versions.
+
+### Phase 3 — Capabilities
+
+#### 7. Finalize repository awareness
+
+- **Description:** keep the `SymbolGraph` view read-only, add post-write
+  refresh and LSP-loop regressions to permanent CI, and align docs with actual
+  best-effort retrieval behavior.
+- **Locations:** `src/core/indexing/*`,
+  `src/core/orchestration/graph/nodes/repo_context.py`, `README.md:130-132`.
+- **Prerequisite:** Phases 0 and 5.
+- **Complexity:** medium.
+- **Impact:** repository intelligence is demonstrably on the live path.
+- **Verification:** `test_rem11_repository_awareness.py` plus full offline gate.
+
+#### 8. Dead-code and documentation cleanup
+
+- **Description:** remove or explicitly retire ghost tool schemas, the duplicate
+  tool service, old checkpoint/ConfigWatcher/LSP-schema remnants; remove `F821`
+  ignore; correct status claims.
+- **Locations:** `src/tools/_capabilities.py`,
+  `src/core/orchestration/tool_execution_service.py`, `pyproject.toml:75`,
+  `docs/TASKLIST.md`, `README.md`, `ARCHITECTURE.md`.
+- **Prerequisite:** Phases 0, 5, 7.
+- **Complexity:** medium.
+- **Impact:** smaller audit surface and less false confidence.
+- **Verification:** static import search, ruff/mypy, full offline gate.
+
+### Phase 4 — Measurement
+
+#### 9. Real performance measurement
+
+- **Description:** measure CLI startup, retrieval latency, token waste, KV/VRAM,
+  and provider latency on real hardware before updating performance claims.
+- **Prerequisite:** Phases 0–4 and measurement devices.
+- **Complexity:** medium.
+- **Impact:** replaces unverified claims with measured data.
+- **Verification:** recorded benchmark methodology, hardware, raw results, and
+  README updates derived from them.
+
+---
+
+## 11. Final Audit Conclusion
+
+- **Committed `0299829`:** suitable only for supervised local use in a trusted
+  workspace. Critical security repairs are test-backed, but repository graph
+  integration is absent in that commit and provider/server/Windows claims are
+  unverified.
+- **Audit-time working tree:** REM-11 architecture is directionally correct, but
+  the full offline gate was red; even supervised local use was `FAIL — defect`.
+- **Unattended and server use:** remain `FAIL` until there is a clean commit, a
+  live provider gate, and a real `POST /task` acceptance test.
+- **First action:** repair the two LSP tests, rerun the full offline gate, then
+  certify a clean commit before further release decisions.
+
+---
+
+## 12. Post-Audit Remediation And Verification (2026-11-28)
+
+The following work was performed after the read-only audit, with explicit user
+authorization. It changes the working-tree verdicts above but does not rewrite
+the audit-time evidence.
+
+### 12.1 Changes made
+
+1. **LSP test gate:** the two legacy LSP tests now use `AsyncMock` for
+   `proc.wait()`, matching `asyncio.subprocess.Process`. Files:
+   `tests/unit/test_spec19_mcp_lsp_improvements.py`.
+2. **Single session store:** deleted
+   `src/core/orchestration/session_store.py`. Added
+   `src/core/session_snapshot.py` as a redacted, mode-`0600` JSON projection
+   serializer. CLI `session`, headless resume, TUI snapshot/fork writes, and
+   orchestrator bootstrap use the canonical facade in
+   `src/core/memory/session_store.py`. The projection validates exact session
+   IDs, preserves v1 fields, writes nothing in private mode, and fails closed
+   when redaction fails. Added `tests/unit/test_session_snapshot.py`; updated
+   affected CLI/TUI/private-mode tests; updated `scripts/tree.json`.
+3. **Documentation:** upgraded `docs/audit/audit-instructions.md` with the
+   evidence protocol actually used; saved this results file; added a closure
+   addendum to `docs/audit/2026-11-28-full-engineering-audit.md`; synced
+   `README.md`, `ARCHITECTURE.md`, `docs/SPEC.md`, and `docs/TASKLIST.md` with
+   the single-store design, corrected tool counts, and current audit links.
+   All documentation is in English.
+4. **Unified compaction protocol:** added `src/core/memory/compaction_marker.py`
+   with a v2 nonce-fenced untrusted-data envelope, legacy parsing/migration,
+   escaped forged closers, a 6,000-character body cap, adjacent duplicate
+   merging, and canonical `role="assistant"`. All producers and readers were
+   wired to it. Coverage: `tests/unit/test_compaction_marker.py` plus updated
+   compaction, message-manager, distillation, and scheduler suites.
+5. **Evaluation hardening:** added `src/core/evaluation/_command_runner.py`.
+   Scenario verification/cleanup and SWE-bench test commands now use the shared
+   shell analyzer, segment validation, `run_sandboxed()`, a minimal scrubbed
+   environment, output caps/redaction, and fail-closed errors. Seed/determinism
+   propagate through the CLI, evaluator, compatible agent factories, SWE-bench
+   grading, and report metadata. `diff_runs()` treats missing baseline
+   scenarios as hard regressions. New coverage:
+   `tests/unit/test_eval_command_runner.py`.
+6. **Real live-provider pytest coverage:** added
+   `tests/integration/test_live_provider_adapters.py` with `real_llm`-marked
+   Ollama, LM Studio, and Gemini tests that skip cleanly without an endpoint,
+   model, or credential. Registered `gemini`/`google` in `pytest.ini` and marked
+   the pre-existing live E2E suites so the standard offline filter excludes all
+   provider calls.
+7. **Server acceptance:** added
+   `tests/acceptance/test_live_server_orchestrator.py` using the production
+   FastAPI app/executor/event bus and a real in-process `Orchestrator` with a
+   scripted adapter.
+8. **Test isolation fix:** `tests/unit/test_sandbox.py` restored its module
+   reload outside the patched `shutil.which` context. The old reload left the
+   module permanently without a sandbox backend and caused downstream
+   evaluator tests to fail only in the full-suite process.
+9. **LM Studio local proof:** after Gemma 4 E4B Instruct was loaded, added a
+   live `gemma-4-e4b-it` integration case and refreshed
+   `tests/e2e/test_crud_lm_studio.py` to stop hardcoding a Qwen model that could
+   not load on this host. The tests now use configurable endpoint/model values,
+   verify the model is exposed, and skip cleanly when it is absent.
+
+### 12.2 Verification results
+
+- Targeted LSP suite: `6 passed`.
+- Targeted session-store suite: `56 passed`.
+- New projection/unification suite plus fork isolation: `7 passed`.
+- Focused evaluator suite (`test_eval_command_runner`, scenario evaluator,
+  evaluation framework, task-19 metrics, task-17 eval/CI, SWE-bench, task-28
+  bench diff): `107 passed`.
+- Compaction/session/message-manager suites: `161 passed` before final full-gate
+  verification; all are included in the gate below.
+- Live LM Studio integration adapter case: `1 passed, 2 deselected in 0.90s`.
+- Live LM Studio E2E smoke suite: `2 passed in 1.62s`.
+- Final full offline gate:
+
+  ```bash
+  .venv/bin/python -m pytest tests/unit tests/integration tests/acceptance tests/e2e \
+    -p no:logging -m 'not real_llm and not lmstudio and not ollama' \
+    --timeout=60 -o addopts='' -q --tb=short
+  ```
+
+  Result: `4957 passed, 1 skipped, 13 deselected, 3 subtests passed in 83.35s`.
+  The earlier result before evaluator/live-test work was
+  `4940 passed, 6 skipped, 5 deselected, 3 subtests passed`; it is retained as
+  the baseline for that intermediate state, not as the final verdict. An
+  unfiltered unit run is not the supported offline gate:
+  `tests/unit/test_llm_manager.py::TestCircuitBreaker::test_call_model_fast_fails_when_open`
+  is `real_llm`-marked and can fall back to a live Gemini call.
+- `ruff check src tests tui --select=E,F,W --ignore=E501`: passed.
+- `mypy src tui/tui_src --ignore-missing-imports --follow-imports=silent --disable-error-code=import-untyped --no-error-summary`: passed (annotation-unchecked notes only).
+
+### 12.3 Live provider evidence
+
+At audit start, LM Studio at `http://127.0.0.1:1234/v1/models` was unreachable
+(`curl` exit with HTTP `000`), while Ollama at
+`http://127.0.0.1:11434/api/tags` was reachable. After the user loaded Gemma 4
+E4B Instruct, LM Studio became reachable and exposed `gemma-4-e4b-it`.
+
+- Marker-scoped test command:
+
+  ```bash
+  .venv/bin/python -m pytest tests/integration/test_ollama_adapter_integration.py \
+    -m ollama -p no:logging -q -o addopts='' --tb=short
+  ```
+
+  Result: `3 passed`. These tests patch `requests.get`; they prove `/api/tags`
+  parsing and config handling, **not** live inference.
+
+- Live adapter script:
+
+  ```bash
+  .venv/bin/python scripts/validate_ollama.py
+  ```
+
+  Result: two successful `generate` calls against `qwen3.5:9b`; both returned
+  valid JSON with `ok: true`. Measured latencies were `51.66 s` and `35.31 s`;
+  token usage was `39 + 918 = 957` and `41 + 748 = 789`. This proves live Ollama
+  adapter generation, JSON-format enforcement, and real token reporting. It does
+  not prove complete `Orchestrator` task execution or unattended completion.
+
+- Live capability probe:
+
+  ```bash
+  .venv/bin/python -m src.main doctor --provider ollama --model qwen3.5:9b \
+    --validate-tools --json
+  ```
+
+  Result: `status: healthy`; three models discovered; target `qwen3.5:9b`
+  (`9.7B`, `Q4_K_M`, `qwen35`); `latency_ms: 10.2`; `live_n_ctx: 32768`;
+  compact tier with 10 valid tool schemas; `server_acceptance_tested: true`;
+  `server_acceptance_ok: true`; host reported 16 GB RAM and 12 GB VRAM. This
+  proves live model metadata, context detection, and native tool-schema
+  acceptance by Ollama.
+
+Real pytest live-provider coverage was then added and executed with explicit
+marker selection:
+
+```bash
+OLLAMA_BASE_URL=http://127.0.0.1:11434 \
+  .venv/bin/python -m pytest tests/integration/test_live_provider_adapters.py \
+  -m ollama -p no:logging -o addopts='' -q --tb=short -rs
+```
+
+Result: `1 passed, 1 deselected in 6.10s`. It called `qwen3.5:9b` through the
+production `OllamaAdapter` with `num_predict=16`, asserted `ok=True`, non-empty
+assistant text, and integer token counts. The test skips when the endpoint or
+models are unavailable.
+
+```bash
+.venv/bin/python -m pytest tests/integration/test_live_provider_adapters.py \
+  -m gemini -p no:logging -o addopts='' -q --tb=short
+```
+
+Result: `1 passed, 1 deselected in 0.85s`. With the user's one-off authorization,
+it made a low-token `gemini-2.5-flash` generation call using the credential in
+`~/.coding_agent/prefs.json`; the key was never printed, and the test redirected
+prefs to `tmp_path`. No external write action was invoked.
+`tests/e2e/test_real_llm_smoke.py` is now `real_llm`-marked and
+`tests/e2e/test_crud_lm_studio.py` is `lmstudio`-marked, so both are excluded by
+the standard offline filter.
+
+After Gemma 4 E4B Instruct was loaded locally, LM Studio live checks were run:
+
+```bash
+.venv/bin/python -m pytest tests/integration/test_live_provider_adapters.py \
+  -m lmstudio -p no:logging -o addopts='' -q --tb=short -rs
+.venv/bin/python -m pytest tests/e2e/test_crud_lm_studio.py \
+  -p no:logging -o addopts='' -q --tb=short -rs
+```
+
+Results: `1 passed, 2 deselected in 0.90s` and `2 passed in 1.62s`. Both use the
+production `LmStudioAdapter` against `gemma-4-e4b-it` at
+`http://127.0.0.1:1234/v1`. The E2E test was changed from a hardcoded
+`qwen/qwen3.5-9b` load to the loaded Gemma model with environment overrides and
+clean skips; the old Qwen model failed to load on this 16 GB host with
+`insufficient system resources`. A separate live capability probe:
+
+```bash
+.venv/bin/python -m src.main doctor --provider lm_studio \
+  --model gemma-4-e4b-it --validate-tools --json
+```
+
+reported `status: healthy`, four discovered models, `live_n_ctx: 16384`, nano
+tier / compact-flat toolset with 10 valid tool schemas, and
+`server_acceptance_ok: true`. These results close local adapter generation and
+tool-schema acceptance for both local runners. They do not prove unattended
+task completion, multi-client server traffic, or Windows behavior.
+
+Server acceptance was advanced with:
+
+```bash
+.venv/bin/python -m pytest tests/acceptance/test_live_server_orchestrator.py \
+  -p no:logging -o addopts='' -q --tb=short
+```
+
+Result: `2 passed`. The tests use the production FastAPI app, task executor,
+event bus, and real in-process `Orchestrator`; the model boundary is a scripted
+`MockAdapter`. They prove authenticated task completion, approved-workdir
+enforcement (`403` outside the allowlist), `agent.end` publication, and a
+cancelled envelope. They do **not** prove uvicorn startup, multi-client HTTP/WS,
+deployment auth, reverse-proxy behavior, or external exposure.
+
+### 12.4 Updated decisions after remediation
+
+| Mode | Working tree after remediation |
+|---|---|
+| Supervised local use | **PASS — conditional**: final offline gate is green, live Ollama, LM Studio, and Gemini adapter generation is evidenced, and the trusted-workspace/human-confirmation model remains required |
+| Unattended local use | **FAIL — unverified**: no live failure-to-exit-code or adversarial approval-gate certification |
+| Evaluation harness | **PASS — conditional**: commands are sandboxed/fail-closed, environment is scrubbed, seed metadata is recorded, and dropped scenarios are regressions; real OS sandbox enforcement on Linux/Windows is not certified |
+| Server use | **PARTIAL — blocked for deployment**: real in-process `POST /task` acceptance passes; uvicorn, multi-client HTTP/WS, deployment auth, reverse proxy, and external exposure remain unverified |
+
+### 12.5 Remaining documented-only work
+
+The following items remain open or unverified after this pass: context-budget
+parity, real OS sandbox validation on Linux/Windows, the Windows/TUI pilot,
+unattended failure-to-exit-code and adversarial approval-gate certification,
+uvicorn/multi-client/deployment-auth server acceptance, dead-code cleanup, CI
+`F821` removal, and real end-to-end performance measurement. LM Studio generation
+and tool-schema acceptance are now evidenced with `gemma-4-e4b-it`, but full
+local `Orchestrator` task completion is not certified. Local branch state is unchanged: `main` remains seven commits ahead
+of `origin/main`, and the backup branch is fully contained in `origin/main`. No
+push was performed.
+
+### 12.6 Roadmap item disposition
+
+| Audit roadmap item | Working-tree disposition | Evidence |
+|---|---|---|
+| 1 — clean auditable artifact | **PARTIAL** | baseline/dirty-tree rules and `0299829` recorded; changes remain uncommitted and no push was performed |
+| 2 — evaluator hermeticity | **DONE** | `_command_runner.py`, focused evaluator suite, final offline gate |
+| 3 — evaluator determinism | **DONE** | CLI/evaluator/SWE-bench seed metadata and fixed hash seed |
+| 4 — dropped scenarios | **DONE** | `diff_runs()` hard regressions; task-28 suite |
+| 5 — one compaction marker | **DONE** | `compaction_marker.py`, all producers/readers, compaction suites |
+| 6 — context budgeting parity | **OPEN** | no verified change in this pass |
+| 7 — live server acceptance | **PARTIAL** | in-process real `Orchestrator` coverage; deployment forms blocked |
+| 8 — real provider evidence | **PARTIAL** | Ollama, LM Studio Gemma, and Gemini pytest calls passed; full task completion unverified |
+| 9 — Windows/TUI pilot | **BLOCKED** | no Windows host |
+| 10 — unattended exit/adversarial gate | **OPEN** | no certification run |
+| 11 — LSP test gate | **DONE** | awaitable `wait()` doubles, targeted LSP suite |
+| 12 — broader live/provider proof | **PARTIAL** | exact Ollama, LM Studio Gemma, Gemini, and doctor evidence above |
+| 13 — duplicate session store | **DONE** | canonical SQLite facade plus redacted JSON projection |

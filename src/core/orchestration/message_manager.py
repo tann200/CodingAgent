@@ -29,7 +29,7 @@ class MessageManager:
 
     # CP-14: schema version — increment when the persisted format changes so
     # from_dict() can apply migration logic for older sessions.
-    SCHEMA_VERSION: int = 1
+    SCHEMA_VERSION: int = 2
 
     def __init__(
         self,
@@ -218,12 +218,11 @@ class MessageManager:
             try:
                 summary = self.compact_callback(dropped_messages)
                 if summary:
-                    compact_msg = {
-                        "role": "user",
-                        "content": (
-                            f"<compacted_context>\n{summary}\n</compacted_context>"
-                        ),
-                    }
+                    from src.core.memory.compaction_marker import serialize_compaction_summary
+
+                    compact_msg = serialize_compaction_summary(
+                        summary, source="message_manager", preserved_count=len(dropped_messages)
+                    )
                     # Insert directly after system message (index 0) so it is
                     # the oldest non-system message and persists as long as possible.
                     insert_idx = 1 if kept and kept[0].get("role") == "system" else 0
@@ -287,16 +286,18 @@ class MessageManager:
         """Reconstruct a MessageManager from a serialised dict.
 
         Applies migration logic when *data["version"]* is older than
-        ``SCHEMA_VERSION`` — currently a no-op (v1 → v1), but the hook is
-        in place for future format changes.
+        ``SCHEMA_VERSION``. Legacy compaction markers are normalized to the
+        single versioned marker format on read; stored data is not rewritten.
         """
         saved_version = int(data.get("version", 1))
         messages: List[Dict[str, Any]] = list(data.get("messages", []))
-        max_tokens: Optional[int] = data.get("max_tokens")
 
-        # Future migrations go here:
-        # if saved_version < 2:
-        #     messages = _migrate_v1_to_v2(messages)
+        if saved_version < 2:
+            from src.core.memory.compaction_marker import migrate_history
+
+            messages = migrate_history(messages)
+
+        max_tokens: Optional[int] = data.get("max_tokens")
 
         if saved_version > cls.SCHEMA_VERSION:
             logger.warning(

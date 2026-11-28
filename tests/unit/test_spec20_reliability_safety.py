@@ -283,7 +283,7 @@ def test_session_export_fsync_order(tmp_path):
     args.session_id = "test-session-12345"
     args.out = str(out_file)
 
-    with patch("src.core.orchestration.session_store.load_session", return_value=mock_session), patch("os.fsync") as mock_fsync:
+    with patch("src.core.session_snapshot.load_session", return_value=mock_session), patch("os.fsync") as mock_fsync:
         ret = _export_session(args)
         assert ret == 0
         assert out_file.exists()

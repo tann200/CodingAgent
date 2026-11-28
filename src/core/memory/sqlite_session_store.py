@@ -56,10 +56,12 @@ logger = logging.getLogger(__name__)
 
 
 class SqliteSessionStore:
-    """SQLite-backed session store extracted for long-term memory use.
+    """Canonical SQLite engine behind ``src.core.memory.session_store``.
 
-    This implementation is retained for archival/long-term storage use cases
-    but is not used by default for ephemeral session persistence.
+    This is the single persistent session backend for orchestrator, server, CLI,
+    memory tools, and TUI state. The public facade adds private-mode handling and
+    backwards-compatible defaults; JSON session files are redacted projections,
+    not a competing store.
 
     Internal concerns are delegated to three collaborator objects:
     - ``_cm``  (ConnectionManager):  DB path resolution + connection lifecycle.

@@ -337,6 +337,36 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
                 return
 
             fork_id = store.fork_session(current_id)
+
+            # Keep the redacted JSON projection in sync with the canonical
+            # SQLite fork so /sessions and `session list` see the same fork.
+            try:
+                import time as _time
+
+                from src.core.session_snapshot import StoredSession, save_session
+
+                with self._bridge._history_lock:
+                    history = list(self._bridge.history)
+                input_tokens, output_tokens = self._bridge.get_usage_totals()
+                snapshot = StoredSession(
+                    version=1,
+                    session_id=str(fork_id),
+                    task_name=f"[fork] {getattr(self, '_session_custom_title', None) or current_id}",
+                    working_dir=str(self._bridge.working_dir or ""),
+                    messages=[{"role": role, "content": text} for role, text in history],
+                    message_count=len(history),
+                    turn_count=self._bridge.get_turn_count(),
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                    created_at=_time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime()),
+                    timestamp=_time.time(),
+                    forked_from=current_id,
+                )
+                sessions_dir = self._get_sessions_dir()
+                save_session(snapshot, path=sessions_dir / f"session_{fork_id}.json")
+            except Exception as exc:
+                logger.debug("/fork: projection snapshot failed: %s", exc)
+
             w = Static(
                 f"[bold]Session forked[/]\n"
                 f"  Source:  {escape(str(current_id))}\n"

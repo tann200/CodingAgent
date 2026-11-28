@@ -17,7 +17,7 @@ from src.core.indexing import lsp_context
 
 def _fake_graph(nodes):
     class _FakeSymbolGraph:
-        def __init__(self, workdir=None):
+        def __init__(self, workdir=None, *, repository_index=False):
             self.nodes = nodes
 
     return _FakeSymbolGraph

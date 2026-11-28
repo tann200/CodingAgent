@@ -8,17 +8,14 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from datetime import datetime
 
+from src.tools.tools_config import get_context_dir_name
+
 logger = logging.getLogger(__name__)
 
 try:
     from src.core.io_utils import atomic_write_json as _atomic_write_json
 except Exception:
     _atomic_write_json = None  # type: ignore[assignment]
-
-try:
-    from src.tools.tools_config import agent_context_path as _agent_context_path
-except Exception:
-    _agent_context_path = None  # type: ignore[assignment]
 
 # ---------------------------------------------------------------------------
 # Multi-language regex patterns (#36)
@@ -101,15 +98,45 @@ _SKIP_DIRS = {
 class SymbolGraph:
     """Graph-based code symbol index with incremental updates."""
 
-    def __init__(self, workdir: Optional[str] = None):
-        self.workdir = Path(workdir) if workdir else Path.cwd()
-        ctx = (
-            _agent_context_path(self.workdir)
-            if _agent_context_path is not None
-            else self.workdir / ".codingAgent"
-        )
-        self.graph_path = Path(ctx) / "symbol_graph.json"
-        self._load_graph()
+    def __init__(self, workdir: Optional[str] = None, *, repository_index: bool = False):
+        self.workdir = Path(workdir or ".").resolve()
+        ctx = self.workdir / get_context_dir_name()
+        self.graph_path = ctx / "symbol_graph.json"
+        if repository_index:
+            self._load_repository_index(ctx / "repo_index.json")
+        else:
+            self._load_graph()
+
+    def _load_repository_index(self, path: Path) -> None:
+        """Project the latest atomic index snapshot into nodes and import edges."""
+        from src.core.io_utils import is_private_mode
+        from src.tools._workspace_guard import check_file_safety
+
+        self._init_empty()
+        if (
+            is_private_mode()
+            or not path.is_file()
+            or not path.resolve().is_relative_to(self.workdir)
+            or check_file_safety(path, workdir=self.workdir)
+        ):
+            return
+        with path.open(encoding="utf-8") as stream:
+            index = json.load(stream)
+        for entry in index["files"]:
+            rel = entry["path"]
+            if Path(rel).is_absolute() or ".." in Path(rel).parts:
+                continue
+            imports = entry.get("imports") or []
+            self.nodes[rel] = {"symbols": {"classes": [], "functions": [], "imports": imports}}
+            self.edges.extend({"from": rel, "to": imp, "type": "imports"} for imp in imports)
+        for symbol in index["symbols"]:
+            node = self.nodes.get(symbol["file_path"])
+            kind = symbol["symbol_type"]
+            if node and kind in ("class", "function"):
+                group = "classes" if kind == "class" else "functions"
+                node["symbols"][group].append({
+                    "name": symbol["symbol_name"], "line": symbol.get("start_line"),
+                })
 
     def _load_graph(self):
         """Load existing symbol graph or create new."""

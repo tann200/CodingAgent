@@ -87,8 +87,8 @@ def test_compaction_preserves_role_alternation():
         mock_compact.assert_called_once()
 
     history = result["history"]
-    assert history[0]["role"] == "system"
-    assert "[COMPACTED]" in history[0]["content"]
+    assert history[0]["role"] == "assistant"
+    assert "<compaction_summary nonce=" in history[0]["content"]
     roles = [m["role"] for m in history]
     for i in range(1, len(roles)):
         assert roles[i] != roles[i - 1], f"back-to-back {roles[i]!r} roles: {roles}"
@@ -124,5 +124,5 @@ def test_compaction_drops_trailing_user_continuation_from_recent():
     roles = [m["role"] for m in result["history"]]
     for i in range(1, len(roles)):
         assert roles[i] != roles[i - 1], f"back-to-back {roles[i]!r} roles: {roles}"
-    assert roles[0] == "system"
+    assert roles[0] == "assistant"
     assert roles[-1] == "user"

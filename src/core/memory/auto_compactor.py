@@ -184,36 +184,17 @@ def _strip_compaction_envelope(text: str) -> str:
 
 
 def _extract_existing_compacted_summary(message: dict) -> Optional[str]:
-    """Return the raw summary text if *message* is an existing compact prefix.
+    """Return the raw summary text if *message* is any known compaction marker.
 
-    Mirrors ``extract_existing_compacted_summary`` in compact.rs.
-    A compact prefix is a ``system`` role message whose content starts with
-    ``COMPACT_CONTINUATION_PREAMBLE``.  The preamble, note, resume
-    instruction, and any ``<compaction_summary>`` envelope are stripped.
+    The shared parser accepts the canonical v2 marker and all legacy shapes,
+    so re-compaction works across mixed old/new histories.
     """
-    if message.get("role") != "system":
+    from src.core.memory.compaction_marker import parse_compaction_summary
+
+    marker = parse_compaction_summary(message)
+    if marker is None:
         return None
-    content = message.get("content") or ""
-    if isinstance(content, list):
-        # Extract first text block from multipart content
-        for block in content:
-            if isinstance(block, dict) and block.get("type") == "text":
-                content = block.get("text", "")
-                break
-        else:
-            return None
-    if not content.startswith(COMPACT_CONTINUATION_PREAMBLE):
-        return None
-    summary = content[len(COMPACT_CONTINUATION_PREAMBLE) :]
-    # Strip "Recent messages are preserved verbatim." note
-    note_sep = f"\n\n{COMPACT_RECENT_MESSAGES_NOTE}"
-    if note_sep in summary:
-        summary = summary.split(note_sep, 1)[0]
-    # Strip direct resume instruction
-    instr_sep = f"\n{COMPACT_DIRECT_RESUME_INSTRUCTION}"
-    if instr_sep in summary:
-        summary = summary.split(instr_sep, 1)[0]
-    return _strip_compaction_envelope(summary)
+    return _strip_compaction_envelope(marker.body)
 
 
 def _compacted_prefix_len(messages: list[dict]) -> int:
@@ -641,20 +622,14 @@ def get_compact_continuation_message(
     compacted summary body in a nonce-fenced ``<compaction_summary source="data">``
     envelope (OPT-05) so compacted tool data cannot impersonate system instructions.
     """
-    from src.core.security.untrusted_envelopes import wrap_untrusted
+    from src.core.memory.compaction_marker import serialize_compaction_summary
 
-    formatted_body = format_compact_summary(summary)
-    fenced_summary = wrap_untrusted(
-        "compaction_summary",
-        formatted_body,
-        attrs={"source": "data"},
-    )
-    base = COMPACT_CONTINUATION_PREAMBLE + fenced_summary
+    body = COMPACT_CONTINUATION_PREAMBLE + format_compact_summary(summary)
     if recent_messages_preserved:
-        base += f"\n\n{COMPACT_RECENT_MESSAGES_NOTE}"
+        body += f"\n\n{COMPACT_RECENT_MESSAGES_NOTE}"
     if suppress_follow_up_questions:
-        base += f"\n{COMPACT_DIRECT_RESUME_INSTRUCTION}"
-    return base
+        body += f"\n{COMPACT_DIRECT_RESUME_INSTRUCTION}"
+    return str(serialize_compaction_summary(body, source="auto")["content"])
 
 
 # ---------------------------------------------------------------------------
@@ -741,13 +716,12 @@ def compact_messages(
     merged_summary = _merge_compact_summaries(existing_summary, new_raw_summary)
     formatted = format_compact_summary(merged_summary)
 
-    continuation_text = get_compact_continuation_message(
+    continuation = get_compact_continuation_message(
         merged_summary,
         suppress_follow_up_questions=True,
         recent_messages_preserved=bool(preserved),
     )
-
-    compacted: list[dict] = [{"role": "system", "content": continuation_text}]
+    compacted: list[dict] = [{"role": "assistant", "content": continuation}]
     compacted.extend(preserved)
 
     logger.info(

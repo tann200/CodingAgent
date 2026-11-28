@@ -159,6 +159,9 @@ async def test_lsp_client_init_timeout_terminates_subprocess(tmp_path: Path):
     mock_proc.stdout = MagicMock()
     mock_proc.stderr = MagicMock()
     mock_proc.returncode = None
+    # LSPClient awaits proc.wait() while discarding a failed start. Use an
+    # AsyncMock so the test double matches asyncio.subprocess.Process.
+    mock_proc.wait = AsyncMock(return_value=0)
 
     with patch("asyncio.create_subprocess_exec", new_callable=AsyncMock, return_value=mock_proc), \
          patch.object(client, "_request", new_callable=AsyncMock, return_value=None):
@@ -180,6 +183,8 @@ async def test_lsp_client_did_open_and_rename_document_changes(tmp_path: Path):
     client._started = True
     client._proc = MagicMock()
     client._proc.returncode = None
+    # shutdown() awaits proc.wait(); mirror asyncio.subprocess.Process here.
+    client._proc.wait = AsyncMock(return_value=0)
 
     with patch.object(client, "_notify", new_callable=AsyncMock) as mock_notify, \
          patch.object(client, "_request", new_callable=AsyncMock) as mock_req:

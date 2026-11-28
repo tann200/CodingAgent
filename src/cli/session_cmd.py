@@ -39,7 +39,7 @@ def _to_json(s: Any) -> dict:
 
 
 def _list_sessions(args: Any) -> int:
-    from src.core.orchestration.session_store import list_sessions
+    from src.core.session_snapshot import list_sessions
 
     sessions = list_sessions(limit=args.limit or 50)
     if getattr(args, "json", False):
@@ -60,7 +60,7 @@ def _list_sessions(args: Any) -> int:
 
 
 def _show_session(args: Any) -> int:
-    from src.core.orchestration.session_store import load_session
+    from src.core.session_snapshot import load_session
 
     s = load_session(args.session_id)
     if s is None:
@@ -87,7 +87,7 @@ def _show_session(args: Any) -> int:
 def _export_session(args: Any) -> int:
     from pathlib import Path
 
-    from src.core.orchestration.session_store import load_session
+    from src.core.session_snapshot import load_session
 
     s = load_session(args.session_id)
     if s is None:

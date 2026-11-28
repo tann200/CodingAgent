@@ -138,25 +138,17 @@ def _init_infrastructure(orch: Any, message_max_tokens: Optional[int]) -> None:
     orch._current_snapshot_id = None  # type: ignore[attr-defined]
     orch._step_snapshot_id = None  # type: ignore[attr-defined]
 
-    # Initialize SessionStore (canonical SQLite backend — TASK-24, or ephemeral NullSessionStore in --private mode — TASK-36).
-    # Note: GitSnapshotManager (snapshot_manager.py) has been retired in favour
-    # of the single transactional RollbackManager initialized above.
-    if getattr(orch, "private", False):
-        from src.core.memory.session_store import NullSessionStore
+    # Initialize the single canonical SessionStore facade. It selects the
+    # SQLite backend or the ephemeral NullSessionStore for --private sessions.
+    # GitSnapshotManager has been retired in favour of RollbackManager above.
+    try:
+        from src.core.memory.session_store import get_session_store
 
-        orch.session_store = NullSessionStore(str(orch.working_dir))
-    else:
-        try:
-            from src.core.memory.session_store import _create_backend as _raw_create
-
-            orch.session_store = _raw_create(str(orch.working_dir))
-        except Exception:
-            try:
-                from src.core.memory.session_store import get_session_store
-
-                orch.session_store = get_session_store(workdir=str(orch.working_dir))
-            except Exception:
-                orch.session_store = None
+        orch.session_store = get_session_store(
+            workdir=str(orch.working_dir), private=bool(getattr(orch, "private", False))
+        )
+    except Exception:
+        orch.session_store = None
 
     # Initialize SessionLifecycleManager for graceful shutdown and snapshots
     from src.core.orchestration.session_lifecycle import get_session_lifecycle_manager

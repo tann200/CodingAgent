@@ -77,7 +77,7 @@ class TestCompaction:
         )
 
     def test_compacted_context_contains_xml_wrapper(self):
-        """Compacted message is wrapped in <compacted_context> tags."""
+        """Compacted message is wrapped in the canonical compaction_summary envelope."""
 
         def cb(msgs):
             return "the summary"
@@ -89,7 +89,7 @@ class TestCompaction:
             mm.append("assistant", f"a{i} " + "y" * 25)
 
         all_content = "\n".join(m["content"] for m in mm.all())
-        assert "<compacted_context>" in all_content
+        assert "<compaction_summary nonce=" in all_content
 
     def test_compacted_message_placed_after_system(self):
         """The compacted context message is inserted right after the system message."""
@@ -105,8 +105,8 @@ class TestCompaction:
 
         msgs = mm.all()
         assert msgs[0]["role"] == "system"
-        assert msgs[1]["role"] == "user"
-        assert "<compacted_context>" in msgs[1]["content"]
+        assert msgs[1]["role"] == "assistant"
+        assert "<compaction_summary nonce=" in msgs[1]["content"]
 
     def test_no_compaction_without_callback(self):
         """Without compact_callback, old silent-drop behaviour is preserved."""
@@ -117,7 +117,7 @@ class TestCompaction:
             mm.append("assistant", f"a{i} " + "y" * 20)
 
         contents = "\n".join(m["content"] for m in mm.all())
-        assert "<compacted_context>" not in contents
+        assert "<compaction_summary nonce=" not in contents
 
     def test_compact_callback_failure_is_non_fatal(self):
         """If compact_callback raises, truncation still completes normally."""
