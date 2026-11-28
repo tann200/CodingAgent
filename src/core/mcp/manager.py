@@ -54,21 +54,26 @@ class McpServerState:
         return "disconnected"
 
 
-def _wrap_mcp_output(value: Any, tool_name: str) -> Any:
-    """Wrap untrusted string payloads returned by MCP servers in a nonce-fenced envelope."""
+def _wrap_mcp_output(value: Any, tool_name: str, _depth: int = 0) -> Any:
+    """Recursively wrap untrusted string payloads returned by MCP servers in a nonce-fenced envelope."""
+    if _depth > 8:
+        return value
     from src.core.security.untrusted_envelopes import PROCESS_NONCE, wrap_untrusted
 
     marker = f'<mcp_result nonce="{PROCESS_NONCE}"'
     if isinstance(value, str):
-        if value.startswith(marker):
+        if not value or value.startswith(marker):
             return value
         return wrap_untrusted("mcp_result", value, attrs={"tool": tool_name})
+    if isinstance(value, list):
+        return [_wrap_mcp_output(item, tool_name, _depth + 1) for item in value]
     if isinstance(value, dict):
         wrapped = dict(value)
-        for key in ("content", "output", "text", "result"):
-            val = wrapped.get(key)
-            if isinstance(val, str) and val and not val.startswith(marker):
-                wrapped[key] = wrap_untrusted("mcp_result", val, attrs={"tool": tool_name})
+        for key, val in list(wrapped.items()):
+            if key in ("ok", "status", "type", "role", "id", "mimeType", "mime_type"):
+                continue
+            if isinstance(val, (str, dict, list)):
+                wrapped[key] = _wrap_mcp_output(val, tool_name, _depth + 1)
         return wrapped
     return value
 

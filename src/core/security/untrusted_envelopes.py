@@ -25,10 +25,32 @@ UNTRUSTED_TAGS: frozenset[str] = frozenset(
     }
 )
 
+_STRUCTURAL_PROMPT_TAGS: frozenset[str] = frozenset(
+    {
+        "system",
+        "task",
+        "available_tools",
+        "repository_intelligence",
+        "identity",
+        "role",
+        "active_skills",
+        "user_preferences",
+        "past_mistakes",
+        "session_summary",
+        "task_progress",
+        "context",
+        "operator_steering",
+    }
+)
+
 _SAFE_TAG_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
 _BASE_CLOSER_RE = re.compile(
-    r"</(\s*(?:" + "|".join(sorted(UNTRUSTED_TAGS)) + r")\b[^>]*>)",
+    r"</(\s*(?:" + "|".join(sorted(UNTRUSTED_TAGS | _STRUCTURAL_PROMPT_TAGS)) + r")\b[^>]*>)",
+    re.IGNORECASE,
+)
+_STRUCTURAL_OPENER_RE = re.compile(
+    r"<(\s*(?:" + "|".join(sorted(_STRUCTURAL_PROMPT_TAGS)) + r")\b[^>]*>)",
     re.IGNORECASE,
 )
 
@@ -55,20 +77,23 @@ def escape_envelope_closers(
     (``</ web_content\\n>``), and forged nonce attributes
     (``</web_content nonce="...">``) by escaping ``</`` to ``<\\/``.
     """
-    if not isinstance(content, str) or "</" not in content:
+    if not isinstance(content, str) or "<" not in content:
         return content
 
     extras = [t.strip().lower() for t in extra_tags if isinstance(t, str) and t.strip()]
-    unknown_extras = [t for t in extras if t not in UNTRUSTED_TAGS]
+    known = UNTRUSTED_TAGS | _STRUCTURAL_PROMPT_TAGS
+    unknown_extras = [t for t in extras if t not in known]
     if not unknown_extras:
-        return _BASE_CLOSER_RE.sub(r"<\\/\1", content)
-
-    all_tags = sorted(UNTRUSTED_TAGS.union(unknown_extras))
-    pattern = re.compile(
-        r"</(\s*(?:" + "|".join(re.escape(t) for t in all_tags) + r")\b[^>]*>)",
-        re.IGNORECASE,
-    )
-    return pattern.sub(r"<\\/\1", content)
+        cleaned = _BASE_CLOSER_RE.sub(r"<\\/\1", content)
+    else:
+        all_tags = sorted(known.union(unknown_extras))
+        pattern = re.compile(
+            r"</(\s*(?:" + "|".join(re.escape(t) for t in all_tags) + r")\b[^>]*>)",
+            re.IGNORECASE,
+        )
+        cleaned = pattern.sub(r"<\\/\1", content)
+    # Also neutralize forged opening structural prompt tags (e.g. <system>, <operator_steering>)
+    return _STRUCTURAL_OPENER_RE.sub(r"&lt;\1", cleaned)
 
 
 def wrap_untrusted(

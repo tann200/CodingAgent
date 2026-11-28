@@ -62,6 +62,7 @@ def _is_ip_blocked(ip_str: str) -> bool:
         or addr.is_reserved
         or addr.is_unspecified
         or addr.is_multicast
+        or not addr.is_global
         or str(addr) == "169.254.169.254"
     ):
         return True
@@ -375,11 +376,14 @@ def _fetch_with_validated_redirects(url: str, timeout: int = 15) -> Tuple[Any, s
         underlying_conn = getattr(raw, "_connection", None) or getattr(raw, "connection", None)
         sock = getattr(underlying_conn, "sock", None) if underlying_conn else None
         if sock and hasattr(sock, "getpeername"):
-            peer = None
             try:
                 peer = sock.getpeername()
-            except (socket.error, OSError):
-                pass
+            except (socket.error, OSError) as peer_exc:
+                if hasattr(resp, "close"):
+                    resp.close()
+                raise PermissionError(
+                    f"Could not verify connected peer IP for URL '{current}' (fail-closed): {peer_exc}"
+                ) from peer_exc
             if peer and isinstance(peer, (tuple, list)) and len(peer) > 0:
                 peer_ip = str(peer[0])
                 if _is_ip_blocked(peer_ip):

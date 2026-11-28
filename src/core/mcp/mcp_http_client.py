@@ -263,8 +263,10 @@ class McpHttpClient:
     async def _handle_sse(self, response: httpx.Response) -> Dict[str, Any]:
         """Handle SSE stream response. Times out after _SSE_TIMEOUT to prevent hanging."""
         result: Dict[str, Any] = {"content": [], "tools": []}
+        rpc_envelope: Optional[Dict[str, Any]] = None
 
         async def _consume_sse():
+            nonlocal rpc_envelope
             async for line in response.aiter_lines():
                 line = line.strip()
                 if line.startswith("data:"):
@@ -273,11 +275,14 @@ class McpHttpClient:
                         continue
                     try:
                         event = json.loads(data)
+                        if not isinstance(event, dict):
+                            continue
                         method = event.get("method")
                         if method == "tools/list":
                             result["tools"] = event.get("params", {}).get("tools", [])
                         elif event.get("id") is not None:
-                            result["response"] = event.get("result", event)
+                            rpc_envelope = event
+                            break
                     except json.JSONDecodeError:
                         pass
 
@@ -287,4 +292,6 @@ class McpHttpClient:
             logger.debug("SSE parse timed out after %.0fs", _SSE_TIMEOUT)
         except Exception as e:
             logger.debug(f"SSE parsing: {e}")
+        if rpc_envelope is not None:
+            return rpc_envelope
         return result

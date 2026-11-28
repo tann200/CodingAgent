@@ -59,11 +59,13 @@ _SANDBOX_SECRET_ENV_TOKENS = (
 
 def _scrub_sandbox_env(raw_env: Mapping[str, str]) -> Dict[str, str]:
     """Return a copy of *raw_env* with secret/credential variables removed."""
-    return {
-        k: v
-        for k, v in raw_env.items()
-        if not any(tok in k.upper() for tok in _SANDBOX_SECRET_ENV_TOKENS)
-    }
+    out: Dict[str, str] = {}
+    for k, v in raw_env.items():
+        ku = k.upper()
+        if ku.endswith("_KEY") or any(tok in ku for tok in _SANDBOX_SECRET_ENV_TOKENS):
+            continue
+        out[k] = v
+    return out
 
 logger = logging.getLogger(__name__)
 
@@ -234,8 +236,31 @@ def _sbpl_escape(p: str) -> str:
     return p.replace("\\", "\\\\").replace('"', '\\"')
 
 
-# TASK-31: Host credential directories masked inside OS sandboxes by default
-_MASKED_HOME_DIRS: tuple[str, ...] = (".ssh", ".aws", ".gnupg", ".kube", ".docker")
+# TASK-31 / REM-08: Host credential directories & dotfiles masked inside OS sandboxes by default
+_MASKED_HOME_DIRS: tuple[str, ...] = (
+    ".ssh",
+    ".aws",
+    ".gnupg",
+    ".kube",
+    ".docker",
+    ".azure",
+    ".claude",
+    ".codex",
+    "Library/Keychains",
+)
+_MASKED_HOME_FILES: tuple[str, ...] = (
+    ".netrc",
+    ".pgpass",
+    ".pypirc",
+    ".npmrc",
+    ".my.cnf",
+    ".git-credentials",
+    ".bash_history",
+    ".zsh_history",
+    ".psql_history",
+    ".python_history",
+    ".node_repl_history",
+)
 _MASKED_XDG_DIRS: tuple[str, ...] = ("gh", "gcloud", "op", "sops/age")
 
 
@@ -369,11 +394,15 @@ def _build_sandbox_exc_profile(
     masked_dirs, exposed_dirs = _resolve_masked_credential_dirs(
         cwd, sandbox_expose=sandbox_expose, only_existing=False
     )
-    if masked_dirs:
-        lines += ["", ";; ---- mask host credential directories (last-match-wins) ----"]
+    home_dir = Path.home()
+    masked_files = [home_dir / rel for rel in _MASKED_HOME_FILES]
+    if masked_dirs or masked_files:
+        lines += ["", ";; ---- mask host credential directories & dotfiles (last-match-wins) ----"]
         lines.append("(deny file-read*")
         for mdir in masked_dirs:
             lines.append(f'    (subpath "{_sbpl_escape(str(mdir))}")')
+        for mfile in masked_files:
+            lines.append(f'    (literal "{_sbpl_escape(str(mfile))}")')
         lines.append(")")
     if exposed_dirs:
         lines += ["", ";; ---- explicit --sandbox-expose overrides ----"]

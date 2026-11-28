@@ -138,12 +138,21 @@ def git_diff(
         path: Limit diff to this path (optional).
     """
     from src.core.security.redaction import is_secret_path, redact_secrets
+    from src.tools._path_utils import safe_resolve
+    from src.tools._workspace_guard import check_file_safety
 
     args = ["diff"]
     if staged:
         args.append("--cached")
     if path:
-        if is_secret_path(Path(path)):
+        try:
+            resolved = safe_resolve(path, Path(workdir))
+        except (PermissionError, ValueError) as exc:
+            return {"status": "error", "error": str(exc)}
+        safety_err = check_file_safety(str(resolved), workdir=Path(workdir), for_write=False)
+        if safety_err is not None:
+            return safety_err
+        if is_secret_path(resolved):
             return {
                 "status": "error",
                 "error": f"Access denied: '{path}' is a protected secret file.",

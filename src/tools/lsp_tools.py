@@ -45,6 +45,24 @@ _UNAVAILABLE_MSG = (
 # ---------------------------------------------------------------------------
 
 
+def _validate_lsp_path(
+    path: str, working_dir: Optional[str] = None, *, for_write: bool = False
+) -> tuple[Optional[Path], Optional[Dict[str, Any]]]:
+    """Confine *path* to *working_dir* and reject secret/git-internal paths."""
+    from src.tools._path_utils import safe_resolve
+    from src.tools._workspace_guard import check_file_safety
+
+    root = Path(working_dir).resolve() if working_dir else Path.cwd().resolve()
+    try:
+        resolved = safe_resolve(path, root)
+    except (PermissionError, ValueError) as exc:
+        return None, {"ok": False, "status": "error", "error": str(exc)}
+    safety_err = check_file_safety(str(resolved), workdir=root, for_write=for_write)
+    if safety_err is not None:
+        return None, {"ok": False, **safety_err}
+    return resolved, None
+
+
 def _path_to_uri(path: str) -> str:
     return Path(path).resolve().as_uri()
 
@@ -89,12 +107,15 @@ async def lsp_diagnostics(
         ``{"ok": True, "output": "<formatted diagnostics>"}`` or
         ``{"ok": True, "output": "No issues found."}`` when clean.
     """
+    resolved, path_err = _validate_lsp_path(path, working_dir, for_write=False)
+    if path_err is not None or resolved is None:
+        return path_err or {"ok": False, "status": "error", "error": "Invalid path"}
     try:
         mgr = _get_manager(working_dir)
-        client = await mgr.get_client_for_file(path)
+        client = await mgr.get_client_for_file(str(resolved))
         if not client.available:
             return ok(_UNAVAILABLE_MSG)
-        uri = _path_to_uri(path)
+        uri = resolved.as_uri()
         async with mgr.limit_concurrency():
             diags = await client.get_diagnostics(uri)
         if not diags:
@@ -139,12 +160,15 @@ async def lsp_references(
     col:
         0-based column number.
     """
+    resolved, path_err = _validate_lsp_path(path, working_dir, for_write=False)
+    if path_err is not None or resolved is None:
+        return path_err or {"ok": False, "status": "error", "error": "Invalid path"}
     try:
         mgr = _get_manager(working_dir)
-        client = await mgr.get_client_for_file(path)
+        client = await mgr.get_client_for_file(str(resolved))
         if not client.available:
             return ok(_UNAVAILABLE_MSG)
-        uri = _path_to_uri(path)
+        uri = resolved.as_uri()
         async with mgr.limit_concurrency():
             refs = await client.get_references(uri, line, col)
         if not refs:
@@ -184,12 +208,15 @@ async def lsp_definition(
     col:
         0-based column number.
     """
+    resolved, path_err = _validate_lsp_path(path, working_dir, for_write=False)
+    if path_err is not None or resolved is None:
+        return path_err or {"ok": False, "status": "error", "error": "Invalid path"}
     try:
         mgr = _get_manager(working_dir)
-        client = await mgr.get_client_for_file(path)
+        client = await mgr.get_client_for_file(str(resolved))
         if not client.available:
             return ok(_UNAVAILABLE_MSG)
-        uri = _path_to_uri(path)
+        uri = resolved.as_uri()
         async with mgr.limit_concurrency():
             locs = await client.get_definition(uri, line, col)
         if not locs:
@@ -225,12 +252,15 @@ async def lsp_symbols(
     path:
         File to inspect.
     """
+    resolved, path_err = _validate_lsp_path(path, working_dir, for_write=False)
+    if path_err is not None or resolved is None:
+        return path_err or {"ok": False, "status": "error", "error": "Invalid path"}
     try:
         mgr = _get_manager(working_dir)
-        client = await mgr.get_client_for_file(path)
+        client = await mgr.get_client_for_file(str(resolved))
         if not client.available:
             return ok(_UNAVAILABLE_MSG)
-        uri = _path_to_uri(path)
+        uri = resolved.as_uri()
         async with mgr.limit_concurrency():
             syms = await client.get_symbols(uri)
         if not syms:
@@ -274,12 +304,15 @@ async def lsp_hover(
     col:
         0-based column number.
     """
+    resolved, path_err = _validate_lsp_path(path, working_dir, for_write=False)
+    if path_err is not None or resolved is None:
+        return path_err or {"ok": False, "status": "error", "error": "Invalid path"}
     try:
         mgr = _get_manager(working_dir)
-        client = await mgr.get_client_for_file(path)
+        client = await mgr.get_client_for_file(str(resolved))
         if not client.available:
             return ok(_UNAVAILABLE_MSG)
-        uri = _path_to_uri(path)
+        uri = resolved.as_uri()
         async with mgr.limit_concurrency():
             text = await client.get_hover(uri, line, col)
         if not text:
@@ -322,12 +355,15 @@ async def lsp_rename(
     new_name:
         New name for the symbol.
     """
+    resolved, path_err = _validate_lsp_path(path, working_dir, for_write=True)
+    if path_err is not None or resolved is None:
+        return path_err or {"ok": False, "status": "error", "error": "Invalid path"}
     try:
         mgr = _get_manager(working_dir)
-        client = await mgr.get_client_for_file(path)
+        client = await mgr.get_client_for_file(str(resolved))
         if not client.available:
             return ok(_UNAVAILABLE_MSG)
-        uri = _path_to_uri(path)
+        uri = resolved.as_uri()
         async with mgr.limit_concurrency():
             edit = await client.rename(uri, line, col, new_name)
         if not edit.changes:

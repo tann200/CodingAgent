@@ -22,7 +22,12 @@ def preflight_check_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]
     name_raw = tool_call.get("name")
     if not isinstance(name_raw, str):
         return {"ok": False, "error": "Tool name must be a string."}
-    name = name_raw
+    try:
+        from src.tools.tools_config import resolve_tool_alias
+
+        name = resolve_tool_alias(name_raw)
+    except Exception:
+        name = name_raw
     args = tool_call.get("arguments", {})
 
     tool = orch.tool_registry.get(name)
@@ -153,7 +158,9 @@ def preflight_check_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]
                         ),
                     }
 
-    work_dir = Path(orch.working_dir or ".").resolve()
+    from src.core.orchestration.tool_constants import get_effective_workdir
+
+    work_dir = (get_effective_workdir(orch) or Path(orch.working_dir or ".")).resolve()
 
     # SPEC-01: Confine workdir and working_dir if provided in args
     for wd_key in ("workdir", "working_dir"):
@@ -168,22 +175,31 @@ def preflight_check_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]
             except Exception as e:
                 return {"ok": False, "error": f"Invalid path: {e}"}
 
-    path_arg = (
-        args.get("path")
-        or args.get("file_path")
-        or args.get("src_path")
-        or args.get("dst_path")
-    )
-    if path_arg and ("write" in tool.get("side_effects", []) or "read" in tool.get("side_effects", [])):
-        try:
-            target_path = (work_dir / str(path_arg)).resolve()
-            if not target_path.is_relative_to(work_dir):
-                return {
-                    "ok": False,
-                    "error": f"Path '{path_arg}' is outside working directory.",
-                }
-        except Exception as e:
-            return {"ok": False, "error": f"Invalid path: {e}"}
+    if "write" in tool.get("side_effects", []) or "read" in tool.get("side_effects", []):
+        for p_key in (
+            "path",
+            "file_path",
+            "src_path",
+            "dst_path",
+            "new_path",
+            "old_path",
+            "src",
+            "dst",
+            "dir_path",
+            "directory",
+        ):
+            p_val = args.get(p_key)
+            if not p_val:
+                continue
+            try:
+                target_path = (work_dir / str(p_val)).resolve()
+                if not target_path.is_relative_to(work_dir):
+                    return {
+                        "ok": False,
+                        "error": f"Path '{p_val}' is outside working directory.",
+                    }
+            except Exception as e:
+                return {"ok": False, "error": f"Invalid path: {e}"}
 
     paths_arg = args.get("paths")
     if isinstance(paths_arg, list):

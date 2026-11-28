@@ -176,6 +176,11 @@ def ast_list_symbols(
         return {"status": "error", "error": str(pe)}
 
     from src.core.security.redaction import is_secret_path
+    from src.tools._workspace_guard import check_file_safety
+
+    safety_err = check_file_safety(str(file_path), workdir=workdir_path, for_write=False)
+    if safety_err is not None:
+        return safety_err
     if is_secret_path(file_path):
         return {
             "status": "error",

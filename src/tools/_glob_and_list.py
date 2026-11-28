@@ -96,6 +96,11 @@ def read_file_chunk(
     if not p.exists():
         return {"path": str(p), "status": "not_found"}
 
+    from src.tools._workspace_guard import check_file_safety
+
+    safety_err = check_file_safety(str(p), workdir=workdir, for_write=False)
+    if safety_err is not None:
+        return safety_err
     if _is_secret_path(p):
         return {
             "path": str(p),
@@ -228,6 +233,11 @@ def tail_log_file(
     if not p.exists():
         return {"path": str(p), "status": "not_found"}
 
+    from src.tools._workspace_guard import check_file_safety
+
+    safety_err = check_file_safety(str(p), workdir=workdir, for_write=False)
+    if safety_err is not None:
+        return safety_err
     if _is_secret_path(p):
         return {
             "path": str(p),
@@ -355,6 +365,11 @@ def read_file_bytes(
     if not p.exists():
         return {"path": str(p), "status": "not_found"}
 
+    from src.tools._workspace_guard import check_file_safety
+
+    safety_err = check_file_safety(str(p), workdir=workdir, for_write=False)
+    if safety_err is not None:
+        return safety_err
     if _is_secret_path(p):
         return {
             "path": str(p),
