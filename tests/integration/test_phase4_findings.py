@@ -49,6 +49,7 @@ def _cap5_patch_call_model(adapter: Any, monkeypatch: Any) -> None:
 
 def _cap5_patch_infra(monkeypatch: Any) -> None:
     """Patch heavy infrastructure not needed in benchmark tests."""
+    monkeypatch.setattr("src.core.memory.distiller._call_llm_sync", lambda *a, **kw: "{}")
     monkeypatch.setattr(
         "src.core.orchestration.orchestrator._ensure_provider_manager_initialized_sync",
         lambda: None,
@@ -252,6 +253,8 @@ class TestBenchmarkScenarios:
                 "result_ok": False,
                 "error": str(exc),
             }
+        finally:
+            orch.close()
 
     @pytest.mark.parametrize(
         "scenario_name",

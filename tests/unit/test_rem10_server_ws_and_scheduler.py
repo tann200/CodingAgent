@@ -358,3 +358,25 @@ def test_orchestrator_scheduler_wires_persistence_and_factory_and_respects_priva
         sched.stop_scheduler()
         sched.clear_jobs()
         sched.set_state_path(None)
+
+
+def test_new_periodic_job_waits_for_its_first_interval():
+    from src.core.orchestration.event_bus import EventBus
+    from src.core.scheduler import worker as sched
+
+    bus = EventBus()
+    tick, ran = threading.Event(), threading.Event()
+    bus.subscribe("scheduler.heartbeat", lambda _: tick.set())
+    sched.stop_scheduler()
+    sched.set_state_path(None)
+    sched.clear_jobs()
+    try:
+        sched.register_job_factory("periodic", ran.set, 600, restore=True)
+        sched.start_scheduler(bus, heartbeat_interval=1)
+        assert tick.wait(4)
+        assert not ran.is_set()
+        assert sched.update_job_interval("periodic", 1)
+        assert ran.wait(4)
+    finally:
+        sched.stop_scheduler()
+        sched.clear_jobs()

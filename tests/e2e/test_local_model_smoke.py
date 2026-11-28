@@ -1,6 +1,6 @@
 """tests/e2e/test_local_model_smoke.py — End-to-end validation for local compact models.
 
-Validates the full 6-node LangGraph pipeline for 9–14B compact models
+Validates the native AgentRunner pipeline for 9–14B compact models
 (Qwen3.5-9B, Qwen3-14B, Gemma 4 12B, Phi-4) and 2026 local runners (Ollama / LM Studio):
 1. Multi-turn native structured tool execution (read_file -> edit_file_atomic -> completion).
 2. Zero-tool informational queries (plain-text completion without loop traps).
@@ -34,17 +34,6 @@ class ScriptedLocalModelAdapter:
         self.history_records: List[List[Dict[str, Any]]] = []
 
     async def __call__(self, messages: List[Dict[str, Any]], model: str | None = None, **kwargs) -> Dict[str, Any]:
-        first_content = messages[0].get("content", "") if messages else ""
-        # Filter internal agent utility calls (session title generation, memory distillation)
-        if "historian" in first_content or "title" in first_content or kwargs.get("max_tokens", 1000) <= 64:
-            return {
-                "ok": True,
-                "provider": "lm_studio",
-                "model": self.model_id,
-                "content": "Internal utility response",
-                "choices": [{"message": {"role": "assistant", "content": "Internal utility response"}}],
-            }
-
         self.history_records.append(list(messages))
         if self.call_count < len(self.turns):
             resp = self.turns[self.call_count]
@@ -73,6 +62,9 @@ class ScriptedLocalModelAdapter:
 
 
 def _patch_scripted_model(monkeypatch: pytest.MonkeyPatch, adapter: ScriptedLocalModelAdapter) -> None:
+    # Memory workers use a separate model call boundary. Their scheduling and
+    # prompt text must not consume a scripted turn from the foreground agent.
+    monkeypatch.setattr("src.core.memory.distiller._call_llm_sync", lambda *a, **kw: "{}")
     for target in _CALL_MODEL_TARGETS:
         try:
             monkeypatch.setattr(target, adapter)

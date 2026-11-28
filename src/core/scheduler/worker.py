@@ -182,6 +182,10 @@ def register_job_factory(
             _JOBS.pop(name, None)
         elif restore or name not in _JOBS:
             _JOBS[name] = {"fn": fn, "interval": interval, "last_run": last_run}
+            if restore and not last_run:
+                # A fresh workspace has no missed run. Start its first period
+                # now instead of dispatching distillation on the first tick.
+                _JOBS[name]["registered_at"] = time.time()
         _persist_state_locked()
 
 
@@ -349,7 +353,7 @@ def _scheduler_loop(orch, heartbeat_interval: int) -> None:
                 with _JOBS_LOCK:
                     if name in _RUNNING_JOBS:
                         continue
-                last = float(job.get("last_run", 0) or 0)
+                last = float(job.get("last_run") or job.get("registered_at") or 0)
                 interval = float(job.get("interval", heartbeat_interval) or heartbeat_interval)
                 if now - last >= interval:
                     timeout_s = float(job.get("timeout", _JOB_TIMEOUT_SECONDS))

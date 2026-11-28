@@ -99,6 +99,7 @@ Graph checkpoints can persist and rehydrate graph state. They improve crash reco
 - `src/core/telemetry/`, `src/core/observability/`, and `src/core/logger.py` collect traces (`OtelExporter` and `tracer.py` sharing a single `TracerProvider` and redacting secrets), metrics, and logs. OpenTelemetry support is optional.
 - `src/server/` contains an optional FastAPI application for task submission, SSE, WebSockets, scheduler endpoints, and metrics. It is imported lazily and started only when `CODINGAGENT_HTTP_SERVER=true`, defaults to loopback, enforces startup exposure validation, WebSocket Origin validation, and constant-time metrics auth.
 - Embedded server startup reuses the orchestrator event bus. Task workers serialize history hydration and execution per session and suppress embedded-server and scheduler startup. The scheduler dispatches jobs to a two-thread pool; operator interval and enablement overrides for its periodic job are stored in the workspace context directory (`scheduler_state.json`) outside private mode.
+- A newly bootstrapped periodic distillation job waits one configured interval before its first run. A restored job with a prior run uses its persisted timestamp instead.
 
 ## State And Data
 
