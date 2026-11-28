@@ -166,10 +166,12 @@ class Orchestrator:
         # P3-3: Wire OtelExporter to the EventBus when OTEL_EXPORTER_OTLP_ENDPOINT
         # is set.  This is a no-op when the env var is absent or when the optional
         # opentelemetry packages are not installed.
+        self._otel_exporter: Any = None
         try:
             from src.core.observability.otel_exporter import OtelExporter as _OtelExporter
             _otel = _OtelExporter()
             _otel.subscribe(self.event_bus)
+            self._otel_exporter = _otel
         except Exception:
             pass
         # Set working_dir and _allow_external now so bootstrap can use them
@@ -572,8 +574,15 @@ class Orchestrator:
 
     def close(self) -> None:
         """Release long-lived resources (subscriptions, scheduler, executor pools, MCP)."""
+        _eb = getattr(self, "event_bus", None)
         try:
-            _eb = getattr(self, "event_bus", None)
+            _otel = getattr(self, "_otel_exporter", None)
+            if _eb is not None and _otel is not None:
+                _otel.unsubscribe(_eb)
+            self._otel_exporter = None
+        except Exception:
+            pass
+        try:
             _subs = getattr(self, "_event_bus_subscriptions", None)
             if _eb is not None and isinstance(_subs, list) and _subs:
                 for _ev_name, _handler in list(_subs):

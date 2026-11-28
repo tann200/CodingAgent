@@ -159,7 +159,36 @@ class TokenBudgetMonitor:
         if context_budget is not None and int(context_budget) > 0:
             max_tokens = int(context_budget)
         else:
-            max_tokens = existing_budget.max_tokens
+            # CTX-PARITY: use the live local n_ctx when a runtime probe has
+            # reported one.  This avoids compacting against a stale 32K default
+            # when the loaded model actually has a smaller (or larger) window.
+            live_window = 0
+            provider_id = str(
+                state.get("provider") or state.get("_provider") or ""
+            )
+            if not provider_id and orchestrator is not None:
+                try:
+                    from src.core.inference.provider_utils import (
+                        resolve_provider_and_model,
+                    )
+
+                    provider_id = str(resolve_provider_and_model(orchestrator)[0] or "")
+                except Exception:
+                    provider_id = ""
+            # Never apply a process-global live window to an unknown provider:
+            # another session may have reported its own n_ctx.
+            if provider_id:
+                try:
+                    from src.core.inference.provider_context import (
+                        get_live_context_window,
+                    )
+
+                    live_window = get_live_context_window(provider_id)
+                except Exception:
+                    live_window = 0
+            max_tokens = (
+                live_window if live_window > 0 else existing_budget.max_tokens
+            )
 
         self.update(
             session_id=session_id,

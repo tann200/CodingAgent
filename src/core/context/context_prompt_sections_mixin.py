@@ -75,6 +75,11 @@ try:
 except Exception:
     _get_context_budget = None  # type: ignore[assignment]
 
+# CTX-PARITY: only run stale tool-output pruning when the conversation is
+# consuming a meaningful share of the quota.  Below this pressure threshold the
+# truncation pass is sufficient and preserving raw tool output is more useful.
+_PRUNE_PRESSURE_THRESHOLD = 0.5
+
 try:
     from src.core.inference.thinking_utils import (
         is_reasoning_model as _is_reasoning_model,
@@ -396,6 +401,7 @@ class _ContextPromptSectionsMixin:
         retrieved_snippets: Optional[List[Dict]],
         context_controller,
         include_prior_context: bool,
+        conversation_quota: Optional[int] = None,
     ) -> List[str]:
         """Assemble the dynamic, per-turn sections appended after the static prefix."""
         safe_task_description = self._sanitize_text(task_description)
@@ -432,6 +438,7 @@ class _ContextPromptSectionsMixin:
             conversation=conversation,
             static_prefix=static_prefix,
             dynamic_parts=dynamic_parts,
+            conversation_quota=conversation_quota,
         )
         if repo_block:
             dynamic_parts.append(repo_block)
@@ -477,10 +484,27 @@ class _ContextPromptSectionsMixin:
         use_native_tools: bool = False,
     ) -> List[Dict[str, str]]:
         """Append filtered conversation history and the final task user message."""
-        pruned_conversation = self._prune_stale_tool_outputs(
-            list(conversation),
-            current_step_hint=task_description[:120] if task_description else None,
+        pruned_conversation = list(conversation)
+        conversation_tokens = 0
+        for message in conversation:
+            if not isinstance(message, dict):
+                continue
+            content = str(message.get("content") or "")
+            try:
+                conversation_tokens += int(self.token_estimator(content) or 0)
+            except Exception:
+                conversation_tokens += len(content) // 4
+
+        pressure = (
+            conversation_tokens / conversation_quota
+            if conversation_quota > 0
+            else 1.0
         )
+        if pressure >= _PRUNE_PRESSURE_THRESHOLD:
+            pruned_conversation = self._prune_stale_tool_outputs(
+                list(conversation),
+                current_step_hint=task_description[:120] if task_description else None,
+            )
 
         filtered_conv = sanitize_conversation_messages(
             conversation=pruned_conversation,

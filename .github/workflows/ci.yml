@@ -68,6 +68,7 @@ jobs:
       - name: Lint (ruff)
         run: |
           python -m ruff check src tests tui --select=E,F,W --ignore=E501
+          python -m ruff check src tests tui --isolated --select=F821 --no-cache
       - name: Type check (mypy)
         run: |
           python -m mypy src tui/tui_src \

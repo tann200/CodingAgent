@@ -8,10 +8,10 @@ Design goals
 - **Opt-in activation**: set ``OTEL_EXPORTER_OTLP_ENDPOINT`` (e.g.
   ``http://localhost:4317``) to enable OTLP export.  Without that env var the
   tracer is a no-op and incurs no overhead.
-- **EventBus bridge**: when OTel is available, key CodingAgent EventBus topics
-  (``tool.execute.start``, ``tool.execute.finish``, ``tool.execute.error``,
-  ``perception.round.start``) are emitted as OTel span events so external
-  dashboards (Grafana Tempo, Jaeger, Honeycomb) can correlate them with spans.
+- **EventBus bridge**: when OTel is available, ``perception.complete`` is
+  emitted as an OTel span event. Tool events are owned by
+  ``src.core.observability.otel_exporter.OtelExporter`` so a tool call creates
+  exactly one span instead of duplicate spans/events from two subscribers.
 
 Usage
 -----
@@ -248,45 +248,19 @@ def record_event(
 def wire_event_bus(event_bus: Any) -> None:
     """Subscribe to key EventBus topics and forward them as OTel span events.
 
-    Call this once after the EventBus is initialised (e.g. from
-    ``Orchestrator.__init__``).  Safe to call when OTel is disabled — the
-    handler is a no-op when no tracer is active.
+    Call this once after the EventBus is initialised. Safe to call when OTel is
+    disabled — the handler is a no-op when no tracer is active. Tool topics are
+    deliberately not subscribed here: ``OtelExporter`` owns tool spans, which
+    prevents two components from emitting duplicate telemetry for one call.
 
     Topics bridged:
-        tool.execute.start   → span event ``codingagent.tool.start``
-        tool.execute.finish  → span event ``codingagent.tool.finish``
-        tool.execute.error   → span event ``codingagent.tool.error``
         perception.complete  → span event ``codingagent.perception.complete``
     """
-
-    def _on_tool_start(payload: dict) -> None:
-        _bridge_event(
-            "codingagent.tool.start",
-            payload,
-            ["tool", "tool_name", "title", "tool_call_id", "session_id"],
-        )
-
-    def _on_tool_finish(payload: dict) -> None:
-        _bridge_event(
-            "codingagent.tool.finish",
-            payload,
-            ["tool", "tool_name", "title", "tool_call_id", "session_id", "ok", "status"],
-        )
-
-    def _on_tool_error(payload: dict) -> None:
-        _bridge_event(
-            "codingagent.tool.error",
-            payload,
-            ["tool", "tool_name", "title", "tool_call_id", "session_id", "error"],
-        )
 
     def _on_perception(payload: dict) -> None:
         _bridge_event("codingagent.perception.complete", payload, ["round", "model"])
 
     try:
-        event_bus.subscribe("tool.execute.start", _on_tool_start)
-        event_bus.subscribe("tool.execute.finish", _on_tool_finish)
-        event_bus.subscribe("tool.execute.error", _on_tool_error)
         event_bus.subscribe("perception.complete", _on_perception)
     except Exception as exc:
         _logger.debug("tracer.wire_event_bus: subscribe failed: %s", exc)

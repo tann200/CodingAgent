@@ -511,6 +511,84 @@ class OllamaAdapter(LLMClient):
     def _resolve_num_ctx(self, options: dict) -> Optional[int]:
         return _resolve_ollama_num_ctx_helper(options, self.provider)
 
+    def get_loaded_context_length(self, model_name: str = "") -> int:
+        """Best-effort live context length from Ollama's ``/api/ps`` endpoint.
+
+        Ollama has changed which context field it exposes across versions, so
+        several common names are accepted.  Returns ``0`` when no loaded model
+        matches or the runtime does not report a context size.
+        """
+        base = (self.base_url or "").rstrip("/")
+        if not base:
+            return 0
+        if base.endswith("/api"):
+            urls = [f"{base}/ps", f"{base[:-4]}/api/ps"]
+        else:
+            urls = [f"{base}/api/ps", f"{base}/ps"]
+
+        target = str(
+            model_name or getattr(self, "default_model", None) or ""
+        ).lower()
+        best_ctx = 0
+        for url in urls:
+            try:
+                resp = self._call_requests("get", url, timeout=5)
+                if hasattr(resp, "status_code") and int(resp.status_code) >= 400:
+                    continue
+                data = resp.json() if hasattr(resp, "json") else resp
+            except Exception:
+                continue
+            if not isinstance(data, dict):
+                continue
+            for item in data.get("models") or []:
+                if not isinstance(item, dict):
+                    continue
+                loaded_name = str(
+                    item.get("name") or item.get("model") or item.get("id") or ""
+                ).lower()
+                if target and target not in loaded_name and loaded_name not in target:
+                    continue
+                for key in ("context_length", "num_ctx", "n_ctx", "context"):
+                    value = item.get(key)
+                    if isinstance(value, (int, float)) and int(value) > best_ctx:
+                        best_ctx = int(value)
+                        break
+                details = item.get("details") or {}
+                if isinstance(details, dict):
+                    value = details.get("num_ctx")
+                    if isinstance(value, (int, float)) and int(value) > best_ctx:
+                        best_ctx = int(value)
+        return best_ctx
+
+    def _clamp_num_predict(self, options: dict) -> None:
+        """Clamp Ollama ``num_predict`` against the effective runtime window."""
+        if "num_predict" not in options:
+            return
+        window = 0
+        try:
+            from src.core.inference.provider_context import (
+                clamp_response_tokens,
+                get_live_context_window,
+            )
+
+            window = get_live_context_window("ollama")
+        except Exception:
+            return
+        if window <= 0:
+            try:
+                window = int(self._resolve_num_ctx(dict(options)) or 0)
+            except Exception:
+                window = 0
+        if window <= 0:
+            return
+        try:
+            configured = int(options["num_predict"])
+            clamped = clamp_response_tokens(window, configured)
+        except (TypeError, ValueError):
+            return
+        if clamped is not None:
+            options["num_predict"] = clamped
+
     def _extract_ollama_options(self, kwargs: dict) -> tuple[dict, dict]:
         """Separates Ollama-specific options from generic kwargs."""
         return _extract_ollama_options_helper(
@@ -638,6 +716,7 @@ class OllamaAdapter(LLMClient):
 
         # FIX: Extract Ollama options correctly
         options, payload_kwargs = self._extract_ollama_options(kwargs)
+        self._clamp_num_predict(options)
 
         payload = {
             "model": model_name,
@@ -766,6 +845,7 @@ class OllamaAdapter(LLMClient):
 
         # FIX: Extract Ollama options correctly so temperature/seed actually apply
         options, payload_kwargs = self._extract_ollama_options(kwargs)
+        self._clamp_num_predict(options)
 
         payload = {
             "model": model_name,

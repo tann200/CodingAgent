@@ -6,7 +6,7 @@ Covers:
   3. record_event is a no-op when span is None.
   4. get_tracer returns None when OTEL_EXPORTER_OTLP_ENDPOINT is unset.
   5. get_tracer returns None when OTel SDK is missing.
-  6. wire_event_bus subscribes to tool/perception topics without raising.
+  6. wire_event_bus bridges perception only; OtelExporter owns tool spans.
   7. _span_node wrappers in node modules work without OTel installed.
   8. Multiple span_node calls are independent (no shared state leakage).
 """
@@ -139,17 +139,15 @@ class TestWireEventBus(unittest.TestCase):
         wire_event_bus(mock_bus)  # must not raise
 
     def test_wire_event_bus_subscribes_to_topics(self):
-        """wire_event_bus calls subscribe for all four expected topics."""
+        """wire_event_bus leaves tool spans to OtelExporter and bridges perception only."""
         from src.core.telemetry.tracer import wire_event_bus
 
         mock_bus = MagicMock()
         wire_event_bus(mock_bus)
 
         subscribed_topics = {call.args[0] for call in mock_bus.subscribe.call_args_list}
-        self.assertIn("tool.execute.start", subscribed_topics)
-        self.assertIn("tool.execute.finish", subscribed_topics)
-        self.assertIn("tool.execute.error", subscribed_topics)
-        self.assertIn("perception.complete", subscribed_topics)
+        self.assertEqual(subscribed_topics, {"perception.complete"})
+        self.assertNotIn("tool.execute.start", subscribed_topics)
 
     def test_wire_event_bus_bad_bus_no_raise(self):
         """wire_event_bus swallows exceptions from a broken event bus."""

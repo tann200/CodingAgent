@@ -12,9 +12,13 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, call, patch
 
 import pytest
+
+if TYPE_CHECKING:
+    from tui.tui_src.ui.screens.session_screen import SessionScreen
 
 # ---------------------------------------------------------------------------
 # Helpers — minimal stubs so we don't need a running Textual app

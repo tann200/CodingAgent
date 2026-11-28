@@ -44,31 +44,53 @@ class OtelExporter:
         self._lock = threading.Lock()
         self._turn_span: Any = None
         self._turn_id: str | None = None
+        # One exporter may be attached to several buses, but never twice to the
+        # same bus. Keep the registered handlers so close() can detach them.
+        self._subscriptions: dict[int, tuple[Any, tuple[tuple[str, Any], ...]]] = {}
 
     # ── Public API ─────────────────────────────────────────────────────────
 
     def subscribe(self, event_bus: Any) -> None:
-        """Subscribe to EventBus events.
+        """Subscribe to EventBus events once per bus.
 
         Safe to call even when OTel is disabled — this is a no-op when
-        ``self._enabled`` is ``False``.
+        ``self._enabled`` is ``False``. Repeated calls for the same bus are
+        ignored so a shared EventBus cannot emit duplicate spans.
         """
         if not self._enabled:
+            return
+        bus_id = id(event_bus)
+        if bus_id in self._subscriptions:
             return
         self._init_opentelemetry()
         if not self._tracer:
             return
-        event_bus.subscribe("tool.execute.start", self._on_tool_start)
-        event_bus.subscribe("tool.execute.finish", self._on_tool_finish)
-        event_bus.subscribe("tool.execute.error", self._on_tool_error)
-        event_bus.subscribe("tool.call.start", self._on_tool_start)
-        event_bus.subscribe("tool.call.finish", self._on_tool_finish)
-        event_bus.subscribe("tool.call.error", self._on_tool_error)
-        event_bus.subscribe("agent.message", self._on_agent_message)
-        event_bus.subscribe("response.stream_chunk", self._on_stream_chunk)
-        event_bus.subscribe(
-            "provider.status.changed", self._on_provider_status
+        handlers: tuple[tuple[str, Any], ...] = (
+            ("tool.execute.start", self._on_tool_start),
+            ("tool.execute.finish", self._on_tool_finish),
+            ("tool.execute.error", self._on_tool_error),
+            ("tool.call.start", self._on_tool_start),
+            ("tool.call.finish", self._on_tool_finish),
+            ("tool.call.error", self._on_tool_error),
+            ("agent.message", self._on_agent_message),
+            ("response.stream_chunk", self._on_stream_chunk),
+            ("provider.status.changed", self._on_provider_status),
         )
+        for topic, handler in handlers:
+            event_bus.subscribe(topic, handler)
+        self._subscriptions[bus_id] = (event_bus, handlers)
+
+    def unsubscribe(self, event_bus: Any) -> None:
+        """Detach every handler previously registered for *event_bus*."""
+        entry = self._subscriptions.pop(id(event_bus), None)
+        if entry is None:
+            return
+        bus, handlers = entry
+        for topic, handler in handlers:
+            try:
+                bus.unsubscribe(topic, handler)
+            except Exception:
+                pass
 
     # ── Internal: OTel initialisation ─────────────────────────────────────
 
@@ -122,22 +144,38 @@ class OtelExporter:
 
     # ── Event handlers ─────────────────────────────────────────────────────
 
+    @staticmethod
+    def _tool_span_identity(payload: Any, tool_name: str) -> tuple[str, str | None]:
+        """Return a stable span key and tool-call id when the payload has one."""
+        call_id: Any = None
+        corr_id: Any = None
+        if isinstance(payload, dict):
+            call_id = payload.get("tool_call_id")
+            corr_id = payload.get("correlation_id")
+        if call_id:
+            return f"tool:{tool_name}:call:{call_id}", str(call_id)
+        if corr_id:
+            return f"tool:{tool_name}:corr:{corr_id}", None
+        return f"tool:{tool_name}:{time.monotonic_ns()}", None
+
     def _on_tool_start(self, payload: Any) -> None:
         if not self._enabled or self._tracer is None:
             return
         try:
             tool_name = self._extract_tool_name(payload)
-            span = self._tracer.start_span(f"tool.{tool_name}")
-            span.set_attribute("tool.name", tool_name)
-            corr_id = (
-                payload.get("correlation_id") or payload.get("tool_call_id")
-                if isinstance(payload, dict)
-                else None
-            )
-            if corr_id:
-                span.set_attribute("correlation_id", str(corr_id))
-            key = f"tool:{tool_name}:{time.monotonic_ns()}"
+            key, call_id = self._tool_span_identity(payload, tool_name)
             with self._lock:
+                # Both tool.execute.* and tool.call.* are subscribed; a single
+                # call must still produce only one span.
+                if key in self._active_spans:
+                    return
+                span = self._tracer.start_span(f"tool.{tool_name}")
+                span.set_attribute("tool.name", tool_name)
+                if call_id:
+                    span.set_attribute("tool.call_id", call_id)
+                corr_id = payload.get("correlation_id") if isinstance(payload, dict) else None
+                if corr_id:
+                    span.set_attribute("correlation_id", str(corr_id))
                 self._active_spans[key] = span
         except Exception:
             pass
@@ -147,8 +185,9 @@ class OtelExporter:
             return
         try:
             tool_name = self._extract_tool_name(payload) if isinstance(payload, dict) else ""
-            # Match the most recent active span for this tool
-            key = self._find_tool_span_key(tool_name)
+            # Prefer the exact tool_call_id/correlation_id, then fall back to
+            # the most recent active span for this tool.
+            key = self._find_tool_span_key(tool_name, payload)
             if key is None:
                 return
             with self._lock:
@@ -175,7 +214,7 @@ class OtelExporter:
             return
         try:
             tool_name = self._extract_tool_name(payload) if isinstance(payload, dict) else ""
-            key = self._find_tool_span_key(tool_name)
+            key = self._find_tool_span_key(tool_name, payload)
             if key is None:
                 return
             with self._lock:
@@ -239,9 +278,23 @@ class OtelExporter:
 
     # ── Helpers ────────────────────────────────────────────────────────────
 
-    def _find_tool_span_key(self, tool_name: str) -> str | None:
-        """Return the span key matching *tool_name* (LIFO order)."""
+    def _find_tool_span_key(
+        self, tool_name: str, payload: Any = None
+    ) -> str | None:
+        """Return the exact span for a call id, or the newest span for a tool."""
+        markers: list[str] = []
+        if isinstance(payload, dict):
+            call_id = payload.get("tool_call_id")
+            corr_id = payload.get("correlation_id")
+            if call_id:
+                markers.append(f":call:{call_id}")
+            if corr_id:
+                markers.append(f":corr:{corr_id}")
         with self._lock:
+            for marker in markers:
+                exact = [k for k in self._active_spans if k.endswith(marker)]
+                if exact:
+                    return exact[0]
             candidates = [
                 k for k in self._active_spans if k.startswith(f"tool:{tool_name}:")
             ]

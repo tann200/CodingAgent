@@ -695,12 +695,14 @@ Server acceptance was advanced with:
   -p no:logging -o addopts='' -q --tb=short
 ```
 
-Result: `2 passed`. The tests use the production FastAPI app, task executor,
-event bus, and real in-process `Orchestrator`; the model boundary is a scripted
-`MockAdapter`. They prove authenticated task completion, approved-workdir
-enforcement (`403` outside the allowlist), `agent.end` publication, and a
-cancelled envelope. They do **not** prove uvicorn startup, multi-client HTTP/WS,
-deployment auth, reverse-proxy behavior, or external exposure.
+Result: `4 passed`. The in-process cases use the production FastAPI app, task
+executor, event bus, and real `Orchestrator`; the model boundary is a scripted
+`MockAdapter`. Two additional cases start the production app on a real loopback
+uvicorn socket and drive one and two independent `httpx` clients. They prove
+authenticated task completion, approved-workdir enforcement (`403` outside the
+allowlist), `agent.end` publication, cancellation, and real HTTP transport. They
+do **not** prove WebSocket traffic, deployment auth, reverse-proxy behavior, or
+external exposure.
 
 ### 12.4 Updated decisions after remediation
 
@@ -709,34 +711,75 @@ deployment auth, reverse-proxy behavior, or external exposure.
 | Supervised local use | **PASS — conditional**: final offline gate is green, live Ollama, LM Studio, and Gemini adapter generation is evidenced, and the trusted-workspace/human-confirmation model remains required |
 | Unattended local use | **FAIL — unverified**: no live failure-to-exit-code or adversarial approval-gate certification |
 | Evaluation harness | **PASS — conditional**: commands are sandboxed/fail-closed, environment is scrubbed, seed metadata is recorded, and dropped scenarios are regressions; real OS sandbox enforcement on Linux/Windows is not certified |
-| Server use | **PARTIAL — blocked for deployment**: real in-process `POST /task` acceptance passes; uvicorn, multi-client HTTP/WS, deployment auth, reverse proxy, and external exposure remain unverified |
+| Server use | **PARTIAL — blocked for deployment**: real in-process and loopback uvicorn HTTP `POST /task` acceptance passes; WebSocket traffic, deployment auth, reverse proxy, and external exposure remain unverified |
 
 ### 12.5 Remaining documented-only work
 
-The following items remain open or unverified after this pass: context-budget
-parity, real OS sandbox validation on Linux/Windows, the Windows/TUI pilot,
-unattended failure-to-exit-code and adversarial approval-gate certification,
-uvicorn/multi-client/deployment-auth server acceptance, dead-code cleanup, CI
-`F821` removal, and real end-to-end performance measurement. LM Studio generation
-and tool-schema acceptance are now evidenced with `gemma-4-e4b-it`, but full
-local `Orchestrator` task completion is not certified. Local branch state is unchanged: `main` remains seven commits ahead
-of `origin/main`, and the backup branch is fully contained in `origin/main`. No
-push was performed.
+The following items remain open or unverified: real OS sandbox validation on
+Linux/Windows, the Windows/TUI pilot, unattended failure-to-exit-code and
+adversarial approval-gate certification, multi-client WebSocket/deployment-auth
+server acceptance, larger dead-code/boundary refactors, and real end-to-end
+performance measurement. LM Studio generation and tool-schema acceptance are
+evidenced with `gemma-4-e4b-it`, but full local `Orchestrator` task completion
+is not certified. The initial follow-up batch was committed as `0d49c0f` and
+pushed to `origin/main`; the additional work summarized in §12.7 is part of the
+current working tree.
 
 ### 12.6 Roadmap item disposition
 
 | Audit roadmap item | Working-tree disposition | Evidence |
 |---|---|---|
-| 1 — clean auditable artifact | **PARTIAL** | baseline/dirty-tree rules and `0299829` recorded; changes remain uncommitted and no push was performed |
+| 1 — clean auditable artifact | **DONE for follow-up batch** | `0d49c0f` pushed to `origin/main`; subsequent changes are tracked in §12.7 |
 | 2 — evaluator hermeticity | **DONE** | `_command_runner.py`, focused evaluator suite, final offline gate |
 | 3 — evaluator determinism | **DONE** | CLI/evaluator/SWE-bench seed metadata and fixed hash seed |
 | 4 — dropped scenarios | **DONE** | `diff_runs()` hard regressions; task-28 suite |
 | 5 — one compaction marker | **DONE** | `compaction_marker.py`, all producers/readers, compaction suites |
-| 6 — context budgeting parity | **OPEN** | no verified change in this pass |
-| 7 — live server acceptance | **PARTIAL** | in-process real `Orchestrator` coverage; deployment forms blocked |
+| 6 — context budgeting parity | **DONE for local runtime paths** | live `n_ctx` resolver, adapter probes, quota threading, pressure-gated pruning, output clamping; parity suite |
+| 7 — live server acceptance | **PARTIAL** | in-process and loopback uvicorn HTTP coverage; WebSocket/deployment forms blocked |
 | 8 — real provider evidence | **PARTIAL** | Ollama, LM Studio Gemma, and Gemini pytest calls passed; full task completion unverified |
 | 9 — Windows/TUI pilot | **BLOCKED** | no Windows host |
 | 10 — unattended exit/adversarial gate | **OPEN** | no certification run |
 | 11 — LSP test gate | **DONE** | awaitable `wait()` doubles, targeted LSP suite |
 | 12 — broader live/provider proof | **PARTIAL** | exact Ollama, LM Studio Gemma, Gemini, and doctor evidence above |
 | 13 — duplicate session store | **DONE** | canonical SQLite facade plus redacted JSON projection |
+| CI `F821` / telemetry cleanup | **DONE** | isolated `F821` gate, idempotent `OtelExporter`, single tool-span owner |
+
+### 12.7 Post-push implementation pass
+
+The following changes were made after `0d49c0f` and verified locally:
+
+- **Loopback uvicorn acceptance:** `tests/acceptance/test_live_server_orchestrator.py`
+  starts `uvicorn.Server` on an OS-assigned loopback port, asserts the bound
+  address is `127.0.0.1`, checks unauthenticated `401`, authenticated `/health`,
+  a completed `POST /task`, outside-workdir `403`, and `agent.end`. A second case
+  uses two independent `httpx` clients and verifies distinct task IDs and a
+  shared `/tasks` registry. Result: `4 passed`.
+- **Context budgeting parity:** `provider_context.resolve_effective_context_window()`
+  reports a single source for explicit, adapter-live, runtime-live, configured,
+  and fallback windows. LM Studio already exposed `get_loaded_context_length()`;
+  llama-server and Ollama now expose the same probe contract, and local autotune
+  reads live `n_ctx` for LM Studio and Ollama. Runtime policy, token-budget
+  compaction, snippet enforcement, and OpenAI-compatible/Ollama output caps use
+  the effective window. Stale tool-output pruning is gated on budget pressure and
+  `invalidate_path()` clears static prompt caches. Result: the new parity suite
+  passed (`10 passed`) and the focused context/provider/runtime selection passed
+  (`171 passed`). A cross-session leak found by the full gate was fixed by
+  ignoring the process-global live window when a budget state has no provider
+  identity; regression coverage is included in the parity suite.
+- **Telemetry:** `OtelExporter.subscribe()` is idempotent per EventBus and
+  records subscriptions for `unsubscribe()`. Tool spans are keyed by
+  `tool_call_id`/`correlation_id` so duplicate topic aliases cannot create two
+  spans, and `Orchestrator.close()` detaches the exporter. `tracer.py` now owns
+  only the perception event bridge. Focused OTel/annotation suite: `57 passed`.
+- **Quality gate:** `pyproject.toml` no longer ignores `F821` under `tests/**`,
+  `SessionScreen` annotations are resolvable under `TYPE_CHECKING`, and CI runs
+  `.venv/bin/python -m ruff check src tests tui --isolated --select=F821 --no-cache`
+  in addition to the maintained lint command. Both lint commands passed.
+- **Dead-code micro-cleanup:** removed the unreferenced `_analyze_round_result`
+  helper from `inference_loop_rounds.py` and the empty untracked
+  `src/tools/toolsets/` directory. Larger candidates remain deferred where
+  production wiring or tests still reference them.
+- **Final verification for this pass:** full offline gate
+  `4972 passed, 1 skipped, 13 deselected, 3 subtests passed in 84.91s`;
+  `.venv/bin/python -m ruff check src tests tui --select=E,F,W --ignore=E501`,
+  the isolated `--select=F821` guard, `mypy`, and `git diff --check` all passed.

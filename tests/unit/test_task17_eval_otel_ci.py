@@ -198,3 +198,59 @@ def test_otel_exporter_subscribes_tool_execute_and_redacts_secrets():
     rendered = " ".join(str(a) for a in attrs)
     assert "sk-1234567890abcdefghijklmnop1234" not in rendered
     assert "REDACTED" in rendered
+
+
+def _otel_exporter_with_span():
+    """Create an enabled exporter with a deterministic fake tracer."""
+    from src.core.observability.otel_exporter import OtelExporter
+
+    exporter = OtelExporter()
+    exporter._enabled = True
+    exporter._init_opentelemetry = lambda: None
+    fake_span = MagicMock()
+    exporter._tracer = MagicMock(start_span=MagicMock(return_value=fake_span))
+    return exporter, fake_span
+
+
+def test_otel_exporter_subscribe_is_idempotent_and_detachable():
+    exporter, _ = _otel_exporter_with_span()
+    bus = MagicMock()
+
+    exporter.subscribe(bus)
+    subscribed = {call.args[0] for call in bus.subscribe.call_args_list}
+    assert "tool.execute.start" in subscribed
+    assert "tool.call.start" in subscribed
+    expected_count = len(bus.subscribe.call_args_list)
+
+    exporter.subscribe(bus)
+    assert len(bus.subscribe.call_args_list) == expected_count
+
+    exporter.unsubscribe(bus)
+    assert bus.unsubscribe.call_count == expected_count
+    assert {call.args[0] for call in bus.unsubscribe.call_args_list} == subscribed
+
+
+def test_otel_exporter_deduplicates_duplicate_topic_starts():
+    exporter, fake_span = _otel_exporter_with_span()
+
+    exporter._on_tool_start({"tool": "bash", "tool_call_id": "dup"})
+    exporter._on_tool_start({"tool": "bash", "tool_call_id": "dup"})
+
+    assert exporter._tracer.start_span.call_count == 1
+    assert len(exporter._active_spans) == 1
+
+
+def test_otel_exporter_finish_uses_exact_tool_call_id():
+    exporter, fake_span = _otel_exporter_with_span()
+
+    exporter._on_tool_start({"tool": "bash", "tool_call_id": "first"})
+    exporter._on_tool_start({"tool": "bash", "tool_call_id": "second"})
+    fake_span.reset_mock()
+
+    exporter._on_tool_finish(
+        {"tool": "bash", "tool_call_id": "second", "duration_ms": 3}
+    )
+
+    assert fake_span.end.call_count == 1
+    assert len(exporter._active_spans) == 1
+    assert any(key.endswith(":call:first") for key in exporter._active_spans)

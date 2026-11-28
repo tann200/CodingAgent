@@ -99,6 +99,18 @@ class LlamaServerAdapter(OpenAICompatibleAdapter):
         """Fetch ``/props`` metadata from ``llama-server`` (including live ``n_ctx``)."""
         return discover_llama_server(self.base_url or "http://localhost:8080/v1", timeout=timeout)
 
+    def get_loaded_context_length(self, model_name: str = "") -> int:
+        """Return the live ``n_ctx`` allocated by ``llama-server``, or ``0``.
+
+        This gives llama-server parity with LM Studio's adapter-level live
+        context probe so ``provider_context`` can budget against the real
+        server window instead of a static tier default.
+        """
+        try:
+            return int(self.get_server_props().get("n_ctx") or 0)
+        except Exception:
+            return 0
+
     def _build_payload(
         self,
         messages: Union[List[Dict[str, Any]], str],

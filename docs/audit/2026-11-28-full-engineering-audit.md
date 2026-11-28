@@ -397,3 +397,30 @@ adapter, covering authenticated completion, workdir rejection, `agent.end`, and
 cancellation. Uvicorn, multi-client HTTP/WS, deployment auth, reverse proxy,
 external exposure, unattended completion contracts, and Windows TUI behavior
 remain unverified.
+
+### Reassessed after push: context parity, uvicorn HTTP, telemetry, and quality gates
+
+A later working-tree pass added the following evidence:
+
+- `tests/acceptance/test_live_server_orchestrator.py` now passes `4` tests:
+  two original in-process cases plus real loopback uvicorn cases with one and
+  two independent `httpx` clients. The bound address is asserted to be
+  `127.0.0.1`; unauthenticated `401`, authenticated completion, and
+  outside-workdir `403` are checked over real HTTP. WebSocket traffic, reverse
+  proxy behavior, deployment auth, and external exposure remain unverified.
+- Context budgeting now has one effective-window resolver
+  (`provider_context.resolve_effective_context_window()`). Live local `n_ctx`
+  from LM Studio, llama-server, and Ollama is preferred by runtime policy and
+  token-budget compaction; snippet quotas, pressure-gated stale tool pruning,
+  static prompt cache invalidation, and OpenAI-compatible/Ollama output caps use
+  the same source. Verification: `tests/unit/test_context_budget_parity_local_runtime.py`
+  (`10 passed`) plus a focused context/provider/runtime selection (`171 passed`).
+- `OtelExporter` subscribes at most once per EventBus, supports `unsubscribe()`,
+  keys spans by tool-call id to avoid duplicate spans from alias topics, and is
+  detached by `Orchestrator.close()`. `tracer.py` now bridges only perception
+  events. Focused OTel/annotation suite: `57 passed`.
+- CI enforces `F821` with an isolated dedicated check after removing the
+  `tests/**` ignore; both maintained lint commands pass. Unreferenced
+  `_analyze_round_result` and the empty `src/tools/toolsets/` directory were
+  removed. Larger dead-code candidates remain deferred where production wiring
+  or tests still reference them.

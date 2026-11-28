@@ -202,6 +202,11 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
         with _CACHE_LOCK:
             _TEXT_CACHE.pop(key, None)
             _JSON_CACHE.pop(key, None)
+            # CTX-PARITY: static prompt sections embed role/skill/instruction
+            # file contents.  Leaving them cached after a write serves stale
+            # prompt text until the next task boundary clear_cache() call.
+            _STATIC_PROMPT_CACHE.clear()
+            _DYNAMIC_ENV_CACHE.clear()
 
     def __init__(
         self,
@@ -623,6 +628,9 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
             retrieved_snippets=retrieved_snippets,
             context_controller=context_controller,
             include_prior_context=include_prior_context,
+            # CTX-PARITY: give snippet enforcement the same conversation quota
+            # used for history truncation instead of calling it with no quota.
+            conversation_quota=conversation_quota,
         )
 
         # Assemble final system message: static prefix + dynamic parts joined.

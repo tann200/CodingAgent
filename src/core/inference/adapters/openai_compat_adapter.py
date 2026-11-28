@@ -330,6 +330,41 @@ class OpenAICompatibleAdapter(LLMClient):
                 )
         return clean
 
+    def _request_context_window(self) -> int:
+        """Return the known hard context window for this request, or ``0``."""
+        try:
+            window = int(getattr(self, "context_window", 0) or 0)
+        except (TypeError, ValueError):
+            window = 0
+        if window > 0:
+            return window
+        try:
+            from src.core.inference.provider_context import get_live_context_window
+
+            return get_live_context_window(str(getattr(self, "name", "") or ""))
+        except Exception:
+            return 0
+
+    def _clamp_payload_response_tokens(self, payload: Dict[str, Any]) -> None:
+        """Keep ``prompt + max output`` inside the known context window."""
+        window = self._request_context_window()
+        if window <= 0:
+            return
+        try:
+            from src.core.inference.provider_context import clamp_response_tokens
+        except Exception:
+            return
+        for key in ("max_tokens", "max_completion_tokens", "max_output_tokens"):
+            if key not in payload:
+                continue
+            try:
+                configured = int(payload[key])
+            except (TypeError, ValueError):
+                continue
+            clamped = clamp_response_tokens(window, configured)
+            if clamped is not None:
+                payload[key] = clamped
+
     def _build_payload(
         self,
         messages: Union[List[Dict[str, Any]], str],
@@ -365,6 +400,7 @@ class OpenAICompatibleAdapter(LLMClient):
         else:
             payload = {"model": model_name, "input": str(messages)}
             ep = self._compose("responses") or self._compose("chat")
+        self._clamp_payload_response_tokens(payload)
         return payload, ep
 
     def _apply_provider_flags(self, payload: Dict[str, Any]) -> None:

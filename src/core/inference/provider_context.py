@@ -15,6 +15,7 @@ import json
 import logging
 import threading
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -202,6 +203,75 @@ def _load_active_context_length(provider_id: str = "") -> int:
             except Exception as exc:
                 logger.debug(f"provider_context: failed to load {path}: {exc}")
     return _DEFAULT_CONTEXT_LENGTH
+
+
+def get_live_context_window(provider_id: str = "") -> int:
+    """Return the runtime-reported context window, or ``0`` when unavailable.
+
+    Unlike :func:`get_actual_context_window`, this never falls back to
+    ``providers.json`` or a hard-coded default.  Callers that need to avoid
+    changing behavior when no live probe has run should prefer this helper.
+    A non-empty *provider_id* that does not match the reporting provider is
+    treated as stale and returns ``0``.
+    """
+    with _context_lock:
+        if _live_context_length <= 0:
+            return 0
+        if not provider_id or _live_context_provider == provider_id:
+            return _live_context_length
+    return 0
+
+
+def resolve_effective_context_window(
+    *,
+    explicit: int = 0,
+    adapter: Any = None,
+    provider_id: str = "",
+    model: str = "",
+    fallback: int = 0,
+    include_configured: bool = False,
+) -> tuple[int, str]:
+    """Resolve one effective context window and report its source.
+
+    Precedence is explicit override, adapter live probe, runtime live override,
+    static providers.json (only when *include_configured* is true), then
+    *fallback*.  Callers should persist the returned source in diagnostics when
+    exact parity matters.
+    """
+    try:
+        explicit_ctx = int(explicit or 0)
+    except (TypeError, ValueError):
+        explicit_ctx = 0
+    if explicit_ctx > 0:
+        return explicit_ctx, "explicit"
+
+    if adapter is not None and hasattr(adapter, "get_loaded_context_length"):
+        try:
+            adapter_ctx = int(adapter.get_loaded_context_length(model) or 0)
+        except TypeError:
+            try:
+                adapter_ctx = int(adapter.get_loaded_context_length() or 0)
+            except Exception:
+                adapter_ctx = 0
+        except Exception:
+            adapter_ctx = 0
+        if adapter_ctx > 0:
+            return adapter_ctx, "adapter"
+
+    live_ctx = get_live_context_window(provider_id)
+    if live_ctx > 0:
+        return live_ctx, "live"
+
+    if include_configured:
+        configured = _load_active_context_length(provider_id)
+        if configured > 0:
+            return configured, "configured"
+
+    try:
+        fallback_ctx = int(fallback or 0)
+    except (TypeError, ValueError):
+        fallback_ctx = 0
+    return fallback_ctx, "fallback"
 
 
 def get_actual_context_window() -> int:

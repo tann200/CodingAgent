@@ -326,17 +326,19 @@ def resolve_runtime_policy(
     per-model ``policy_tier`` settings when present.
     """
     resolved_model = model or ""
+    resolved_provider = provider or ""
     resolved_ctx = int(context_window or 0)
 
     if orchestrator is not None:
-        if not resolved_model:
+        if not resolved_model or not resolved_provider:
             try:
                 from src.core.inference.provider_utils import resolve_provider_and_model
 
-                _, _prov_model = resolve_provider_and_model(orchestrator)
-                resolved_model = _prov_model or ""
+                _prov_name, _prov_model = resolve_provider_and_model(orchestrator)
+                resolved_model = resolved_model or _prov_model or ""
+                resolved_provider = resolved_provider or _prov_name or ""
             except Exception:
-                resolved_model = getattr(orchestrator, "_model", "") or ""
+                resolved_model = resolved_model or getattr(orchestrator, "_model", "") or ""
         if resolved_ctx <= 0:
             adapter = getattr(orchestrator, "_adapter", None) or getattr(
                 orchestrator, "adapter", None
@@ -345,6 +347,18 @@ def resolve_runtime_policy(
                 resolved_ctx = int(getattr(adapter, "context_window", 0) or 0)
             except Exception:
                 resolved_ctx = 0
+    # CTX-PARITY: a live local n_ctx probe (LM Studio/llama-server) is the
+    # same hard window the model will enforce.  Prefer it over tier defaults
+    # when the caller or adapter has not already supplied a context window.
+    if resolved_ctx <= 0:
+        try:
+            from src.core.inference.provider_context import (
+                get_live_context_window,
+            )
+
+            resolved_ctx = get_live_context_window(resolved_provider)
+        except Exception:
+            resolved_ctx = 0
 
     override_tier = _resolve_provider_policy_tier_override(
         orchestrator, provider, resolved_model

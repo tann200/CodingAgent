@@ -68,6 +68,50 @@ def _default_probe_endpoint(
                         live_n_ctx = int(gen["n_ctx"])
         except Exception:
             pass
+    elif provider == "lm_studio":
+        api_root = clean[:-3] if clean.endswith("/v1") else clean
+        try:
+            models_resp = requests.get(
+                f"{api_root}/api/v0/models", timeout=timeout
+            )
+            if models_resp.status_code == 200:
+                payload = models_resp.json()
+                entries = (
+                    payload.get("data") or payload.get("models") or []
+                    if isinstance(payload, dict)
+                    else payload
+                    if isinstance(payload, list)
+                    else []
+                )
+                for item in entries:
+                    if not isinstance(item, dict):
+                        continue
+                    ctx = item.get("loaded_context_length") or item.get(
+                        "max_context_length"
+                    )
+                    if ctx and int(ctx) > (live_n_ctx or 0):
+                        live_n_ctx = int(ctx)
+        except Exception:
+            pass
+    elif provider == "ollama":
+        try:
+            ps_resp = requests.get(f"{clean}/api/ps", timeout=timeout)
+            if ps_resp.status_code == 200:
+                payload = ps_resp.json()
+                for item in (
+                    payload.get("models") or [] if isinstance(payload, dict) else []
+                ):
+                    if not isinstance(item, dict):
+                        continue
+                    ctx = (
+                        item.get("context_length")
+                        or item.get("num_ctx")
+                        or item.get("n_ctx")
+                    )
+                    if ctx and int(ctx) > (live_n_ctx or 0):
+                        live_n_ctx = int(ctx)
+        except Exception:
+            pass
 
     return True, models, live_n_ctx, latency_ms
 

@@ -49,57 +49,6 @@ def _execute_graph_round(
         return _run_graph_round_sync(graph, orch, current_state)
 
 
-def _analyze_round_result(final_state: Dict[str, Any]) -> Dict[str, Any]:
-    """Inspect one completed graph round and report loop-control signals."""
-    last_assistant = ""
-    assistant_msgs = [
-        m["content"]
-        for m in final_state.get("history", [])
-        if m.get("role") == "assistant"
-    ]
-    if assistant_msgs:
-        last_assistant = assistant_msgs[-1]
-
-    try:
-        from src.core.orchestration.tool_parser import parse_tool_block as _parse_tool_block
-
-        has_tool_block = True if _parse_tool_block(last_assistant) else False
-        if has_tool_block:
-            guilogger.debug(
-                "inference_loop: tool block detected in last assistant message"
-            )
-        else:
-            guilogger.debug(
-                f"inference_loop: no tool block in last assistant message (length={len(last_assistant)})"
-            )
-    except Exception as e:
-        guilogger.warning(f"inference_loop: tool block check failed: {e}")
-        has_tool_block = False
-
-    history = final_state.get("history", [])
-    last_assistant_idx = None
-    for idx in range(len(history) - 1, -1, -1):
-        if (
-            history[idx].get("role") == "assistant"
-            and history[idx].get("content") == last_assistant
-        ):
-            last_assistant_idx = idx
-            break
-
-    handled = False
-    if last_assistant_idx is not None:
-        for later in history[last_assistant_idx + 1 :]:
-            if "tool_execution_result" in (later.get("content") or ""):
-                handled = True
-                break
-
-    return {
-        "last_assistant": last_assistant,
-        "has_tool_block": has_tool_block,
-        "handled": handled,
-    }
-
-
 def _prepare_next_round_state(
     *,
     final_state: Dict[str, Any],
