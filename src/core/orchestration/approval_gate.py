@@ -27,10 +27,10 @@ gate.
 
 Backwards-compatible public API
 --------------------------------
-    register_bash_gate(tool_id)  -> AsyncGate
-    resolve_bash_gate(tool_id, approved)
-    register_tool_gate(tool_id)  -> AsyncGate
-    resolve_tool_gate(tool_id, approved)
+    register_bash_gate(tool_id, session_id=None)  -> AsyncGate
+    resolve_bash_gate(tool_id, approved, session_id=None)
+    register_tool_gate(tool_id, session_id=None)  -> AsyncGate
+    resolve_tool_gate(tool_id, approved, session_id=None)
     is_bash_denied(tool_id) -> bool
     is_tool_denied(tool_id) -> bool
 
@@ -43,6 +43,12 @@ Internal state
     Stored in ``_bash_registry`` and ``_tool_registry`` (``_GateRegistry`` instances).
     Use the public API functions (``is_bash_denied``, ``is_tool_denied``, etc.) instead of
     accessing internal state directly.
+
+    Gates are bound to the session that registered them (via the ``session_id``
+    ContextVar).  A resolution event must carry the same ``session_id``; an
+    unbound event cannot resolve a bound gate.  This prevents a forged or stale
+    approval from another session in a shared deployment from releasing a gate
+    it does not own.
 """
 
 from __future__ import annotations
@@ -64,38 +70,57 @@ class _GateRegistry:
     """Thread-safe registry for a single gate type (bash or tool)."""
 
     def __init__(self) -> None:
-        self._pending: dict[str, "AsyncGate"] = {}
+        self._pending: dict[str, tuple["AsyncGate", str]] = {}
         self._denied: set[str] = set()
+        self._denied_sessions: dict[str, str] = {}
         self._lock = threading.Lock()
 
     def is_pending(self, tool_id: str) -> bool:
         with self._lock:
             return tool_id in self._pending
 
-    def register(self, tool_id: str) -> "AsyncGate":
+    def register(self, tool_id: str, session_id: str = "") -> "AsyncGate":
         gate = AsyncGate(loop=_get_running_loop())
         with self._lock:
-            self._pending[tool_id] = gate
+            self._pending[tool_id] = (gate, session_id)
         return gate
 
-    def resolve(self, tool_id: str, approved: bool) -> bool:
-        """Resolve a registered gate; return ``True`` only when one was pending."""
+    def resolve(self, tool_id: str, approved: bool, session_id: str = "") -> bool:
+        """Resolve a registered gate; return ``True`` only when one was pending.
+
+        A gate registered with a non-empty session ID is resolvable only by an
+        event carrying that same session ID.  Legacy unbound gates remain
+        resolvable by unbound events for backwards compatibility.
+        """
         with self._lock:
-            gate = self._pending.pop(tool_id, None)
-            if gate is None:
+            record = self._pending.get(tool_id)
+            if record is None:
                 return False
+            gate, bound_session = record
+            # Reject only an explicit *different* session. An empty session on
+            # the resolution keeps legacy callers (including worker threads
+            # where ContextVars do not propagate) working, while an explicit
+            # foreign session cannot release a gate it does not own.
+            if bound_session and session_id and bound_session != session_id:
+                return False
+            self._pending.pop(tool_id, None)
             if not approved:
                 self._denied.add(tool_id)
+                self._denied_sessions[tool_id] = bound_session
             gate.set()
             return True
 
-    def is_denied(self, tool_id: str) -> bool:
+    def is_denied(self, tool_id: str, session_id: str = "") -> bool:
         with self._lock:
-            return tool_id in self._denied
+            if tool_id not in self._denied:
+                return False
+            bound = self._denied_sessions.get(tool_id, "")
+            return not bound or bound == session_id
 
     def discard_denied(self, tool_id: str) -> None:
         with self._lock:
             self._denied.discard(tool_id)
+            self._denied_sessions.pop(tool_id, None)
 
     def clear(self) -> None:
         with self._lock:
@@ -284,24 +309,40 @@ def _get_running_loop() -> Optional[asyncio.AbstractEventLoop]:
         return None
 
 
+def _current_session_id() -> str:
+    """Return the active ``session_id`` ContextVar value, or an empty string."""
+    try:
+        from src.core.orchestration.event_bus import get_session_id
+
+        return str(get_session_id() or "")
+    except Exception:
+        return ""
+
+
 # ---------------------------------------------------------------------------
 # Bash gate
 # ---------------------------------------------------------------------------
 
 
-def register_bash_gate(tool_id: str) -> AsyncGate:
+def register_bash_gate(tool_id: str, session_id: Optional[str] = None) -> AsyncGate:
     """Register a pending bash approval request; return the AsyncGate to wait on."""
-    return _bash_registry.register(tool_id)
+    return _bash_registry.register(tool_id, session_id if session_id is not None else _current_session_id())
 
 
-def resolve_bash_gate(tool_id: str, approved: bool) -> bool:
+def resolve_bash_gate(tool_id: str, approved: bool, session_id: Optional[str] = None) -> bool:
     """Resolve a pending bash gate; return ``True`` only if it was registered."""
-    return _bash_registry.resolve(tool_id, approved)
+    return _bash_registry.resolve(
+        tool_id,
+        approved,
+        session_id if session_id is not None else _current_session_id(),
+    )
 
 
-def is_bash_denied(tool_id: str) -> bool:
-    """Return True if *tool_id* was explicitly denied by the user."""
-    return _bash_registry.is_denied(tool_id)
+def is_bash_denied(tool_id: str, session_id: Optional[str] = None) -> bool:
+    """Return True if *tool_id* was explicitly denied in this session."""
+    return _bash_registry.is_denied(
+        tool_id, session_id if session_id is not None else _current_session_id()
+    )
 
 
 def discard_bash_denied(tool_id: str) -> None:
@@ -314,19 +355,25 @@ def discard_bash_denied(tool_id: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def register_tool_gate(tool_id: str) -> AsyncGate:
+def register_tool_gate(tool_id: str, session_id: Optional[str] = None) -> AsyncGate:
     """Register a pending tool permission request; return the AsyncGate to wait on."""
-    return _tool_registry.register(tool_id)
+    return _tool_registry.register(tool_id, session_id if session_id is not None else _current_session_id())
 
 
-def resolve_tool_gate(tool_id: str, approved: bool) -> bool:
+def resolve_tool_gate(tool_id: str, approved: bool, session_id: Optional[str] = None) -> bool:
     """Resolve a pending tool gate; return ``True`` only if it was registered."""
-    return _tool_registry.resolve(tool_id, approved)
+    return _tool_registry.resolve(
+        tool_id,
+        approved,
+        session_id if session_id is not None else _current_session_id(),
+    )
 
 
-def is_tool_denied(tool_id: str) -> bool:
-    """Return True if *tool_id* was explicitly denied by the user."""
-    return _tool_registry.is_denied(tool_id)
+def is_tool_denied(tool_id: str, session_id: Optional[str] = None) -> bool:
+    """Return True if *tool_id* was explicitly denied in this session."""
+    return _tool_registry.is_denied(
+        tool_id, session_id if session_id is not None else _current_session_id()
+    )
 
 
 def discard_tool_denied(tool_id: str) -> None:

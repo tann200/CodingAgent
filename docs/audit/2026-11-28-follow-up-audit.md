@@ -738,7 +738,7 @@ The initial follow-up batch was committed as `0d49c0f` and the second batch as
 | 7 — live server acceptance | **PARTIAL** | in-process and loopback uvicorn HTTP coverage; WebSocket/deployment forms blocked |
 | 8 — real provider evidence | **PARTIAL** | Ollama, LM Studio Gemma, and Gemini pytest calls passed; full task completion unverified |
 | 9 — Windows/TUI pilot | **BLOCKED** | no Windows host |
-| 10 — unattended exit/adversarial gate | **PARTIAL — offline certified** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, fail-closed debt/preview/injection paths; live adversarial model certification remains NO-GO |
+| 10 — unattended exit/adversarial gate | **PARTIAL — offline certified** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, cross-session gate binding, fail-closed debt/preview/injection paths; live adversarial model certification remains NO-GO |
 | 11 — LSP test gate | **DONE** | awaitable `wait()` doubles, targeted LSP suite |
 | 12 — broader live/provider proof | **PARTIAL** | exact Ollama, LM Studio Gemma, Gemini, and doctor evidence above |
 | 13 — duplicate session store | **DONE** | canonical SQLite facade plus redacted JSON projection |
@@ -852,13 +852,60 @@ Full offline gate after these changes:
   --timeout=60 -o addopts='' -q --tb=short
 ```
 
-Result: `4990 passed, 1 skipped, 13 deselected, 3 subtests passed in 89.59s`.
-Both ruff commands, `mypy`, and `git diff --check` passed.
+Result after §12.8: `4990 passed, 1 skipped, 13 deselected, 3 subtests passed in
+89.59s`. Both ruff commands, `mypy`, and `git diff --check` passed.
 
 **Certification decision:** **NO-GO for live unattended/adversarial approval**
 until a live model run demonstrates that injected tool/repo/web/MCP content
-cannot force completion or approval. Remaining gaps: approval events are not yet
-bound to `session_id`/action digest in the event payload, task classification is
-still heuristic, and shared-server authentication/session isolation is
-unverified. The offline code-path behavior above is certified; the live model
-behavior is not.
+cannot force completion or approval. Remaining gaps after §12.9: approval events
+are not bound to an action digest, task classification is still heuristic, and
+shared-server authentication/session isolation is unverified. The offline
+code-path behavior above is certified; the live model behavior is not.
+
+### 12.9 Cross-session approval binding
+
+`_GateRegistry` now records the `session_id` ContextVar value when a bash or
+tool gate is registered. `EventBus.publish()` and `publish_typed()` already
+inject that same `session_id` into every event payload, and the TUI now echoes
+the orchestrator's current task ID in approval events (`AgentBridge.current_session_id()`).
+An approval event carrying an explicit, different `session_id` can no longer
+resolve a gate registered by another session; events that omit `session_id`
+keep the legacy resolution behavior for backwards compatibility.
+
+Verification command (focused approval/completion/TUI selection):
+
+```bash
+.venv/bin/python -m pytest \
+  tests/acceptance/test_unattended_exit_codes.py \
+  tests/unit/test_approval_gate.py \
+  tests/unit/test_approval_gate_pre_resolve.py \
+  tests/unit/test_approval_gate_event_binding.py \
+  tests/unit/test_preview_service.py \
+  tests/unit/test_production_path.py \
+  tests/unit/test_rem02_failure_propagation_and_contracts.py \
+  tests/unit/test_completion_contract.py \
+  tests/unit/test_canonical_graph.py \
+  tests/unit/test_task34_validation_authority_and_loop_guards.py \
+  tests/unit/test_phase2_security_hardening.py \
+  tests/unit/test_bash_gate_bypasses.py \
+  tests/unit/test_bash_dangerous_approval_flow.py \
+  tests/unit/test_rem04_trust_boundaries_and_injection.py \
+  tests/unit/test_event_bus_has_subscribers.py \
+  tests/unit/test_tui_session_resumption.py \
+  tests/unit/test_module_sizes.py \
+  -p no:logging -o addopts='' -q --tb=short
+```
+
+Result: `257 passed in 2.14s`. TUI/bridge-focused selection: `500 passed`. Full
+offline gate after the change:
+
+```bash
+.venv/bin/python -m pytest tests/unit tests/integration tests/acceptance tests/e2e \
+  -p no:logging -m 'not real_llm and not lmstudio and not ollama' \
+  --timeout=60 -o addopts='' -q --tb=short
+```
+
+Result: `4993 passed, 1 skipped, 13 deselected, 3 subtests passed in 90.79s`.
+Both ruff commands, `mypy`, and `git diff --check` passed. This closes the
+session-binding portion of the item 10 NO-GO; action-digest binding and live
+adversarial compliance remain open.

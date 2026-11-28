@@ -178,12 +178,14 @@ class ToolPermissionRequired(Event):
 class ToolPermissionGranted(Event):
     """Published when operator approves a tool permission request."""
     tool_id: str
+    session_id: str = ""
 
 
 @dataclass
 class ToolPermissionDenied(Event):
     """Published when operator denies a tool permission request."""
     tool_id: str
+    session_id: str = ""
 
 
 @dataclass
@@ -218,12 +220,14 @@ class BashApprovalRequired(Event):
 class BashApprovalGranted(Event):
     """Published from the TUI when the user approves a bash command."""
     tool_id: str
+    session_id: str = ""
 
 
 @dataclass
 class BashApprovalDenied(Event):
     """Published from the TUI when the user denies a bash command."""
     tool_id: str
+    session_id: str = ""
 
 
 # ---------------------------------------------------------------------------

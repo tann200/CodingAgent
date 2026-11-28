@@ -644,7 +644,9 @@ class AppToolHandlersMixin(AgentAppProtocol):
             safe_tid = btn_id[len("btn_bash_allow_") :]
             tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
             self._update_perm_badge(-1)
-            self._bridge.bash_approved(tool_id)
+            self._bridge.bash_approved(
+                tool_id, session_id=self._bridge.current_session_id()
+            )
             try:
                 self.query_one(f"#bash_approval_{safe_tid}").remove()
             except Exception:
@@ -659,7 +661,9 @@ class AppToolHandlersMixin(AgentAppProtocol):
             safe_tid = btn_id[len("btn_bash_deny_") :]
             tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
             self._update_perm_badge(-1)
-            self._bridge.bash_denied(tool_id)
+            self._bridge.bash_denied(
+                tool_id, session_id=self._bridge.current_session_id()
+            )
             try:
                 self.query_one(f"#bash_approval_{safe_tid}").remove()
             except Exception:
@@ -681,7 +685,10 @@ class AppToolHandlersMixin(AgentAppProtocol):
             safe_tid = btn_id[len("btn_tool_perm_allow_") :]
             tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
             self._update_perm_badge(-1)
-            self._bridge.publish("tool.permission_granted", {"tool_id": tool_id})
+            self._bridge.publish(
+                "tool.permission_granted",
+                {"tool_id": tool_id, "session_id": self._bridge.current_session_id()},
+            )
             try:
                 self.query_one(f"#tool_perm_{safe_tid}").remove()
             except Exception:
@@ -764,7 +771,10 @@ class AppToolHandlersMixin(AgentAppProtocol):
             safe_tid = btn_id[len("btn_tool_perm_always_") :]
             tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
             self._update_perm_badge(-1)
-            self._bridge.publish("tool.permission_granted", {"tool_id": tool_id})
+            self._bridge.publish(
+                "tool.permission_granted",
+                {"tool_id": tool_id, "session_id": self._bridge.current_session_id()},
+            )
             _perm_names = getattr(self, "_perm_tool_names", {})
             tool_name = _perm_names.get(safe_tid) or _perm_names.get(tool_id)
             if tool_name and tool_name != "delete_file":
@@ -801,7 +811,10 @@ class AppToolHandlersMixin(AgentAppProtocol):
             tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
             self._update_perm_badge(-1)
             self._bridge.publish("spawn.permission_granted", {"tool_id": tool_id})
-            self._bridge.publish("tool.permission_granted", {"tool_id": tool_id})
+            self._bridge.publish(
+                "tool.permission_granted",
+                {"tool_id": tool_id, "session_id": self._bridge.current_session_id()},
+            )
             try:
                 self.query_one(f"#spawn_perm_{safe_tid}").remove()
             except Exception:

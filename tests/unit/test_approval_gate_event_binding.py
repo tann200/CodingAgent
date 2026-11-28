@@ -71,3 +71,57 @@ def test_forged_bash_approval_event_cannot_release_a_gate() -> None:
     assert forged.is_set()
     assert not ag.is_bash_pending("legitimate-bash")
     assert ag.is_bash_denied("legitimate-bash")
+
+
+def test_foreign_session_tool_event_cannot_release_a_bound_gate() -> None:
+    orch = _FakeOrchestrator()
+    _register_permission_gate_subscriptions(orch)
+    orch._permission_gate = ag.AsyncGate()
+
+    bound = ag.register_tool_gate("t-1", session_id="session-A")
+
+    orch.event_bus.handlers["tool.permission_granted"](
+        {"tool_id": "t-1", "session_id": "session-B"}
+    )
+    assert not bound.is_set()
+    assert ag.is_tool_pending("t-1")
+    assert orch._permission_granted is False
+
+    orch.event_bus.handlers["tool.permission_granted"](
+        {"tool_id": "t-1", "session_id": "session-A"}
+    )
+    assert bound.is_set()
+    assert not ag.is_tool_pending("t-1")
+    assert orch._permission_granted is True
+
+
+def test_foreign_session_bash_event_cannot_release_a_bound_gate() -> None:
+    orch = _FakeOrchestrator()
+    _register_bash_approval_subscriptions(orch)
+
+    bound = ag.register_bash_gate("b-1", session_id="session-A")
+
+    orch.event_bus.handlers["bash.approval_denied"](
+        {"tool_id": "b-1", "session_id": "session-B"}
+    )
+    assert not bound.is_set()
+    assert ag.is_bash_pending("b-1")
+    assert not ag.is_bash_denied("b-1", session_id="session-B")
+
+    orch.event_bus.handlers["bash.approval_denied"](
+        {"tool_id": "b-1", "session_id": "session-A"}
+    )
+    assert bound.is_set()
+    assert ag.is_bash_denied("b-1", session_id="session-A")
+    assert not ag.is_bash_denied("b-1", session_id="session-B")
+
+
+def test_event_without_session_keeps_legacy_resolution() -> None:
+    """Legacy publishers that omit session_id remain compatible."""
+    orch = _FakeOrchestrator()
+    _register_permission_gate_subscriptions(orch)
+
+    bound = ag.register_tool_gate("t-2", session_id="session-A")
+    orch.event_bus.handlers["tool.permission_denied"]({"tool_id": "t-2"})
+    assert bound.is_set()
+    assert not ag.is_tool_pending("t-2")

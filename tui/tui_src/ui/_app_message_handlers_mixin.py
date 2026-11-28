@@ -190,7 +190,10 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         self._perm_raw_ids[safe_tid] = raw_tid
         if event.tool != "delete_file" and event.tool in self._allow_always_tools:
             logger.info(f"Auto-approving {event.tool} (allow-always)")
-            self._bridge.publish("tool.permission_granted", {"tool_id": raw_tid})
+            self._bridge.publish(
+                "tool.permission_granted",
+                {"tool_id": raw_tid, "session_id": self._bridge.current_session_id()},
+            )
             self.post_message(ToolPermissionApproved(tool_id=raw_tid))
             return
         self._update_perm_badge(+1)

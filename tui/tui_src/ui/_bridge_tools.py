@@ -320,15 +320,30 @@ class BridgeToolsMixin(AgentBridgeProtocol):
             self._orchestrator.reject_plan()
         self._bus.publish_typed(PreviewRejected(preview_id="plan"))
 
-    def bash_approved(self, tool_id: str) -> None:
+    def current_session_id(self) -> str:
+        """Return the orchestrator's current task/session ID for gate binding."""
+        orch = getattr(self, "_orchestrator", None)
+        if orch is None:
+            return ""
+        try:
+            getter = getattr(orch, "get_current_task_id", None)
+            return str(getter() or "") if callable(getter) else ""
+        except Exception:
+            return ""
+
+    def bash_approved(self, tool_id: str, session_id: str = "") -> None:
         # TUI-03: publish bash.approval_granted so the backend gate resolves
-        self._bus.publish_typed(BashApprovalGranted(tool_id=tool_id))
+        self._bus.publish_typed(
+            BashApprovalGranted(tool_id=tool_id, session_id=session_id)
+        )
         # Legacy preview event for backwards-compat
         self._bus.publish_typed(PreviewConfirmed(preview_id=tool_id))
 
-    def bash_denied(self, tool_id: str) -> None:
+    def bash_denied(self, tool_id: str, session_id: str = "") -> None:
         # TUI-03: publish bash.approval_denied so the backend gate releases
-        self._bus.publish_typed(BashApprovalDenied(tool_id=tool_id))
+        self._bus.publish_typed(
+            BashApprovalDenied(tool_id=tool_id, session_id=session_id)
+        )
         # Legacy preview event for backwards-compat
         self._bus.publish_typed(PreviewRejected(preview_id=tool_id))
 

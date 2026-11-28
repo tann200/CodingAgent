@@ -324,6 +324,7 @@ async def test_tui_spawn_permission_button_allow_and_deny():
             return MagicMock()
 
     app = DummyApp()
+    app._bridge.current_session_id.return_value = "session-x"
 
     # Test Allow button
     allow_event = MagicMock()
@@ -331,7 +332,9 @@ async def test_tui_spawn_permission_button_allow_and_deny():
     await app.on_any_button(allow_event)
 
     app._bridge.publish.assert_any_call("spawn.permission_granted", {"tool_id": "tool123"})
-    app._bridge.publish.assert_any_call("tool.permission_granted", {"tool_id": "tool123"})
+    app._bridge.publish.assert_any_call(
+        "tool.permission_granted", {"tool_id": "tool123", "session_id": "session-x"}
+    )
     assert any(isinstance(m, SpawnPermissionApproved) and m.tool_id == "tool123" for m in app._posted_messages)
     assert app._perm_count == 0
 

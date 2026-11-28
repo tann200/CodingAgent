@@ -447,7 +447,12 @@ parallel finalize. Focused certification suite: `322 passed in 6.67s`; full
 offline gate: `4990 passed, 1 skipped, 13 deselected, 3 subtests passed in
 89.59s`. Both ruff checks, `mypy`, and `git diff --check` passed.
 
+A subsequent pass bound gates to the `session_id` ContextVar and required approval
+events to carry a matching session when they provide one. The focused
+approval/completion/TUI selection then reported `257 passed`, and the full offline
+gate reported `4993 passed, 1 skipped, 13 deselected, 3 subtests passed in
+90.79s`; all linters and `mypy` passed.
+
 Full live unattended/adversarial certification remains **NO-GO**: approval events
-are not yet bound to `session_id`/action digest in their payload, task
-classification is heuristic, and no live model run demonstrated resistance to
-forced completion or approval bypass.
+are not bound to an action digest, task classification is heuristic, and no live
+model run demonstrated resistance to forced completion or approval bypass.

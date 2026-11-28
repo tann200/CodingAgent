@@ -283,12 +283,24 @@ def _register_scheduler_distill_subscription(orch: Any) -> None:
 def _register_permission_gate_subscriptions(orch: Any) -> None:
     """Register tool-permission gate event subscriptions."""
 
+    def _gate_session(payload: Any) -> str:
+        """Return the event's session ID, or an empty string when absent.
+
+        An empty string is treated as an unspecified session by the gate
+        registry, preserving legacy publishers that omit ``session_id``.
+        """
+        if not isinstance(payload, dict):
+            return ""
+        return str(payload.get("session_id") or "")
+
     def _on_tool_permission_granted(payload: Any) -> None:
         _tid = str(payload.get("tool_id", "")) if isinstance(payload, dict) else ""
-        resolved = bool(_tid) and resolve_tool_gate(_tid, approved=True)
+        resolved = bool(_tid) and resolve_tool_gate(
+            _tid, approved=True, session_id=_gate_session(payload)
+        )
         if not resolved:
             guilogger.warning(
-                "Ignoring tool.permission_granted for unknown gate %r", _tid
+                "Ignoring tool.permission_granted for unknown or foreign gate %r", _tid
             )
             return
         gate = orch._permission_gate
@@ -298,10 +310,12 @@ def _register_permission_gate_subscriptions(orch: Any) -> None:
 
     def _on_tool_permission_denied(payload: Any) -> None:
         _tid = str(payload.get("tool_id", "")) if isinstance(payload, dict) else ""
-        resolved = bool(_tid) and resolve_tool_gate(_tid, approved=False)
+        resolved = bool(_tid) and resolve_tool_gate(
+            _tid, approved=False, session_id=_gate_session(payload)
+        )
         if not resolved:
             guilogger.warning(
-                "Ignoring tool.permission_denied for unknown gate %r", _tid
+                "Ignoring tool.permission_denied for unknown or foreign gate %r", _tid
             )
             return
         gate = orch._permission_gate
@@ -353,15 +367,28 @@ def _register_permission_gate_subscriptions(orch: Any) -> None:
 def _register_bash_approval_subscriptions(orch: Any) -> None:
     """Register bash approval event subscriptions from the TUI."""
 
+    def _gate_session(payload: Any) -> str:
+        if not isinstance(payload, dict):
+            return ""
+        return str(payload.get("session_id") or "")
+
     def _on_bash_approval_granted(payload: Any) -> None:
         _tid = str(payload.get("tool_id", "")) if isinstance(payload, dict) else ""
-        if not _tid or not resolve_bash_gate(_tid, approved=True):
-            guilogger.warning("Ignoring bash.approval_granted for unknown gate %r", _tid)
+        if not _tid or not resolve_bash_gate(
+            _tid, approved=True, session_id=_gate_session(payload)
+        ):
+            guilogger.warning(
+                "Ignoring bash.approval_granted for unknown or foreign gate %r", _tid
+            )
 
     def _on_bash_approval_denied(payload: Any) -> None:
         _tid = str(payload.get("tool_id", "")) if isinstance(payload, dict) else ""
-        if not _tid or not resolve_bash_gate(_tid, approved=False):
-            guilogger.warning("Ignoring bash.approval_denied for unknown gate %r", _tid)
+        if not _tid or not resolve_bash_gate(
+            _tid, approved=False, session_id=_gate_session(payload)
+        ):
+            guilogger.warning(
+                "Ignoring bash.approval_denied for unknown or foreign gate %r", _tid
+            )
 
     try:
         _subscribe_tracked(orch, "bash.approval_granted", _on_bash_approval_granted)
