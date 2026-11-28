@@ -19,7 +19,7 @@ import logging
 import os
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
@@ -29,6 +29,7 @@ _logger = logging.getLogger(__name__)
 
 _JOBS: Dict[str, Dict[str, Any]] = {}
 _JOB_FACTORIES: Dict[str, Dict[str, Any]] = {}
+_RUNNING_JOBS: Dict[str, tuple[Future[Any], float, float]] = {}
 _THREAD: Optional[threading.Thread] = None
 _STOP_EVENT = threading.Event()
 _JOBS_LOCK = threading.Lock()
@@ -65,23 +66,29 @@ def _persist_state_locked() -> None:
             }
             for name, job in _JOBS.items()
         }
+        for name, factory in _JOB_FACTORIES.items():
+            if name not in payload:
+                payload[name] = {"enabled": False, "interval": factory["interval"]}
         atomic_write_json(_STATE_PATH, payload, logger=_logger)
     except Exception as exc:
         _logger.warning("Scheduler state persistence failed: %s", redact_secrets(str(exc)))
 
 
+def _read_state_locked() -> Dict[str, Dict[str, Any]]:
+    if _STATE_PATH is None or not _STATE_PATH.exists():
+        return {}
+    try:
+        raw = json.loads(_STATE_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        _logger.warning("Failed to load scheduler state: %s", redact_secrets(str(exc)))
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
 def load_persisted_state() -> Dict[str, Dict[str, Any]]:
     """Restore persisted intervals/last_run timestamps for already-registered jobs."""
     with _JOBS_LOCK:
-        if _STATE_PATH is None or not _STATE_PATH.exists():
-            return {}
-        try:
-            raw = json.loads(_STATE_PATH.read_text(encoding="utf-8"))
-        except Exception as exc:
-            _logger.warning("Failed to load scheduler state: %s", redact_secrets(str(exc)))
-            return {}
-        if not isinstance(raw, dict):
-            return {}
+        raw = _read_state_locked()
         for name, meta in raw.items():
             if not isinstance(meta, dict) or name not in _JOBS:
                 continue
@@ -149,7 +156,8 @@ def clear_jobs() -> None:
 
 
 def register_job_factory(
-    name: str, fn: Callable[[], None], interval_seconds: int
+    name: str, fn: Callable[[], None], interval_seconds: int, *,
+    enabled: bool = True, restore: bool = False,
 ) -> None:
     """Register a persistent job factory and register the job if not present.
 
@@ -159,10 +167,22 @@ def register_job_factory(
     """
     interval = _validate_interval(interval_seconds)
     with _JOBS_LOCK:
+        last_run = 0.0
+        if restore:
+            meta = _read_state_locked().get(name)
+            if isinstance(meta, dict):
+                try:
+                    interval = _validate_interval(meta.get("interval", interval))
+                    last_run = max(0.0, float(meta.get("last_run", 0)))
+                    enabled = meta.get("enabled", True) is True
+                except (ValueError, TypeError, OverflowError):
+                    pass
         _JOB_FACTORIES[name] = {"fn": fn, "interval": interval}
-        if name not in _JOBS:
-            _JOBS[name] = {"fn": fn, "interval": interval, "last_run": 0}
-            _persist_state_locked()
+        if not enabled:
+            _JOBS.pop(name, None)
+        elif restore or name not in _JOBS:
+            _JOBS[name] = {"fn": fn, "interval": interval, "last_run": last_run}
+        _persist_state_locked()
 
 
 def enable_job(name: str) -> bool:
@@ -225,6 +245,63 @@ def _get_job_executor() -> ThreadPoolExecutor:
         return _JOB_EXECUTOR
 
 
+def _finish_job(
+    name: str,
+    job: Dict[str, Any],
+    eb: Any,
+    now: float,
+    *,
+    success: bool,
+    error: Optional[str] = None,
+) -> None:
+    if error is not None:
+        try:
+            eb.publish(
+                "scheduler.job_failed",
+                {"name": name, "time": now, "error": error},
+            )
+        except Exception:
+            pass
+    with _JOBS_LOCK:
+        _RUNNING_JOBS.pop(name, None)
+        if name in _JOBS:
+            _JOBS[name]["last_run"] = now
+            _persist_state_locked()
+        else:
+            job["last_run"] = now
+    try:
+        eb.publish(
+            "scheduler.job_run",
+            {"name": name, "time": now, "success": success},
+        )
+    except Exception:
+        pass
+
+
+def _reap_running_jobs(eb: Any, now: float) -> None:
+    """Reap completed or timed-out futures without blocking the scheduler loop."""
+    with _JOBS_LOCK:
+        active = list(_RUNNING_JOBS.items())
+    for name, (fut, started_at, timeout_s) in active:
+        with _JOBS_LOCK:
+            job = _JOBS.get(name) or {}
+        if fut.done():
+            if fut.cancelled():
+                _finish_job(name, job, eb, now, success=False, error="job cancelled")
+                continue
+            exc = fut.exception()
+            if exc is not None:
+                safe_err = redact_secrets(str(exc))
+                _logger.warning("Scheduler job %r failed: %s", name, safe_err)
+                _finish_job(name, job, eb, now, success=False, error=safe_err)
+            else:
+                _finish_job(name, job, eb, now, success=True)
+        elif now - started_at >= max(0.1, timeout_s):
+            fut.cancel()
+            _logger.warning("Scheduler job %r timed out after %.1fs", name, timeout_s)
+            _finish_job(name, job, eb, now, success=False, error="job timed out")
+
+
 def _scheduler_loop(orch, heartbeat_interval: int) -> None:
     # Determine event bus: allow passing either an Orchestrator-like object
     # (with .event_bus) or an EventBus instance directly.
@@ -245,63 +322,45 @@ def _scheduler_loop(orch, heartbeat_interval: int) -> None:
     except Exception:
         pass
 
-    while not _STOP_EVENT.wait(timeout=heartbeat_interval):
+    # Tick at most every 0.25s (or heartbeat_interval if smaller) so stop_scheduler()
+    # and job completions/timeouts are processed promptly without stalling other jobs.
+    tick = max(0.05, min(float(heartbeat_interval), 0.25))
+    last_hb = time.monotonic()
+
+    while not _STOP_EVENT.wait(timeout=tick):
         now = time.time()
-        # Run due jobs — take a snapshot under the lock so mutations from
-        # register/unregister don't cause dict-changed-during-iteration errors.
+        _reap_running_jobs(_eb, now)
+
+        mono = time.monotonic()
+        if mono - last_hb >= heartbeat_interval:
+            last_hb = mono
+            try:
+                _eb.publish("scheduler.heartbeat", {"time": now})
+            except Exception:
+                pass
+
+        # Dispatch due jobs non-blockingly onto the bounded ThreadPoolExecutor.
         with _JOBS_LOCK:
             _jobs_snapshot = list(_JOBS.items())
         for name, job in _jobs_snapshot:
+            if _STOP_EVENT.is_set():
+                break
             try:
-                last = job.get("last_run", 0)
-                interval = job.get("interval", heartbeat_interval)
+                with _JOBS_LOCK:
+                    if name in _RUNNING_JOBS:
+                        continue
+                last = float(job.get("last_run", 0) or 0)
+                interval = float(job.get("interval", heartbeat_interval) or heartbeat_interval)
                 if now - last >= interval:
-                    success = True
-                    try:
-                        timeout_s = float(job.get("timeout", _JOB_TIMEOUT_SECONDS))
-                        fut = _get_job_executor().submit(job["fn"])
-                        fut.result(timeout=max(0.1, timeout_s))
-                    except FuturesTimeoutError:
-                        success = False
-                        _logger.warning("Scheduler job %r timed out", name)
-                        try:
-                            _eb.publish(
-                                "scheduler.job_failed",
-                                {"name": name, "time": now, "error": "job timed out"},
-                            )
-                        except Exception:
-                            pass
-                    except Exception as exc:
-                        safe_err = redact_secrets(str(exc))
-                        _logger.warning("Scheduler job %r failed: %s", name, safe_err)
-                        success = False
-                        try:
-                            _eb.publish(
-                                "scheduler.job_failed",
-                                {"name": name, "time": now, "error": safe_err},
-                            )
-                        except Exception:
-                            pass
-                    finally:
-                        with _JOBS_LOCK:
-                            if name in _JOBS:
-                                _JOBS[name]["last_run"] = now
-                                _persist_state_locked()
-                            else:
-                                job["last_run"] = now
-                        try:
-                            _eb.publish(
-                                "scheduler.job_run",
-                                {"name": name, "time": now, "success": success},
-                            )
-                        except Exception:
-                            pass
+                    timeout_s = float(job.get("timeout", _JOB_TIMEOUT_SECONDS))
+                    # Mark last_run at dispatch to avoid re-dispatching on the next 0.25s tick
+                    fut = _get_job_executor().submit(job["fn"])
+                    with _JOBS_LOCK:
+                        _RUNNING_JOBS[name] = (fut, now, timeout_s)
             except Exception as exc:
-                _logger.warning("Scheduler loop error for %r: %s", name, redact_secrets(str(exc)))
-                try:
-                    _eb.publish("scheduler.heartbeat", {"time": now})
-                except Exception:
-                    pass
+                safe_err = redact_secrets(str(exc))
+                _logger.warning("Scheduler loop error for %r: %s", name, safe_err)
+                _finish_job(name, job, _eb, now, success=False, error=safe_err)
 
 
 def start_scheduler(orch, heartbeat_interval: int = 60) -> None:
@@ -325,7 +384,8 @@ def start_scheduler(orch, heartbeat_interval: int = 60) -> None:
 def stop_scheduler() -> None:
     """Stop the scheduler background thread.
 
-    Best-effort; may block until the current sleep finishes.
+    Non-blocking for slow running jobs: cancels pending futures and shuts down
+    the worker pool immediately so callers never stall on a stuck job.
     """
     global _THREAD, _STOP_EVENT, _JOB_EXECUTOR
     with _LIFECYCLE_LOCK:
@@ -334,8 +394,15 @@ def stop_scheduler() -> None:
         _THREAD = None
         exe = _JOB_EXECUTOR
         _JOB_EXECUTOR = None
+    with _JOBS_LOCK:
+        for _name, (fut, _started, _timeout) in list(_RUNNING_JOBS.items()):
+            try:
+                fut.cancel()
+            except Exception:
+                pass
+        _RUNNING_JOBS.clear()
     if t is not None:
-        t.join(timeout=5)
+        t.join(timeout=2.0)
     if exe is not None:
         try:
             exe.shutdown(wait=False, cancel_futures=True)

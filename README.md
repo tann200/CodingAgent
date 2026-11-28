@@ -116,6 +116,7 @@ The CI workflow defines the maintained quality (including TUI single-source tree
 - `src/core/`: orchestration, graph workflows, providers, memory, indexing, evaluation, telemetry, and configuration.
 - `src/tools/`: registered tool implementations and local safety helpers.
 - `src/server/`: optional FastAPI task, event-streaming, scheduler, and WebSocket interfaces.
+  Tasks sharing a session ID run one at a time. `CODINGAGENT_TASK_TIMEOUT` sets a cooperative execution timeout in seconds. When `CODINGAGENT_ADMIN_TOKEN` is set, `/metrics` requires authentication; `CODINGAGENT_METRICS_AUTH` can supply separate Basic credentials.
 - `tui/`: Textual UI and bridge to the core event bus.
 - `src/config/`: providers, toolsets, roles, skills, formatters, and LSP configuration.
 - `tests/`: unit, integration, E2E, benchmark, acceptance, and real-provider test suites.

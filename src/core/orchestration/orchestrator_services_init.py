@@ -99,24 +99,45 @@ def _init_services(orch: Any) -> None:
 
     try:
         import os
+        from src.core.orchestration.orchestrator_scheduler import (
+            _SUPPRESS_SCHEDULER_TLS as _sched_tls,
+        )
 
-        if os.getenv("CODINGAGENT_HTTP_SERVER", os.getenv("CODING_AGENT_HTTP_SERVER", "false")).lower() == "true":
-            import threading
+        _http_server_wanted = (
+            os.getenv(
+                "CODINGAGENT_HTTP_SERVER",
+                os.getenv("CODING_AGENT_HTTP_SERVER", "false"),
+            ).lower()
+            == "true"
+        )
+        _skip_http = bool(
+            getattr(orch, "_skip_http_server", False)
+            or getattr(_sched_tls, "active", False)
+        )
+        if _http_server_wanted and not _skip_http:
             import src.server.app as server_app
             from src.server.app import ServerEventBusAdapter, run_server
 
-            try:
-                server_app.register_event_bus(orch.event_bus)
-            except Exception:
-                server_app.event_bus = orch.event_bus
-                server_app.sse_adapter = ServerEventBusAdapter(orch.event_bus)
+            with server_app._HTTP_SERVER_SINGLETON_LOCK:
+                existing_thread = server_app._HTTP_SERVER_THREAD
+                if existing_thread is not None and existing_thread.is_alive():
+                    orch._http_server_thread = existing_thread
+                else:
+                    try:
+                        server_app.register_event_bus(orch.event_bus)
+                    except Exception:
+                        server_app.event_bus = orch.event_bus
+                        server_app.sse_adapter = ServerEventBusAdapter(orch.event_bus)
 
-            server_thread = threading.Thread(
-                target=lambda: run_server(host="127.0.0.1", port=8000), daemon=True
-            )
-            server_thread.start()
-            orch._http_server_thread = server_thread
-            guilogger.info("HTTP/SSE server started on http://127.0.0.1:8000")
+                    server_thread = _threading.Thread(
+                        target=lambda: run_server(host="127.0.0.1", port=8000),
+                        daemon=True,
+                        name="codingagent-http-server",
+                    )
+                    server_thread.start()
+                    server_app._HTTP_SERVER_THREAD = server_thread
+                    orch._http_server_thread = server_thread
+                    guilogger.info("HTTP/SSE server started on http://127.0.0.1:8000")
         else:
             orch._http_server_thread = None
     except Exception as e:

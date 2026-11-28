@@ -18,9 +18,20 @@ _CLIENT_DROPPED_EVENT_COUNTERS: Dict[Tuple[str, str], int] = {}
 _ADMIN_AUTH_COUNTERS: Dict[str, int] = {"attempts": 0, "successes": 0, "failures": 0}
 
 
+_MAX_METRIC_KEYS = 1000
+
+
 def inc_corrective_prompt_counter(reason: str | None, model_tier: str | None) -> None:
     key = (reason or "unknown", model_tier or "unknown")
     with _METRICS_LOCK:
+        if (
+            key not in _CORRECTIVE_PROMPT_COUNTERS
+            and len(_CORRECTIVE_PROMPT_COUNTERS) >= _MAX_METRIC_KEYS
+        ):
+            try:
+                _CORRECTIVE_PROMPT_COUNTERS.pop(next(iter(_CORRECTIVE_PROMPT_COUNTERS)), None)
+            except Exception:
+                pass
         _CORRECTIVE_PROMPT_COUNTERS[key] = _CORRECTIVE_PROMPT_COUNTERS.get(key, 0) + 1
 
 
@@ -96,9 +107,18 @@ def format_metrics_text() -> str:
 
 
 def inc_event_dropped_counter(event_name: str) -> None:
+    key = str(event_name or "unknown")
     with _METRICS_LOCK:
-        _DROPPED_EVENT_COUNTERS[event_name] = (
-            _DROPPED_EVENT_COUNTERS.get(event_name, 0) + 1
+        if (
+            key not in _DROPPED_EVENT_COUNTERS
+            and len(_DROPPED_EVENT_COUNTERS) >= _MAX_METRIC_KEYS
+        ):
+            try:
+                _DROPPED_EVENT_COUNTERS.pop(next(iter(_DROPPED_EVENT_COUNTERS)), None)
+            except Exception:
+                pass
+        _DROPPED_EVENT_COUNTERS[key] = (
+            _DROPPED_EVENT_COUNTERS.get(key, 0) + 1
         )
 
 

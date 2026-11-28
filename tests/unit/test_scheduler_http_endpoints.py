@@ -188,7 +188,7 @@ def test_scheduler_http_endpoints_negative_and_metrics(monkeypatch):
         assert r.status_code == 401
 
         # Now get metrics text and assert admin auth counters present
-        r = client.get("/metrics")
+        r = client.get("/metrics", headers={"Authorization": "Bearer secret-token"})
         assert r.status_code == 200
         text = r.text
         assert "codingagent_admin_auth_total" in text
@@ -221,10 +221,11 @@ def _parse_admin_auth_metrics(text: str) -> dict:
 
 def test_admin_auth_counters_increment(monkeypatch):
     monkeypatch.setenv("CODING_AGENT_ADMIN_TOKEN", "counter-token")
+    auth_hdr = {"Authorization": "Bearer counter-token"}
     with TestClient(app) as client:
         register_event_bus(get_event_bus())
         # read baseline
-        r = client.get("/metrics")
+        r = client.get("/metrics", headers=auth_hdr)
         before = _parse_admin_auth_metrics(r.text)
 
         # one failed attempt
@@ -232,13 +233,11 @@ def test_admin_auth_counters_increment(monkeypatch):
         assert r.status_code == 401
 
         # one success
-        r = client.get(
-            "/scheduler/jobs", headers={"Authorization": "Bearer counter-token"}
-        )
+        r = client.get("/scheduler/jobs", headers=auth_hdr)
         assert r.status_code in (200, 503, 404)
 
         # read after
-        r = client.get("/metrics")
+        r = client.get("/metrics", headers=auth_hdr)
         after = _parse_admin_auth_metrics(r.text)
 
         assert after["attempts"] >= before["attempts"] + 2
@@ -304,7 +303,7 @@ def test_websocket_backpressure_and_drop_policy(monkeypatch, recv_json_ws):
             assert len(seen) >= 1
 
         # Check metrics text contains dropped event metrics header
-        r = client.get("/metrics")
+        r = client.get("/metrics", headers={"Authorization": "Bearer ws-token-4"})
         assert r.status_code == 200
     assert "codingagent_sse_events_dropped_total" in r.text
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from pathlib import Path
 import threading
 import time
 from typing import Any
@@ -43,9 +44,11 @@ def _init_scheduler(orch: Any) -> None:
         _hb = int(_os.getenv("CODINGAGENT_SCHEDULER_HEARTBEAT") or _os.getenv("CODING_AGENT_SCHEDULER_HEARTBEAT", "60") or 60)
         _dist_int = int(_os.getenv("CODINGAGENT_DISTILL_INTERVAL") or _os.getenv("CODING_AGENT_DISTILL_INTERVAL", "600") or 600)
 
+        bus = orch.event_bus
+
         def _publish_distill_request() -> None:
             try:
-                orch.event_bus.publish_typed(SchedulerDistillRequest(source="scheduler", time=time.time()))
+                bus.publish_typed(SchedulerDistillRequest(source="scheduler", time=time.time()))
             except Exception:
                 try:
                     guilogger.warning("Scheduler: failed to publish distill_request")
@@ -66,10 +69,21 @@ def _init_scheduler(orch: Any) -> None:
         _pd_enabled = _pd_cfg.get("enabled", True)
         _pd_interval = int(_pd_cfg.get("interval", _dist_int))
 
-        if _pd_enabled:
-            _sched.register_job(
-                "periodic_distill_request", _publish_distill_request, _pd_interval
-            )
+        from src.core.io_utils import is_private_mode
+        from src.tools.tools_config import get_context_dir_name
+
+        wd = getattr(orch, "working_dir", None)
+        path = None
+        if wd and not (is_private_mode() or getattr(orch, "private", False)):
+            root = Path(wd).resolve()
+            candidate = root / get_context_dir_name() / "scheduler_state.json"
+            if candidate.resolve().is_relative_to(root):
+                path = candidate
+        _sched.set_state_path(path)
+        _sched.register_job_factory(
+            "periodic_distill_request", _publish_distill_request, _pd_interval,
+            enabled=_pd_enabled, restore=True,
+        )
         _sched.start_scheduler(orch, heartbeat_interval=_hb)
         orch._scheduler = _sched
         try:

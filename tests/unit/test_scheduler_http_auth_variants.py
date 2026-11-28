@@ -31,7 +31,10 @@ def test_x_codingagent_token_header_auth(monkeypatch):
         r = client.get("/scheduler/jobs", headers={"X-CodingAgent-Token": "htoken"})
         assert r.status_code == 200
 
-        # Metrics endpoint should include auth counters
-        metrics = client.get("/metrics")
+        # SEC-13: /metrics requires admin auth when CODING_AGENT_ADMIN_TOKEN is set
+        unauth_metrics = client.get("/metrics")
+        assert unauth_metrics.status_code == 401
+
+        metrics = client.get("/metrics", headers={"X-CodingAgent-Token": "htoken"})
         assert metrics.status_code == 200
         assert "codingagent_admin_auth_total" in metrics.text

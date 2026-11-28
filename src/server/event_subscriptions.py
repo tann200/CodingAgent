@@ -26,8 +26,20 @@ DEFAULT_SERVER_EVENT_TYPES = [
 ]
 
 
-def resolve_initial_websocket_events(events_param: str | None) -> list[str]:
-    """Resolve initial event subscriptions from the `events` query parameter."""
+_MAX_WS_INITIAL_EVENTS = 32
+_MAX_WS_EVENT_NAME_LEN = 64
+
+
+def resolve_initial_websocket_events(
+    events_param: str | None,
+    *,
+    max_events: int = _MAX_WS_INITIAL_EVENTS,
+) -> list[str]:
+    """Resolve initial event subscriptions from the `events` query parameter.
+
+    Enforces deduplication, per-name length limits (<= 64 chars), and a hard
+    cap (default 32) matching dynamic control-message subscription limits.
+    """
     if events_param is None:
         return list(DEFAULT_SERVER_EVENT_TYPES)
 
@@ -37,4 +49,15 @@ def resolve_initial_websocket_events(events_param: str | None) -> list[str]:
     parsed = [event.strip() for event in events_param.split(",") if event.strip()]
     if "all" in [event.lower() for event in parsed]:
         return list(DEFAULT_SERVER_EVENT_TYPES)
-    return parsed
+
+    bounded: list[str] = []
+    seen: set[str] = set()
+    cap = max(1, int(max_events))
+    for ev in parsed:
+        if len(ev) > _MAX_WS_EVENT_NAME_LEN or ev in seen:
+            continue
+        seen.add(ev)
+        bounded.append(ev)
+        if len(bounded) >= cap:
+            break
+    return bounded

@@ -16,14 +16,44 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
-from src.core.messaging.event_types import AgentEnd, AgentStart, SessionCreated
+from src.core.messaging.event_types import AgentEnd, AgentStart, ModelRouting, SessionCreated
 from src.core.security.redaction import redact_secrets
+from src.server.server_config import validate_session_id
 
 logger = logging.getLogger(__name__)
 
 # In-process task registry: task_id -> dict with status/result/cancel_event
 _TASK_REGISTRY: Dict[str, Dict[str, Any]] = {}
 _TASK_REGISTRY_LOCK = threading.Lock()
+
+# Per-session execution locks with refcounts so concurrent POST /task calls for
+# the same session_id serialize cleanly without leaking idle session entries.
+_SESSION_LOCKS_GUARD = threading.Lock()
+_SESSION_LOCKS: Dict[str, tuple[threading.Lock, int]] = {}
+
+
+def _checkout_session_lock(session_id: str) -> threading.Lock:
+    with _SESSION_LOCKS_GUARD:
+        entry = _SESSION_LOCKS.get(session_id)
+        if entry is None:
+            lock = threading.Lock()
+            _SESSION_LOCKS[session_id] = (lock, 1)
+            return lock
+        lock, count = entry
+        _SESSION_LOCKS[session_id] = (lock, count + 1)
+        return lock
+
+
+def _checkin_session_lock(session_id: str) -> None:
+    with _SESSION_LOCKS_GUARD:
+        entry = _SESSION_LOCKS.get(session_id)
+        if entry is None:
+            return
+        lock, count = entry
+        if count <= 1:
+            _SESSION_LOCKS.pop(session_id, None)
+        else:
+            _SESSION_LOCKS[session_id] = (lock, count - 1)
 
 # P3-2: TTL for completed/failed/cancelled task records (1 hour).
 _TASK_REGISTRY_TTL_SECONDS: float = float(
@@ -213,6 +243,13 @@ class TaskCreateRequest(BaseModel):
     working_dir: Optional[str] = None
     model: Optional[str] = None
 
+    @field_validator("session_id", mode="before")
+    @classmethod
+    def _validate_session_id(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        return validate_session_id(str(v))
+
     @field_validator("working_dir", mode="before")
     @classmethod
     def _validate_working_dir(cls, v: Optional[str]) -> Optional[str]:
@@ -236,6 +273,28 @@ class TaskStatusResponse(BaseModel):
     finished_at: Optional[float] = None
 
 
+def _apply_task_model_override(orch: Any, model: Optional[str]) -> None:
+    """Apply an explicit per-task model override so adapter defaults never shadow it."""
+    if not model:
+        return
+    try:
+        setattr(orch, "model", model)
+    except Exception:
+        pass
+    adapter = getattr(orch, "adapter", None)
+    if adapter is not None:
+        try:
+            setattr(adapter, "default_model", model)
+        except Exception:
+            pass
+    bus = getattr(orch, "event_bus", None)
+    if bus is not None and hasattr(bus, "publish_typed"):
+        try:
+            bus.publish_typed(ModelRouting(provider="", selected=model, available_models=[]))
+        except Exception:
+            pass
+
+
 def _get_or_create_orchestrator(
     working_dir: Optional[str],
     model: Optional[str],
@@ -248,8 +307,7 @@ def _get_or_create_orchestrator(
         if working_dir
         else Orchestrator(event_bus=event_bus)
     )
-    if model:
-        setattr(orch, "model", model)
+    _apply_task_model_override(orch, model)
     return orch
 
 
@@ -292,108 +350,155 @@ def _run_task_thread(
     from src.core.orchestration.event_bus import reset_session_id, set_session_id
     from src.core.orchestration.orchestrator_scheduler import suppress_scheduler_init
 
-    sess_token = set_session_id(session_id)
-
-    if bus:
-        try:
-            bus.publish_typed(AgentStart(task_id=task_id, session_id=session_id, task=redact_secrets(task)[:200]))
-        except Exception:
-            pass
-
-    result_text: Optional[str] = None
-    error_text: Optional[str] = None
-    orch = None
+    # Serialize concurrent tasks targeting the same session_id so history hydration
+    # and persistence never interleave; poll so cancellation wakes up promptly.
+    session_lock = _checkout_session_lock(session_id)
+    lock_acquired = False
     try:
-        if cancel_event.is_set():
-            raise RuntimeError("Task was cancelled before start")
+        while not lock_acquired:
+            if cancel_event.is_set():
+                with _TASK_REGISTRY_LOCK:
+                    rec = _TASK_REGISTRY.get(task_id, {})
+                    rec["status"] = TaskStatus.CANCELLED
+                    rec["finished_at"] = time.time()
+                if bus:
+                    try:
+                        bus.publish_typed(
+                            AgentEnd(
+                                task_id=task_id,
+                                session_id=session_id,
+                                status=TaskStatus.CANCELLED.value,
+                                result="",
+                                error="Cancelled while waiting for session lock",
+                            )
+                        )
+                    except Exception:
+                        pass
+                return
+            lock_acquired = session_lock.acquire(timeout=0.1)
 
-        from src.server.app import _get_or_create_orchestrator as orchestrator_factory
-        with suppress_scheduler_init():
-            try:
-                orch = orchestrator_factory(working_dir, model, event_bus=bus)
-            except TypeError:
-                orch = orchestrator_factory(working_dir, model)
-
-        # Propagate task_id and session_id into orchestrator state so session stores,
-        # message history, and checkpoints are tied to the client session.
-        orch._skip_scheduler = True
-        orch._current_task_id = session_id
-        orch.session_id = session_id
-        orch.task_id = task_id
-        if hasattr(orch, "session_mgr") and orch.session_mgr:
-            try:
-                orch.session_mgr.task_id = session_id
-                if hasattr(orch.session_mgr, "update_session_state"):
-                    orch.session_mgr.update_session_state(session_id=session_id)
-            except Exception:
-                pass
-
-        if cancel_event.is_set():
-            raise RuntimeError("Task was cancelled before start")
-
-        # SPEC-15: Hydrate prior conversation history for multi-turn session continuity
-        prior_messages = []
-        if hasattr(orch, "session_store") and orch.session_store:
-            try:
-                raw_msgs = orch.session_store.get_messages(session_id)
-                for m in raw_msgs:
-                    if isinstance(m, dict) and "role" in m and "content" in m:
-                        entry = {"role": m["role"], "content": m["content"]}
-                        for extra_k in ("tool_calls", "tool_call_id", "name"):
-                            if extra_k in m:
-                                entry[extra_k] = m[extra_k]
-                        prior_messages.append(entry)
-            except Exception:
-                pass
-        elif hasattr(orch, "msg_mgr") and orch.msg_mgr:
-            try:
-                prior_messages = list(orch.msg_mgr.get_messages())
-            except Exception:
-                pass
-
-        if prior_messages and hasattr(orch, "msg_mgr") and orch.msg_mgr is not None:
-            try:
-                msg_lock = getattr(orch.msg_mgr, "_lock", None)
-                if msg_lock is not None:
-                    with msg_lock:
-                        orch.msg_mgr.messages = list(prior_messages)
-                else:
-                    orch.msg_mgr.messages = list(prior_messages)
-            except Exception:
-                pass
-
-        messages = prior_messages + [{"role": "user", "content": task}]
-        tools = getattr(orch, "tools", {}) or {}
+        sess_token = set_session_id(session_id)
+        timeout_timer: Optional[threading.Timer] = None
         try:
-            tools = orch.get_tools_for_role("default")
+            raw_timeout = os.environ.get("CODINGAGENT_TASK_TIMEOUT", "").strip()
+            if raw_timeout:
+                t_sec = float(raw_timeout)
+                if t_sec > 0:
+                    timeout_timer = threading.Timer(t_sec, cancel_event.set)
+                    timeout_timer.daemon = True
+                    timeout_timer.start()
         except Exception:
-            pass
+            timeout_timer = None
 
-        result = orch.run_agent_once(
-            system_prompt_name=None,
-            messages=messages,
-            tools=tools,
-            cancel_event=cancel_event,
-        )
-        if isinstance(result, dict):
-            result_text = (
-                result.get("assistant_message") or result.get("result") or str(result)
-            )
-            if not result.get("ok", True):
-                error_text = result.get("error")
-        else:
-            result_text = str(result)
-    except Exception as exc:
-        error_text = str(exc)
-        log.exception("Task %s failed: %s", task_id, exc)
-    finally:
-        reset_session_id(sess_token)
-        if orch is not None:
+        if bus:
             try:
-                if hasattr(orch, "close") and callable(orch.close):
-                    orch.close()
-            except Exception as close_exc:
-                log.debug("Error closing orchestrator for task %s: %s", task_id, close_exc)
+                bus.publish_typed(AgentStart(task_id=task_id, session_id=session_id, task=redact_secrets(task)[:200]))
+            except Exception:
+                pass
+
+        result_text: Optional[str] = None
+        error_text: Optional[str] = None
+        orch = None
+        try:
+            if cancel_event.is_set():
+                raise RuntimeError("Task was cancelled before start")
+
+            from src.server.app import _get_or_create_orchestrator as orchestrator_factory
+            with suppress_scheduler_init():
+                try:
+                    orch = orchestrator_factory(working_dir, model, event_bus=bus)
+                except TypeError:
+                    orch = orchestrator_factory(working_dir, model)
+
+            _apply_task_model_override(orch, model)
+
+            # Propagate task_id and session_id into orchestrator state so session stores,
+            # message history, and checkpoints are tied to the client session.
+            orch._skip_scheduler = True
+            orch._skip_http_server = True
+            orch._current_task_id = session_id
+            orch.session_id = session_id
+            orch.task_id = task_id
+            if hasattr(orch, "session_mgr") and orch.session_mgr:
+                try:
+                    orch.session_mgr.task_id = session_id
+                    if hasattr(orch.session_mgr, "update_session_state"):
+                        orch.session_mgr.update_session_state(session_id=session_id)
+                except Exception:
+                    pass
+
+            if cancel_event.is_set():
+                raise RuntimeError("Task was cancelled before start")
+
+            # SPEC-15: Hydrate prior conversation history for multi-turn session continuity
+            prior_messages = []
+            if hasattr(orch, "session_store") and orch.session_store:
+                try:
+                    raw_msgs = orch.session_store.get_messages(session_id)
+                    for m in raw_msgs:
+                        if isinstance(m, dict) and "role" in m and "content" in m:
+                            entry = {"role": m["role"], "content": m["content"]}
+                            for extra_k in ("tool_calls", "tool_call_id", "name"):
+                                if extra_k in m:
+                                    entry[extra_k] = m[extra_k]
+                            prior_messages.append(entry)
+                except Exception:
+                    pass
+            elif hasattr(orch, "msg_mgr") and orch.msg_mgr:
+                try:
+                    prior_messages = list(orch.msg_mgr.get_messages())
+                except Exception:
+                    pass
+
+            if prior_messages and hasattr(orch, "msg_mgr") and orch.msg_mgr is not None:
+                try:
+                    msg_lock = getattr(orch.msg_mgr, "_lock", None)
+                    if msg_lock is not None:
+                        with msg_lock:
+                            orch.msg_mgr.messages = list(prior_messages)
+                    else:
+                        orch.msg_mgr.messages = list(prior_messages)
+                except Exception:
+                    pass
+
+            messages = prior_messages + [{"role": "user", "content": task}]
+            tools = getattr(orch, "tools", {}) or {}
+            try:
+                tools = orch.get_tools_for_role("default")
+            except Exception:
+                pass
+
+            result = orch.run_agent_once(
+                system_prompt_name=None,
+                messages=messages,
+                tools=tools,
+                cancel_event=cancel_event,
+            )
+            if isinstance(result, dict):
+                result_text = (
+                    result.get("assistant_message") or result.get("result") or str(result)
+                )
+                if not result.get("ok", True):
+                    error_text = result.get("error")
+            else:
+                result_text = str(result)
+        except Exception as exc:
+            error_text = str(exc)
+            log.exception("Task %s failed: %s", task_id, exc)
+        finally:
+            if timeout_timer is not None:
+                timeout_timer.cancel()
+            reset_session_id(sess_token)
+            if orch is not None:
+                try:
+                    if hasattr(orch, "close") and callable(orch.close):
+                        orch.close()
+                except Exception as close_exc:
+                    log.debug("Error closing orchestrator for task %s: %s", task_id, close_exc)
+    finally:
+        if lock_acquired:
+            session_lock.release()
+        _checkin_session_lock(session_id)
 
     final_status = TaskStatus.FAILED if error_text else TaskStatus.COMPLETED
     if cancel_event.is_set():
@@ -439,9 +544,6 @@ task_router = APIRouter(tags=["tasks"])
     dependencies=[Depends(_require_admin_auth_dep)],
 )
 async def submit_task(request_body: TaskCreateRequest, request: Request):
-    if _deps.require_admin_auth is not None:
-        _deps.require_admin_auth(request)
-
     # Enforce workspace root allowlist
     effective_dir = request_body.working_dir
     if effective_dir is None:
@@ -515,8 +617,6 @@ async def submit_task(request_body: TaskCreateRequest, request: Request):
     dependencies=[Depends(_require_admin_auth_dep)],
 )
 async def get_task_status(task_id: str, request: Request):
-    if _deps.require_admin_auth is not None:
-        _deps.require_admin_auth(request)
     with _TASK_REGISTRY_LOCK:
         rec = _TASK_REGISTRY.get(task_id)
     if rec is None:
@@ -538,8 +638,6 @@ async def get_task_status(task_id: str, request: Request):
     dependencies=[Depends(_require_admin_auth_dep)],
 )
 async def cancel_task(task_id: str, request: Request):
-    if _deps.require_admin_auth is not None:
-        _deps.require_admin_auth(request)
     with _TASK_REGISTRY_LOCK:
         rec = _TASK_REGISTRY.get(task_id)
         if rec is None:
@@ -568,8 +666,6 @@ async def cancel_task(task_id: str, request: Request):
     dependencies=[Depends(_require_admin_auth_dep)],
 )
 async def list_tasks(request: Request, limit: int = 50):
-    if _deps.require_admin_auth is not None:
-        _deps.require_admin_auth(request)
     # A4: Cap limit to prevent a caller from dumping the entire registry in one
     # response.  Values outside [1, 500] are silently clamped.
     limit = max(1, min(limit, 500))

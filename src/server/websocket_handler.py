@@ -17,6 +17,7 @@ from src.server.event_subscriptions import resolve_initial_websocket_events
 from src.server.metrics import record_dropped_session_event
 from src.server.server_config import (
     extract_admin_token_from_headers,
+    validate_session_id,
     validate_websocket_origin,
 )
 from src.server.websocket_control import (
@@ -116,6 +117,15 @@ async def websocket_session_handler(
         keepalive_interval = 15
     # Bound keepalive interval between 1s and 300s server-side
     keepalive_interval = max(1, min(keepalive_interval, 300))
+
+    try:
+        session_id = validate_session_id(session_id, allow_all=True)
+    except ValueError:
+        try:
+            await websocket.close(code=1008)
+        except Exception:
+            pass
+        return
 
     if not validate_websocket_origin(websocket.headers):
         try:

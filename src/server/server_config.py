@@ -6,12 +6,64 @@ import base64
 import hmac
 import ipaddress
 import os
+import re
+import sys
 from urllib.parse import urlparse
-from typing import Mapping, Optional, Tuple
+from typing import Mapping, Optional, Sequence, Tuple
 
 
 
 _LOOPBACK_HOSTNAMES = {"localhost", "ip6-localhost"}
+_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+
+
+def validate_session_id(session_id: str, *, allow_all: bool = False) -> str:
+    """Validate that *session_id* is safe (no traversal, whitespace, or control chars)."""
+    if not isinstance(session_id, str):
+        raise ValueError("session_id must be a string")
+    if allow_all and session_id == "all":
+        return "all"
+    if not _SESSION_ID_RE.match(session_id) or session_id in (".", ".."):
+        raise ValueError(
+            "Invalid session_id: must match ^[A-Za-z0-9._-]{1,128}$ and not be '.' or '..'"
+        )
+    return session_id
+
+
+def resolve_effective_bind_host(
+    argv: Optional[Sequence[str]] = None,
+    environ: Optional[Mapping[str, str]] = None,
+) -> str:
+    """Resolve the effective server bind host across uvicorn CLI flags and env vars.
+
+    Inspects ``--host`` in *argv* (when launched via ``uvicorn``), ``UVICORN_HOST``,
+    ``CODINGAGENT_SERVER_HOST``, and ``CODING_AGENT_SERVER_HOST`` so launching
+    ``uvicorn src.server.app:app --host 0.0.0.0`` cannot bypass exposure checks.
+    """
+    args = list(sys.argv if argv is None else argv)
+    env = os.environ if environ is None else environ
+
+    is_uvicorn_cli = bool(args) and (
+        "uvicorn" in os.path.basename(str(args[0])).lower()
+        or any("uvicorn" in str(a).lower() for a in args[:3])
+    )
+    if is_uvicorn_cli:
+        for idx, tok in enumerate(args):
+            tok_s = str(tok)
+            if tok_s == "--host" and idx + 1 < len(args):
+                cand = str(args[idx + 1]).strip()
+                if cand:
+                    return cand
+            elif tok_s.startswith("--host="):
+                cand = tok_s.split("=", 1)[1].strip()
+                if cand:
+                    return cand
+
+    for key in ("UVICORN_HOST", "CODINGAGENT_SERVER_HOST", "CODING_AGENT_SERVER_HOST"):
+        val = (env.get(key) or "").strip()
+        if val:
+            return val
+    return "127.0.0.1"
 
 
 def is_loopback_bind(host: str) -> bool:
@@ -80,27 +132,48 @@ def metrics_basic_auth_valid(
     return hmac.compare_digest(decoded, expected_credentials)
 
 
+def _normalize_origin_tuple(origin: str) -> Optional[Tuple[str, str, int]]:
+    try:
+        parsed = urlparse(origin.strip())
+    except Exception:
+        return None
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return None
+    if parsed.path not in ("", "/") or parsed.params or parsed.query or parsed.fragment:
+        return None
+    if parsed.username is not None or parsed.password is not None:
+        return None
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    default_port = 443 if parsed.scheme == "https" else 80
+    return (parsed.scheme.lower(), parsed.hostname.lower(), int(port or default_port))
+
+
 def validate_websocket_origin(
     headers: Mapping[str, str],
     allowed_origins_env: Optional[str] = None,
 ) -> bool:
-    """Validate WebSocket Origin header against loopback or configured allowlist."""
+    """Validate WebSocket Origin header against strict allowlist or loopback."""
     origin = headers.get("origin") or headers.get("Origin")
     if not origin:
         # Non-browser CLI/SDK WebSocket clients omit Origin.
         return True
-    try:
-        parsed = urlparse(origin.strip())
-    except Exception:
+    origin_tuple = _normalize_origin_tuple(origin)
+    if origin_tuple is None:
         return False
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        return False
-    if is_loopback_bind(parsed.hostname):
-        return True
+
     raw_allowed = allowed_origins_env if allowed_origins_env is not None else (
         os.environ.get("CODINGAGENT_ALLOWED_ORIGINS")
         or os.environ.get("CODING_AGENT_ALLOWED_ORIGINS")
         or ""
     )
-    allowed = {o.strip().rstrip("/") for o in raw_allowed.split(",") if o.strip()}
-    return origin.strip().rstrip("/") in allowed
+    allowed_entries = [o.strip() for o in raw_allowed.split(",") if o.strip()]
+    if allowed_entries:
+        allowed_tuples = {
+            t for t in (_normalize_origin_tuple(o) for o in allowed_entries) if t is not None
+        }
+        return origin_tuple in allowed_tuples
+
+    return is_loopback_bind(origin_tuple[1])

@@ -14,7 +14,7 @@ from src.core.env_shims import getenv_with_compat as _getenv
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import StreamingResponse, Response
 from contextlib import asynccontextmanager
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from src.core.orchestration.event_bus import EventBus
 from src.core.messaging.event_types import SessionCreated
@@ -25,12 +25,13 @@ from src.server.server_config import (
     extract_admin_token_from_headers,
     metrics_basic_auth_valid,
     read_sse_adapter_settings,
+    resolve_effective_bind_host,
     validate_server_exposure,
+    validate_session_id,
     validate_websocket_origin,
 )
 from src.server.scheduler_endpoints import (
     load_scheduler_worker,
-    require_scheduler_admin_auth,
 )
 from src.server.metrics import (
     format_metrics_text,
@@ -53,6 +54,13 @@ class SessionCreateRequest(BaseModel):
     session_id: Optional[str] = None
     metadata: Optional[Dict[str, str]] = None
 
+    @field_validator("session_id", mode="before")
+    @classmethod
+    def _validate_session_id(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        return validate_session_id(str(v))
+
 
 class SessionResponse(BaseModel):
     session_id: str
@@ -63,13 +71,15 @@ class SessionResponse(BaseModel):
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     """Lifespan handler to initialize and cleanup server resources."""
-    bind_host = _getenv("CODINGAGENT_SERVER_HOST", "CODING_AGENT_SERVER_HOST") or "127.0.0.1"
+    bind_host = resolve_effective_bind_host()
     admin_token = _getenv("CODINGAGENT_ADMIN_TOKEN", "CODING_AGENT_ADMIN_TOKEN")
     validate_server_exposure(bind_host, admin_token)
     _task_endpoints._get_task_executor()
-    # Create local EventBus and adapter when running as standalone server
-    local_bus = EventBus()
-    register_event_bus(local_bus)
+    # Preserve a pre-registered orchestrator EventBus (e.g. CODINGAGENT_HTTP_SERVER=true);
+    # only create a local standalone EventBus when none is bound yet.
+    if event_bus is None:
+        local_bus = EventBus()
+        register_event_bus(local_bus)
     logger.info("CodingAgent HTTP/SSE server started (lifespan)")
     try:
         yield
@@ -88,6 +98,8 @@ event_bus: Optional[EventBus] = None
 sse_adapter: Optional[ServerEventBusAdapter] = None
 _REGISTERED_CORRECTIVE_BUS: Optional[EventBus] = None
 _REGISTER_EVENT_BUS_LOCK = threading.Lock()
+_HTTP_SERVER_SINGLETON_LOCK = threading.Lock()
+_HTTP_SERVER_THREAD: Optional[threading.Thread] = None
 
 
 def register_event_bus(bus: EventBus) -> None:
@@ -165,7 +177,6 @@ def _on_perception_corrective(payload: Dict) -> None:
 @app.post("/session", response_model=SessionResponse, dependencies=[Depends(_require_admin_auth)])
 async def create_session(session_req: SessionCreateRequest, request: Request):
     """Create a new session (or use provided session ID)."""
-    _require_admin_auth(request)
     session_id = session_req.session_id or f"session-{uuid.uuid4().hex}"
     # In a full implementation, we'd store session metadata
     # For now, just publish a session created event
@@ -177,7 +188,10 @@ async def create_session(session_req: SessionCreateRequest, request: Request):
 @app.get("/session/{session_id}/events", dependencies=[Depends(_require_admin_auth)])
 async def session_events(session_id: str, request: Request):
     """Server-Sent Events endpoint for a session."""
-    _require_admin_auth(request)
+    try:
+        session_id = validate_session_id(session_id, allow_all=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if session_id == "all":
         admin_token = _getenv("CODINGAGENT_ADMIN_TOKEN", "CODING_AGENT_ADMIN_TOKEN")
         if not admin_token:
@@ -233,14 +247,21 @@ async def health_check():
 async def metrics_endpoint(request: Request):
     """Expose in-process corrective-prompt metrics in Prometheus text format.
 
-    This is intentionally lightweight and synchronous because the underlying
-    counters are thread-safe via a lock.
+    SEC-13: Require Basic auth when CODINGAGENT_METRICS_AUTH is set, or admin
+    token auth whenever CODINGAGENT_ADMIN_TOKEN is configured so session IDs
+    are never exposed unauthenticated.
     """
-    # Allow optional basic auth via environment variable (single username:password)
-    auth = _getenv("CODINGAGENT_METRICS_AUTH", "CODING_AGENT_METRICS_AUTH")
-    if auth:
-        if not metrics_basic_auth_valid(request.headers, auth):
-            return Response(status_code=401, content="Unauthorized")
+    basic_auth = _getenv("CODINGAGENT_METRICS_AUTH", "CODING_AGENT_METRICS_AUTH")
+    admin_token = _getenv("CODINGAGENT_ADMIN_TOKEN", "CODING_AGENT_ADMIN_TOKEN")
+
+    if basic_auth:
+        if not metrics_basic_auth_valid(request.headers, basic_auth):
+            # Allow valid admin bearer token when both are configured
+            tok = extract_admin_token_from_headers(request.headers) if admin_token else None
+            if not (admin_token and tok and hmac.compare_digest(tok, admin_token)):
+                return Response(status_code=401, content="Unauthorized")
+    elif admin_token:
+        _require_admin_auth(request)
 
     text = format_metrics_text()
     return Response(content=text, media_type="text/plain; version=0.0.4")
@@ -249,9 +270,6 @@ async def metrics_endpoint(request: Request):
 @app.get("/scheduler/jobs", dependencies=[Depends(_require_admin_auth)])
 async def list_scheduler_jobs(request: Request):
     """List registered scheduler jobs and metadata."""
-    require_scheduler_admin_auth(
-        request, require_admin_auth=_require_admin_auth, logger=logger
-    )
     _sched = load_scheduler_worker(logger=logger)
 
     try:
@@ -270,9 +288,6 @@ async def list_scheduler_jobs(request: Request):
 @app.post("/scheduler/jobs/{name}/unregister", dependencies=[Depends(_require_admin_auth)])
 async def unregister_scheduler_job(name: str, request: Request):
     """Unregister a scheduler job by name."""
-    require_scheduler_admin_auth(
-        request, require_admin_auth=_require_admin_auth, logger=logger
-    )
     _sched = load_scheduler_worker(logger=logger)
 
     try:
@@ -290,9 +305,6 @@ async def unregister_scheduler_job(name: str, request: Request):
 @app.post("/scheduler/jobs/clear", dependencies=[Depends(_require_admin_auth)])
 async def clear_scheduler_jobs(request: Request):
     """Clear all registered scheduler jobs."""
-    require_scheduler_admin_auth(
-        request, require_admin_auth=_require_admin_auth, logger=logger
-    )
     _sched = load_scheduler_worker(logger=logger)
 
     try:
@@ -306,9 +318,6 @@ async def clear_scheduler_jobs(request: Request):
 @app.post("/scheduler/jobs/{name}/enable", dependencies=[Depends(_require_admin_auth)])
 async def enable_scheduler_job(name: str, request: Request):
     """Enable/restore a job registered via a job factory."""
-    require_scheduler_admin_auth(
-        request, require_admin_auth=_require_admin_auth, logger=logger
-    )
     _sched = load_scheduler_worker(logger=logger)
 
     try:
@@ -331,10 +340,6 @@ async def update_scheduler_job_interval(name: str, request: Request):
 
     Expects JSON body: {"interval": <seconds>}.
     """
-    require_scheduler_admin_auth(
-        request, require_admin_auth=_require_admin_auth, logger=logger
-    )
-
     try:
         payload = await request.json()
         interval = int(payload.get("interval", 0))
@@ -361,6 +366,12 @@ async def update_scheduler_job_interval(name: str, request: Request):
 @app.websocket("/ws/session/{session_id}")
 async def websocket_session_events(session_id: str, websocket: WebSocket):
     """WebSocket endpoint — delegates to websocket_handler for full logic."""
+    try:
+        session_id = validate_session_id(session_id, allow_all=True)
+    except ValueError:
+        await websocket.close(code=1008)
+        return
+
     if not validate_websocket_origin(websocket.headers):
         await websocket.close(code=1008)
         return
