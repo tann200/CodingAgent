@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import sys
 import threading
 import time
@@ -31,6 +32,18 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, NamedTuple, Optional, Sequence
 
 from src.core.logger import logger as guilogger
+
+_SAFE_THREAD_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+
+
+def _safe_thread_id(raw: Any) -> Optional[str]:
+    """Return *raw* as a safe filename component, or None if it contains traversal chars."""
+    if raw is None:
+        return None
+    s = str(raw).strip()
+    if not s or ".." in s or not _SAFE_THREAD_ID_RE.match(s):
+        return None
+    return s
 
 
 class CheckpointTuple(NamedTuple):
@@ -100,7 +113,10 @@ def _checkpointing_enabled() -> bool:
     """
     try:
         import os
+        from src.core.io_utils import is_private_mode
 
+        if is_private_mode():
+            return False
         env = os.environ.get("CODINGAGENT_GRAPH_CHECKPOINTING", "")
         if env == "0":
             return False
@@ -128,7 +144,7 @@ def _thread_dir(thread: str) -> Optional[Path]:
 def _checkpoints_dir_for(orch: Any) -> Optional[Path]:
     """Resolve the agent-context checkpoint dir for an orchestrator."""
     try:
-        if not _checkpointing_enabled():
+        if getattr(orch, "private", False) or not _checkpointing_enabled():
             return None
         from src.tools.tools_config import agent_context_path
 
@@ -235,13 +251,15 @@ def _snapshot_path(orch: Any) -> Optional[Path]:
     d = _checkpoints_dir_for(orch)
     if d is None:
         return None
-    thread = thread_key(orch)
+    thread = _safe_thread_id(thread_key(orch))
+    if thread is None:
+        return None
     _DIR_REGISTRY[thread] = str(d)
     return d / f"checkpoint_{thread}.state.jsonl"
 
 
 def save_thread_state(orch: Any, state: Dict[str, Any]) -> None:
-    """Persist a JSON-safe copy of the graph state for *orch*'s thread."""
+    """Persist a JSON-safe, secret-redacted copy of the graph state for *orch*'s thread."""
     try:
         path = _snapshot_path(orch)
         if path is None:
@@ -256,6 +274,12 @@ def save_thread_state(orch: Any, state: Dict[str, Any]) -> None:
                 payload[k] = sv
             except Exception:
                 continue
+        try:
+            from src.core.security.redaction import redact_data
+
+            payload = redact_data(payload)
+        except Exception:
+            pass
         line = json.dumps(
             {
                 "kind": "state",
@@ -375,7 +399,7 @@ class JsonlCheckpointSaver:
         if not isinstance(config, dict):
             return None
         cfg = config.get("configurable") or {}
-        thread = cfg.get("thread_id")
+        thread = _safe_thread_id(cfg.get("thread_id"))
         if not thread:
             return None
         d = self._dir_resolver(config)

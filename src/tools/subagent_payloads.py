@@ -298,12 +298,18 @@ def persist_child_session_file(
     cid: str, pid: Optional[str], role: str, task: str, ok: bool, timestamp: float, error: Optional[str] = None,
 ) -> None:
     try:
+        from src.core.io_utils import is_private_mode
+        from src.core.security.redaction import redact_data
+
+        if is_private_mode() or not is_valid_task_id(cid):
+            return
         sessions_dir.mkdir(parents=True, exist_ok=True)
         payload = build_subagent_session_payload(
             child_session_id=cid, parent_session_id=pid, task_name=task,
             canonical_role=role, working_dir=str(workdir_path), timestamp=timestamp,
             messages=extract_child_session_messages(final_state) if ok else [], ok=ok, error=error,
         )
+        payload = redact_data(payload)
         writer(Path(build_child_session_file_path(str(sessions_dir), cid)), payload, logger=logger)
     except Exception:
         pass

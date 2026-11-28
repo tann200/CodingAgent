@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 import time
 import uuid
@@ -25,6 +26,14 @@ from src.core.paths import get_sessions_dir
 
 _SESSIONS_DIR = get_sessions_dir()
 _SCHEMA_VERSION = 1
+_SAFE_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+
+
+def _validate_session_id(session_id: str) -> str:
+    s = str(session_id or "").strip()
+    if not s or ".." in s or not _SAFE_SESSION_ID_RE.match(s):
+        raise ValueError(f"Unsafe session_id: {session_id!r}")
+    return s
 
 
 @dataclass
@@ -50,26 +59,39 @@ def _sessions_dir() -> Path:
 
 
 def save_session(session: StoredSession, path: Path | None = None) -> Path:
-    """Atomically write *session* to disk.  Returns the path written."""
+    """Atomically write *session* to disk with secret redaction and 0o600 mode.
+
+    In ``--private`` mode (``CODINGAGENT_PRIVATE=1``), returns the target path
+    without creating directories or writing any bytes to disk.
+    """
+    from src.core.io_utils import atomic_write_json, is_private_mode
+
+    safe_sid = _validate_session_id(session.session_id)
     if path is None:
-        path = _sessions_dir() / f"session_{session.session_id}.json"
+        if is_private_mode():
+            return _SESSIONS_DIR / f"session_{safe_sid}.json"
+        path = _sessions_dir() / f"session_{safe_sid}.json"
+    if is_private_mode():
+        return path
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = asdict(session)
+    try:
+        from src.core.security.redaction import redact_data
+
+        payload = redact_data(payload)
+    except Exception:
+        pass
     logger = logging.getLogger(__name__)
 
     # Prefer shared atomic writer when available; fall back to mkstemp+replace
     try:
-        from src.core.io_utils import atomic_write_json
-
-        ok = atomic_write_json(path, payload, logger=logger)
+        ok = atomic_write_json(path, payload, logger=logger, mode=0o600)
         if ok:
             return path
-        # atomic_write_json returned False — fall through to fallback
         logger.warning(
             "session_store.save_session: atomic_write_json returned False, falling back"
         )
     except Exception:
-        # If import or atomic writer fails, fall back to legacy behavior
         import traceback
 
         logger.debug(
@@ -85,8 +107,11 @@ def save_session(session: StoredSession, path: Path | None = None) -> Path:
                 f.flush()
                 os.fsync(f.fileno())
             except Exception:
-                # best-effort
                 pass
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
         os.replace(tmp, str(path))
     except Exception:
         try:
@@ -98,13 +123,15 @@ def save_session(session: StoredSession, path: Path | None = None) -> Path:
 
 
 def load_session(session_id: str) -> StoredSession | None:
-    """Load a single session by its UUID.  Returns *None* if not found."""
-    candidates = [
-        _sessions_dir() / f"session_{session_id}.json",
-    ]
-    # Also search glob in case the file was written with a timestamp name
-    for p in _sessions_dir().glob(f"session_*{session_id}*.json"):
-        if p not in candidates:
+    """Load a single session by its validated ID. Returns *None* if not found or invalid."""
+    try:
+        safe_sid = _validate_session_id(session_id)
+    except ValueError:
+        return None
+    sd = _sessions_dir()
+    candidates = [sd / f"session_{safe_sid}.json"]
+    for p in sd.glob("session_*.json"):
+        if safe_sid in p.stem and p not in candidates:
             candidates.append(p)
     for p in candidates:
         if p.exists():

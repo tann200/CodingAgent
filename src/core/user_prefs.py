@@ -56,13 +56,8 @@ class UserPrefs:
                 logger.debug(
                     "user_prefs: attempting atomic_write_json for %s", self.path
                 )
-                ok = atomic_write_json(self.path, self.data, logger=logger)
+                ok = atomic_write_json(self.path, self.data, logger=logger, mode=0o600)
                 if ok:
-                    try:
-                        os.chmod(self.path, 0o600)
-                    except Exception:
-                        # Best-effort: do not fail the save if chmod fails.
-                        pass
                     logger.debug(
                         "user_prefs: atomic_write_json succeeded for %s", self.path
                     )
@@ -96,6 +91,10 @@ class UserPrefs:
                                 os.fsync(_f.fileno())
                             except Exception:
                                 pass
+                        try:
+                            os.chmod(_tmp, 0o600)
+                        except OSError:
+                            pass
                         try:
                             os.replace(_tmp, str(self.path))
                         except Exception:

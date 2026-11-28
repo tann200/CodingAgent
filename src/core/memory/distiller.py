@@ -32,16 +32,20 @@ _DISTILLER_LLM_TIMEOUT_SECONDS = 120
 
 
 def _atomic_write_text(target: Path, content: str) -> bool:
-    """Best-effort atomic text write via the shared core helper."""
-    from src.core.io_utils import atomic_write_text
+    """Best-effort atomic text write via the shared core helper (no-op in --private mode)."""
+    from src.core.io_utils import atomic_write_text, is_private_mode
 
+    if is_private_mode():
+        return True
     return atomic_write_text(target, content, logger=logger)
 
 
 def _atomic_write_json(target: Path, payload: Any) -> bool:
-    """Best-effort atomic JSON write via the shared core helper."""
-    from src.core.io_utils import atomic_write_json
+    """Best-effort atomic JSON write via the shared core helper (no-op in --private mode)."""
+    from src.core.io_utils import atomic_write_json, is_private_mode
 
+    if is_private_mode():
+        return True
     return atomic_write_json(target, payload, logger=logger)
 
 

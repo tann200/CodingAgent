@@ -10,13 +10,22 @@ import tempfile as _tempfile
 import os as _os
 import json as _json
 import logging as _logging
-from typing import Any
+from typing import Any, Optional
 
 
-def atomic_write_text(target: Path, content: str, logger=None) -> bool:
+def is_private_mode() -> bool:
+    """Return True when ``CODINGAGENT_PRIVATE`` ephemeral zero-write mode is active."""
+    return _os.environ.get("CODINGAGENT_PRIVATE", "").strip().lower() in ("1", "true", "yes")
+
+
+def atomic_write_text(
+    target: Path, content: str, logger=None, *, mode: Optional[int] = None
+) -> bool:
     """Atomically write plain text to ``target``.
 
     Uses the same mkstemp + fsync + replace pattern as atomic_write_json.
+    When *mode* is provided (e.g. ``0o600``), ``os.chmod`` is applied to the
+    temp file BEFORE ``os.replace`` so the target is never briefly world-readable.
     Returns True on success, False on failure.
     """
     if logger is None:
@@ -32,6 +41,11 @@ def atomic_write_text(target: Path, content: str, logger=None) -> bool:
                 try:
                     _os.fsync(_f.fileno())
                 except Exception:
+                    pass
+            if mode is not None:
+                try:
+                    _os.chmod(_tmp, mode)
+                except OSError:
                     pass
             _os.replace(_tmp, str(target))
         except Exception:
@@ -51,6 +65,11 @@ def atomic_write_text(target: Path, content: str, logger=None) -> bool:
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding="utf-8")
+            if mode is not None:
+                try:
+                    _os.chmod(target, mode)
+                except OSError:
+                    pass
             try:
                 st = target.stat()
                 logger.info(
@@ -65,9 +84,13 @@ def atomic_write_text(target: Path, content: str, logger=None) -> bool:
             return False
 
 
-def atomic_write_json(target: Path, obj: Any, logger=None) -> bool:
+def atomic_write_json(
+    target: Path, obj: Any, logger=None, *, mode: Optional[int] = None
+) -> bool:
     """Atomically write ``obj`` as JSON to ``target``.
 
+    When *mode* is provided (e.g. ``0o600``), ``os.chmod`` is applied to the
+    temp file BEFORE ``os.replace`` to eliminate the post-rename TOCTOU window.
     Returns True on success, False on failure. Best-effort fsync is attempted.
     """
     if logger is None:
@@ -84,6 +107,11 @@ def atomic_write_json(target: Path, obj: Any, logger=None) -> bool:
                     _os.fsync(_f.fileno())
                 except Exception:
                     # Non-fatal: best-effort fsync
+                    pass
+            if mode is not None:
+                try:
+                    _os.chmod(_tmp, mode)
+                except OSError:
                     pass
             _os.replace(_tmp, str(target))
         except Exception:
@@ -104,6 +132,11 @@ def atomic_write_json(target: Path, obj: Any, logger=None) -> bool:
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(_json.dumps(obj, indent=2, default=str), encoding="utf-8")
+            if mode is not None:
+                try:
+                    _os.chmod(target, mode)
+                except OSError:
+                    pass
             try:
                 st = target.stat()
                 logger.info(

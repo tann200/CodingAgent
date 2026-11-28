@@ -194,6 +194,12 @@ class SessionCostTracker:
             except Exception:
                 usage_path = self._working_dir / ".codingAgent" / "usage.json"
 
+            # REM-07: Never write usage.json to disk in --private ephemeral mode.
+            from src.core.io_utils import is_private_mode
+
+            if is_private_mode():
+                return
+
             usage_path.parent.mkdir(parents=True, exist_ok=True)
             usage: dict = {}
             if usage_path.exists():

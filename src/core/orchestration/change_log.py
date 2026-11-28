@@ -208,6 +208,16 @@ def journal_path(workdir: Any) -> Optional[Path]:
 
 def _append_entry(target: Path, entry: Mapping[str, Any]) -> None:
     """Append one JSONL record, rotating the journal when it grows too large."""
+    from src.core.io_utils import is_private_mode
+
+    if is_private_mode():
+        return
+    try:
+        from src.core.security.redaction import redact_data
+
+        entry = redact_data(dict(entry))
+    except Exception:
+        pass
     line = json.dumps(entry, default=str)
     with _JOURNAL_LOCK:
         try:

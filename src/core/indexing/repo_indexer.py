@@ -233,7 +233,11 @@ def _load_index_metadata(base_path: Path) -> Dict[str, Any]:
 
 
 def _save_index_metadata(base_path: Path, metadata: Dict[str, Any]) -> None:
-    """Save index metadata for incremental updates."""
+    """Save index metadata for incremental updates (no-op in --private mode)."""
+    from src.core.io_utils import is_private_mode
+
+    if is_private_mode():
+        return
     meta_path = base_path / _get_ctx_dir_name() / "repo_index_meta.json"
     meta_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -415,13 +419,16 @@ def index_repository(workdir: str, incremental: bool = True) -> Dict[str, Any]:
         if rel_path in existing_hashes:
             new_hashes[rel_path] = existing_hashes[rel_path]
 
-    # Save updated index
-    index_path.parent.mkdir(parents=True, exist_ok=True)
-    if _atomic_write_json is not None:
-        _atomic_write_json(index_path, repo_index)
-    else:
-        with open(index_path, "w", encoding="utf-8") as f:
-            json.dump(repo_index, f, indent=2)
+    # Save updated index (skip disk writes in --private mode)
+    from src.core.io_utils import is_private_mode
+
+    if not is_private_mode():
+        index_path.parent.mkdir(parents=True, exist_ok=True)
+        if _atomic_write_json is not None:
+            _atomic_write_json(index_path, repo_index)
+        else:
+            with open(index_path, "w", encoding="utf-8") as f:
+                json.dump(repo_index, f, indent=2)
 
     # Save metadata for next incremental update
     metadata = {
@@ -663,6 +670,10 @@ def _refresh_file_in_index_unlocked(file_path: str, working_dir: str) -> bool:
                     meta["hashes"].pop(rel, None)
                 _save_index_metadata(Path(working_dir), meta)
 
+            from src.core.io_utils import is_private_mode
+
+            if is_private_mode():
+                return True
             if _atomic_write_json is not None:
                 return bool(_atomic_write_json(index_path, data))
             index_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -715,6 +726,10 @@ def _refresh_file_in_index_unlocked(file_path: str, working_dir: str) -> bool:
                 meta.setdefault("file_hashes", {})[rel] = compute_file_hash(p)
             _save_index_metadata(Path(working_dir), meta)
 
+        from src.core.io_utils import is_private_mode
+
+        if is_private_mode():
+            return True
         if _atomic_write_json is not None:
             return bool(_atomic_write_json(index_path, data))
         # Fallback: plain write (no atomicity guarantee)

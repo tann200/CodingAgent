@@ -75,11 +75,14 @@ def sanitize_prompt_text(text: str, *, get_context_dir_name: Callable[[], str]) 
 
     if removed_any:
         try:
-            ctx_dir = Path.cwd() / get_context_dir_name()
-            if ctx_dir.exists():
-                log_path = ctx_dir / "context_sanitization.log"
-                with open(log_path, "a", encoding="utf-8") as handle:
-                    handle.write("SANITIZE: removed suspicious content\n")
+            from src.core.io_utils import is_private_mode
+
+            if not is_private_mode():
+                ctx_dir = Path.cwd() / get_context_dir_name()
+                if ctx_dir.exists():
+                    log_path = ctx_dir / "context_sanitization.log"
+                    with open(log_path, "a", encoding="utf-8") as handle:
+                        handle.write("SANITIZE: removed suspicious content\n")
         except Exception as exc:
             logger.debug("sanitization: failed to write sanitization log: %s", exc)
 

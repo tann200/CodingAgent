@@ -63,11 +63,11 @@ _URI_PASSWORD_PATTERN = re.compile(
 )
 
 # Key-Value assignments in environment files, config files, JSON, YAML
-# Matches: API_KEY="xyz", password: 'xyz', token = xyz
+# Matches: API_KEY="xyz", "api_key": "xyz", password: 'xyz', token = xyz
 _KV_SECRET_PATTERN = re.compile(
-    r"(?i)\b(api[_-]?key|secret[_-]?key|secret|password|passwd|pwd|token|auth[_-]?token|access[_-]?token|access[_-]?key|client[_-]?secret|private[_-]?key|signing[_-]?key|encryption[_-]?key)\b"
+    r"(?i)(['\"]?)\b([a-z0-9_-]*?(?:api[_-]?key|secret[_-]?key|secret|password|passwd|pwd|token|auth[_-]?token|access[_-]?token|access[_-]?key|client[_-]?secret|private[_-]?key|signing[_-]?key|encryption[_-]?key))\b\1"
     r"(\s*[:=]\s*)"
-    r"(['\"]?)([^\s'\"]{8,})\3"
+    r"(['\"]?)([^\s'\",}\]]{8,})\4"
 )
 
 # Sensitive dictionary/mapping key names whose string values should always be redacted
@@ -89,6 +89,29 @@ SENSITIVE_KEY_NAMES: Set[str] = {
     "proxy_authorization",
     "x_api_key",
 }
+
+_SENSITIVE_KEY_SUFFIXES: tuple[str, ...] = (
+    "_api_key",
+    "_apikey",
+    "_secret",
+    "_secret_key",
+    "_password",
+    "_passwd",
+    "_token",
+    "_private_key",
+    "_access_key",
+    "_signing_key",
+    "_encryption_key",
+    "_authorization",
+)
+
+
+def _is_sensitive_key_name(k_norm: str) -> bool:
+    if not k_norm:
+        return False
+    if k_norm in SENSITIVE_KEY_NAMES:
+        return True
+    return k_norm.endswith(_SENSITIVE_KEY_SUFFIXES)
 
 # Protected secret directory names
 SECRET_DIR_NAMES: Set[str] = {
@@ -358,8 +381,8 @@ def redact_secrets(text: str, replacement: str = REDACTED_PLACEHOLDER) -> str:
         else:
             redacted = pattern.sub(replacement, redacted)
 
-    # 4. Key-value assignments (API_KEY=..., password: ...)
-    redacted = _KV_SECRET_PATTERN.sub(rf"\1\2\3{replacement}\3", redacted)
+    # 4. Key-value assignments (API_KEY=..., "api_key": "...", password: ...)
+    redacted = _KV_SECRET_PATTERN.sub(rf"\1\2\1\3\4{replacement}\4", redacted)
 
     return redacted
 
@@ -401,7 +424,7 @@ def redact_data(
                 if isinstance(k, str)
                 else ""
             )
-            if k_norm in SENSITIVE_KEY_NAMES and isinstance(v, str) and v.strip():
+            if _is_sensitive_key_name(k_norm) and isinstance(v, str) and v.strip():
                 result_dict[k_redacted] = replacement
             else:
                 result_dict[k_redacted] = redact_data(
