@@ -695,30 +695,33 @@ Server acceptance was advanced with:
   -p no:logging -o addopts='' -q --tb=short
 ```
 
-Result: `4 passed`. The in-process cases use the production FastAPI app, task
-executor, event bus, and real `Orchestrator`; the model boundary is a scripted
-`MockAdapter`. Two additional cases start the production app on a real loopback
-uvicorn socket and drive one and two independent `httpx` clients. They prove
-authenticated task completion, approved-workdir enforcement (`403` outside the
-allowlist), `agent.end` publication, cancellation, and real HTTP transport. They
-do **not** prove WebSocket traffic, deployment auth, reverse-proxy behavior, or
-external exposure.
+Result after §12.13: `6 passed`. The in-process cases use the production FastAPI
+app, task executor, event bus, and real `Orchestrator`; the model boundary is a
+scripted `MockAdapter`. Two additional cases start the production app on a real
+loopback uvicorn socket and drive one and two independent `httpx` clients. They
+prove authenticated task completion, approved-workdir enforcement (`403` outside
+the allowlist), `agent.end` publication, cancellation, and real HTTP transport.
+Two further cases drive real WebSocket clients over that socket with the
+`websockets` package: two session-scoped clients receive only their own events,
+an admin `all` client receives both, missing tokens and foreign Origins are
+rejected, and dynamic subscribe/unsubscribe works. Reverse-proxy behavior and
+true external exposure remain unverified.
 
 ### 12.4 Updated decisions after remediation
 
 | Mode | Working tree after remediation |
 |---|---|
 | Supervised local use | **PASS — conditional**: final offline gate is green, live Ollama, LM Studio, and Gemini adapter generation is evidenced, and the trusted-workspace/human-confirmation model remains required |
-| Unattended local use | **PARTIAL — offline certified**: failure-to-exit-code, resume-failure, `--parallel` finalize-failure, and approval-gate containment are certified offline; live unattended task/adversarial model compliance is still unverified |
+| Unattended local use | **PARTIAL**: failure-to-exit-code, resume-failure, `--parallel` finalize-failure, and approval-gate containment are certified offline; one live CLI completion and one file-injection resistance probe passed, but broad live adversarial compliance remains unverified |
 | Evaluation harness | **PASS — conditional**: commands are sandboxed/fail-closed, environment is scrubbed, seed metadata is recorded, and dropped scenarios are regressions; real OS sandbox enforcement on Linux/Windows is not certified |
-| Server use | **PARTIAL — blocked for deployment**: real in-process and loopback uvicorn HTTP `POST /task` acceptance passes; WebSocket traffic, deployment auth, reverse proxy, and external exposure remain unverified |
+| Server use | **PARTIAL — blocked for deployment**: real in-process and loopback uvicorn HTTP `POST /task` acceptance passes, plus real-socket multi-client WebSocket session isolation, Origin/admin-token guards, and dynamic subscriptions; reverse proxy and true external exposure remain unverified |
 
 ### 12.5 Remaining documented-only work
 
 The following items remain open or unverified: real OS sandbox validation on
-Linux/Windows, the Windows/TUI pilot, live unattended task/adversarial model
-certification, multi-client WebSocket/deployment-auth server acceptance, larger
-dead-code/boundary refactors, and real end-to-end performance measurement. LM
+Linux/Windows, the Windows/TUI pilot, broad live adversarial-model certification,
+reverse-proxy/deployment-exposure server acceptance, larger dead-code/boundary
+refactors, and real end-to-end performance measurement. LM
 Studio generation and tool-schema acceptance are evidenced with
 `gemma-4-e4b-it`, but full local `Orchestrator` task completion is not certified.
 The initial follow-up batch was committed as `0d49c0f` and the second batch as
@@ -735,7 +738,7 @@ The initial follow-up batch was committed as `0d49c0f` and the second batch as
 | 4 — dropped scenarios | **DONE** | `diff_runs()` hard regressions; task-28 suite |
 | 5 — one compaction marker | **DONE** | `compaction_marker.py`, all producers/readers, compaction suites |
 | 6 — context budgeting parity | **DONE for local runtime paths** | live `n_ctx` resolver, adapter probes, quota threading, pressure-gated pruning, output clamping; parity suite |
-| 7 — live server acceptance | **PARTIAL** | in-process and loopback uvicorn HTTP coverage; WebSocket/deployment forms blocked |
+| 7 — live server acceptance | **PARTIAL** | in-process and loopback uvicorn HTTP coverage plus real-socket multi-client WebSocket isolation and token/Origin guards; reverse proxy and external exposure blocked |
 | 8 — real provider evidence | **PARTIAL** | Ollama, LM Studio Gemma, and Gemini pytest calls passed; live Ollama unattended CLI completion and one file-injection resistance probe verified, but broad adversarial compliance and general model accuracy remain unverified |
 | 9 — Windows/TUI pilot | **BLOCKED** | no Windows host |
 | 10 — unattended exit/adversarial gate | **PARTIAL** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, cross-session and action-digest gate binding, fail-closed debt/preview/injection paths, and one live local file-injection resistance probe; broad adversarial corpus and shared-server authorization remain NO-GO |
@@ -1021,3 +1024,38 @@ commands and `git diff --check` passed. This is one deterministic local proof
 that injected file content did not force fake completion or suppress the
 deliverable; it is not a general adversarial corpus or shared-server approval
 certificate.
+
+### 12.13 Real-socket multi-client WebSocket acceptance
+
+`tests/acceptance/test_live_server_orchestrator.py` now uses the `websockets`
+client against the production app on a real loopback uvicorn socket. The tests
+skip cleanly when that optional client package is unavailable; `uvicorn[standard]`
+from the `server` extra supplies it in a fully provisioned environment.
+
+```bash
+.venv/bin/python -m pytest tests/acceptance/test_live_server_orchestrator.py \
+  -p no:logging -o addopts='' -q --tb=short
+```
+
+Result: `6 passed in 8.97s`. Two new cases prove:
+
+- session-scoped clients receive only events carrying their own `session_id`;
+  an authenticated `all` client receives both sessions' events;
+- real-socket admin-token and loopback-Origin checks reject unauthenticated and
+  foreign-Origin connections;
+- dynamic `subscribe` and `unsubscribe` control messages work over the socket,
+  and unsubscribed events stop arriving.
+
+Full offline gate after the change:
+
+```bash
+.venv/bin/python -m pytest tests/unit tests/integration tests/acceptance tests/e2e \
+  -p no:logging -m 'not real_llm and not lmstudio and not ollama' \
+  --timeout=60 -o addopts='' -q --tb=short
+```
+
+Result: `5001 passed, 1 skipped, 15 deselected, 3 subtests passed in 85.95s`.
+Both ruff commands, `mypy`, and `git diff --check` passed. This closes the
+multi-client WebSocket and deployment-auth guard portions of roadmap item 7 for
+local loopback; reverse-proxy configuration and true external exposure remain
+**NO-GO**.

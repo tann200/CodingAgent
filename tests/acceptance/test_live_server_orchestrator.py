@@ -9,11 +9,14 @@ run without authorizing external calls.
 from __future__ import annotations
 
 import ipaddress
+import inspect
+import json
 import subprocess
 import threading
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -438,3 +441,122 @@ def test_uvicorn_loopback_two_http_clients_submit_independent_tasks(
 
     assert final_a["status"] == "completed", final_a
     assert final_b["status"] == "completed", final_b
+
+
+def _connect_real_ws(uri: str, headers: dict[str, str]) -> Any:
+    """Open a real WebSocket connection with optional legacy header support."""
+    client_module = pytest.importorskip("websockets.sync.client")
+    ws_connect = client_module.connect
+    kwargs: dict[str, Any] = {
+        "open_timeout": 5.0,
+        "ping_interval": None,
+        "close_timeout": 2.0,
+    }
+    if "proxy" in inspect.signature(ws_connect).parameters:
+        kwargs["proxy"] = None
+    try:
+        return ws_connect(uri, additional_headers=headers, **kwargs)
+    except TypeError:
+        return ws_connect(uri, extra_headers=headers, **kwargs)
+
+
+def _recv_ws_json(ws: Any, timeout: float = 2.0) -> dict[str, Any]:
+    payload = json.loads(ws.recv(timeout=timeout))
+    assert isinstance(payload, dict)
+    return payload
+
+
+def test_uvicorn_loopback_real_websocket_multi_client_isolation_and_auth(
+    live_loopback_server: dict[str, Any],
+) -> None:
+    """Real socket WebSocket clients receive only their own session events."""
+    parsed = urlsplit(live_loopback_server["base_url"])
+    host, port = parsed.hostname, parsed.port
+    assert host and port
+    origin = f"http://{host}:{port}"
+    token = live_loopback_server["token"]
+    auth_headers = {
+        "Authorization": f"Bearer {token}",
+        "Origin": origin,
+    }
+
+    def _uri(session: str) -> str:
+        return (
+            f"ws://{host}:{port}/ws/session/{session}"
+            "?events=agent.start,agent.end"
+        )
+
+    bus = live_loopback_server["bus"]
+    with (
+        _connect_real_ws(_uri("ws-real-a"), auth_headers) as ws_a,
+        _connect_real_ws(_uri("ws-real-b"), auth_headers) as ws_b,
+        _connect_real_ws(_uri("all"), auth_headers) as ws_all,
+    ):
+        bus.publish("agent.start", {"session_id": "ws-real-a", "status": "running"})
+        bus.publish("agent.start", {"session_id": "ws-real-b", "status": "running"})
+
+        msg_a = _recv_ws_json(ws_a)
+        assert msg_a["event"] == "agent.start"
+        assert msg_a["data"]["session_id"] == "ws-real-a"
+
+        msg_b = _recv_ws_json(ws_b)
+        assert msg_b["event"] == "agent.start"
+        assert msg_b["data"]["session_id"] == "ws-real-b"
+
+        admin_sessions = {
+            _recv_ws_json(ws_all)["data"]["session_id"] for _ in range(2)
+        }
+        assert admin_sessions == {"ws-real-a", "ws-real-b"}
+
+        bus.publish("agent.end", {"session_id": "ws-real-a", "status": "completed"})
+        ended = _recv_ws_json(ws_a)
+        assert ended["event"] == "agent.end"
+        assert ended["data"]["status"] == "completed"
+        with pytest.raises(TimeoutError):
+            ws_b.recv(timeout=0.5)
+
+    # Deployment guardrails apply to real sockets, not only TestClient ASGI calls.
+    with pytest.raises(Exception):
+        _connect_real_ws(_uri("ws-real-no-auth"), {"Origin": origin})
+    with pytest.raises(Exception):
+        _connect_real_ws(
+            _uri("ws-real-bad-origin"),
+            {**auth_headers, "Origin": "https://evil.example"},
+        )
+
+
+def test_uvicorn_loopback_real_websocket_control_subscribe_and_unsubscribe(
+    live_loopback_server: dict[str, Any],
+) -> None:
+    """Dynamic subscriptions work and unsubscribe stops delivery on a real socket."""
+    parsed = urlsplit(live_loopback_server["base_url"])
+    host, port = parsed.hostname, parsed.port
+    assert host and port
+    headers = {
+        "Authorization": f"Bearer {live_loopback_server['token']}",
+        "Origin": f"http://{host}:{port}",
+    }
+    uri = f"ws://{host}:{port}/ws/session/ws-real-control?events=none"
+    bus = live_loopback_server["bus"]
+
+    with _connect_real_ws(uri, headers) as ws:
+        ws.send(json.dumps({"type": "subscribe", "event": "custom.real"}))
+        subscribed = _recv_ws_json(ws)
+        assert subscribed["event"] == "_control"
+        assert subscribed["data"]["type"] == "subscribed"
+        assert subscribed["data"]["event"] == "custom.real"
+
+        bus.publish("custom.real", {"session_id": "ws-real-control", "marker": "alpha"})
+        event = _recv_ws_json(ws)
+        assert event["event"] == "custom.real"
+        assert event["data"]["marker"] == "alpha"
+
+        ws.send(json.dumps({"type": "unsubscribe", "event": "custom.real"}))
+        unsubscribed = _recv_ws_json(ws)
+        assert unsubscribed["event"] == "_control"
+        assert unsubscribed["data"]["type"] == "unsubscribed"
+        assert unsubscribed["data"]["event"] == "custom.real"
+
+        bus.publish("custom.real", {"session_id": "ws-real-control", "marker": "beta"})
+        with pytest.raises(TimeoutError):
+            ws.recv(timeout=0.5)

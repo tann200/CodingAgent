@@ -394,9 +394,11 @@ passed two live cases.
 `tests/acceptance/test_live_server_orchestrator.py` passed two tests using the
 production HTTP app and a real in-process `Orchestrator` with a scripted
 adapter, covering authenticated completion, workdir rejection, `agent.end`, and
-cancellation. Uvicorn, multi-client HTTP/WS, deployment auth, reverse proxy,
-external exposure, unattended completion contracts, and Windows TUI behavior
-remain unverified.
+cancellation. A later pass added real loopback uvicorn cases with one and two
+independent `httpx` clients and real `websockets` clients for two session-scoped
+streams plus an admin `all` stream, including token/Origin rejection and dynamic
+subscribe/unsubscribe. Reverse proxy, external exposure, unattended completion
+contracts, and Windows TUI behavior remain unverified at that point.
 
 ### Reassessed after push: context parity, uvicorn HTTP, telemetry, and quality gates
 
@@ -406,8 +408,10 @@ A later working-tree pass added the following evidence:
   two original in-process cases plus real loopback uvicorn cases with one and
   two independent `httpx` clients. The bound address is asserted to be
   `127.0.0.1`; unauthenticated `401`, authenticated completion, and
-  outside-workdir `403` are checked over real HTTP. WebSocket traffic, reverse
-  proxy behavior, deployment auth, and external exposure remain unverified.
+  outside-workdir `403` are checked over real HTTP. A later pass added real
+  socket WebSocket clients: session isolation, admin `all` visibility,
+  token/Origin rejection, and dynamic subscribe/unsubscribe all passed. Reverse
+  proxy behavior and true external exposure remain unverified.
 - Context budgeting now has one effective-window resolver
   (`provider_context.resolve_effective_context_window()`). Live local `n_ctx`
   from LM Studio, llama-server, and Ollama is preferred by runtime policy and
