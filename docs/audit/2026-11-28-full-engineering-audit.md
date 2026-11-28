@@ -489,3 +489,11 @@ unverified, live web/MCP transport-channel outputs are untested, and a small
 deterministic corpus is not a general adversarial certificate. The live tests
 certify unattended CLI completion and four file-delivered injection cases, not
 general model accuracy or approval compliance.
+
+Single-run local wall-clock measurements were recorded for CLI startup (`0.06s`),
+system-prompt rendering (`0.35s`), context reporting (`0.30s`), and a
+deterministic live task (`6.50s`); the loaded `qwen3.5:9b` model occupied
+`5,506,859,006` bytes with `context_length=4096`. These are observations rather
+than SLAs. Token-waste accounting remains unavailable because the live envelope
+reported zero input/output tokens, and isolated retrieval latency was not
+measured.

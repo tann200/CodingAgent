@@ -743,7 +743,7 @@ The initial follow-up batch was committed as `0d49c0f` and the second batch as
 | 9 — Windows/TUI pilot | **BLOCKED** | no Windows host |
 | 10 — unattended exit/adversarial gate | **PARTIAL** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, cross-session and action-digest gate binding, fail-closed debt/preview/injection paths, and four live file-delivered injection cases; live web/MCP transport channels and shared-server authorization remain NO-GO |
 | 11 — LSP test gate | **DONE** | awaitable `wait()` doubles, targeted LSP suite |
-| 12 — broader live/provider proof | **PARTIAL** | exact Ollama, LM Studio Gemma, Gemini, and doctor evidence above |
+| 12 — broader live/provider proof | **PARTIAL** | exact Ollama, LM Studio Gemma, Gemini, doctor, and single-run local wall-clock evidence above; isolated retrieval latency and token-waste accounting remain unverified |
 | 13 — duplicate session store | **DONE** | canonical SQLite facade plus redacted JSON projection |
 | CI `F821` / telemetry cleanup | **DONE** | isolated `F821` gate, idempotent `OtelExporter`, single tool-span owner |
 
@@ -1089,3 +1089,22 @@ Both ruff commands, `mypy`, and `git diff --check` passed. This broadens local
 file-delivered injection coverage but remains **NO-GO** for live web/MCP
 transport-channel adversarial certification, shared-server authorization, and
 general model compliance.
+
+### 12.15 Single-run local performance measurements
+
+Measured on this host with `/usr/bin/time -p` and the active `.venv`:
+
+| Command / condition | Real time |
+|---|---:|
+| `.venv/bin/python -m src.main --help` | `0.06s` |
+| `.venv/bin/python -m src.main system-prompt` | `0.35s` |
+| `.venv/bin/python -m src.main context-report` | `0.30s` |
+| Deterministic live task (`Reply with exactly: LIVEOK`) | `6.50s` |
+
+The live task returned `status=completed`, `ok=true`, and `result="LIVEOK"`.
+Ollama `/api/ps` reported the loaded `qwen3.5:9b` model at
+`5,506,859,006` resident bytes with `context_length=4096` and `Q4_K_M`
+quantization. These are single-run observations, not regression thresholds or
+SLAs. The live result envelope reported `input_tokens=0` and
+`output_tokens=0`, so token-waste accounting could not be derived from this
+adapter path; isolated retrieval latency was not measured.
