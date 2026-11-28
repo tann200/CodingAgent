@@ -83,19 +83,23 @@ async def prepare_turn_messages_impl(
         provider_caps = _resolve_pc(orchestrator)
 
         loop = asyncio.get_running_loop()
+        # Use keywords: build_prompt's second positional parameter is
+        # ``active_skills`` (list[str]), not retrieved snippets (list[dict]).
+        # Passing snippets there produced an unhashable static-prompt cache key
+        # and silently fell back to a stub prompt with no tools or context.
         partial_fn = functools.partial(
             cb.build_prompt,
-            role,
-            retrieved_snippets or [],
-            task,
-            tools_schema or [],
-            history,
-            token_budget,
-            None,
-            provider_caps,
-            None,
-            model_tier,
-            model_name,
+            role_name=role,
+            active_skills=[],
+            task_description=task,
+            tools=tools_schema or [],
+            conversation=history,
+            max_tokens=token_budget,
+            retrieved_snippets=retrieved_snippets or [],
+            provider_capabilities=provider_caps,
+            context_controller=None,
+            model_tier=model_tier,
+            model_name=model_name,
         )
         built_messages = await run_with_correlation(loop, None, partial_fn)
         messages = list(built_messages) if isinstance(built_messages, list) else []
@@ -111,7 +115,7 @@ async def prepare_turn_messages_impl(
             messages = _normalize_messages_for_native_tools(messages)
         return apply_thinking_suppression(messages, thinking_mode, model_name)
     except Exception as exc:
-        logger.warning("frontier_loop_node: context build failed: %s", exc)
+        logger.warning("frontier_loop_node: context build failed: %s", exc, exc_info=True)
         return [
             {
                 "role": "system",

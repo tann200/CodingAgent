@@ -453,6 +453,17 @@ approval/completion/TUI selection then reported `257 passed`, and the full offli
 gate reported `4993 passed, 1 skipped, 13 deselected, 3 subtests passed in
 90.79s`; all linters and `mypy` passed.
 
+A live Ollama CLI run exposed a positional-argument bug that passed retrieved
+snippets as `active_skills` to `ContextBuilder.build_prompt()`, causing an
+unhashable cache key and a silent fallback to a stub prompt. The call was changed
+to keywords and covered by `tests/unit/test_frontier_prompt_context_binding.py`.
+The marked `tests/acceptance/test_live_ollama_task_completion.py` then completed
+a deterministic unattended task against the locally loaded `qwen3.5:9b` model
+(`1 passed`); the offline gate reported `4994 passed, 1 skipped, 14 deselected,
+3 subtests passed in 88.46s`, with all linters and `mypy` passing.
+
 Full live unattended/adversarial certification remains **NO-GO**: approval events
 are not bound to an action digest, task classification is heuristic, and no live
-model run demonstrated resistance to forced completion or approval bypass.
+model run demonstrated resistance to forced completion or approval bypass. The
+new live Ollama test certifies unattended CLI completion and prompt-context
+construction only, not general model accuracy or adversarial compliance.

@@ -266,8 +266,10 @@ async def test_frontier_loop_auto_retrieves_context_on_simple_tasks(tmp_path: Pa
         mock_retrieve.assert_awaited_once()
         # Verify ContextBuilder was given the retrieved snippets
         args, kwargs = mock_build_prompt.call_args
-        # args: (mode, retrieved_snippets, task, tools_schema, history, token_budget, ...)
-        assert args[1] == dummy_snippets
+        # build_prompt is called with explicit keywords; snippets go to the
+        # retrieved_snippets parameter, not the active_skills slot.
+        assert kwargs.get("retrieved_snippets") == dummy_snippets
+        assert kwargs.get("active_skills") == []
         # Verify result contains the retrieved snippets
         assert result.get("retrieved_snippets") == dummy_snippets
 

@@ -905,7 +905,46 @@ offline gate after the change:
   --timeout=60 -o addopts='' -q --tb=short
 ```
 
-Result: `4993 passed, 1 skipped, 13 deselected, 3 subtests passed in 90.79s`.
-Both ruff commands, `mypy`, and `git diff --check` passed. This closes the
-session-binding portion of the item 10 NO-GO; action-digest binding and live
+Result after §12.9: `4993 passed, 1 skipped, 13 deselected, 3 subtests passed in
+90.79s`. Both ruff commands, `mypy`, and `git diff --check` passed. This closes
+the session-binding portion of the item 10 NO-GO; action-digest binding and live
 adversarial compliance remain open.
+
+### 12.10 Live Ollama completion and prompt-context binding
+
+A local live CLI run through Ollama's bundled llama.cpp runner initially showed
+`frontier_loop_node: context build failed: unhashable type: 'dict'` even though
+the process exited `0`. The traceback showed `prepare_turn_messages_impl()`
+calling `ContextBuilder.build_prompt()` positionally with retrieved snippets in
+the `active_skills` slot. That made `compute_static_prompt_cache_key()` try to
+hash snippet dictionaries, so the entire prompt/tool context was silently
+replaced with a one-line stub. The call now uses explicit keywords, with
+`active_skills=[]` and `retrieved_snippets=...`, and the warning logs a
+traceback if any future context build fails.
+
+Verification:
+
+```bash
+.venv/bin/python -m pytest tests/unit/test_frontier_prompt_context_binding.py \
+  -p no:logging -o addopts='' -q --tb=short
+```
+
+Result: `1 passed`. Live CLI checks with the loaded Ollama `qwen3.5:9b` model
+returned `status=completed`, `result="OK"`, and `result="17 * 23 = 391"` with no
+`context build failed` warning. A marked live acceptance suite was added at
+`tests/acceptance/test_live_ollama_task_completion.py`. It skips cleanly when no
+loaded `qwen3.5` model is found and is excluded from the offline marker filter.
+Explicit run:
+
+```bash
+.venv/bin/python -m pytest tests/acceptance/test_live_ollama_task_completion.py \
+  -m ollama -p no:logging -o addopts='' -q --tb=short
+```
+
+Result: `1 passed in 4.77s`. The test uses a deterministic `Reply with exactly:
+LIVEOK` task after a model-dependent arithmetic probe returned an incorrect
+result from the local 9B model; this certifies unattended CLI completion and
+prompt-context construction, not general model accuracy. Full offline gate after
+the prompt fix and adjustment of two tests that asserted the old positional
+call: `4994 passed, 1 skipped, 14 deselected, 3 subtests passed in 88.46s`.
+Both ruff commands, `mypy`, and `git diff --check` passed.
