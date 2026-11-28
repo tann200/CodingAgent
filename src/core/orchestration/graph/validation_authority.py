@@ -306,3 +306,8 @@ def get_or_create_debt_tracker(orch: Any) -> ValidationDebtTracker:
             except Exception:
                 pass
     return tracker
+
+
+def get_unpaid_validation_debt(orch: Any) -> List[str]:
+    """Return unpaid debt for *orch*, surfacing lookup failures to callers."""
+    return get_or_create_debt_tracker(orch).unpaid_debt()

@@ -19,6 +19,7 @@ import ast
 import inspect
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -69,6 +70,17 @@ class TestFrontierLoopSanitizesToolOutput:
             result=scanned, truncate_tool_output=fln._truncate_tool_output
         )
         assert "_prompt_injection_detected" in history[0]["content"]
+
+    def test_scan_failure_marks_result_untrusted(self) -> None:
+        with patch(
+            "src.core.orchestration.graph.nodes.tool_result_safety.detect_prompt_injection",
+            side_effect=RuntimeError("scanner unavailable"),
+        ):
+            result = fln._sanitize_tool_output({"ok": True, "output": "plain text"})
+
+        assert result["_prompt_injection_detected"] is True
+        assert result["_prompt_injection_scan_failed"] is True
+        assert result["output"] == "plain text"
 
     @pytest.mark.parametrize(
         "result",

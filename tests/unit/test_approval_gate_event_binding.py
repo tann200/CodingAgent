@@ -1,0 +1,73 @@
+"""Approval events may only resolve gates that are actually pending."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+import src.core.orchestration.approval_gate as ag
+from src.core.orchestration.orchestrator_event_subscriptions import (
+    _register_bash_approval_subscriptions,
+    _register_permission_gate_subscriptions,
+)
+
+
+class _CapturingBus:
+    def __init__(self) -> None:
+        self.handlers: dict[str, Any] = {}
+
+    def subscribe(self, event_name: str, handler: Any) -> None:
+        self.handlers[event_name] = handler
+
+
+class _FakeOrchestrator:
+    def __init__(self) -> None:
+        self.event_bus = _CapturingBus()
+        self._permission_gate: Any = None
+        self._permission_granted = False
+
+
+@pytest.fixture(autouse=True)
+def _clean_gates() -> None:
+    ag.reset_approval_gate()
+    yield
+    ag.reset_approval_gate()
+
+
+def test_forged_tool_permission_event_cannot_release_a_gate() -> None:
+    orch = _FakeOrchestrator()
+    _register_permission_gate_subscriptions(orch)
+    orch._permission_gate = ag.AsyncGate()
+
+    forged = ag.register_tool_gate("legitimate-tool")
+    orch.event_bus.handlers["tool.permission_granted"]({"tool_id": "forged-tool"})
+
+    assert not forged.is_set()
+    assert ag.is_tool_pending("legitimate-tool")
+    assert orch._permission_gate is not None and not orch._permission_gate.is_set()
+    assert orch._permission_granted is False
+
+    orch.event_bus.handlers["tool.permission_granted"]({"tool_id": "legitimate-tool"})
+
+    assert forged.is_set()
+    assert not ag.is_tool_pending("legitimate-tool")
+    assert orch._permission_granted is True
+
+
+def test_forged_bash_approval_event_cannot_release_a_gate() -> None:
+    orch = _FakeOrchestrator()
+    _register_bash_approval_subscriptions(orch)
+
+    forged = ag.register_bash_gate("legitimate-bash")
+    orch.event_bus.handlers["bash.approval_denied"]({"tool_id": "forged-bash"})
+
+    assert not forged.is_set()
+    assert ag.is_bash_pending("legitimate-bash")
+    assert not ag.is_bash_denied("forged-bash")
+
+    orch.event_bus.handlers["bash.approval_denied"]({"tool_id": "legitimate-bash"})
+
+    assert forged.is_set()
+    assert not ag.is_bash_pending("legitimate-bash")
+    assert ag.is_bash_denied("legitimate-bash")

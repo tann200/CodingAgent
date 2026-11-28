@@ -109,12 +109,14 @@ class PreviewService:
         preview = self.get_preview(preview_id)
         if not preview:
             return False
-        # CF-4: guard against missing event (should not happen after generate_preview fix)
+        # CF-4: guard against missing event (should not happen after generate_preview fix).
+        # Fail closed: a preview without a confirmation event cannot prove user
+        # approval, so it must never be treated as confirmed.
         if preview.confirmed_event is None:
             logger.warning(
-                f"PreviewService: preview {preview_id} has no event — auto-confirming"
+                f"PreviewService: preview {preview_id} has no event — denying confirmation"
             )
-            return True
+            return False
 
         await preview.confirmed_event.wait()
         return preview.status == "confirmed"

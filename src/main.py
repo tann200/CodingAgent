@@ -10,7 +10,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from typing import Optional
+from typing import Any, Optional
 
 # Ensure project root is on sys.path when executed as script before src.* imports.
 if __package__ is None:
@@ -122,6 +122,27 @@ def _run_headless(
         dbg_fn=_dbg,
     )
 
+
+_PARALLEL_SUCCESS_STATUSES = frozenset({"noop", "clean_no_changes", "merged"})
+
+
+def _finalize_parallel_session(session: Any) -> int:
+    """Finalize a --parallel worktree and return a failure code if it did not merge."""
+    if session is None or getattr(session, "_codingagent_finalized", False):
+        return 0
+    setattr(session, "_codingagent_finalized", True)
+    try:
+        result = session.finalize(
+            print_fn=lambda m: print(m, file=sys.stderr, flush=True)
+        )
+    except Exception as exc:
+        _err(f"--parallel finalize error: {exc}")
+        return 1
+    status = str(result.get("status") or "") if isinstance(result, dict) else ""
+    if status not in _PARALLEL_SUCCESS_STATUSES:
+        _err(f"--parallel finalize did not complete: {status or 'unknown status'}")
+        return 1
+    return 0
 
 
 def main(argv: Optional[list] = None) -> int:
@@ -381,7 +402,7 @@ def main(argv: Optional[list] = None) -> int:
                 task = _load_last_user_task(_effective_workdir)
                 if not task:
                     _err("--continue: no saved session found to re-run (run a --task first).")
-                    return 1
+                    return _finalize_parallel_session(_parallel_session) or 1
             elif args.task:
                 task = args.task
             if not task:
@@ -408,7 +429,7 @@ def main(argv: Optional[list] = None) -> int:
                         )
                     else:
                         _err(_msg)
-                    return 2
+                    return _finalize_parallel_session(_parallel_session) or 2
                 task = sys.stdin.read().strip()
                 if not task and not getattr(args, "resume_session", None):
                     _msg = "No --task provided and stdin was empty."
@@ -428,8 +449,8 @@ def main(argv: Optional[list] = None) -> int:
                         )
                     else:
                         _err(_msg)
-                    return 2
-            return _run_headless(
+                    return _finalize_parallel_session(_parallel_session) or 2
+            _headless_rc = _run_headless(
                 task,
                 _effective_output_format,
                 _effective_workdir,
@@ -441,6 +462,7 @@ def main(argv: Optional[list] = None) -> int:
                 plugin_dir=getattr(args, "plugin_dir", None),
                 private=_is_private,
             )
+            return _finalize_parallel_session(_parallel_session) or _headless_rc
 
         try:
             from pathlib import Path as _Path
@@ -460,19 +482,13 @@ def main(argv: Optional[list] = None) -> int:
             _dbg("[src.main] Delegating startup to AgentApp (new TUI)")
             app.run()
             _dbg("[src.main] AgentApp.run() returned")
-            return 0
+            return _finalize_parallel_session(_parallel_session)
         except Exception as e:
             _dbg(f"[src.main] Failed to start app: {e}")
             _err(f"Failed to start TUI: {e}")
-            return 2
+            return _finalize_parallel_session(_parallel_session) or 2
     finally:
-        if _parallel_session is not None:
-            try:
-                _parallel_session.finalize(
-                    print_fn=lambda m: print(m, file=sys.stderr, flush=True)
-                )
-            except Exception as _fin_err:
-                _err(f"--parallel finalize error: {_fin_err}")
+        _finalize_parallel_session(_parallel_session)
 
 
 if __name__ == "__main__":

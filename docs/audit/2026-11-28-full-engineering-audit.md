@@ -424,3 +424,30 @@ A later working-tree pass added the following evidence:
   `_analyze_round_result` and the empty `src/tools/toolsets/` directory were
   removed. Larger dead-code candidates remain deferred where production wiring
   or tests still reference them.
+
+### Reassessed after push: unattended exit codes and adversarial gates (roadmap item 10, offline)
+
+Source evidence: `src/cli/headless_stream.py` now classifies non-terminal and
+unknown statuses as failed and accepts the `canceled` cancellation alias;
+`src/cli/headless_runner.py` and `src/main.py` apply that result across all headless
+formats, fail when `--resume-session` cannot be loaded, and fail when a
+`--parallel` finalize does not reach a success status.
+`src/core/orchestration/approval_gate.py` only resolves registered gates;
+`src/core/orchestration/orchestrator_event_subscriptions.py` ignores unknown gate
+IDs and no longer releases the legacy general gate for them.
+`src/core/orchestration/graph/nodes/frontier_completion.py` fails completion
+closed when validation-debt state is unavailable, `preview_service.py` denies a
+preview with no confirmation event, and `tool_result_safety.py` marks results
+untrusted when injection scanning fails.
+
+Verification: `tests/acceptance/test_unattended_exit_codes.py` covers all five
+output formats through `main()`, a real subprocess exit status, a real
+`Orchestrator` with a scripted provider failure, missing resume, and failed
+parallel finalize. Focused certification suite: `322 passed in 6.67s`; full
+offline gate: `4990 passed, 1 skipped, 13 deselected, 3 subtests passed in
+89.59s`. Both ruff checks, `mypy`, and `git diff --check` passed.
+
+Full live unattended/adversarial certification remains **NO-GO**: approval events
+are not yet bound to `session_id`/action digest in their payload, task
+classification is heuristic, and no live model run demonstrated resistance to
+forced completion or approval bypass.

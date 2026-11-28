@@ -82,6 +82,12 @@ codingagent --task "Refactor parser" --private
 codingagent --task "Add feature" --parallel
 ```
 
+All headless formats return `0` only for a terminal complete status, `130` for
+cancellation, and `1` for failure, non-terminal, or unknown statuses. A missing
+`--resume-session` and a failed `--parallel` finalize also exit non-zero. These
+are offline-certified process-boundary guarantees; they do not certify live
+adversarial model compliance.
+
 Project instructions are loaded from ancestor `AGENTS.md` / `CLAUDE.md` files with tier-scaled prompt budgets (`nano`: 1,600 chars, `compact`/`small`: 3,200 chars omitting `ARCHITECTURE.md`, `standard`/`medium`: 8,000 chars, `frontier`/`large`: 12,000 chars including root `ARCHITECTURE.md` capped at 3,000 chars), and nested subtree `AGENTS.md` / `CLAUDE.md` files are loaded lazily (deduplicated by SHA-256 and wrapped in nonce-fenced `<project_instructions>` envelopes) when reading or editing files beneath the workspace root.
 
 ## Safety Model

@@ -21,7 +21,9 @@ event loop on which it was created.  It exposes two wait methods:
 
 Resolving a gate (``resolve_bash_gate``, ``resolve_tool_gate``) uses
 ``loop.call_soon_threadsafe(event.set)`` so it is safe to call from any thread
-or asyncio task.
+or asyncio task.  Resolutions only affect gates that were explicitly registered
+first; a forged or stale event for an unknown ID cannot pre-approve a future
+gate.
 
 Backwards-compatible public API
 --------------------------------
@@ -64,7 +66,6 @@ class _GateRegistry:
     def __init__(self) -> None:
         self._pending: dict[str, "AsyncGate"] = {}
         self._denied: set[str] = set()
-        self._results: dict[str, bool] = {}
         self._lock = threading.Lock()
 
     def is_pending(self, tool_id: str) -> bool:
@@ -74,26 +75,19 @@ class _GateRegistry:
     def register(self, tool_id: str) -> "AsyncGate":
         gate = AsyncGate(loop=_get_running_loop())
         with self._lock:
-            if tool_id in self._results:
-                approved = self._results.pop(tool_id)
-                if not approved:
-                    self._denied.add(tool_id)
-                gate.set()
-            else:
-                self._pending[tool_id] = gate
+            self._pending[tool_id] = gate
         return gate
 
-    def resolve(self, tool_id: str, approved: bool) -> None:
+    def resolve(self, tool_id: str, approved: bool) -> bool:
+        """Resolve a registered gate; return ``True`` only when one was pending."""
         with self._lock:
             gate = self._pending.pop(tool_id, None)
             if gate is None:
-                self._results[tool_id] = approved
-                if not approved:
-                    self._denied.add(tool_id)
-            else:
-                if not approved:
-                    self._denied.add(tool_id)
-                gate.set()
+                return False
+            if not approved:
+                self._denied.add(tool_id)
+            gate.set()
+            return True
 
     def is_denied(self, tool_id: str) -> bool:
         with self._lock:
@@ -107,7 +101,6 @@ class _GateRegistry:
         with self._lock:
             self._pending.clear()
             self._denied.clear()
-            self._results.clear()
 
 
 _bash_registry = _GateRegistry()
@@ -301,9 +294,9 @@ def register_bash_gate(tool_id: str) -> AsyncGate:
     return _bash_registry.register(tool_id)
 
 
-def resolve_bash_gate(tool_id: str, approved: bool) -> None:
-    """Resolve a pending bash gate.  Call from EventBus handler on any thread."""
-    _bash_registry.resolve(tool_id, approved)
+def resolve_bash_gate(tool_id: str, approved: bool) -> bool:
+    """Resolve a pending bash gate; return ``True`` only if it was registered."""
+    return _bash_registry.resolve(tool_id, approved)
 
 
 def is_bash_denied(tool_id: str) -> bool:
@@ -326,9 +319,9 @@ def register_tool_gate(tool_id: str) -> AsyncGate:
     return _tool_registry.register(tool_id)
 
 
-def resolve_tool_gate(tool_id: str, approved: bool) -> None:
-    """Resolve a pending tool permission gate.  Call from EventBus handler."""
-    _tool_registry.resolve(tool_id, approved)
+def resolve_tool_gate(tool_id: str, approved: bool) -> bool:
+    """Resolve a pending tool gate; return ``True`` only if it was registered."""
+    return _tool_registry.resolve(tool_id, approved)
 
 
 def is_tool_denied(tool_id: str) -> bool:

@@ -110,6 +110,18 @@ class TestPreviewService:
         assert result is True
 
     @pytest.mark.asyncio
+    async def test_wait_for_confirmation_denies_missing_event(self):
+        service = PreviewService("/tmp")
+        preview = service.generate_preview(
+            tool_name="edit_file",
+            args={"path": "test.py"},
+        )
+        preview.confirmed_event = None
+
+        result = await service.wait_for_confirmation(preview.preview_id)
+        assert result is False
+
+    @pytest.mark.asyncio
     async def test_wait_for_confirmation_rejected(self):
         service = PreviewService("/tmp")
         preview = service.generate_preview(

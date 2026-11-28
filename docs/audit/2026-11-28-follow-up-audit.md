@@ -709,27 +709,27 @@ external exposure.
 | Mode | Working tree after remediation |
 |---|---|
 | Supervised local use | **PASS — conditional**: final offline gate is green, live Ollama, LM Studio, and Gemini adapter generation is evidenced, and the trusted-workspace/human-confirmation model remains required |
-| Unattended local use | **FAIL — unverified**: no live failure-to-exit-code or adversarial approval-gate certification |
+| Unattended local use | **PARTIAL — offline certified**: failure-to-exit-code, resume-failure, `--parallel` finalize-failure, and approval-gate containment are certified offline; live unattended task/adversarial model compliance is still unverified |
 | Evaluation harness | **PASS — conditional**: commands are sandboxed/fail-closed, environment is scrubbed, seed metadata is recorded, and dropped scenarios are regressions; real OS sandbox enforcement on Linux/Windows is not certified |
 | Server use | **PARTIAL — blocked for deployment**: real in-process and loopback uvicorn HTTP `POST /task` acceptance passes; WebSocket traffic, deployment auth, reverse proxy, and external exposure remain unverified |
 
 ### 12.5 Remaining documented-only work
 
 The following items remain open or unverified: real OS sandbox validation on
-Linux/Windows, the Windows/TUI pilot, unattended failure-to-exit-code and
-adversarial approval-gate certification, multi-client WebSocket/deployment-auth
-server acceptance, larger dead-code/boundary refactors, and real end-to-end
-performance measurement. LM Studio generation and tool-schema acceptance are
-evidenced with `gemma-4-e4b-it`, but full local `Orchestrator` task completion
-is not certified. The initial follow-up batch was committed as `0d49c0f` and
-pushed to `origin/main`; the additional work summarized in §12.7 is part of the
-current working tree.
+Linux/Windows, the Windows/TUI pilot, live unattended task/adversarial model
+certification, multi-client WebSocket/deployment-auth server acceptance, larger
+dead-code/boundary refactors, and real end-to-end performance measurement. LM
+Studio generation and tool-schema acceptance are evidenced with
+`gemma-4-e4b-it`, but full local `Orchestrator` task completion is not certified.
+The initial follow-up batch was committed as `0d49c0f` and the second batch as
+`f12260f`; both were pushed to `origin/main`. The additional work summarized in
+§§12.7–12.8 is part of the current working tree.
 
 ### 12.6 Roadmap item disposition
 
 | Audit roadmap item | Working-tree disposition | Evidence |
 |---|---|---|
-| 1 — clean auditable artifact | **DONE for follow-up batch** | `0d49c0f` pushed to `origin/main`; subsequent changes are tracked in §12.7 |
+| 1 — clean auditable artifact | **DONE for follow-up batches** | `0d49c0f` and `f12260f` pushed to `origin/main`; subsequent changes are tracked in §§12.7–12.8 |
 | 2 — evaluator hermeticity | **DONE** | `_command_runner.py`, focused evaluator suite, final offline gate |
 | 3 — evaluator determinism | **DONE** | CLI/evaluator/SWE-bench seed metadata and fixed hash seed |
 | 4 — dropped scenarios | **DONE** | `diff_runs()` hard regressions; task-28 suite |
@@ -738,7 +738,7 @@ current working tree.
 | 7 — live server acceptance | **PARTIAL** | in-process and loopback uvicorn HTTP coverage; WebSocket/deployment forms blocked |
 | 8 — real provider evidence | **PARTIAL** | Ollama, LM Studio Gemma, and Gemini pytest calls passed; full task completion unverified |
 | 9 — Windows/TUI pilot | **BLOCKED** | no Windows host |
-| 10 — unattended exit/adversarial gate | **OPEN** | no certification run |
+| 10 — unattended exit/adversarial gate | **PARTIAL — offline certified** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, fail-closed debt/preview/injection paths; live adversarial model certification remains NO-GO |
 | 11 — LSP test gate | **DONE** | awaitable `wait()` doubles, targeted LSP suite |
 | 12 — broader live/provider proof | **PARTIAL** | exact Ollama, LM Studio Gemma, Gemini, and doctor evidence above |
 | 13 — duplicate session store | **DONE** | canonical SQLite facade plus redacted JSON projection |
@@ -783,3 +783,82 @@ The following changes were made after `0d49c0f` and verified locally:
   `4972 passed, 1 skipped, 13 deselected, 3 subtests passed in 84.91s`;
   `.venv/bin/python -m ruff check src tests tui --select=E,F,W --ignore=E501`,
   the isolated `--select=F821` guard, `mypy`, and `git diff --check` all passed.
+
+### 12.8 Unattended exit-code and approval-gate certification pass
+
+This pass closes the offline portion of roadmap item 10. It does **not** claim a
+live adversarial-model certificate.
+
+**Failure-to-exit-code certification.** `classify_headless_status()` now treats
+explicit non-terminal or unknown statuses (`running`, `partial`,
+`awaiting_approval`, etc.) as `failed`, accepts the `canceled` cancellation
+alias, and preserves the legacy no-status mapping for older callers. Interactive
+TUI dispatch does not call this classifier. A new acceptance suite drives
+`main()` in all five output formats, checks a real subprocess exit status, and
+uses a real `Orchestrator` with a scripted provider failure. Missing
+`--resume-session` requests and failed `--parallel` finalizes now also return
+non-zero instead of silently continuing or merging with a zero exit code.
+
+**Adversarial-gate hardening.** Four concrete fail-open paths were closed:
+
+- validation-debt lookup failures now return `validation_debt_unavailable`
+  instead of an empty debt list;
+- approval resolutions only affect gates that were explicitly registered, so a
+  forged/stale event cannot pre-approve or pre-deny a future gate;
+- permission and bash approval handlers ignore unknown gate IDs and no longer
+  release the legacy general gate for them;
+- a preview without a confirmation event is denied, and a prompt-injection
+  scan failure marks the tool result untrusted (`_prompt_injection_detected`,
+  `_prompt_injection_scan_failed`) rather than silently dropping the label.
+
+Focused certification command:
+
+```bash
+.venv/bin/python -m pytest \
+  tests/acceptance/test_unattended_exit_codes.py \
+  tests/unit/test_approval_gate.py \
+  tests/unit/test_approval_gate_pre_resolve.py \
+  tests/unit/test_approval_gate_event_binding.py \
+  tests/unit/test_preview_service.py \
+  tests/unit/test_production_path.py \
+  tests/unit/test_rem02_failure_propagation_and_contracts.py \
+  tests/unit/test_completion_contract.py \
+  tests/unit/test_canonical_graph.py \
+  tests/unit/test_task34_validation_authority_and_loop_guards.py \
+  tests/unit/test_task41_eval_fixes.py \
+  tests/unit/test_task08_plan_checkpoint_sync.py \
+  tests/unit/test_phase2_security_hardening.py \
+  tests/unit/test_bash_gate_bypasses.py \
+  tests/unit/test_bash_dangerous_approval_flow.py \
+  tests/unit/test_rem04_trust_boundaries_and_injection.py \
+  tests/unit/test_prompt_security_canary.py \
+  tests/unit/test_rem08_sandbox_ssrf_mcp_and_envelopes.py \
+  tests/unit/test_event_bus_has_subscribers.py \
+  tests/unit/test_task36_ergonomics_and_headless.py \
+  tests/unit/test_task45_cli_e2e_smoke.py \
+  tests/unit/test_headless_streaming.py \
+  tests/unit/test_rem09_routing_compaction_cli_and_auth.py \
+  tests/unit/test_module_sizes.py \
+  -p no:logging -o addopts='' -q --tb=short
+```
+
+Result: `322 passed in 6.67s`.
+
+Full offline gate after these changes:
+
+```bash
+.venv/bin/python -m pytest tests/unit tests/integration tests/acceptance tests/e2e \
+  -p no:logging -m 'not real_llm and not lmstudio and not ollama' \
+  --timeout=60 -o addopts='' -q --tb=short
+```
+
+Result: `4990 passed, 1 skipped, 13 deselected, 3 subtests passed in 89.59s`.
+Both ruff commands, `mypy`, and `git diff --check` passed.
+
+**Certification decision:** **NO-GO for live unattended/adversarial approval**
+until a live model run demonstrates that injected tool/repo/web/MCP content
+cannot force completion or approval. Remaining gaps: approval events are not yet
+bound to `session_id`/action digest in the event payload, task classification is
+still heuristic, and shared-server authentication/session isolation is
+unverified. The offline code-path behavior above is certified; the live model
+behavior is not.

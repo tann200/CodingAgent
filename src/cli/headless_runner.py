@@ -151,6 +151,25 @@ def run_headless(
         except Exception as _sess_err:
             print(f"[SESSION] Failed to load session: {_sess_err}", file=_sys.stderr)
 
+    if resume_session and _messages is None:
+        _msg = f"Session '{resume_session}' not found or could not be loaded"
+        if output_format == "stream-json":
+            from src.cli.headless_stream import StreamJsonEmitter
+
+            StreamJsonEmitter(_sys.stdout).emit_final_result(
+                status="failed",
+                result_text="",
+                usage={},
+                error=_msg,
+            )
+        elif output_format == "json":
+            import json as _json
+
+            print(_json.dumps({"type": "result", "status": "failed", "result": "", "usage": {}, "error": _msg}))
+        else:
+            print(f"Error: {_msg}", file=_sys.stderr)
+        return 1
+
     try:
         from src.core.orchestration.orchestrator import Orchestrator
         from src.cli.headless_stream import (

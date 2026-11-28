@@ -51,7 +51,8 @@ def sanitize_tool_result(
 
     Returns:
         A dict carrying the (possibly annotated) result.  Never raises: a failed
-        scan degrades to truncation-only rather than dropping the tool output.
+        scan keeps the tool output but marks it untrusted so the model cannot
+        mistake it for vetted content.
     """
     _log = log or logger
     try:
@@ -59,9 +60,11 @@ def sanitize_tool_result(
     except Exception:
         _log.warning(
             "sanitize_tool_result: prompt-injection scan failed; "
-            "continuing without annotation",
+            "annotating result as untrusted",
             exc_info=True,
         )
-        scanned = result
+        scanned = dict(result)
+        scanned["_prompt_injection_detected"] = True
+        scanned["_prompt_injection_scan_failed"] = True
     scanned = redact_data(scanned)
     return truncate_tool_output(scanned, marker_label=marker_label)

@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
 from src.core.orchestration.graph.state import replace_state_list
+from src.core.orchestration.graph.validation_authority import get_unpaid_validation_debt
 
 logger = logging.getLogger(__name__)
 
@@ -262,11 +263,10 @@ def handle_no_tool_completion(
     unpaid_debt: List[str] = []
     if orchestrator is not None:
         try:
-            from src.core.orchestration.graph.validation_authority import get_or_create_debt_tracker
-
-            unpaid_debt = get_or_create_debt_tracker(orchestrator).unpaid_debt()
-        except Exception:
-            unpaid_debt = []
+            unpaid_debt = get_unpaid_validation_debt(orchestrator)
+        except Exception as debt_exc:
+            logger.warning("validation-debt lookup failed (fail-closed): %s", debt_exc)
+            return {"ok": False, "error": "Validation debt state unavailable; cannot verify completion.", "error_code": "validation_debt_unavailable", "_completion_detected": False}
 
     contract = evaluate_completion_contract(
         task=task,

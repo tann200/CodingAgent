@@ -285,8 +285,12 @@ def _register_permission_gate_subscriptions(orch: Any) -> None:
 
     def _on_tool_permission_granted(payload: Any) -> None:
         _tid = str(payload.get("tool_id", "")) if isinstance(payload, dict) else ""
-        if _tid:
-            resolve_tool_gate(_tid, approved=True)
+        resolved = bool(_tid) and resolve_tool_gate(_tid, approved=True)
+        if not resolved:
+            guilogger.warning(
+                "Ignoring tool.permission_granted for unknown gate %r", _tid
+            )
+            return
         gate = orch._permission_gate
         if gate is not None:
             orch._permission_granted = True
@@ -294,8 +298,12 @@ def _register_permission_gate_subscriptions(orch: Any) -> None:
 
     def _on_tool_permission_denied(payload: Any) -> None:
         _tid = str(payload.get("tool_id", "")) if isinstance(payload, dict) else ""
-        if _tid:
-            resolve_tool_gate(_tid, approved=False)
+        resolved = bool(_tid) and resolve_tool_gate(_tid, approved=False)
+        if not resolved:
+            guilogger.warning(
+                "Ignoring tool.permission_denied for unknown gate %r", _tid
+            )
+            return
         gate = orch._permission_gate
         if gate is not None:
             orch._permission_granted = False
@@ -345,11 +353,15 @@ def _register_permission_gate_subscriptions(orch: Any) -> None:
 def _register_bash_approval_subscriptions(orch: Any) -> None:
     """Register bash approval event subscriptions from the TUI."""
 
-    def _on_bash_approval_granted(payload: dict) -> None:
-        resolve_bash_gate(str(payload.get("tool_id", "")), approved=True)
+    def _on_bash_approval_granted(payload: Any) -> None:
+        _tid = str(payload.get("tool_id", "")) if isinstance(payload, dict) else ""
+        if not _tid or not resolve_bash_gate(_tid, approved=True):
+            guilogger.warning("Ignoring bash.approval_granted for unknown gate %r", _tid)
 
-    def _on_bash_approval_denied(payload: dict) -> None:
-        resolve_bash_gate(str(payload.get("tool_id", "")), approved=False)
+    def _on_bash_approval_denied(payload: Any) -> None:
+        _tid = str(payload.get("tool_id", "")) if isinstance(payload, dict) else ""
+        if not _tid or not resolve_bash_gate(_tid, approved=False):
+            guilogger.warning("Ignoring bash.approval_denied for unknown gate %r", _tid)
 
     try:
         _subscribe_tracked(orch, "bash.approval_granted", _on_bash_approval_granted)

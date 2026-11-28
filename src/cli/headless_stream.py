@@ -27,21 +27,45 @@ from typing import Any, Callable, Dict, List, Optional, TextIO
 from src.core.security.redaction import redact_secrets
 
 
+_CANCEL_FLAGS = ("cancelled", "canceled", "aborted", "interrupted")
+_CANCEL_STATUSES = frozenset(_CANCEL_FLAGS)
+_FAILED_STATUSES = frozenset(
+    {
+        "error",
+        "failed",
+        "incomplete",
+        "partial",
+        "running",
+        "recovering",
+        "awaiting_approval",
+        "verifying",
+        "pending",
+        "in_progress",
+        "blocked",
+    }
+)
+_COMPLETE_STATUSES = frozenset({"complete", "completed", "ok", "success"})
+
+
 def classify_headless_status(result: Dict[str, Any]) -> str:
-    """Classify an orchestrator result dict into ``complete|failed|aborted``."""
+    """Classify an orchestrator result dict into ``complete|failed|aborted``.
+
+    Explicit non-terminal or unknown statuses fail closed. A result with no
+    status at all keeps the legacy permissive mapping for older callers.
+    """
     if not isinstance(result, dict):
         return "failed"
-    if result.get("cancelled") or result.get("aborted") or result.get("interrupted"):
+    if any(result.get(flag) for flag in _CANCEL_FLAGS):
         return "aborted"
     status = str(result.get("status") or "").strip().lower()
-    if status in ("cancelled", "aborted", "interrupted"):
+    if status in _CANCEL_STATUSES:
         return "aborted"
-    if result.get("error") or status in ("error", "failed", "incomplete"):
+    if result.get("error") or status in _FAILED_STATUSES or result.get("ok") is False:
         return "failed"
-    if result.get("ok") is False:
-        return "failed"
-    if status in ("complete", "completed", "ok", "success", ""):
+    if status in _COMPLETE_STATUSES:
         return "complete"
+    if status:
+        return "failed"
     return "complete"
 
 

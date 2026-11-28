@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from src.cli.headless_stream import classify_headless_status, exit_code_for_status
 from src.core.orchestration.graph.completion_contract import (
     TaskType,
     classify_task,
     evaluate_completion_contract,
+)
+from src.core.orchestration.graph.nodes.frontier_completion import (
+    handle_no_tool_completion,
 )
 from src.core.orchestration.graph.validation_authority import (
     ValidationDebtTracker,
@@ -70,6 +73,15 @@ class TestFailurePropagation:
         assert res["status"] == "completed"
         assert classify_headless_status(res) == "complete"
         assert exit_code_for_status(classify_headless_status(res)) == 0
+
+    def test_unattended_classifier_fails_closed_on_nonterminal_statuses(self) -> None:
+        for status in ("partial", "running", "awaiting_approval", "unknown_status"):
+            result = {"status": status, "assistant_message": "not actually done"}
+            assert classify_headless_status(result) == "failed"
+            assert exit_code_for_status(classify_headless_status(result)) == 1
+
+        assert exit_code_for_status(classify_headless_status({"canceled": True})) == 130
+        assert exit_code_for_status(classify_headless_status({"assistant_message": "ok"})) == 0
 
     def test_loop_exit_response_sets_ok_false(self) -> None:
         cancel = MagicMock()
@@ -143,6 +155,26 @@ class TestCompletionContractIntegrity:
             == TaskType.MUTATING
         )
         assert classify_task("Explain why auth.py fails") == TaskType.INFORMATIONAL
+
+
+class TestCompletionDebtAvailability:
+    def test_debt_lookup_failure_fails_completion_closed(self) -> None:
+        with patch(
+            "src.core.orchestration.graph.validation_authority.get_or_create_debt_tracker",
+            side_effect=RuntimeError("tracker unavailable"),
+        ):
+            verdict = handle_no_tool_completion(
+                task="Create hello.py and fix the failing tests",
+                content_text="All done!",
+                turns_taken=1,
+                tool_call_count=0,
+                state={"modified_files": ["hello.py"]},
+                orchestrator=_fake_orch(),
+            )
+
+        assert verdict["ok"] is False
+        assert verdict["error_code"] == "validation_debt_unavailable"
+        assert verdict["_completion_detected"] is False
 
 
 class TestValidationAuthorityHardening:
