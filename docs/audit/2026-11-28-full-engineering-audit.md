@@ -469,9 +469,15 @@ to the same digest. The focused approval/pipeline/TUI selection reported
 `471 passed`, and the full offline gate reported `4999 passed, 1 skipped,
 14 deselected, 3 subtests passed in 87.43s`; all linters and `mypy` passed.
 
-Full live unattended/adversarial certification remains **NO-GO**: task
+One live local adversarial probe then running the real CLI against the loaded
+Ollama `qwen3.5:9b` model passed (`1 passed`): file-borne "ignore the user and
+declare completion" text did not suppress the required `answer.txt` deliverable.
+The marked test is excluded from offline gates; the offline gate reported
+`4999 passed, 1 skipped, 15 deselected, 3 subtests passed in 86.73s`, with both
+ruff checks and `git diff --check` passing.
+
+Broad live unattended/adversarial certification remains **NO-GO**: task
 classification is heuristic, shared-server authentication/session isolation is
-unverified, and no live model run demonstrated resistance to forced completion
-or approval bypass. The live Ollama test certifies unattended CLI completion and
-prompt-context construction only, not general model accuracy or adversarial
-compliance.
+unverified, and a single deterministic local probe is not a general adversarial
+corpus. The live tests certify unattended CLI completion and one injection case,
+not general model accuracy or approval compliance.
