@@ -5,6 +5,7 @@ import py_compile as _pyc
 from pathlib import Path
 from typing import Any, Dict, Mapping
 
+from src.core.orchestration.graph.nodes.deletion_verification import verify_deletion
 from src.core.orchestration.graph.nodes.node_utils import (
     _resolve_orchestrator,
     span_node as _span_node,
@@ -155,84 +156,9 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
     need_verify = False
     results: Dict[str, Any] = {}
 
-    # Validate file deletions immediately
-    if isinstance(last_result, dict):
-        r = last_result.get("result") or {}
-        if isinstance(r, dict) and r.get("status") == "ok" and r.get("deleted"):
-            deleted_path = r.get("path")
-            if deleted_path:
-                workdir = Path(state.get("working_dir", "."))
-                full_path = (
-                    workdir / deleted_path
-                    if not Path(deleted_path).is_absolute()
-                    else Path(deleted_path)
-                )
-                if full_path.exists():
-                    logger.warning("Verification FAILED: %s still exists after deletion", deleted_path)
-                    del_run = dict(state.get("run") or {})
-                    prev_rec = int(del_run.get("recoveries") or 0)
-                    rt_obj = state.get("runtime")
-                    raw_pol = rt_obj.get("policy") if isinstance(rt_obj, Mapping) else None
-                    raw_lim = raw_pol.get("recovery_limit") if isinstance(raw_pol, Mapping) else None
-                    rec_limit = int(raw_lim) if raw_lim is not None else 2
-                    next_rec = prev_rec + 1
-                    del_run["recoveries"] = next_rec
-                    if next_rec <= rec_limit and state.get("use_replan") is not False:
-                        del_run["status"] = "recovering"
-                        del_run["outcome"] = "recover"
-                    else:
-                        del_run["status"] = "failed"
-                        del_run["outcome"] = "failed"
-                    return {
-                        "verification_result": {
-                            "deletion_verification": "FAILED",
-                            "error": f"File still exists: {deleted_path}",
-                            "path": deleted_path,
-                        },
-                        "verification_passed": False,
-                        "run": del_run,
-                    }
-                logger.info("Verification PASSED: %s successfully deleted", deleted_path)
-                # Only short-circuit when no other session-modified files remain to verify.
-                try:
-                    del_resolved = str(full_path.resolve())
-                except Exception:
-                    del_resolved = str(full_path)
-                other_modified = [
-                    p
-                    for p in session_modified
-                    if str(p) != str(deleted_path)
-                    and str((workdir / p).resolve() if not Path(p).is_absolute() else Path(p).resolve())
-                    != del_resolved
-                ]
-                if not other_modified:
-                    del_run = dict(state.get("run") or {})
-                    del_run["status"] = "completed"
-                    del_run["outcome"] = "complete"
-                    return {
-                        "verification_result": {
-                            "deletion_verification": "PASSED",
-                            "path": deleted_path,
-                        },
-                        "verification_passed": True,
-                        "verification": {
-                            "required": True,
-                            "passed": True,
-                            "commands": ["deletion_verification"],
-                            "evidence": [
-                                {
-                                    "check": "deletion_verification",
-                                    "status": "ok",
-                                    "details": f"Deleted {deleted_path}",
-                                }
-                            ],
-                        },
-                        "run": del_run,
-                    }
-                results["deletion_verification"] = {
-                    "status": "ok",
-                    "path": deleted_path,
-                }
+    deletion = verify_deletion(state, last_result, session_modified, results)
+    if deletion is not None:
+        return deletion
 
     last_tool_name: str = state.get("last_tool_name") or ""
     try:
