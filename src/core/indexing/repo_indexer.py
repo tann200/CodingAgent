@@ -24,6 +24,7 @@ except Exception:
 
 # Multi-language support
 INDEX_VERSION = "3.0"  # Multi-language indexing version
+_INDEX_WRITE_LOCK = threading.RLock()
 
 # File extension to language mapping
 LANGUAGE_EXTENSIONS = {
@@ -333,8 +334,11 @@ def index_repository(workdir: str, incremental: bool = True) -> Dict[str, Any]:
         Repository index with files and symbols
     """
 
-    base_path = Path(workdir)
+    with _INDEX_WRITE_LOCK:
+        return _index_repository_unlocked(Path(workdir), incremental)
 
+
+def _index_repository_unlocked(base_path: Path, incremental: bool) -> Dict[str, Any]:
     # Load existing index for incremental updates
     existing_index: Dict[str, Any] = {"files": [], "symbols": []}
     index_path = base_path / _get_ctx_dir_name() / "repo_index.json"
@@ -346,7 +350,7 @@ def index_repository(workdir: str, incremental: bool = True) -> Dict[str, Any]:
             logger.debug("repo_indexer: failed to load existing index: %s", exc)
 
     # Load metadata for change detection
-    metadata = _load_index_metadata(base_path) if incremental else {}
+    metadata = _load_index_metadata(base_path)
     existing_hashes = metadata.get("file_hashes", {})
 
     # Build set of current files for all supported languages (P4.1: one pruned
@@ -354,16 +358,17 @@ def index_repository(workdir: str, incremental: bool = True) -> Dict[str, Any]:
     current_files: Dict[str, Path] = walk_language_files(base_path)
 
     # Determine files to index (new or changed)
-    files_to_index: Dict[str, Path] = {}
+    files_to_index: Dict[str, str] = {}
     deleted_files = set(existing_hashes.keys()) - set(current_files.keys())
 
     for rel_path, path in current_files.items():
         file_hash = compute_file_hash(path)
         if (
-            rel_path not in existing_hashes
+            not incremental
+            or rel_path not in existing_hashes
             or existing_hashes.get(rel_path) != file_hash
         ):
-            files_to_index[rel_path] = path
+            files_to_index[rel_path] = file_hash
 
     # If incremental and nothing changed, return existing index
     if incremental and not files_to_index and not deleted_files:
@@ -377,7 +382,8 @@ def index_repository(workdir: str, incremental: bool = True) -> Dict[str, Any]:
     new_hashes: Dict[str, str] = {}
 
     # Process files to index
-    for rel_path, path in files_to_index.items():
+    for rel_path, file_hash in files_to_index.items():
+        path = current_files[rel_path]
         language = get_language(path)
         file_data = parse_file(path)
 
@@ -395,10 +401,11 @@ def index_repository(workdir: str, incremental: bool = True) -> Dict[str, Any]:
                 _flat_symbols_for_file(file_data, rel_path, language)
             )
 
-            new_hashes[rel_path] = compute_file_hash(path)
+            new_hashes[rel_path] = file_hash
 
-    # Merge with existing index for unchanged files
-    existing_files_set = set(current_files.keys()) - set(files_to_index.keys())
+    # Reuse the last good parse (and its hash) for unchanged or unparseable
+    # files. A broken edit must be retried, never recorded as indexed.
+    existing_files_set = sorted(current_files.keys() - new_hashes.keys())
     existing_file_data = {f["path"]: f for f in existing_index.get("files", [])}
     existing_symbols_by_file: dict[str, list] = {}
     for sym in existing_index.get("symbols", []):
@@ -530,13 +537,10 @@ def get_symbols_for_task(
 
         # Extract candidate tokens from task description.
         # Split on whitespace, underscores, camelCase boundaries, and non-word chars.
-        raw_tokens: List[str] = re.split(r"[\s_\-/\\]+", task.lower())
-        tokens: List[str] = []
-        for tok in raw_tokens:
-            # Split camelCase: "authModule" → ["auth", "module"]
-            parts = re.sub(r"([a-z])([A-Z])", r"\1 \2", tok).lower().split()
-            tokens.extend(p for p in parts if len(p) >= 4)
-        token_set = set(tokens)
+        token_set: set[str] = set()
+        for word in re.findall(r"[^\W_]+", task):
+            parts = re.split(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", word)
+            token_set.update(p.lower() for p in (word, *parts) if len(p) >= 4)
 
         if not token_set:
             return []
@@ -618,9 +622,6 @@ def _flat_symbols_for_file(
                 }
             )
     return out
-
-
-_INDEX_WRITE_LOCK = threading.RLock()
 
 
 def refresh_file_in_index(file_path: str, working_dir: str) -> bool:

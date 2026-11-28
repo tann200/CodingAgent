@@ -120,6 +120,22 @@ class TestFrontierLoopSanitizesToolOutput:
 
 
 class TestFrontierLoopRepoAwareness:
+    def test_context_survives_unfinished_edit_then_tracks_repair_and_delete(self, tmp_path):
+        target = tmp_path / "jobs.py"
+        state = {"working_dir": str(tmp_path)}
+        query = "fix `refreshWorker`"
+        target.write_text("def refresh_queue(): pass\n")
+        assert "refresh_queue" in rc.build_repo_context_block(state, query)
+
+        target.write_text("def refresh_queue(\n")
+        assert "refresh_queue" in rc.build_repo_context_block(state, query)
+        target.write_text("def worker_loop(): pass\n")
+        block = rc.build_repo_context_block(state, query)
+        assert "worker_loop" in block
+        assert "refresh_queue" not in block
+        target.unlink()
+        assert rc.build_repo_context_block(state, query) == ""
+
     def test_repo_context_surfaces_relevant_symbols(self, tmp_path: Path) -> None:
         rc.reset_index_memo()
         (tmp_path / "alpha.py").write_text(

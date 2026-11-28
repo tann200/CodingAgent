@@ -656,3 +656,9 @@ Derived from live codebase inspection on `5dc5f55`, updated on `fce4a5c` (2026-1
 
 ### Status Summary
 All prioritized Tiers 0–6 tasks (`TASK-01` – `TASK-45`) and all 6 top codebase monolith decompositions are **DONE / CLOSED** on `main` @ `ad6090d`. Only hardware-gated local `gemma-4` / `26B+` benchmarks remain deferred until a `>= 32 GB` / upgraded `llama.cpp` host is available.
+
+### Follow-up: [November 28 audit roadmap](audit/2026-11-28-full-engineering-audit.md#14-prioritized-fix-list--engineering-roadmap)
+
+- `REM-10` (`7b95f9f`): server session serialization, authenticated metrics, and scheduler dispatch/persistence. Regression coverage: `tests/unit/test_rem10_server_ws_and_scheduler.py`.
+- `REM-11` (in progress), §8 finding 3: full and incremental repository scans now serialize with post-write refreshes, keep the last valid parse during edits, and split camelCase queries before case folding. Regression coverage: `tests/unit/test_repo_indexer.py` and `tests/unit/test_production_path.py`.
+- Remaining in `REM-11`: populate and refresh `SymbolGraph` on the production path, repair LSP lifecycle notifications, and update stale prompt/skill tool references.

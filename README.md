@@ -128,6 +128,7 @@ The CI workflow defines the maintained quality (including TUI single-source tree
 - Session persistence uses a single canonical SQLite `SessionStore` (WAL + FTS5) with portable redacted JSONL export/import (`jsonl_io.py`), transactional file rollback via `RollbackManager`, on-demand `TurnGroup`-atomic compaction (`CompactionEngine`), and strictly opt-in `VectorStore` semantic embeddings (`CODINGAGENT_ENABLE_VECTOR_STORE=1`).
 - Mutating task completion is governed by evidence-based completion contracts, polyglot verification with Deferred Rollback during bounded retries, and a fail-closed Transaction Settlement Guard in `finalize` that rolls back unverified snapshots on failure or cancellation.
 - Code retrieval is symbol-oriented and is not guaranteed before every planning or editing path.
+  It can match parts of a camelCase identifier. If an edit temporarily leaves a file unparseable, lookup may return its last successfully indexed symbols until the file parses again or is removed.
 - HTTP task execution, when enabled, must remain loopback-bound and restricted to approved workspace roots; it is not a multi-tenant service boundary.
 
 See the audit for evidence, severity, and the prioritized remediation roadmap.

@@ -150,6 +150,43 @@ def new_function():
 
         assert stats["is_incremental"] is False
 
+    def test_rebuild_cannot_overwrite_concurrent_refresh(self, temp_repo, monkeypatch):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from src.core.indexing import repo_indexer as indexer
+
+        index_repository(temp_repo)
+        original_parse = indexer.parse_file
+        parsed, refresh_started, refresh_done = Event(), Event(), Event()
+
+        def pause_rebuild(path):
+            result = original_parse(path)
+            if path.name == "utils.py" and not parsed.is_set():
+                parsed.set()
+                assert refresh_started.wait(3)
+                # Without serialization the refresh can commit before this stale rebuild.
+                refresh_done.wait(0.2)
+            return result
+
+        def refresh():
+            refresh_started.set()
+            try:
+                return indexer.refresh_file_in_index("utils.py", temp_repo)
+            finally:
+                refresh_done.set()
+
+        monkeypatch.setattr(indexer, "parse_file", pause_rebuild)
+        with ThreadPoolExecutor(2) as workers:
+            rebuild = workers.submit(force_full_reindex, temp_repo)
+            assert parsed.wait(3)
+            (Path(temp_repo) / "utils.py").write_text("def replacement(): pass\n")
+            update = workers.submit(refresh)
+            rebuild.result(timeout=5)
+            assert update.result(timeout=5)
+        assert [h["name"] for h in get_symbols_for_task(temp_repo, "replacement")] == [
+            "replacement"
+        ]
+
     def test_file_hash(self):
         """Test file hash computation."""
         with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".py") as f:
