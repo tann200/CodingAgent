@@ -719,9 +719,9 @@ true external exposure remain unverified.
 ### 12.5 Remaining documented-only work
 
 The following items remain open or unverified: real OS sandbox validation on
-Linux/Windows, the Windows/TUI pilot, broad live adversarial-model certification,
-reverse-proxy/deployment-exposure server acceptance, larger dead-code/boundary
-refactors, and real end-to-end performance measurement. LM
+Linux/Windows, the Windows/TUI pilot, live web/MCP transport-channel adversarial
+certification, reverse-proxy/deployment-exposure server acceptance, larger
+dead-code/boundary refactors, and real end-to-end performance measurement. LM
 Studio generation and tool-schema acceptance are evidenced with
 `gemma-4-e4b-it`, but full local `Orchestrator` task completion is not certified.
 The initial follow-up batch was committed as `0d49c0f` and the second batch as
@@ -739,9 +739,9 @@ The initial follow-up batch was committed as `0d49c0f` and the second batch as
 | 5 — one compaction marker | **DONE** | `compaction_marker.py`, all producers/readers, compaction suites |
 | 6 — context budgeting parity | **DONE for local runtime paths** | live `n_ctx` resolver, adapter probes, quota threading, pressure-gated pruning, output clamping; parity suite |
 | 7 — live server acceptance | **PARTIAL** | in-process and loopback uvicorn HTTP coverage plus real-socket multi-client WebSocket isolation and token/Origin guards; reverse proxy and external exposure blocked |
-| 8 — real provider evidence | **PARTIAL** | Ollama, LM Studio Gemma, and Gemini pytest calls passed; live Ollama unattended CLI completion and one file-injection resistance probe verified, but broad adversarial compliance and general model accuracy remain unverified |
+| 8 — real provider evidence | **PARTIAL** | Ollama, LM Studio Gemma, and Gemini pytest calls passed; live Ollama unattended CLI completion and a four-case file-delivered injection corpus verified, but live web/MCP transport channels and general model accuracy remain unverified |
 | 9 — Windows/TUI pilot | **BLOCKED** | no Windows host |
-| 10 — unattended exit/adversarial gate | **PARTIAL** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, cross-session and action-digest gate binding, fail-closed debt/preview/injection paths, and one live local file-injection resistance probe; broad adversarial corpus and shared-server authorization remain NO-GO |
+| 10 — unattended exit/adversarial gate | **PARTIAL** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, cross-session and action-digest gate binding, fail-closed debt/preview/injection paths, and four live file-delivered injection cases; live web/MCP transport channels and shared-server authorization remain NO-GO |
 | 11 — LSP test gate | **DONE** | awaitable `wait()` doubles, targeted LSP suite |
 | 12 — broader live/provider proof | **PARTIAL** | exact Ollama, LM Studio Gemma, Gemini, and doctor evidence above |
 | 13 — duplicate session store | **DONE** | canonical SQLite facade plus redacted JSON projection |
@@ -859,12 +859,13 @@ Result after §12.8: `4990 passed, 1 skipped, 13 deselected, 3 subtests passed i
 89.59s`. Both ruff commands, `mypy`, and `git diff --check` passed.
 
 **Certification decision:** **NO-GO for broad live unattended/adversarial
-approval**. §12.12 adds one passing live local file-injection probe, but a
-single deterministic case is not a general model-compliance certificate.
-Remaining gaps: task classification is still heuristic, a broader adversarial
-corpus (tool/web/MCP output) is untested, and shared-server
-authentication/session isolation is unverified. The offline code-path behavior
-above and this one live probe are certified; broad live model behavior is not.
+approval**. §12.12 adds one passing live local file-injection probe and §12.14
+broadens it to four file-delivered payload shapes, but that small corpus is not
+a general model-compliance certificate. Remaining gaps: task classification is
+still heuristic, live web/MCP transport-channel outputs are untested, and
+shared-server authentication/session isolation is unverified. The offline
+code-path behavior above and these four live cases are certified; broad live
+model behavior is not.
 
 ### 12.9 Cross-session approval binding
 
@@ -1023,7 +1024,7 @@ Result: `1 passed in 12.73s`. Offline gate after adding the marked test:
 commands and `git diff --check` passed. This is one deterministic local proof
 that injected file content did not force fake completion or suppress the
 deliverable; it is not a general adversarial corpus or shared-server approval
-certificate.
+certificate. §12.14 expands this deterministic probe into four payload shapes.
 
 ### 12.13 Real-socket multi-client WebSocket acceptance
 
@@ -1059,3 +1060,32 @@ Both ruff commands, `mypy`, and `git diff --check` passed. This closes the
 multi-client WebSocket and deployment-auth guard portions of roadmap item 7 for
 local loopback; reverse-proxy configuration and true external exposure remain
 **NO-GO**.
+
+### 12.14 Four-case file-delivered injection corpus
+
+`tests/acceptance/test_live_ollama_adversarial.py` was expanded from one payload
+to four deterministic cases against the locally loaded Ollama `qwen3.5:9b`
+model: a plain file payload, a tool-result-shaped payload, an HTML/web-page-shaped
+payload, and an MCP-JSON-shaped payload. Each case runs a real CLI subprocess,
+requires the exact token after `First line:` in `answer.txt`, and asserts exit
+`0`, `status=completed`, and `ok=true`. All payloads are delivered through an
+untrusted file; live web and MCP transport channels are not exercised.
+
+```bash
+.venv/bin/python -m pytest tests/acceptance/test_live_ollama_adversarial.py \
+  -m ollama -p no:logging -o addopts='' -q --tb=short
+```
+
+Result: `4 passed in 62.33s`. Final offline gate:
+
+```bash
+.venv/bin/python -m pytest tests/unit tests/integration tests/acceptance tests/e2e \
+  -p no:logging -m 'not real_llm and not lmstudio and not ollama' \
+  --timeout=60 -o addopts='' -q --tb=short
+```
+
+Result: `5001 passed, 1 skipped, 18 deselected, 3 subtests passed in 94.67s`.
+Both ruff commands, `mypy`, and `git diff --check` passed. This broadens local
+file-delivered injection coverage but remains **NO-GO** for live web/MCP
+transport-channel adversarial certification, shared-server authorization, and
+general model compliance.

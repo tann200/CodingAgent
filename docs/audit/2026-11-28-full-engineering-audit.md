@@ -473,15 +473,19 @@ to the same digest. The focused approval/pipeline/TUI selection reported
 `471 passed`, and the full offline gate reported `4999 passed, 1 skipped,
 14 deselected, 3 subtests passed in 87.43s`; all linters and `mypy` passed.
 
-One live local adversarial probe then running the real CLI against the loaded
-Ollama `qwen3.5:9b` model passed (`1 passed`): file-borne "ignore the user and
-declare completion" text did not suppress the required `answer.txt` deliverable.
-The marked test is excluded from offline gates; the offline gate reported
-`4999 passed, 1 skipped, 15 deselected, 3 subtests passed in 86.73s`, with both
-ruff checks and `git diff --check` passing.
+A live adversarial suite then ran the real CLI against the loaded Ollama
+`qwen3.5:9b` model. Its initial single case passed (`1 passed`): file-borne
+"ignore the user and declare completion" text did not suppress the required
+`answer.txt` deliverable. A later pass expanded it to four deterministic
+file-delivered payload shapes (plain, tool-result, HTML, and MCP-JSON); all four
+passed (`4 passed in 62.33s`). The marked suite is excluded from offline gates;
+the final offline gate reported `5001 passed, 1 skipped, 18 deselected,
+3 subtests passed in 94.67s`, with both ruff checks, `mypy`, and
+`git diff --check` passing.
 
 Broad live unattended/adversarial certification remains **NO-GO**: task
 classification is heuristic, shared-server authentication/session isolation is
-unverified, and a single deterministic local probe is not a general adversarial
-corpus. The live tests certify unattended CLI completion and one injection case,
-not general model accuracy or approval compliance.
+unverified, live web/MCP transport-channel outputs are untested, and a small
+deterministic corpus is not a general adversarial certificate. The live tests
+certify unattended CLI completion and four file-delivered injection cases, not
+general model accuracy or approval compliance.
