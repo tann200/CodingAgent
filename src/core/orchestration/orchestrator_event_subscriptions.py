@@ -293,10 +293,19 @@ def _register_permission_gate_subscriptions(orch: Any) -> None:
             return ""
         return str(payload.get("session_id") or "")
 
+    def _gate_action_digest(payload: Any) -> str:
+        """Return the action digest echoed by the approval event."""
+        if not isinstance(payload, dict):
+            return ""
+        return str(payload.get("action_digest") or "")
+
     def _on_tool_permission_granted(payload: Any) -> None:
         _tid = str(payload.get("tool_id", "")) if isinstance(payload, dict) else ""
         resolved = bool(_tid) and resolve_tool_gate(
-            _tid, approved=True, session_id=_gate_session(payload)
+            _tid,
+            approved=True,
+            session_id=_gate_session(payload),
+            action_digest=_gate_action_digest(payload),
         )
         if not resolved:
             guilogger.warning(
@@ -311,7 +320,10 @@ def _register_permission_gate_subscriptions(orch: Any) -> None:
     def _on_tool_permission_denied(payload: Any) -> None:
         _tid = str(payload.get("tool_id", "")) if isinstance(payload, dict) else ""
         resolved = bool(_tid) and resolve_tool_gate(
-            _tid, approved=False, session_id=_gate_session(payload)
+            _tid,
+            approved=False,
+            session_id=_gate_session(payload),
+            action_digest=_gate_action_digest(payload),
         )
         if not resolved:
             guilogger.warning(
@@ -372,10 +384,18 @@ def _register_bash_approval_subscriptions(orch: Any) -> None:
             return ""
         return str(payload.get("session_id") or "")
 
+    def _gate_action_digest(payload: Any) -> str:
+        if not isinstance(payload, dict):
+            return ""
+        return str(payload.get("action_digest") or "")
+
     def _on_bash_approval_granted(payload: Any) -> None:
         _tid = str(payload.get("tool_id", "")) if isinstance(payload, dict) else ""
         if not _tid or not resolve_bash_gate(
-            _tid, approved=True, session_id=_gate_session(payload)
+            _tid,
+            approved=True,
+            session_id=_gate_session(payload),
+            action_digest=_gate_action_digest(payload),
         ):
             guilogger.warning(
                 "Ignoring bash.approval_granted for unknown or foreign gate %r", _tid
@@ -384,7 +404,10 @@ def _register_bash_approval_subscriptions(orch: Any) -> None:
     def _on_bash_approval_denied(payload: Any) -> None:
         _tid = str(payload.get("tool_id", "")) if isinstance(payload, dict) else ""
         if not _tid or not resolve_bash_gate(
-            _tid, approved=False, session_id=_gate_session(payload)
+            _tid,
+            approved=False,
+            session_id=_gate_session(payload),
+            action_digest=_gate_action_digest(payload),
         ):
             guilogger.warning(
                 "Ignoring bash.approval_denied for unknown or foreign gate %r", _tid

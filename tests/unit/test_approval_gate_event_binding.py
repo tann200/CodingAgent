@@ -125,3 +125,53 @@ def test_event_without_session_keeps_legacy_resolution() -> None:
     orch.event_bus.handlers["tool.permission_denied"]({"tool_id": "t-2"})
     assert bound.is_set()
     assert not ag.is_tool_pending("t-2")
+
+
+def test_mismatched_action_digest_cannot_release_tool_gate() -> None:
+    orch = _FakeOrchestrator()
+    _register_permission_gate_subscriptions(orch)
+    orch._permission_gate = ag.AsyncGate()
+
+    bound = ag.register_tool_gate("td-1", session_id="session-A", action_digest="d-ok")
+    orch.event_bus.handlers["tool.permission_granted"](
+        {"tool_id": "td-1", "session_id": "session-A", "action_digest": "d-forged"}
+    )
+    assert not bound.is_set()
+    assert ag.is_tool_pending("td-1")
+    assert orch._permission_granted is False
+
+    orch.event_bus.handlers["tool.permission_granted"](
+        {"tool_id": "td-1", "session_id": "session-A", "action_digest": "d-ok"}
+    )
+    assert bound.is_set()
+    assert not ag.is_tool_pending("td-1")
+    assert orch._permission_granted is True
+
+
+def test_missing_action_digest_cannot_release_digest_bound_gate() -> None:
+    orch = _FakeOrchestrator()
+    _register_bash_approval_subscriptions(orch)
+
+    bound = ag.register_bash_gate("bd-1", session_id="session-A", action_digest="d-ok")
+    orch.event_bus.handlers["bash.approval_denied"](
+        {"tool_id": "bd-1", "session_id": "session-A"}
+    )
+    assert not bound.is_set()
+    assert ag.is_bash_pending("bd-1")
+
+
+def test_digest_bound_denial_is_not_visible_to_another_action() -> None:
+    orch = _FakeOrchestrator()
+    _register_bash_approval_subscriptions(orch)
+
+    bound = ag.register_bash_gate("bd-2", session_id="session-A", action_digest="d-ok")
+    orch.event_bus.handlers["bash.approval_denied"](
+        {"tool_id": "bd-2", "session_id": "session-A", "action_digest": "d-ok"}
+    )
+    assert bound.is_set()
+    assert ag.is_bash_denied(
+        "bd-2", session_id="session-A", action_digest="d-ok"
+    )
+    assert not ag.is_bash_denied(
+        "bd-2", session_id="session-A", action_digest="d-other"
+    )

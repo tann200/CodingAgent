@@ -42,10 +42,14 @@ try:
     )
 except Exception:
 
-    def register_tool_gate(tool_id: str) -> Any:  # type: ignore[misc]
+    def register_tool_gate(  # type: ignore[misc]
+        tool_id: str, session_id: str = "", action_digest: str = ""
+    ) -> Any:
         return None
 
-    def is_tool_denied(tool_id: str) -> bool:  # type: ignore[misc]
+    def is_tool_denied(  # type: ignore[misc]
+        tool_id: str, session_id: str = "", action_digest: str = ""
+    ) -> bool:
         return False
 
     def discard_tool_denied(tool_id: str) -> None:  # type: ignore[misc]
@@ -324,7 +328,13 @@ def _run_permission_gate(
 
     gate_event = None
     try:
-        gate_event = _reg_gate(tool_call_id)
+        from src.core.orchestration.graph.policy import compute_action_digest
+
+        _gate_args = {
+            k: str(v)[:200] for k, v in args.items() if k != "content"
+        }
+        _gate_digest = compute_action_digest(name, _gate_args)
+        gate_event = _reg_gate(tool_call_id, action_digest=_gate_digest)
         if name == "delegate_task":
             orch.event_bus.publish_typed(
                 SpawnPermissionRequired(
@@ -332,14 +342,16 @@ def _run_permission_gate(
                     role=args.get("role", ""),
                     task=str(args.get("subtask_description", ""))[:200],
                     tool_id=tool_call_id,
+                    action_digest=_gate_digest,
                 )
             )
         else:
             orch.event_bus.publish_typed(
                 ToolPermissionRequired(
                     tool=name,
-                    args={k: str(v)[:200] for k, v in args.items() if k != "content"},
+                    args=_gate_args,
                     tool_id=tool_call_id,
+                    action_digest=_gate_digest,
                 )
             )
     except Exception as perm_exc:
@@ -358,7 +370,7 @@ def _run_permission_gate(
 
     denied = True
     try:
-        denied = bool(_is_denied(tool_call_id))
+        denied = bool(_is_denied(tool_call_id, action_digest=_gate_digest))
     except Exception:
         denied = True
 

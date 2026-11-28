@@ -769,12 +769,21 @@ def _check_tier3_approval(command: str) -> Optional[Dict[str, Any]]:
 
     is_autonomous_fn = _bx_attr("_is_autonomous", _is_autonomous)
     if _is_tier3(command) and not (is_autonomous_fn() and _bash_auto_approved):
+        from src.core.orchestration.graph.policy import compute_action_digest
+
         _tool_id = str(uuid.uuid4())[:8]
-        _gate_ev = _bx_attr("register_bash_gate", register_bash_gate)(_tool_id)
+        _action_digest = compute_action_digest("bash", {"command": command})
+        _gate_ev = _bx_attr("register_bash_gate", register_bash_gate)(
+            _tool_id, action_digest=_action_digest
+        )
         try:
             _bx_attr("_get_event_bus", _get_event_bus)().publish(
                 "bash.approval_required",
-                {"tool_id": _tool_id, "command": command},
+                {
+                    "tool_id": _tool_id,
+                    "command": command,
+                    "action_digest": _action_digest,
+                },
             )
         except Exception:
             _bx_attr("discard_bash_denied", discard_bash_denied)(_tool_id)
@@ -786,7 +795,9 @@ def _check_tier3_approval(command: str) -> Optional[Dict[str, Any]]:
             }
 
         _approved = _gate_ev.wait(timeout=120.0)
-        if not _approved or _bx_attr("is_bash_denied", is_bash_denied)(_tool_id):
+        if not _approved or _bx_attr("is_bash_denied", is_bash_denied)(
+            _tool_id, action_digest=_action_digest
+        ):
             _bx_attr("discard_bash_denied", discard_bash_denied)(_tool_id)
             return {
                 "status": "error",

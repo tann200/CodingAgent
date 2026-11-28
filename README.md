@@ -92,7 +92,7 @@ Project instructions are loaded from ancestor `AGENTS.md` / `CLAUDE.md` files wi
 
 ## Safety Model
 
-Normal agent tool calls go through a centralized execution pipeline that applies tool normalization, permission checks, read-before-write rules, workspace checks, approval handling, validation, snapshots, hooks, and telemetry. Tool output strings are dynamically capped using tier-adaptive truncation scaled to the active `ModelRuntimePolicy` (nano: 6,000 chars; compact: 12,000 chars; standard: 24,000 chars; frontier: 48,000 chars). Use the least permissive mode that satisfies the task:
+Normal agent tool calls go through a centralized execution pipeline that applies tool normalization, permission checks, read-before-write rules, workspace checks, approval handling, validation, snapshots, hooks, and telemetry. Interactive approval gates are pending-only and bound to both the originating session and a canonical digest of the action shown to the operator; forged, stale, foreign-session, mismatched-digest, or digest-less resolutions cannot approve a different digest-bound action. Tool output strings are dynamically capped using tier-adaptive truncation scaled to the active `ModelRuntimePolicy` (nano: 6,000 chars; compact: 12,000 chars; standard: 24,000 chars; frontier: 48,000 chars). Use the least permissive mode that satisfies the task:
 
 ```bash
 codingagent --task "Inspect this repository" --permission-mode read_only

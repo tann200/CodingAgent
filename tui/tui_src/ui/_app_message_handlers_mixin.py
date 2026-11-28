@@ -188,11 +188,20 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         if not hasattr(self, "_perm_raw_ids") or not isinstance(getattr(self, "_perm_raw_ids", None), dict):
             self._perm_raw_ids = {}  # type: ignore[attr-defined]
         self._perm_raw_ids[safe_tid] = raw_tid
+        AppToolHandlersMixin._get_perm_digests(self)[safe_tid] = str(
+            event.action_digest or ""
+        )
         if event.tool != "delete_file" and event.tool in self._allow_always_tools:
             logger.info(f"Auto-approving {event.tool} (allow-always)")
             self._bridge.publish(
                 "tool.permission_granted",
-                {"tool_id": raw_tid, "session_id": self._bridge.current_session_id()},
+                {
+                    "tool_id": raw_tid,
+                    "session_id": self._bridge.current_session_id(),
+                    "action_digest": AppToolHandlersMixin._get_perm_digests(self).get(
+                        safe_tid, ""
+                    ),
+                },
             )
             self.post_message(ToolPermissionApproved(tool_id=raw_tid))
             return
@@ -231,6 +240,9 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         if not hasattr(self, "_perm_raw_ids") or not isinstance(getattr(self, "_perm_raw_ids", None), dict):
             self._perm_raw_ids = {}  # type: ignore[attr-defined]
         self._perm_raw_ids[safe_tid] = raw_tid
+        AppToolHandlersMixin._get_perm_digests(self)[safe_tid] = str(
+            event.action_digest or ""
+        )
         self._update_perm_badge(+1)
         chat_log = self.query_one("#chat_log", VerticalScroll)
         role_label = event.role or "unknown"

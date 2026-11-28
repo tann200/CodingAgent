@@ -368,11 +368,24 @@ class ToolExecutionService:
                     },
                 )
 
+            from src.core.orchestration.graph.policy import compute_action_digest
+
             _t4_id = uuid.uuid4().hex[:8]
-            _t4_ev = register_tool_gate(_t4_id)
+            _t4_args = {
+                k: str(v)[:200] for k, v in args.items() if k != "content"
+            }
+            _t4_digest = compute_action_digest(name, _t4_args)
+            _t4_ev = register_tool_gate(_t4_id, action_digest=_t4_digest)
             try:
                 if self._event_bus is not None and hasattr(self._event_bus, "publish"):
-                    self._event_bus.publish_typed(ToolPermissionRequired(tool=name, args={k: str(v)[:200] for k, v in args.items() if k != "content"}, tool_id=_t4_id))
+                    self._event_bus.publish_typed(
+                        ToolPermissionRequired(
+                            tool=name,
+                            args=_t4_args,
+                            tool_id=_t4_id,
+                            action_digest=_t4_digest,
+                        )
+                    )
             except Exception:
                 logger.error("ToolExecutionService._check_permission_gate: exception (fail-closed)")
                 return ExecutionVerdict(
@@ -383,7 +396,7 @@ class ToolExecutionService:
                     },
                 )
             granted = await _t4_ev.wait_async(timeout=120.0)
-            if not granted or is_tool_denied(_t4_id):
+            if not granted or is_tool_denied(_t4_id, action_digest=_t4_digest):
                 try:
                     discard_tool_denied(_t4_id)
                 except Exception:

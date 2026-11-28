@@ -304,9 +304,12 @@ class TokenBudgetEvent(Message):
 class BashApprovalEvent(Message):
     """§16.1 bash tier-3 command requires user approval."""
 
-    def __init__(self, tool_id: str, command: str) -> None:
+    def __init__(
+        self, tool_id: str, command: str, action_digest: str = ""
+    ) -> None:
         self.tool_id = tool_id
         self.command = command
+        self.action_digest = action_digest
         super().__init__()
 
 
@@ -465,11 +468,16 @@ class ToolPermissionEvent(Message):
     """tool.permission_required — agent needs user approval to run a destructive tool."""
 
     def __init__(
-        self, tool: str = "", args: Optional[Dict[str, Any]] = None, tool_id: str = ""
+        self,
+        tool: str = "",
+        args: Optional[Dict[str, Any]] = None,
+        tool_id: str = "",
+        action_digest: str = "",
     ) -> None:
         self.tool = tool
         self.args = args or {}
         self.tool_id = tool_id
+        self.action_digest = action_digest
         super().__init__()
 
 
@@ -482,11 +490,13 @@ class SpawnPermissionEvent(Message):
         role: str = "",
         task: str = "",
         tool_id: str = "",
+        action_digest: str = "",
     ) -> None:
         self.tool = tool
         self.role = role
         self.task = task
         self.tool_id = tool_id
+        self.action_digest = action_digest
         super().__init__()
 
 

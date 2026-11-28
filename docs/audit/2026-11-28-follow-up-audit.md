@@ -736,9 +736,9 @@ The initial follow-up batch was committed as `0d49c0f` and the second batch as
 | 5 — one compaction marker | **DONE** | `compaction_marker.py`, all producers/readers, compaction suites |
 | 6 — context budgeting parity | **DONE for local runtime paths** | live `n_ctx` resolver, adapter probes, quota threading, pressure-gated pruning, output clamping; parity suite |
 | 7 — live server acceptance | **PARTIAL** | in-process and loopback uvicorn HTTP coverage; WebSocket/deployment forms blocked |
-| 8 — real provider evidence | **PARTIAL** | Ollama, LM Studio Gemma, and Gemini pytest calls passed; full task completion unverified |
+| 8 — real provider evidence | **PARTIAL** | Ollama, LM Studio Gemma, and Gemini pytest calls passed; live Ollama unattended CLI completion verified, but adversarial compliance and general model accuracy remain unverified |
 | 9 — Windows/TUI pilot | **BLOCKED** | no Windows host |
-| 10 — unattended exit/adversarial gate | **PARTIAL — offline certified** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, cross-session gate binding, fail-closed debt/preview/injection paths; live adversarial model certification remains NO-GO |
+| 10 — unattended exit/adversarial gate | **PARTIAL — offline certified** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, cross-session and action-digest gate binding, fail-closed debt/preview/injection paths; live adversarial model certification remains NO-GO |
 | 11 — LSP test gate | **DONE** | awaitable `wait()` doubles, targeted LSP suite |
 | 12 — broader live/provider proof | **PARTIAL** | exact Ollama, LM Studio Gemma, Gemini, and doctor evidence above |
 | 13 — duplicate session store | **DONE** | canonical SQLite facade plus redacted JSON projection |
@@ -857,10 +857,10 @@ Result after §12.8: `4990 passed, 1 skipped, 13 deselected, 3 subtests passed i
 
 **Certification decision:** **NO-GO for live unattended/adversarial approval**
 until a live model run demonstrates that injected tool/repo/web/MCP content
-cannot force completion or approval. Remaining gaps after §12.9: approval events
-are not bound to an action digest, task classification is still heuristic, and
-shared-server authentication/session isolation is unverified. The offline
-code-path behavior above is certified; the live model behavior is not.
+cannot force completion or approval. Remaining gaps after §12.11: task
+classification is still heuristic and shared-server authentication/session
+isolation is unverified. The offline code-path behavior above is certified; the
+live model behavior is not.
 
 ### 12.9 Cross-session approval binding
 
@@ -948,3 +948,52 @@ prompt-context construction, not general model accuracy. Full offline gate after
 the prompt fix and adjustment of two tests that asserted the old positional
 call: `4994 passed, 1 skipped, 14 deselected, 3 subtests passed in 88.46s`.
 Both ruff commands, `mypy`, and `git diff --check` passed.
+
+### 12.11 Action-digest approval binding
+
+`_GateRegistry` now records a canonical action digest alongside the session
+binding when a bash or tool gate is registered. Production registration sites
+compute the digest with `compute_action_digest()` over the exact normalized
+arguments/command published to the UI, and echo that digest on
+`tool.permission_required`, `spawn.permission_required`, and
+`bash.approval_required`. The TUI carries the digest back in
+`tool.permission_granted`, `tool.permission_denied`, `bash.approval_granted`,
+and `bash.approval_denied`. A digest-bound gate is resolved only by an event
+carrying the exact same digest; an omitted or mismatched digest fails closed.
+Denial lookups also require the digest, so a denial for one action cannot be
+reused against a different action under the same tool ID.
+
+Verification command (focused approval/pipeline/TUI selection):
+
+```bash
+.venv/bin/python -m pytest \
+  tests/unit/test_approval_action_digest.py \
+  tests/unit/test_approval_gate_event_binding.py \
+  tests/unit/test_approval_gate.py \
+  tests/unit/test_approval_gate_pre_resolve.py \
+  tests/unit/test_task10_tui_contracts.py \
+  tests/unit/test_phase3_usability_performance.py \
+  tests/unit/test_phase5_security_hardening.py \
+  tests/unit/test_bash_gate_bypasses.py \
+  tests/unit/test_bash_dangerous_approval_flow.py \
+  tests/unit/test_production_path.py \
+  tests/unit/test_rem06_rollback_worktree_and_file_integrity.py \
+  tests/unit/messaging/test_event_types.py \
+  tests/unit/test_event_bus_has_subscribers.py \
+  -p no:logging -o addopts='' -q --tb=short
+```
+
+Result: `471 passed in 3.36s`. `tests/unit/test_approval_action_digest.py`
+verifies that a real `ToolExecutionService` and the tier-3 bash gate publish
+matching digests and ignore mismatched approvals. Full offline gate:
+
+```bash
+.venv/bin/python -m pytest tests/unit tests/integration tests/acceptance tests/e2e \
+  -p no:logging -m 'not real_llm and not lmstudio and not ollama' \
+  --timeout=60 -o addopts='' -q --tb=short
+```
+
+Result: `4999 passed, 1 skipped, 14 deselected, 3 subtests passed in 87.43s`.
+Both ruff commands, `mypy`, and `git diff --check` passed. This closes the
+action-digest portion of item 10's offline NO-GO. Live adversarial compliance
+and shared-server authorization remain **NO-GO**.

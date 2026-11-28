@@ -172,6 +172,7 @@ class ToolPermissionRequired(Event):
     tool_id: str
     tool: str
     args: Dict[str, Any]
+    action_digest: str = ""
 
 
 @dataclass
@@ -179,6 +180,7 @@ class ToolPermissionGranted(Event):
     """Published when operator approves a tool permission request."""
     tool_id: str
     session_id: str = ""
+    action_digest: str = ""
 
 
 @dataclass
@@ -186,6 +188,7 @@ class ToolPermissionDenied(Event):
     """Published when operator denies a tool permission request."""
     tool_id: str
     session_id: str = ""
+    action_digest: str = ""
 
 
 @dataclass
@@ -207,6 +210,7 @@ class SpawnPermissionRequired(Event):
     role: str
     task: str   # truncated to 200 chars
     tool_id: str
+    action_digest: str = ""
 
 
 @dataclass
@@ -214,6 +218,7 @@ class BashApprovalRequired(Event):
     """Published when a Tier-3 bash command requires explicit user confirmation."""
     tool_id: str
     command: str = ""
+    action_digest: str = ""
 
 
 @dataclass
@@ -221,6 +226,7 @@ class BashApprovalGranted(Event):
     """Published from the TUI when the user approves a bash command."""
     tool_id: str
     session_id: str = ""
+    action_digest: str = ""
 
 
 @dataclass
@@ -228,6 +234,7 @@ class BashApprovalDenied(Event):
     """Published from the TUI when the user denies a bash command."""
     tool_id: str
     session_id: str = ""
+    action_digest: str = ""
 
 
 # ---------------------------------------------------------------------------

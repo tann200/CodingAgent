@@ -77,6 +77,7 @@ class AgentAppProtocol:
     _worktree_mgr: Any
     _perm_tool_names: Any  # list[str]
     _perm_raw_ids: dict[str, str]
+    _perm_action_digests: dict[str, str]
     _at_file_scanning: bool
 
     # ── Methods that mixins define and call on each other via self ─────────
@@ -121,6 +122,8 @@ class AgentAppProtocol:
     def _safe_dom_id(raw_id: str) -> str:
         raise NotImplementedError
     def _get_perm_raw_ids(self) -> dict[str, str]:
+        raise NotImplementedError
+    def _get_perm_digests(self) -> dict[str, str]:
         raise NotImplementedError
 
     # AppStatusHandlersMixin

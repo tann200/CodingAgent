@@ -558,6 +558,14 @@ class AppToolHandlersMixin(AgentAppProtocol):
             self._perm_raw_ids = mapping  # type: ignore[attr-defined]
         return mapping
 
+    def _get_perm_digests(self: AgentAppProtocol) -> dict[str, str]:
+        """Return action digests echoed back on approval/denial events."""
+        mapping = getattr(self, "_perm_action_digests", None)
+        if not isinstance(mapping, dict):
+            mapping = {}
+            self._perm_action_digests = mapping  # type: ignore[attr-defined]
+        return mapping
+
     @staticmethod
     def _safe_dom_id(raw_id: str) -> str:
         raw_str = str(raw_id or "")
@@ -582,6 +590,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
         raw_tid = str(event.tool_id)
         safe_tid = self._safe_dom_id(raw_tid)
         self._get_perm_raw_ids()[safe_tid] = raw_tid
+        self._get_perm_digests()[safe_tid] = str(event.action_digest or "")
         row = Horizontal(id=f"bash_approval_{safe_tid}", classes="approval_row")
         await chat_log.mount(row)
         await row.mount(Button("Allow", id=f"btn_bash_allow_{safe_tid}", variant="success"))
@@ -645,7 +654,9 @@ class AppToolHandlersMixin(AgentAppProtocol):
             tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
             self._update_perm_badge(-1)
             self._bridge.bash_approved(
-                tool_id, session_id=self._bridge.current_session_id()
+                tool_id,
+                session_id=self._bridge.current_session_id(),
+                action_digest=self._get_perm_digests().get(safe_tid, ""),
             )
             try:
                 self.query_one(f"#bash_approval_{safe_tid}").remove()
@@ -662,7 +673,9 @@ class AppToolHandlersMixin(AgentAppProtocol):
             tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
             self._update_perm_badge(-1)
             self._bridge.bash_denied(
-                tool_id, session_id=self._bridge.current_session_id()
+                tool_id,
+                session_id=self._bridge.current_session_id(),
+                action_digest=self._get_perm_digests().get(safe_tid, ""),
             )
             try:
                 self.query_one(f"#bash_approval_{safe_tid}").remove()
@@ -687,7 +700,11 @@ class AppToolHandlersMixin(AgentAppProtocol):
             self._update_perm_badge(-1)
             self._bridge.publish(
                 "tool.permission_granted",
-                {"tool_id": tool_id, "session_id": self._bridge.current_session_id()},
+                {
+                    "tool_id": tool_id,
+                    "session_id": self._bridge.current_session_id(),
+                    "action_digest": self._get_perm_digests().get(safe_tid, ""),
+                },
             )
             try:
                 self.query_one(f"#tool_perm_{safe_tid}").remove()
@@ -734,7 +751,14 @@ class AppToolHandlersMixin(AgentAppProtocol):
             await fb_row.mount(
                 Button("Skip", id=f"btn_deny_fb_skip_{safe_tid}", variant="default")
             )
-            self._bridge.publish("tool.permission_denied", {"tool_id": tool_id})
+            self._bridge.publish(
+                "tool.permission_denied",
+                {
+                    "tool_id": tool_id,
+                    "session_id": self._bridge.current_session_id(),
+                    "action_digest": self._get_perm_digests().get(safe_tid, ""),
+                },
+            )
             self.post_message(ToolPermissionDenied(tool_id=tool_id))
 
         elif btn_id.startswith("btn_deny_fb_send_"):
@@ -773,7 +797,11 @@ class AppToolHandlersMixin(AgentAppProtocol):
             self._update_perm_badge(-1)
             self._bridge.publish(
                 "tool.permission_granted",
-                {"tool_id": tool_id, "session_id": self._bridge.current_session_id()},
+                {
+                    "tool_id": tool_id,
+                    "session_id": self._bridge.current_session_id(),
+                    "action_digest": self._get_perm_digests().get(safe_tid, ""),
+                },
             )
             _perm_names = getattr(self, "_perm_tool_names", {})
             tool_name = _perm_names.get(safe_tid) or _perm_names.get(tool_id)
@@ -813,7 +841,11 @@ class AppToolHandlersMixin(AgentAppProtocol):
             self._bridge.publish("spawn.permission_granted", {"tool_id": tool_id})
             self._bridge.publish(
                 "tool.permission_granted",
-                {"tool_id": tool_id, "session_id": self._bridge.current_session_id()},
+                {
+                    "tool_id": tool_id,
+                    "session_id": self._bridge.current_session_id(),
+                    "action_digest": self._get_perm_digests().get(safe_tid, ""),
+                },
             )
             try:
                 self.query_one(f"#spawn_perm_{safe_tid}").remove()
@@ -830,7 +862,14 @@ class AppToolHandlersMixin(AgentAppProtocol):
             tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
             self._update_perm_badge(-1)
             self._bridge.publish("spawn.permission_denied", {"tool_id": tool_id})
-            self._bridge.publish("tool.permission_denied", {"tool_id": tool_id})
+            self._bridge.publish(
+                "tool.permission_denied",
+                {
+                    "tool_id": tool_id,
+                    "session_id": self._bridge.current_session_id(),
+                    "action_digest": self._get_perm_digests().get(safe_tid, ""),
+                },
+            )
             try:
                 self.query_one(f"#spawn_perm_{safe_tid}").remove()
             except Exception:

@@ -94,9 +94,14 @@ def test_delegate_task_emits_only_spawn_permission_required(monkeypatch):
     monkeypatch.setattr("src.tools.tools_config.is_autonomous", lambda: False)
     monkeypatch.setattr(
         "src.core.orchestration.tool_execution_pipeline.register_tool_gate",
-        lambda _tid: type("E", (), {"wait": lambda _s, timeout=None: True})(),
+        lambda _tid, **_kwargs: type(
+            "E", (), {"wait": lambda _s, timeout=None: True}
+        )(),
     )
-    monkeypatch.setattr("src.core.orchestration.tool_execution_pipeline.is_tool_denied", lambda _tid: False)
+    monkeypatch.setattr(
+        "src.core.orchestration.tool_execution_pipeline.is_tool_denied",
+        lambda _tid, **_kwargs: False,
+    )
     monkeypatch.setattr("src.core.orchestration.tool_execution_pipeline.discard_tool_denied", lambda _tid: None)
 
     res = _run_permission_gate(
@@ -107,7 +112,9 @@ def test_delegate_task_emits_only_spawn_permission_required(monkeypatch):
         needs_gate=True,
     )
     assert res is None
-    assert any(isinstance(ev, SpawnPermissionRequired) for ev in published)
+    spawn_events = [ev for ev in published if isinstance(ev, SpawnPermissionRequired)]
+    assert spawn_events
+    assert spawn_events[0].action_digest
     assert not any(isinstance(ev, ToolPermissionRequired) for ev in published)
 
 

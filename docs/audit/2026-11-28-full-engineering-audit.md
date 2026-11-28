@@ -462,8 +462,16 @@ a deterministic unattended task against the locally loaded `qwen3.5:9b` model
 (`1 passed`); the offline gate reported `4994 passed, 1 skipped, 14 deselected,
 3 subtests passed in 88.46s`, with all linters and `mypy` passing.
 
-Full live unattended/adversarial certification remains **NO-GO**: approval events
-are not bound to an action digest, task classification is heuristic, and no live
-model run demonstrated resistance to forced completion or approval bypass. The
-new live Ollama test certifies unattended CLI completion and prompt-context
-construction only, not general model accuracy or adversarial compliance.
+A following pass bound each gate to a canonical action digest computed over the
+exact arguments/command published to the UI. Approval events must echo that
+digest; mismatched or omitted digests fail closed, and denial lookups are scoped
+to the same digest. The focused approval/pipeline/TUI selection reported
+`471 passed`, and the full offline gate reported `4999 passed, 1 skipped,
+14 deselected, 3 subtests passed in 87.43s`; all linters and `mypy` passed.
+
+Full live unattended/adversarial certification remains **NO-GO**: task
+classification is heuristic, shared-server authentication/session isolation is
+unverified, and no live model run demonstrated resistance to forced completion
+or approval bypass. The live Ollama test certifies unattended CLI completion and
+prompt-context construction only, not general model accuracy or adversarial
+compliance.

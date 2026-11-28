@@ -257,6 +257,7 @@ class BridgeToolsMixin(AgentBridgeProtocol):
                 tool=payload.get("tool", "unknown"),
                 args=payload.get("args", {}),
                 tool_id=payload.get("tool_id", ""),
+                action_digest=str(payload.get("action_digest") or ""),
             )
         )
 
@@ -269,6 +270,7 @@ class BridgeToolsMixin(AgentBridgeProtocol):
                 role=payload.get("role", ""),
                 task=payload.get("task", ""),
                 tool_id=payload.get("tool_id", ""),
+                action_digest=str(payload.get("action_digest") or ""),
             )
         )
 
@@ -279,6 +281,7 @@ class BridgeToolsMixin(AgentBridgeProtocol):
             BashApprovalEvent(
                 tool_id=str(payload.get("tool_id", "")),
                 command=str(payload.get("command", "")),
+                action_digest=str(payload.get("action_digest") or ""),
             )
         )
 
@@ -331,18 +334,30 @@ class BridgeToolsMixin(AgentBridgeProtocol):
         except Exception:
             return ""
 
-    def bash_approved(self, tool_id: str, session_id: str = "") -> None:
+    def bash_approved(
+        self, tool_id: str, session_id: str = "", action_digest: str = ""
+    ) -> None:
         # TUI-03: publish bash.approval_granted so the backend gate resolves
         self._bus.publish_typed(
-            BashApprovalGranted(tool_id=tool_id, session_id=session_id)
+            BashApprovalGranted(
+                tool_id=tool_id,
+                session_id=session_id,
+                action_digest=action_digest,
+            )
         )
         # Legacy preview event for backwards-compat
         self._bus.publish_typed(PreviewConfirmed(preview_id=tool_id))
 
-    def bash_denied(self, tool_id: str, session_id: str = "") -> None:
+    def bash_denied(
+        self, tool_id: str, session_id: str = "", action_digest: str = ""
+    ) -> None:
         # TUI-03: publish bash.approval_denied so the backend gate releases
         self._bus.publish_typed(
-            BashApprovalDenied(tool_id=tool_id, session_id=session_id)
+            BashApprovalDenied(
+                tool_id=tool_id,
+                session_id=session_id,
+                action_digest=action_digest,
+            )
         )
         # Legacy preview event for backwards-compat
         self._bus.publish_typed(PreviewRejected(preview_id=tool_id))
