@@ -32,7 +32,7 @@ class CompactionResult:
 
 def _estimate_tokens(messages: List[Dict[str, Any]]) -> int:
     try:
-        from src.core.context.token_estimator import estimate_messages_tokens
+        from src.core.memory.auto_compactor import estimate_messages_tokens
 
         return int(estimate_messages_tokens(messages))
     except Exception:
@@ -171,10 +171,10 @@ class CompactionEngine:
 
     def _run_deterministic_compaction(self, tokens_before: int) -> CompactionResult:
         try:
-            from src.core.memory.auto_compactor import compact_messages
+            from src.core.memory.auto_compactor import AutoCompactConfig, compact_messages
 
-            compact_res = compact_messages(self._history)
-            compacted: List[Dict[str, Any]] = list(compact_res.compacted_messages)
+            cfg = AutoCompactConfig(preserve_recent=max(2, self._keep_recent_groups * 2), max_tokens=1)
+            compacted: List[Dict[str, Any]] = list(compact_messages(self._history, cfg).compacted_messages)
             return CompactionResult(
                 success=True,
                 compacted_history=compacted,

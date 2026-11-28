@@ -241,15 +241,28 @@ def run_headless(
 
             orch.event_bus.subscribe("response.stream_chunk", _on_stream_chunk)
 
+        _run_messages: list[dict[str, Any]]
+        if _messages:
+            _run_messages = list(_messages)
+            if task and task.strip():
+                _run_messages.append({"role": "user", "content": task})
+        else:
+            _run_messages = [{"role": "user", "content": task}]
+
         try:
             result = orch.run_agent_once(
                 system_prompt_name="operational",
-                messages=_messages if _messages else [{"role": "user", "content": task}],
+                messages=_run_messages,
                 tools={},
             )
         finally:
             if _ndjson_emitter is not None:
                 _ndjson_emitter.detach()
+            try:
+                if hasattr(orch, "close"):
+                    orch.close()
+            except Exception:
+                pass
 
         _headless_status = classify_headless_status(result)
         _usage_summary = {
@@ -278,12 +291,14 @@ def run_headless(
             )
             return exit_code_for_status(_headless_status)
         if output_format == "json":
+            from src.core.security.redaction import redact_data
+
             out_payload = dict(result)
             out_payload.setdefault("type", "result")
             out_payload.setdefault("status", _headless_status)
             out_payload.setdefault("result", result.get("assistant_message", ""))
             out_payload.setdefault("usage", _usage_summary)
-            print(_json.dumps(out_payload, ensure_ascii=False, default=str))
+            print(_json.dumps(redact_data(out_payload), ensure_ascii=False, default=str))
             return exit_code_for_status(_headless_status)
         elif output_format == "raw":
             print(result.get("assistant_message", ""))

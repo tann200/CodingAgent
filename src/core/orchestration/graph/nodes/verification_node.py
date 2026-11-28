@@ -82,6 +82,36 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
 
     session_modified: set[str] = set()
     orch = _resolve_orchestrator(state, config)
+    cancel_event = state.get("cancel_event") or (
+        getattr(orch, "cancel_event", None) if orch is not None else None
+    )
+
+    def _is_cancelled() -> bool:
+        try:
+            if cancel_event is None or not hasattr(cancel_event, "is_set"):
+                return False
+            return cancel_event.is_set() is True
+        except Exception:
+            return False
+
+    def _cancelled_result(
+        extra_results: Dict[str, Any] | None = None,
+    ) -> Dict[str, Any]:
+        payload = dict(extra_results or {})
+        payload["cancelled"] = True
+        run_state = dict(state.get("run") or {})
+        run_state["status"] = "cancelled"
+        run_state["outcome"] = "cancelled"
+        return {
+            "verification_result": payload,
+            "verification_passed": False,
+            "run": run_state,
+        }
+
+    if _is_cancelled():
+        logger.info("verification_node: cancelled before verification start — skipping")
+        return _cancelled_result()
+
     if orch and getattr(orch, "_session_modified_files", None):
         session_modified.update(orch._session_modified_files)
     _state_mod = state.get("modified_files")
@@ -123,6 +153,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
 
     last_result = state.get("last_result") or {}
     need_verify = False
+    results: Dict[str, Any] = {}
 
     # Validate file deletions immediately
     if isinstance(last_result, dict):
@@ -138,6 +169,20 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                 )
                 if full_path.exists():
                     logger.warning("Verification FAILED: %s still exists after deletion", deleted_path)
+                    del_run = dict(state.get("run") or {})
+                    prev_rec = int(del_run.get("recoveries") or 0)
+                    rt_obj = state.get("runtime")
+                    raw_pol = rt_obj.get("policy") if isinstance(rt_obj, Mapping) else None
+                    raw_lim = raw_pol.get("recovery_limit") if isinstance(raw_pol, Mapping) else None
+                    rec_limit = int(raw_lim) if raw_lim is not None else 2
+                    next_rec = prev_rec + 1
+                    del_run["recoveries"] = next_rec
+                    if next_rec <= rec_limit and state.get("use_replan") is not False:
+                        del_run["status"] = "recovering"
+                        del_run["outcome"] = "recover"
+                    else:
+                        del_run["status"] = "failed"
+                        del_run["outcome"] = "failed"
                     return {
                         "verification_result": {
                             "deletion_verification": "FAILED",
@@ -145,30 +190,48 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                             "path": deleted_path,
                         },
                         "verification_passed": False,
+                        "run": del_run,
                     }
                 logger.info("Verification PASSED: %s successfully deleted", deleted_path)
-                del_run = dict(state.get("run") or {})
-                del_run["status"] = "completed"
-                del_run["outcome"] = "complete"
-                return {
-                    "verification_result": {
-                        "deletion_verification": "PASSED",
-                        "path": deleted_path,
-                    },
-                    "verification_passed": True,
-                    "verification": {
-                        "required": True,
-                        "passed": True,
-                        "commands": ["deletion_verification"],
-                        "evidence": [
-                            {
-                                "check": "deletion_verification",
-                                "status": "ok",
-                                "details": f"Deleted {deleted_path}",
-                            }
-                        ],
-                    },
-                    "run": del_run,
+                # Only short-circuit when no other session-modified files remain to verify.
+                try:
+                    del_resolved = str(full_path.resolve())
+                except Exception:
+                    del_resolved = str(full_path)
+                other_modified = [
+                    p
+                    for p in session_modified
+                    if str(p) != str(deleted_path)
+                    and str((workdir / p).resolve() if not Path(p).is_absolute() else Path(p).resolve())
+                    != del_resolved
+                ]
+                if not other_modified:
+                    del_run = dict(state.get("run") or {})
+                    del_run["status"] = "completed"
+                    del_run["outcome"] = "complete"
+                    return {
+                        "verification_result": {
+                            "deletion_verification": "PASSED",
+                            "path": deleted_path,
+                        },
+                        "verification_passed": True,
+                        "verification": {
+                            "required": True,
+                            "passed": True,
+                            "commands": ["deletion_verification"],
+                            "evidence": [
+                                {
+                                    "check": "deletion_verification",
+                                    "status": "ok",
+                                    "details": f"Deleted {deleted_path}",
+                                }
+                            ],
+                        },
+                        "run": del_run,
+                    }
+                results["deletion_verification"] = {
+                    "status": "ok",
+                    "path": deleted_path,
                 }
 
     last_tool_name: str = state.get("last_tool_name") or ""
@@ -215,29 +278,6 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
     verified_hashes: Dict[str, str] = dict(state.get("_verified_file_hashes") or {})
     current_hashes: Dict[str, str] = {}
 
-    cancel_event = state.get("cancel_event")
-
-    def _is_cancelled() -> bool:
-        try:
-            return bool(cancel_event and cancel_event.is_set())
-        except Exception:
-            return False
-
-    def _cancelled_result(
-        extra_results: Dict[str, Any] | None = None,
-    ) -> Dict[str, Any]:
-        payload = dict(extra_results or {})
-        payload["cancelled"] = True
-        run_state = dict(state.get("run") or {})
-        run_state["status"] = "cancelled"
-        run_state["outcome"] = "cancelled"
-        return {
-            "verification_result": payload,
-            "verification_passed": False,
-            "run": run_state,
-        }
-
-    results: Dict[str, Any] = {}
     if need_verify:
         if _is_cancelled():
             logger.info("verification_node: cancelled before running tools — skipping")

@@ -76,13 +76,22 @@ def route_after_approval(
     """Route after approval node."""
     run = state.get("run") or {}
     outcome = run.get("outcome")
+    status = run.get("status")
 
-    approved = (
-        outcome == "continue"
-        or bool(state.get("plan_mode_approved"))
-        or bool(state.get("preview_confirmed"))
-    )
-    if approved:
+    # Explicit denial, failure, cancellation, or unresolved approval always stops
+    # even if stale approval booleans from an earlier gate remain in state.
+    if outcome in ("cancelled", "rejected", "failed", "approval_required") or status in (
+        "cancelled",
+        "failed",
+    ):
+        return "finalize"
+
+    if outcome == "continue":
+        return "agent_loop"
+
+    if outcome is None and (
+        bool(state.get("plan_mode_approved")) or bool(state.get("preview_confirmed"))
+    ):
         return "agent_loop"
     return "finalize"
 

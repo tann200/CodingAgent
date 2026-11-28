@@ -210,28 +210,52 @@ class ParallelWorktreeSession:
         self,
         *,
         input_fn: Callable[[str], str] = input,
-        print_fn: Callable[[str], None] = print,
+        print_fn: Optional[Callable[[str], None]] = None,
     ) -> Dict[str, Any]:
         """Squash-merge changes back locally (never pushing); prompt on conflict."""
         if self.worktree_path is None:
             return {"status": "noop"}
 
-        # Stage & commit any dirty changes inside the temp worktree so squash-merge sees them
+        _print: Callable[[str], None] = (
+            print_fn if print_fn is not None else (lambda m: print(m, file=sys.stderr))
+        )
+
+        # Stage & commit any dirty changes inside the temp worktree so squash-merge sees them.
+        # Never sweep `.codingAgent/` artifacts into commits, and NEVER delete the worktree
+        # if `git commit` fails (e.g. pre-commit hook or signing failure).
         st = _run_git(self.worktree_path, ["status", "--porcelain"])
         if st.stdout.strip():
             _run_git(self.worktree_path, ["add", "-A"])
-            _run_git(
-                self.worktree_path,
-                [
-                    "-c",
-                    "user.name=CodingAgent",
-                    "-c",
-                    "user.email=codingagent@local",
-                    "commit",
-                    "-m",
-                    f"codingagent parallel session {self.branch_name}",
-                ],
-            )
+            _run_git(self.worktree_path, ["reset", "-q", "HEAD", "--", ".codingAgent"])
+            staged = _run_git(self.worktree_path, ["diff", "--cached", "--name-only"])
+            if staged.stdout.strip():
+                commit_res = _run_git(
+                    self.worktree_path,
+                    [
+                        "-c",
+                        "user.name=CodingAgent",
+                        "-c",
+                        "user.email=codingagent@local",
+                        "-c",
+                        "commit.gpgsign=false",
+                        "commit",
+                        "-m",
+                        f"codingagent parallel session {self.branch_name}",
+                    ],
+                )
+                if commit_res.returncode != 0:
+                    err_msg = (commit_res.stderr or commit_res.stdout or "git commit failed").strip()
+                    kept = str(self.worktree_path)
+                    _print(
+                        f"[parallel] Commit failed in temporary worktree; preserved at {kept} "
+                        f"(branch {self.branch_name}): {err_msg}"
+                    )
+                    return {
+                        "status": "commit_failed",
+                        "worktree": kept,
+                        "branch": self.branch_name,
+                        "error": err_msg,
+                    }
 
         diff_check = _run_git(self.repo_root, ["rev-list", "--count", f"HEAD..{self.branch_name}"])
         if diff_check.returncode == 0 and diff_check.stdout.strip() == "0":
@@ -241,23 +265,32 @@ class ParallelWorktreeSession:
         merge = _run_git(self.repo_root, ["merge", "--squash", self.branch_name])
         if merge.returncode == 0:
             self._cleanup_worktree()
-            print_fn(
+            _print(
                 f"[parallel] Squash-merged changes from {self.branch_name} into working tree "
                 "(staged, not pushed)."
             )
             return {"status": "merged", "branch": self.branch_name}
 
-        # Conflict! Offer interactive [a]bort / [l]eave / [h]elp
-        print_fn(f"[parallel] Squash-merge conflict from {self.branch_name}:")
+        # Conflict! Offer interactive [a]bort / [l]eave / [h]elp (default to leave on non-TTY)
+        _print(f"[parallel] Squash-merge conflict from {self.branch_name}:")
         if merge.stdout.strip():
-            print_fn(merge.stdout.strip())
-        while True:
+            _print(merge.stdout.strip())
+        _non_tty_default = False
+        if input_fn is input:
             try:
-                choice = (input_fn("Resolve conflict: [a]bort / [l]eave / [h]elp > ") or "").strip().lower()
-            except EOFError:
+                _non_tty_default = not bool(sys.stdin and sys.stdin.isatty())
+            except Exception:
+                _non_tty_default = True
+        while True:
+            if _non_tty_default:
                 choice = "l"
+            else:
+                try:
+                    choice = (input_fn("Resolve conflict: [a]bort / [l]eave / [h]elp > ") or "").strip().lower()
+                except EOFError:
+                    choice = "l"
             if choice in ("h", "help"):
-                print_fn(
+                _print(
                     "  [a]bort — reset the partial squash-merge in your repo and delete the temporary worktree.\n"
                     f"  [l]eave — reset the partial merge in your repo and keep worktree at {self.worktree_path} (branch {self.branch_name})."
                 )
@@ -265,14 +298,14 @@ class ParallelWorktreeSession:
             if choice in ("a", "abort"):
                 _run_git(self.repo_root, ["reset", "--merge"])
                 self._cleanup_worktree()
-                print_fn("[parallel] Aborted merge and removed temporary worktree.")
+                _print("[parallel] Aborted merge and removed temporary worktree.")
                 return {"status": "aborted", "branch": self.branch_name}
             if choice in ("l", "leave"):
                 _run_git(self.repo_root, ["reset", "--merge"])
                 kept = str(self.worktree_path)
-                print_fn(f"[parallel] Left worktree intact at {kept} (branch {self.branch_name}).")
+                _print(f"[parallel] Left worktree intact at {kept} (branch {self.branch_name}).")
                 return {"status": "left", "worktree": kept, "branch": self.branch_name}
-            print_fn("Please enter 'a' (abort), 'l' (leave), or 'h' (help).")
+            _print("Please enter 'a' (abort), 'l' (leave), or 'h' (help).")
 
 
 __all__ = [

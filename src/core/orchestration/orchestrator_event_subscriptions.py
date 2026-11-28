@@ -198,7 +198,7 @@ def _register_scheduler_distill_subscription(orch: Any) -> None:
                                             hasattr(orch, "msg_mgr")
                                             and getattr(orch, "msg_mgr", None) is not None
                                         ):
-                                            lock = getattr(orch, "_msg_mgr_lock", None)
+                                            lock = getattr(orch.msg_mgr, "_lock", None) or getattr(orch, "_msg_mgr_lock", None)
                                             try:
                                                 if lock:
                                                     with lock:

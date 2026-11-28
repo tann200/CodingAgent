@@ -352,13 +352,34 @@ def distill_context(
                             f"distill_context: failed to write checkpoint: {_we}"
                         )
 
-                # TASK-08: Compact summary as System message + keep recent msgs
-                # + append continuation signal.
-                # Pattern from claw's compact.rs: system summary first, then
-                # recent messages so the agent retains immediate context.
-                _recent = (
-                    messages[-_KEEP_RECENT:] if len(messages) >= _KEEP_RECENT else []
-                )
+                # TASK-08: Compact summary as System message + keep recent atomic
+                # TurnGroups + append continuation signal. Never split an
+                # assistant(tool_calls) message from its paired role="tool" outputs.
+                _recent: List[Dict[str, Any]] = []
+                if len(messages) >= _KEEP_RECENT:
+                    try:
+                        from src.core.orchestration.graph.nodes.compact_node import (
+                            group_atomic_turns as _group_atomic_turns,
+                        )
+
+                        _groups = _group_atomic_turns(list(messages))
+                    except Exception:
+                        from src.core.memory.auto_compactor import (
+                            _group_atomic_turns as _ac_group_atomic_turns,
+                        )
+
+                        _groups = _ac_group_atomic_turns(list(messages))
+                    _kept_groups: List[List[Dict[str, Any]]] = []
+                    _kept_count = 0
+                    for _grp in reversed(_groups):
+                        if _kept_count >= _KEEP_RECENT:
+                            break
+                        _kept_groups.append(_grp)
+                        _kept_count += len(_grp)
+                    _kept_groups.reverse()
+                    _recent = [m for _grp in _kept_groups for m in _grp]
+                    while _recent and _recent[0].get("role") == "tool":
+                        _recent.pop(0)
                 # OP-8: Prefix the compacted message with [COMPACTED] so the TUI
                 # and log consumers can identify it as a synthetic summary rather
                 # than an original conversation turn.

@@ -33,11 +33,21 @@ def register_config_reload_handlers(orch: Any) -> None:
     try:
         from src.core.config_hot_reload import get_config_reloader
 
+        orch_ref = weakref.ref(orch)
+        reloader = get_config_reloader(initial_load=False)
+
         def _callback(changed_paths: Optional[set]) -> None:
-            _on_config_reloaded(orch, changed_paths)
+            live_orch = orch_ref()
+            if live_orch is None:
+                try:
+                    reloader.remove_callback(_callback)
+                except Exception:
+                    pass
+                return
+            _on_config_reloaded(live_orch, changed_paths)
 
         try:
-            get_config_reloader(initial_load=False).add_callback(_callback)
+            reloader.add_callback(_callback)
         except Exception:
             guilogger.debug("Failed to register config reloader callback")
     except Exception:
@@ -73,38 +83,35 @@ def _on_config_reloaded(orch: Any, changed_paths: Optional[set]) -> None:
     except Exception:
         guilogger.debug("toolsets.loader not available to clear cache")
 
-    # 3) Rebuild the tool registry and replace orch.tool_registry
+    # 3) Rebuild the tool registry, apply all filters/overrides, then swap atomically
     try:
         from src.core.orchestration.registry_builder import example_registry
 
         try:
             new_reg = example_registry()
             if new_reg:
-                orch.tool_registry = new_reg
-                guilogger.info(
-                    "Orchestrator: tool registry rebuilt from config reload"
-                )
-                # Re-apply project tool overrides
+                # Re-apply project tool overrides on the staging registry before swap
                 _wd_str = str(getattr(orch, "working_dir", ""))
                 if _wd_str:
                     try:
                         from src.core.config_loader import get_project_tool_overrides
+
                         _tool_overrides = get_project_tool_overrides(_wd_str)
                         for _tool_name, _enabled in _tool_overrides.items():
                             if not _enabled:
                                 try:
-                                    orch.tool_registry.deregister(_tool_name)
+                                    new_reg.deregister(_tool_name)
                                 except Exception:
                                     pass
                     except Exception:
                         pass
 
-                # Re-register MCP tools into new registry
+                # Re-register MCP tools into staging registry before swap
                 mcp_mgr = getattr(orch, "mcp_manager", None) or getattr(orch, "_mcp_manager", None)
                 if mcp_mgr and hasattr(mcp_mgr, "re_register_tools"):
                     try:
                         import asyncio
-                        res = mcp_mgr.re_register_tools(orch.tool_registry)
+                        res = mcp_mgr.re_register_tools(new_reg)
                         if asyncio.iscoroutine(res):
                             try:
                                 loop = asyncio.get_running_loop()
@@ -114,22 +121,28 @@ def _on_config_reloaded(orch: Any, changed_paths: Optional[set]) -> None:
                     except Exception as mcp_exc:
                         guilogger.debug("MCP tools re-registration failed: %s", mcp_exc)
 
-                # Re-apply active CLI permission context, bind orchestrator, and update execution service
+                # Re-apply active CLI permission context before publishing new_reg
                 try:
                     from src.tools.permission_context import _ACTIVE_CONTEXT as _pctx
                     from src.core.orchestration.tool_registry import ToolRegistry as _CoreTR
 
                     if _pctx is not None and not _pctx.is_empty():
-                        _filtered = _pctx.filter_registry(orch.tool_registry)
+                        _filtered = _pctx.filter_registry(new_reg)
                         if isinstance(_filtered, _CoreTR):
-                            orch.tool_registry = _filtered
+                            new_reg = _filtered
                 except Exception:
                     pass
-                if hasattr(orch.tool_registry, "set_orchestrator"):
-                    orch.tool_registry.set_orchestrator(orch)
+                if hasattr(new_reg, "set_orchestrator"):
+                    new_reg.set_orchestrator(orch)
+
+                # Atomic swap: readers never observe an unfiltered intermediate registry
+                orch.tool_registry = new_reg
                 _tes = getattr(orch, "tool_execution_service", None)
                 if _tes is not None and hasattr(_tes, "_registry"):
-                    _tes._registry = orch.tool_registry
+                    _tes._registry = new_reg
+                guilogger.info(
+                    "Orchestrator: tool registry rebuilt and swapped atomically from config reload"
+                )
         except Exception:
             guilogger.warning(
                 "Failed to rebuild tool registry during config reload"

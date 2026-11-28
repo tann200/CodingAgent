@@ -288,6 +288,20 @@ def compact_context_impl(orch: Any) -> bool:
         )
         result = service.compact()
         if result.success:
+            if result.compacted_history and hasattr(orch, "msg_mgr") and orch.msg_mgr is not None:
+                lock = getattr(orch.msg_mgr, "_lock", None) or getattr(orch, "_msg_mgr_lock", None)
+                if lock is not None:
+                    with lock:
+                        orch.msg_mgr.messages = list(result.compacted_history)
+                else:
+                    orch.msg_mgr.messages = list(result.compacted_history)
+            for _kv_attr in ("kv_cache_governor", "_kv_cache_governor"):
+                _kv = getattr(orch, _kv_attr, None)
+                if _kv is not None and hasattr(_kv, "reset"):
+                    try:
+                        _kv.reset()
+                    except Exception:
+                        pass
             guilogger.info(
                 "compact_context: compaction complete via method=%s "
                 "tokens=%d→%d",

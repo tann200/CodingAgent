@@ -36,7 +36,7 @@ from src.cli.init_cmd import (  # noqa: E402
 def _dbg(msg: str) -> None:
     if os.getenv("CODINGAGENT_DEBUG") or os.getenv("CODING_AGENT_DEBUG"):
         try:
-            print(msg, flush=True)
+            print(msg, file=sys.stderr, flush=True)
         except Exception:
             pass
         try:
@@ -385,7 +385,50 @@ def main(argv: Optional[list] = None) -> int:
             elif args.task:
                 task = args.task
             if not task:
+                _stdin_is_tty = False
+                try:
+                    _stdin_is_tty = bool(sys.stdin and sys.stdin.isatty())
+                except Exception:
+                    _stdin_is_tty = False
+                if _stdin_is_tty:
+                    _msg = "No --task provided and stdin is an interactive TTY; pass --task or pipe input."
+                    if _effective_output_format in ("json", "stream-json"):
+                        import json as _json
+
+                        print(
+                            _json.dumps(
+                                {
+                                    "type": "result",
+                                    "status": "failed",
+                                    "result": "",
+                                    "usage": {},
+                                    "error": _msg,
+                                }
+                            )
+                        )
+                    else:
+                        _err(_msg)
+                    return 2
                 task = sys.stdin.read().strip()
+                if not task and not getattr(args, "resume_session", None):
+                    _msg = "No --task provided and stdin was empty."
+                    if _effective_output_format in ("json", "stream-json"):
+                        import json as _json
+
+                        print(
+                            _json.dumps(
+                                {
+                                    "type": "result",
+                                    "status": "failed",
+                                    "result": "",
+                                    "usage": {},
+                                    "error": _msg,
+                                }
+                            )
+                        )
+                    else:
+                        _err(_msg)
+                    return 2
             return _run_headless(
                 task,
                 _effective_output_format,
@@ -425,7 +468,9 @@ def main(argv: Optional[list] = None) -> int:
     finally:
         if _parallel_session is not None:
             try:
-                _parallel_session.finalize()
+                _parallel_session.finalize(
+                    print_fn=lambda m: print(m, file=sys.stderr, flush=True)
+                )
             except Exception as _fin_err:
                 _err(f"--parallel finalize error: {_fin_err}")
 

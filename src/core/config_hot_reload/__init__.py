@@ -18,6 +18,7 @@ import hashlib
 import logging
 import threading
 import time
+import weakref
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set
 
@@ -51,6 +52,7 @@ class ConfigReloader:
         workdir: Optional[Path] = None,
     ) -> None:
         self._workdir = Path(workdir) if workdir else None
+        self._state_lock = threading.RLock()
         self._initialized = False
         self._pending_reload = False
         self._is_loading = False
@@ -59,9 +61,10 @@ class ConfigReloader:
         # Setup watcher thread
         self._watcher_thread: Optional[threading.Thread] = None
         self._stop_watcher = threading.Event()
-        # Callbacks invoked on reload/change. Each callback receives a set of
-        # changed paths (set[str]) or None when invoked via explicit load().
-        self._callbacks: list[Callable[[Optional[set]], None]] = []
+        # Callbacks invoked on reload/change. Bound methods are stored as
+        # weakref.WeakMethod so subscriber objects (e.g. Orchestrator) are never
+        # leaked; dead weakrefs are pruned automatically on invoke.
+        self._callbacks: list[Any] = []
 
         if initial_load:
             self.load()
@@ -145,29 +148,30 @@ class ConfigReloader:
     def _check_for_changes(self) -> Set[str]:
         """Compare current watched file hashes to _last_hashes and return changed paths."""
         new_hashes = self._calculate_hashes()
-        changed: Set[str] = set()
+        with self._state_lock:
+            changed: Set[str] = set()
 
-        for p_str, h in new_hashes.items():
-            if self._last_hashes.get(p_str) != h:
-                changed.add(p_str)
+            for p_str, h in new_hashes.items():
+                if self._last_hashes.get(p_str) != h:
+                    changed.add(p_str)
 
-        for p_str in self._last_hashes:
-            if p_str not in new_hashes:
-                changed.add(p_str)
+            for p_str in self._last_hashes:
+                if p_str not in new_hashes:
+                    changed.add(p_str)
 
-        if changed:
-            self._last_hashes = new_hashes
-        return changed
+            if changed:
+                self._last_hashes = new_hashes
+            return changed
 
     def _watcher_loop(self) -> None:
         """Main watcher loop that monitors config file changes."""
-        if not self._last_hashes:
-            self._last_hashes = self._calculate_hashes()
+        with self._state_lock:
+            if not self._last_hashes:
+                self._last_hashes = self._calculate_hashes()
 
         while not self._stop_watcher.is_set():
             try:
-                time.sleep(1)
-                if self._stop_watcher.is_set():
+                if self._stop_watcher.wait(1.0):
                     break
 
                 changed = self._check_for_changes()
@@ -175,7 +179,8 @@ class ConfigReloader:
                     logger.info(
                         "Configuration file(s) changed: %s - triggering reload", changed
                     )
-                    self._pending_reload = True
+                    with self._state_lock:
+                        self._pending_reload = True
                     self._invoke_callbacks(changed)
 
             except Exception as e:
@@ -264,22 +269,45 @@ class ConfigReloader:
     def add_callback(self, fn: Callable[[Optional[set]], None]) -> None:
         """Register a callback invoked when configuration is reloaded."""
         try:
-            if callable(fn) and fn not in self._callbacks:
-                self._callbacks.append(fn)
+            if not callable(fn):
+                return
+            entry: Any = weakref.WeakMethod(fn) if getattr(fn, "__self__", None) is not None else fn
+            with self._state_lock:
+                for existing in self._callbacks:
+                    resolved = existing() if isinstance(existing, weakref.ReferenceType) else existing
+                    if resolved == fn:
+                        return
+                self._callbacks.append(entry)
         except Exception as e:
             logger.debug("config_reloader: failed to add callback: %s", e)
 
     def remove_callback(self, fn: Callable[[Optional[set]], None]) -> None:
         """Remove a previously registered callback (no-op if absent)."""
         try:
-            if fn in self._callbacks:
-                self._callbacks.remove(fn)
+            with self._state_lock:
+                kept: list[Any] = []
+                for existing in self._callbacks:
+                    resolved = existing() if isinstance(existing, weakref.ReferenceType) else existing
+                    if resolved is None or resolved == fn:
+                        continue
+                    kept.append(existing)
+                self._callbacks = kept
         except Exception as e:
             logger.debug("config_reloader: failed to remove callback: %s", e)
 
     def _invoke_callbacks(self, changed_paths: Optional[set]) -> None:
-        """Safely invoke registered callbacks with the provided changed_paths."""
-        for cb in list(self._callbacks):
+        """Safely invoke registered callbacks and prune dead weak references."""
+        live_cbs: list[Callable[[Optional[set]], None]] = []
+        with self._state_lock:
+            kept: list[Any] = []
+            for entry in self._callbacks:
+                resolved = entry() if isinstance(entry, weakref.ReferenceType) else entry
+                if resolved is not None:
+                    kept.append(entry)
+                    live_cbs.append(resolved)
+            self._callbacks = kept
+
+        for cb in live_cbs:
             try:
                 cb(changed_paths)
             except Exception as exc:

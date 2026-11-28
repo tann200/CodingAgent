@@ -77,11 +77,10 @@ def _init_infrastructure(orch: Any, message_max_tokens: Optional[int]) -> None:
         event_bus=orch.event_bus,
         compact_callback=orch._compact_messages,
     )
-    # Lightweight lock to protect in-memory message replacement during
-    # background compaction operations. Present but optional for tests that
-    # create fake orchestrators.
+    # Share MessageManager's re-entrant lock so background compaction, manual
+    # /compact, and live message mutations serialize on one canonical lock.
     try:
-        orch._msg_mgr_lock = _threading.Lock()
+        orch._msg_mgr_lock = getattr(orch.msg_mgr, "_lock", None) or _threading.RLock()
     except Exception:
         orch._msg_mgr_lock = None
     orch._state_lock = _threading.RLock()

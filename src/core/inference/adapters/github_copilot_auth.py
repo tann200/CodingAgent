@@ -77,6 +77,7 @@ _PROVIDER_KEY = "github-copilot"  # key in auth.json — uses hyphen (OpenCode c
 TOKEN_REFRESH_MARGIN = (
     300  # refresh token if it expires within this many seconds (5 min)
 )
+_TOKEN_REFRESH_LOCK = threading.Lock()
 
 
 # ── Internal helpers ──────────────────────────────────────────────────────────
@@ -289,6 +290,7 @@ class GitHubDeviceFlow(DeviceFlowProvider):
         original_interval = dcr.interval
         current_interval = dcr.interval
         client_id = self._client_id
+        unexpected_errors = 0
 
         while time.monotonic() < deadline:
             if cancel_event.is_set():
@@ -360,8 +362,18 @@ class GitHubDeviceFlow(DeviceFlowProvider):
             elif error == "access_denied":
                 raise AuthCancelled("GitHub authorization was denied by the user.")
             else:
+                unexpected_errors += 1
                 _logger.warning(
-                    "github_copilot_auth: unexpected poll response: %s", data
+                    "github_copilot_auth: unexpected poll response (%d): %s",
+                    unexpected_errors,
+                    data,
+                )
+                if unexpected_errors >= 5:
+                    raise RuntimeError(
+                        f"GitHub device flow received repeated unexpected poll responses: {error or data}"
+                    )
+                interruptible_sleep(
+                    current_interval + _POLL_SAFETY_MARGIN, cancel_event
                 )
                 continue
 
@@ -504,35 +516,48 @@ def _load_token_impl() -> Optional[str]:
             # Token is still fresh — return it directly
             return access
 
-        # Token is expiring soon — attempt a refresh
-        refresh_tok = entry.get("refresh")
-        if not refresh_tok or refresh_tok == access:
-            # No separate refresh token available (legacy plain-string storage or
-            # Classic OAuth App); return what we have and let the 401 handler
-            # clear it if truly expired.
-            _logger.debug(
-                "github_copilot_auth: access token near expiry but no refresh token available"
-            )
-            return access
+        # Token is expiring soon — serialize refresh across concurrent callers
+        # with double-checked freshness so rotating refresh tokens are never
+        # exchanged twice in parallel.
+        with _TOKEN_REFRESH_LOCK:
+            data = _read_auth_json()
+            entry = data.get(_PROVIDER_KEY)
+            if not entry or not isinstance(entry, dict):
+                return access
+            access = entry.get("access") or entry.get("refresh") or access
+            expires = entry.get("expires", 0)
+            now = int(time.time())
+            if expires == 0 or now + TOKEN_REFRESH_MARGIN < expires:
+                return access
 
-        enterprise_url = entry.get("enterpriseUrl") or None
-        domain = enterprise_url or "github.com"
-        _logger.info(
-            "github_copilot_auth: access token expires in %ds — refreshing",
-            max(0, expires - now),
-        )
-        try:
-            # Use the public wrapper so tests (and callers) can monkeypatch
-            # refresh behaviour via github_copilot_auth.refresh_access_token.
-            new_result = refresh_access_token(refresh_tok, domain=domain)
-            _save_token_impl(new_result, enterprise_url=enterprise_url)
-            return new_result.access_token
-        except Exception as exc:
-            _logger.warning(
-                "github_copilot_auth: token refresh failed (%s) — using existing token",
-                exc,
+            refresh_tok = entry.get("refresh")
+            if not refresh_tok or refresh_tok == access:
+                # No separate refresh token available (legacy plain-string storage or
+                # Classic OAuth App); return what we have and let the 401 handler
+                # clear it if truly expired.
+                _logger.debug(
+                    "github_copilot_auth: access token near expiry but no refresh token available"
+                )
+                return access
+
+            enterprise_url = entry.get("enterpriseUrl") or None
+            domain = enterprise_url or "github.com"
+            _logger.info(
+                "github_copilot_auth: access token expires in %ds — refreshing",
+                max(0, expires - now),
             )
-            return access
+            try:
+                # Use the public wrapper so tests (and callers) can monkeypatch
+                # refresh behaviour via github_copilot_auth.refresh_access_token.
+                new_result = refresh_access_token(refresh_tok, domain=domain)
+                _save_token_impl(new_result, enterprise_url=enterprise_url)
+                return new_result.access_token
+            except Exception as exc:
+                _logger.warning(
+                    "github_copilot_auth: token refresh failed (%s) — using existing token",
+                    exc,
+                )
+                return access
     except Exception as exc:
         _logger.warning(
             "github_copilot_auth: _load_token_impl failed — returning None: %s", exc

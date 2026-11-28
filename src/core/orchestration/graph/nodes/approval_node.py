@@ -178,16 +178,18 @@ async def _approval_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
 
     # Determine approval strictly from the interactive result — never let an
     # earlier plan_mode_approved=True auto-approve a subsequent diff preview.
-    if state.get("pending_preview_id") or "preview_confirmed" in res:
+    is_preview_gate = bool(state.get("pending_preview_id") or "preview_confirmed" in res)
+    is_plan_gate = bool(state.get("awaiting_plan_approval") or "plan_mode_approved" in res) and not is_preview_gate
+    if is_preview_gate:
         approved = bool(res.get("preview_confirmed"))
-    elif state.get("awaiting_plan_approval") or "plan_mode_approved" in res:
+    elif is_plan_gate:
         approved = bool(res.get("plan_mode_approved"))
     else:
         approved = False
 
     orchestrator = _resolve_orchestrator(state, config)
     if approved:
-        if orchestrator is not None:
+        if orchestrator is not None and is_plan_gate:
             try:
                 orchestrator._plan_mode_approved = True
             except Exception:
