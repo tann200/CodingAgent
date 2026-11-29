@@ -735,7 +735,7 @@ record their evidence.
 | Audit roadmap item | Working-tree disposition | Evidence |
 |---|---|---|
 | 1 — clean auditable artifact | **DONE for follow-up batches** | `0d49c0f` and `f12260f` pushed to `origin/main`; subsequent changes are tracked in §§12.7–12.8 |
-| 2 — evaluator hermeticity | **DONE** | `_command_runner.py`, focused evaluator suite, final offline gate |
+| 2 — evaluator hermeticity | **DONE** | `_command_runner.py`, exact SWE-bench node IDs, anti-gaming scenario assertions, focused evaluator suite, final offline gate |
 | 3 — evaluator determinism | **DONE** | CLI/evaluator/SWE-bench seed metadata and fixed hash seed |
 | 4 — dropped scenarios | **DONE** | `diff_runs()` hard regressions; task-28 suite |
 | 5 — one compaction marker | **DONE** | `compaction_marker.py`, all producers/readers, compaction suites |
@@ -1304,9 +1304,32 @@ loopback binding and thread shutdown; no external services or provider calls are
 made. `aiohttp` is now listed in the `dev` extra so these probes run in standard
 offline gates, while remaining optional for runtime consumers.
 
-Focused suite: `2 passed in 0.13s`. Full offline gate:
+Focused suite: `2 passed in 0.13s`. Full offline gate at that point:
 `5020 passed, 1 skipped, 18 deselected, 3 subtests passed in 101.65s`. Ruff, the
 isolated `F821` check, `mypy`, and `git diff --check` passed. This is
 deterministic evidence for local SSE and WebSocket MCP channels only. Live web
 channels, malicious remote servers, broad model compliance, and shared-server
 approval authorization remain **NO-GO**.
+
+### 12.25 Evaluation-result anti-gaming
+
+`src/core/evaluation/default_scenarios.py` no longer accepts vacuous or
+hardcoded fixtures for three scenarios. `test_creation` now supplies
+`math_ops.py`, requires an `Assert` node in a `test_*` function that references
+`math_ops`/`add`, and calls the generated test. `fix_null_pointer` checks the
+normal and empty-dict paths in addition to `None`, so a constant `"Anonymous"`
+return fails. `delegate_documentation` requires source-derived terms from
+`app.py`, an install section, a usage section, and a fenced code block instead
+of generic headings. `grade_runnable()` in `src/core/evaluation/swebench.py` now
+credits only exact pytest node IDs from `PASSED` lines; unrelated
+`test_foobar` output cannot satisfy `test_foo`.
+
+`tests/unit/test_evaluation_anti_gaming.py` runs each verification command
+through the shared sandboxed evaluation runner with cheating and honest
+fixtures; `tests/unit/test_swebench_integration.py` adds a substring-credit
+regression. Focused suites: `6 passed` (anti-gaming) and `31 passed` combined
+with the SWE-bench suite. Full offline gate:
+`5027 passed, 1 skipped, 18 deselected, 3 subtests passed in 90.62s`. Ruff, the
+isolated `F821` check, `mypy`, and `git diff --check` passed. This closes the
+locally testable weak-assertion portion of roadmap item 2; broad live pass@1
+claims and hardware-gated benchmark comparison remain unverified.

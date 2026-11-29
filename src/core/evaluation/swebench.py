@@ -362,13 +362,11 @@ def grade_runnable(
             line.split(" ", 1)[0].strip() for line in output_lines
             if "FAILED" in line or "ERROR" in line
         }
-        f2p_ok = sum(
-            1 for t in instance.fail_to_pass
-            if t in passed_tests or any(t in line for line in output_lines if "PASSED" in line)
-        )
+        # Only exact pytest node IDs from PASSED/FAILED lines count. Substring
+        # matching would let `test_foo` be credited by an unrelated `test_foobar`.
+        f2p_ok = sum(1 for t in instance.fail_to_pass if t in passed_tests)
         p2p_ok = sum(
-            1 for t in instance.pass_to_pass
-            if t not in fail_tests and (t in passed_tests or any(t in line for line in output_lines if "PASSED" in line))
+            1 for t in instance.pass_to_pass if t not in fail_tests and t in passed_tests
         )
     return GradeResult(
         status="pass" if passed else "fail",

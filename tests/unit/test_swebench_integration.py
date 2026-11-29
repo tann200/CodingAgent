@@ -12,6 +12,7 @@ import pytest
 
 from src.core.evaluation import regression
 from src.core.evaluation import scenario_evaluator as se
+from src.core.evaluation import swebench as sw
 from src.core.evaluation import cli
 from src.core.evaluation.swebench import (
     SWEBenchInstance,
@@ -196,6 +197,29 @@ class TestGrading:
         grade = grade_runnable(repo_dir, inst)
         assert grade.status == "fail"
         assert grade.patch is not None
+
+    def test_substring_node_id_does_not_earn_credit(self, monkeypatch, tmp_path: Path) -> None:
+        inst = make_instance(
+            tmp_path,
+            "base",
+            fail_to_pass=["tests/test_calc.py::test_foo"],
+            pass_to_pass=[],
+        )
+        monkeypatch.setattr(sw, "_extract_patch", lambda _repo: ("diff --git a/x b/x", None))
+        monkeypatch.setattr(sw, "_apply_test_patch", lambda _repo, _patch: None)
+        monkeypatch.setattr(
+            sw,
+            "_run_tests",
+            lambda *_args, **_kwargs: (
+                1,
+                "tests/test_calc.py::test_foobar PASSED [100%]\n",
+            ),
+        )
+
+        grade = grade_runnable(tmp_path, inst)
+
+        assert grade.status == "fail"
+        assert grade.fail_to_pass_passed == 0
 
     def test_patch_includes_new_file(self, buggy_repo, tmp_path: Path) -> None:
         repo, commit = buggy_repo

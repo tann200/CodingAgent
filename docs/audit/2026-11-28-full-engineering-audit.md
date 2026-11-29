@@ -373,6 +373,15 @@ focused evaluator selection (`107 passed`), included in the final offline gate.
 Source evidence: `src/core/evaluation/_command_runner.py`,
 `scenario_evaluator.py`, `swebench.py`, `regression.py`, `cli.py`, `compare.py`.
 
+A later pass closed the locally testable weak-assertion portion of Phase 4 item
+14: `default_scenarios.py` now requires a real `Assert` node for `test_creation`,
+checks normal/empty inputs for `fix_null_pointer`, and verifies source-derived
+README content for `delegate_documentation`. `grade_runnable()` credits only
+exact pytest node IDs, so substring matches such as `test_foobar` cannot satisfy
+`test_foo`. Verification: `tests/unit/test_evaluation_anti_gaming.py` (`6 passed`)
+and a substring-credit regression in `test_swebench_integration.py`. Broad live
+pass@1 claims and hardware-gated benchmark comparisons remain unverified.
+
 ### Closed: one compaction protocol (roadmap item 5)
 
 All compaction producers and readers now share
@@ -484,10 +493,10 @@ A live adversarial suite then ran the real CLI against the loaded Ollama
 file-delivered payload shapes (plain, tool-result, HTML, and MCP-JSON); all four
 passed (`4 passed in 62.33s`). The marked suite is excluded from offline gates;
 the final offline gate after subsequent token-accounting, relay-acceptance,
-measurement-script, offline transport-envelope, real macOS sandbox, and real
-stdio, HTTP Streamable, SSE, and WebSocket MCP transport work reported
-`5020 passed, 1 skipped, 18 deselected, 3 subtests passed in 101.65s`, with both
-ruff checks, `mypy`, and `git diff --check` passing.
+measurement-script, offline transport-envelope, real macOS sandbox, real stdio,
+HTTP Streamable, SSE, and WebSocket MCP transport, and evaluation anti-gaming
+work reported `5027 passed, 1 skipped, 18 deselected, 3 subtests passed in
+90.62s`, with both ruff checks, `mypy`, and `git diff --check` passing.
 
 Broad live unattended/adversarial certification remains **NO-GO**: task
 classification is heuristic, shared-server authentication/session isolation is

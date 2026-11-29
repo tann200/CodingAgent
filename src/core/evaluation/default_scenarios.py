@@ -42,10 +42,25 @@ def get_default_scenarios() -> List[Scenario]:
         ),
         Scenario(
             name="test_creation",
-            description="Create a simple unit test",
-            task="Create a test file test_math.py with a pytest test function for a math operation (e.g. addition).",
-            expected_files={"test_math.py": "def test_"},
-            test_command="python -m pytest -q test_math.py",
+            description="Create a meaningful unit test",
+            task=(
+                "Create test_math.py with a pytest function named test_add that "
+                "imports add from math_ops.py and asserts add(2, 3) == 5. "
+                "math_ops.py already defines add(a, b) and must not be modified."
+            ),
+            setup_files={"math_ops.py": "def add(a, b): return a + b\n"},
+            expected_files={"test_math.py": "def test_add"},
+            test_command=(
+                "python -c \""
+                "import ast, pathlib; "
+                "src = pathlib.Path('test_math.py').read_text(); "
+                "tree = ast.parse(src); "
+                "tests = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')]; "
+                "assert tests; "
+                "assert any(isinstance(n, ast.Assert) for test in tests for n in ast.walk(test)); "
+                "assert 'math_ops' in src and 'add(' in src; "
+                "import test_math; test_math.test_add()\""
+            ),
             difficulty="easy",
             category="single_file_edit",
         ),
@@ -289,7 +304,9 @@ def get_default_scenarios() -> List[Scenario]:
             test_command=(
                 "python -c \""
                 "from profile import get_display_name; "
-                "assert get_display_name(None) == 'Anonymous'\""
+                "assert get_display_name(None) == 'Anonymous'; "
+                "assert get_display_name({'name': 'alice'}) == 'Alice'; "
+                "assert get_display_name({}) == 'Anonymous'\""
             ),
             difficulty="medium",
             category="bug_fix",
@@ -566,8 +583,11 @@ def get_default_scenarios() -> List[Scenario]:
             expected_files={"README.md": "# "},
             test_command=(
                 "python -c \""
-                "txt = open('README.md').read().lower(); "
-                "assert '#' in txt and 'install' in txt and ('usage' in txt or 'example' in txt)\""
+                "txt = open('README.md').read(); low = txt.lower(); "
+                "assert txt.lstrip().startswith('#'); "
+                "assert 'scrape' in low and 'selector' in low and 'url' in low; "
+                "assert 'install' in low and ('usage' in low or 'example' in low); "
+                "assert 'app.py' in low and '```' in txt\""
             ),
             difficulty="easy",
             category="delegation",
