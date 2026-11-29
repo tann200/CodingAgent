@@ -46,7 +46,8 @@ def _escape_prom_label(value: object) -> str:
     )
 
 
-def format_metrics_text() -> str:
+def format_metrics_text(*, include_session_labels: bool = True) -> str:
+    """Render metrics without per-client labels unless the caller is authenticated."""
     lines = [
         "# HELP codingagent_corrective_prompts_total Total corrective prompts issued",
         "# TYPE codingagent_corrective_prompts_total counter",
@@ -77,19 +78,20 @@ def format_metrics_text() -> str:
         lines.append(f'codingagent_sse_events_dropped_total{{event="{ename_s}"}} {val}')
     lines.append(f"codingagent_sse_events_dropped_total {dropped_total}")
 
-    lines.append("")
-    lines.append(
-        "# HELP codingagent_sse_events_dropped_per_client_total Total SSE events dropped per client session and event"
-    )
-    lines.append("# TYPE codingagent_sse_events_dropped_per_client_total counter")
-    with _METRICS_LOCK:
-        client_items = list(_CLIENT_DROPPED_EVENT_COUNTERS.items())
-    for (sid, ename), val in client_items:
-        sid_s = _escape_prom_label(sid)
-        ename_s = _escape_prom_label(ename)
+    if include_session_labels:
+        lines.append("")
         lines.append(
-            f'codingagent_sse_events_dropped_per_client_total{{session_id="{sid_s}",event="{ename_s}"}} {val}'
+            "# HELP codingagent_sse_events_dropped_per_client_total Total SSE events dropped per client session and event"
         )
+        lines.append("# TYPE codingagent_sse_events_dropped_per_client_total counter")
+        with _METRICS_LOCK:
+            client_items = list(_CLIENT_DROPPED_EVENT_COUNTERS.items())
+        for (sid, ename), val in client_items:
+            sid_s = _escape_prom_label(sid)
+            ename_s = _escape_prom_label(ename)
+            lines.append(
+                f'codingagent_sse_events_dropped_per_client_total{{session_id="{sid_s}",event="{ename_s}"}} {val}'
+            )
 
     lines.append("")
     lines.append(

@@ -66,21 +66,6 @@ def _init_services(orch: Any) -> None:
         budget_ceiling_usd=_budget_ceiling,
     )
 
-    from src.core.orchestration.tool_execution_service import ToolExecutionService
-
-    _hook_runner = None
-    try:
-        from src.core.orchestration.tool_hooks import ToolHookRunner
-
-        _hook_runner = ToolHookRunner()
-    except Exception:
-        pass
-    orch.tool_execution_service = ToolExecutionService(
-        registry=orch.tool_registry,
-        event_bus=orch.event_bus,
-        hook_runner=_hook_runner,
-    )
-
     orch._mcp_server = None
 
     try:

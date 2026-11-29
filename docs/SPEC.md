@@ -160,7 +160,7 @@ All mutating file/AST/LSP/Git tools (`write_file`, `edit_file`, `edit_file_atomi
 - **Defense-in-Depth Server Boundary:**
   - `_lifespan` MUST enforce `validate_server_exposure()` regardless of whether launched via `run_server()` or `uvicorn src.server.app:app`.
   - WebSocket handlers MUST validate the `Origin` header against local/allowlisted origins; `/session/all/events` and `/ws/session/all` MUST be restricted to admin scope.
-  - Authentication MUST execute as a FastAPI `Depends` dependency *before* Pydantic body validation; `/metrics` MUST protect session metadata when `CODINGAGENT_ADMIN_TOKEN` is set, compare Basic Auth via `hmac.compare_digest`, and escape `\`, `\n`, and `"` in Prometheus labels.
+  - Authentication MUST execute as a FastAPI `Depends` dependency *before* Pydantic body validation; `/metrics` MUST protect session metadata when `CODINGAGENT_ADMIN_TOKEN` is set, omit per-client session labels from unauthenticated responses, compare Basic Auth via `hmac.compare_digest`, and escape `\`, `\n`, and `"` in Prometheus labels.
   - `POST /task` MUST hydrate prior `session_id` turns into `orch.msg_mgr.messages`, propagate `ContextVar` session IDs cleanly with `reset()` in `finally:`, shut down `_TASK_EXECUTOR` on lifespan teardown, and avoid strong `atexit` references or global scheduler overwrites.
 - **Scheduler Safety:** `worker.py` MUST guard start/stop lifecycle with a lock, run jobs in a bounded executor with timeouts and cancellation tokens (never stalling the loop on `heartbeat_interval`), and persist enablement/interval overrides cleanly.
 

@@ -133,9 +133,8 @@ def run_agent_once_impl(
         pass
     # F17: Reset per-task usage buffer; will be flushed to disk once at task end.
     orch._usage_buffer = {}
-    # D-10: Reset the SessionCostTracker buffer and idempotency guard for this turn.
+    # D-10: Reset the SessionCostTracker buffer for this task.
     orch.cost_tracker.reset()
-    orch.tool_execution_service.reset_idempotency()
     # UX-3: Reset dry-run intercept log for this run.
     orch._dry_run_log = []  # type: ignore[attr-defined]
 

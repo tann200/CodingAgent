@@ -665,10 +665,6 @@
       "path": "src/core/orchestration/tool_contracts.py",
       "is_dir": false
     },
-    "src/core/orchestration/tool_execution_service.py": {
-      "path": "src/core/orchestration/tool_execution_service.py",
-      "is_dir": false
-    },
     "src/core/orchestration/tool_hooks.py": {
       "path": "src/core/orchestration/tool_hooks.py",
       "is_dir": false

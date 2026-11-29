@@ -208,7 +208,7 @@ class TestTask08JsonCheckpointingAndSync:
 
 
 class TestTask08ConfigReloadGateAndContract:
-    def test_on_config_reloaded_reapplies_filter_and_updates_service(self):
+    def test_on_config_reloaded_reapplies_filter_and_orchestrator(self):
         from src.core.orchestration.tool_registry import ToolRegistry
 
         reg = ToolRegistry()
@@ -219,7 +219,6 @@ class TestTask08ConfigReloadGateAndContract:
         orch.working_dir = ""
         orch.mcp_manager = None
         orch._mcp_manager = None
-        orch.tool_execution_service = MagicMock(_registry=None)
 
         ctx = ToolPermissionContext.from_iterables(deny_names=["bash"])
         with (
@@ -231,7 +230,6 @@ class TestTask08ConfigReloadGateAndContract:
         assert "read_file" in orch.tool_registry
         assert "bash" not in orch.tool_registry
         assert orch.tool_registry.get_orchestrator() is orch
-        assert orch.tool_execution_service._registry is orch.tool_registry
 
     @pytest.mark.asyncio
     async def test_approval_gate_wait_async_works_when_run_with_correlation_is_none(self):

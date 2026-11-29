@@ -230,9 +230,8 @@ def test_scheduler_worker_hardening(tmp_path):
         assert state_file.exists()
         assert sched_worker.update_job_interval("j1", 25) is True
 
-        # Re-register with default 10, then restore saved state (25)
-        sched_worker._JOBS["j1"]["interval"] = 10
-        sched_worker.load_persisted_state()
+        # Re-register through the live factory path with default 10; restore saved 25
+        sched_worker.register_job_factory("j1", lambda: None, 10, restore=True)
         assert sched_worker.list_jobs()["j1"]["interval"] == 25
 
         # Timeout test

@@ -9,8 +9,10 @@ execution and are pinned here:
    already-running future. The tool keeps executing and lands its side effect
    *after* the pipeline has reported failure — so a plain "failed" result
    invites the model to re-run the call and apply the change twice.
-2. ``execute_with_retry`` retried blindly on any transient-looking error string,
-   including for ``bash``/``git_commit``-style tools.
+2. The retired duplicate ``execute_with_retry`` helper retried blindly on any
+   transient-looking error string, including ``bash``/``git_commit``-style tools.
+   It was deleted; the live pipeline reports timeout outcomes without retrying
+   unknown side effects.
 """
 
 from __future__ import annotations
@@ -138,101 +140,6 @@ class TestTimeoutDoesNotCancelARunningTool:
             assert landed == []
             time.sleep(0.6)
             assert landed == ["done"]
-
-
-# ---------------------------------------------------------------------------
-# execute_with_retry — retries only for provably idempotent tools
-# ---------------------------------------------------------------------------
-
-
-class TestExecuteWithRetryIdempotency:
-    @staticmethod
-    async def _run(tool_fn, **kw):
-        from src.core.orchestration.tool_execution_service import execute_with_retry
-
-        with patch("asyncio.sleep", new=AsyncMock()):
-            return await execute_with_retry(tool_fn, {}, base_delay=0.0, **kw)
-
-    @pytest.mark.asyncio
-    async def test_an_idempotent_tool_still_retries(self):
-        calls = []
-
-        def tool_fn(**_kw):
-            calls.append(1)
-            if len(calls) < 2:
-                return {"ok": False, "error": "connection timeout"}
-            return {"ok": True}
-
-        out = await self._run(tool_fn, tool_name="read_file")
-        assert out == {"ok": True}
-        assert len(calls) == 2
-
-    @pytest.mark.asyncio
-    async def test_a_non_idempotent_tool_is_run_once(self):
-        calls = []
-
-        def tool_fn(**_kw):
-            calls.append(1)
-            return {"ok": False, "error": "connection timeout"}
-
-        out = await self._run(tool_fn, tool_name="bash")
-        assert len(calls) == 1, "a retried bash could apply its side effect twice"
-        assert out["error_code"] == "tool.retry_suppressed"
-        assert out["retry_suppressed"] is True
-        assert "IDEMPOTENT_TOOLS" in out["retry_suppressed_reason"]
-        assert out["error"] == "connection timeout"
-
-    @pytest.mark.asyncio
-    async def test_a_missing_tool_name_fails_closed(self):
-        calls = []
-
-        def tool_fn(**_kw):
-            calls.append(1)
-            return {"ok": False, "error": "resource busy"}
-
-        out = await self._run(tool_fn)
-        assert len(calls) == 1
-        assert out["error_code"] == "tool.retry_suppressed"
-
-    @pytest.mark.asyncio
-    async def test_a_suppressed_retry_does_not_mask_success(self):
-        """A non-transient error still returns unchanged — no spurious annotation."""
-        def tool_fn(**_kw):
-            return {"ok": False, "error": "permission denied"}
-
-        out = await self._run(tool_fn, tool_name="bash")
-        assert out == {"ok": False, "error": "permission denied"}
-
-    @pytest.mark.asyncio
-    async def test_a_successful_call_is_untouched(self):
-        def tool_fn(**_kw):
-            return {"ok": True, "data": "x"}
-
-        out = await self._run(tool_fn, tool_name="bash")
-        assert out == {"ok": True, "data": "x"}
-
-    @pytest.mark.asyncio
-    async def test_aliases_resolve_before_the_idempotency_check(self):
-        calls = []
-
-        def tool_fn(**_kw):
-            calls.append(1)
-            return {"ok": False, "error": "timeout"}
-
-        out = await self._run(tool_fn, tool_name="run")  # alias of bash
-        assert len(calls) == 1
-        assert out["error_code"] == "tool.retry_suppressed"
-
-    @pytest.mark.asyncio
-    async def test_max_attempts_of_one_is_respected(self):
-        calls = []
-
-        def tool_fn(**_kw):
-            calls.append(1)
-            return {"ok": False, "error": "timeout"}
-
-        await self._run(tool_fn, tool_name="read_file", max_attempts=1)
-        assert len(calls) == 1
 
 
 # ---------------------------------------------------------------------------

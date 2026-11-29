@@ -285,50 +285,6 @@ def test_bash_allowlist_uses_canonical_bash_name_not_command():
 
 
 # ---------------------------------------------------------------------------
-# HS-1 — ToolExecutionService._check_permission_gate (kept consistent)
-# ---------------------------------------------------------------------------
-
-
-def test_service_denies_gated_tool_in_autonomous_mode_without_allowlist():
-    import asyncio
-
-    from src.core.orchestration.tool_execution_service import ToolExecutionService
-
-    with (
-        patch("src.tools.tools_config.get_tool_permission") as mock_perm,
-        patch("src.tools.tools_config.is_autonomous", return_value=True),
-    ):
-        from src.tools.tools_config import PermissionLevel
-
-        mock_perm.return_value = PermissionLevel.DANGER
-        svc = ToolExecutionService(registry=MagicMock(), event_bus=MagicMock())
-        verdict = asyncio.run(svc.pre_execute("bash", {"command": "ls"}))
-
-    assert verdict.blocked is True
-    assert "allowlist" in verdict.result["error"]
-
-
-def test_service_auto_approves_allowlisted_gated_tool():
-    import asyncio
-
-    from src.core.orchestration.tool_execution_service import ToolExecutionService
-    from src.tools.tools_config import set_autonomous_approve
-
-    set_autonomous_approve({"bash"})
-    with (
-        patch("src.tools.tools_config.get_tool_permission") as mock_perm,
-        patch("src.tools.tools_config.is_autonomous", return_value=True),
-    ):
-        from src.tools.tools_config import PermissionLevel
-
-        mock_perm.return_value = PermissionLevel.DANGER
-        svc = ToolExecutionService(registry=MagicMock(), event_bus=MagicMock())
-        verdict = asyncio.run(svc.pre_execute("bash", {"command": "ls"}))
-
-    assert verdict.blocked is False
-
-
-# ---------------------------------------------------------------------------
 # MC-6 — explicit per-tool network policy in the sandbox
 # ---------------------------------------------------------------------------
 

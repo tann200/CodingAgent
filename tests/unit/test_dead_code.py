@@ -512,3 +512,65 @@ class TestRetiredTrack1Capabilities:
             TOOL_PERMISSIONS,
         ):
             assert not self._RETIRED_TOOL_NAMES.intersection(table), table
+
+
+class TestRetiredToolExecutionService:
+    """The duplicate service is gone; the pipeline is the single execution path."""
+
+    def test_service_module_and_exports_are_absent(self) -> None:
+        import importlib.util
+
+        assert (
+            importlib.util.find_spec("src.core.orchestration.tool_execution_service")
+            is None
+        )
+
+    def test_orchestrator_and_inference_loop_do_not_reference_service(self) -> None:
+        import inspect
+
+        from src.core.orchestration import inference_loop, orchestrator
+        from src.core.orchestration import orchestrator_services_init
+
+        assert not hasattr(orchestrator.Orchestrator, "tool_execution_service")
+        for module in (inference_loop, orchestrator_services_init):
+            source = inspect.getsource(module)
+            assert "tool_execution_service" not in source
+            assert "reset_idempotency" not in source
+
+
+class TestRetiredGgufGovernorFactory:
+    """GGUF fit metadata stays in CLI/autotune; it does not create a governor."""
+
+    def test_factory_is_absent(self) -> None:
+        import src.core.inference as inference_pkg
+        import src.core.inference.kv_cache_governor as governor_module
+
+        assert not hasattr(governor_module, "create_governor_from_gguf")
+        assert not hasattr(inference_pkg, "create_governor_from_gguf")
+
+
+class TestRetiredSchedulerStateHelper:
+    """Factory registration is the single scheduler restore path."""
+
+    def test_load_persisted_state_is_absent(self) -> None:
+        import src.core.scheduler.worker as worker_module
+
+        assert not hasattr(worker_module, "load_persisted_state")
+
+
+class TestRetiredDuplicateAuditLogger:
+    """Permission/plan auditing is canonical; the unconfigured logger is gone."""
+
+    def test_audit_api_is_absent(self) -> None:
+        import src.core.logger as logger_module
+
+        for name in (
+            "AuditEventType",
+            "AuditLevel",
+            "set_audit_log_path",
+            "audit_log",
+            "audit_command_execution",
+            "audit_file_access",
+            "audit_security_violation",
+        ):
+            assert not hasattr(logger_module, name), name

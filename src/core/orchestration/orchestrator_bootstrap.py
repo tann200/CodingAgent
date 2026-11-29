@@ -17,7 +17,7 @@ been split into four focused private helpers:
   _init_event_subscriptions — all event-bus subscriptions (provider, session,
                               permission, bash-approval events).
   _init_services         — TokenBudgetMonitor, ContextController, PreviewService,
-                            PlanMode, CostTracker, ToolExecutionService, MCP server.
+                            PlanMode, CostTracker, MCP server.
 
 ``bootstrap_orchestrator`` itself is now ~25 lines — it just calls the four
 helpers in order.

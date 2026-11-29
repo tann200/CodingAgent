@@ -108,11 +108,3 @@ def test_pipeline_modules_under_400_loc_and_stage_unit_tests(tmp_path):
 
     truncated = _truncate_result_strings({"output": "a" * 500}, max_chars=50)
     assert "truncated" in truncated["output"]
-
-    # ToolExecutionService shares pipeline.permissions single source of truth
-    from src.core.orchestration.tool_execution_service import ToolExecutionService
-
-    with patch("src.core.orchestration.pipeline.permissions._check_plan_mode_guard", return_value={"ok": False, "error": "blocked"}) as spy_plan:
-        verdict = ToolExecutionService._check_plan_mode("write_file", plan_orch)
-        assert verdict.blocked is True
-        spy_plan.assert_called_once()

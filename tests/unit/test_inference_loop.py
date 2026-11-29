@@ -34,7 +34,6 @@ def _make_orch(**kwargs):
     orch.seed = None
     orch.cancel_event = None
     orch.cost_tracker = MagicMock()
-    orch.tool_execution_service = MagicMock()
     orch.msg_mgr = MagicMock()
     orch.msg_mgr.messages = []
     orch.session_store = MagicMock()
@@ -381,23 +380,6 @@ class TestRunAgentOnceImplStateResets:
         )
 
         orch.cost_tracker.reset.assert_called_once()
-
-    def test_tool_execution_service_reset_idempotency_called(self):
-        from src.core.orchestration.inference_loop import run_agent_once_impl
-
-        orch = _make_orch()
-        cancel_event = threading.Event()
-        cancel_event.set()
-
-        run_agent_once_impl(
-            orch,
-            system_prompt_name=None,
-            messages=[{"role": "user", "content": "task"}],
-            tools={},
-            cancel_event=cancel_event,
-        )
-
-        orch.tool_execution_service.reset_idempotency.assert_called_once()
 
 
 # ---------------------------------------------------------------------------

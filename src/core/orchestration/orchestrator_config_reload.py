@@ -137,9 +137,6 @@ def _on_config_reloaded(orch: Any, changed_paths: Optional[set]) -> None:
 
                 # Atomic swap: readers never observe an unfiltered intermediate registry
                 orch.tool_registry = new_reg
-                _tes = getattr(orch, "tool_execution_service", None)
-                if _tes is not None and hasattr(_tes, "_registry"):
-                    _tes._registry = new_reg
                 guilogger.info(
                     "Orchestrator: tool registry rebuilt and swapped atomically from config reload"
                 )

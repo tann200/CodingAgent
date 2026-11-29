@@ -15,7 +15,6 @@ import pytest
 
 import src.core.orchestration.approval_gate as ag
 from src.core.orchestration.graph.policy import compute_action_digest
-from src.core.orchestration.tool_execution_service import ToolExecutionService
 from src.tools import _bash_safety
 
 
@@ -24,54 +23,6 @@ def _clean_gates() -> None:
     ag.reset_approval_gate()
     yield
     ag.reset_approval_gate()
-
-
-def test_tool_service_publishes_digest_and_rejects_mismatched_approval() -> None:
-    from src.tools.tools_config import PermissionLevel
-
-    published: list[Any] = []
-
-    class _Bus:
-        def publish(self, _event_name: str, _payload: Any) -> None:
-            # ToolExecutionService checks for both methods before publishing.
-            return None
-
-        def publish_typed(self, event: Any) -> None:
-            published.append(event)
-
-            async def _try_release() -> None:
-                ag.resolve_tool_gate(
-                    event.tool_id,
-                    True,
-                    session_id=getattr(event, "session_id", ""),
-                    action_digest="forged-digest",
-                )
-                ag.resolve_tool_gate(
-                    event.tool_id,
-                    True,
-                    session_id=getattr(event, "session_id", ""),
-                    action_digest=event.action_digest,
-                )
-
-            asyncio.create_task(_try_release())
-
-    args = {"command": "rm -rf /tmp/x"}
-    expected = compute_action_digest("bash", args)
-    with (
-        pytest.MonkeyPatch.context() as mp,
-    ):
-        mp.setattr(
-            "src.tools.tools_config.get_tool_permission",
-            lambda _name: PermissionLevel.DANGER,
-        )
-        mp.setattr("src.tools.tools_config.is_autonomous", lambda: False)
-        service = ToolExecutionService(registry=None, event_bus=_Bus())
-        verdict = asyncio.run(service.pre_execute("bash", args))
-
-    assert verdict.blocked is False
-    assert len(published) == 1
-    assert published[0].action_digest == expected
-    assert not ag.is_tool_pending(published[0].tool_id)
 
 
 def test_bash_gate_publishes_digest_and_rejects_mismatched_approval() -> None:

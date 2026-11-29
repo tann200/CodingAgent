@@ -33,6 +33,28 @@ def test_metrics_requires_admin_auth_when_admin_token_set(monkeypatch: pytest.Mo
     with TestClient(app) as client:
         r_unauth = client.get("/metrics")
         assert r_unauth.status_code == 401
+        assert 'session_id="' not in r_unauth.text
+        assert "codingagent_" not in r_unauth.text
+
+        r_ok = client.get("/metrics", headers={"Authorization": "Bearer admin-sec13"})
+        assert r_ok.status_code == 200
+        assert "codingagent_admin_auth_total" in r_ok.text
+
+
+def test_metrics_allows_admin_bearer_when_basic_auth_is_also_configured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.server.app import app
+
+    monkeypatch.setenv("CODINGAGENT_METRICS_AUTH", "user:pass")
+    monkeypatch.delenv("CODING_AGENT_METRICS_AUTH", raising=False)
+    monkeypatch.setenv("CODINGAGENT_ADMIN_TOKEN", "admin-sec13")
+    monkeypatch.delenv("CODING_AGENT_ADMIN_TOKEN", raising=False)
+    monkeypatch.setenv("CODINGAGENT_SERVER_HOST", "127.0.0.1")
+
+    with TestClient(app) as client:
+        r_unauth = client.get("/metrics")
+        assert r_unauth.status_code == 401
 
         r_ok = client.get("/metrics", headers={"Authorization": "Bearer admin-sec13"})
         assert r_ok.status_code == 200

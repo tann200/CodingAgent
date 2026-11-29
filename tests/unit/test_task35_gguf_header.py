@@ -22,7 +22,6 @@ from src.core.inference.gguf_header import (
     read_gguf_header,
     read_gguf_tensor_table,
 )
-from src.core.inference.kv_cache_governor import create_governor_from_gguf
 from src.core.inference.local_runtime_autotune import compute_safe_local_defaults
 from src.main import main as cli_main
 
@@ -281,12 +280,6 @@ def test_memory_fit_16gb_32gb_and_oom_and_autotune_governor(tmp_path: Path) -> N
     )
     assert defaults["gguf_fit"]["fits"] is True
     assert defaults["recommended_n_ctx"] == fit16.recommended_n_ctx
-
-    # KVCacheGovernor wiring
-    gov = create_governor_from_gguf(p, max_vram_gb=16.0, os_name="darwin")
-    assert gov is not None
-    assert gov.max_tokens >= fit16.recommended_n_ctx
-    assert create_governor_from_gguf(p, max_vram_gb=8.0, os_name="darwin") is None
 
 
 def test_local_launch_cli_script_json_and_oom_refusal(

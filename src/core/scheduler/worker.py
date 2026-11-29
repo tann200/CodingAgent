@@ -85,25 +85,6 @@ def _read_state_locked() -> Dict[str, Dict[str, Any]]:
     return raw if isinstance(raw, dict) else {}
 
 
-def load_persisted_state() -> Dict[str, Dict[str, Any]]:
-    """Restore persisted intervals/last_run timestamps for already-registered jobs."""
-    with _JOBS_LOCK:
-        raw = _read_state_locked()
-        for name, meta in raw.items():
-            if not isinstance(meta, dict) or name not in _JOBS:
-                continue
-            try:
-                interval_val = int(meta.get("interval", _JOBS[name]["interval"]))
-                if interval_val >= 1:
-                    _JOBS[name]["interval"] = interval_val
-                last_run_val = float(meta.get("last_run", _JOBS[name].get("last_run", 0)))
-                if last_run_val >= 0:
-                    _JOBS[name]["last_run"] = last_run_val
-            except Exception:
-                continue
-        return raw
-
-
 def register_job(name: str, fn: Callable[[], None], interval_seconds: int) -> None:
     """Register a recurring job.
 

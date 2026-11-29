@@ -248,8 +248,8 @@ async def metrics_endpoint(request: Request):
     """Expose in-process corrective-prompt metrics in Prometheus text format.
 
     SEC-13: Require Basic auth when CODINGAGENT_METRICS_AUTH is set, or admin
-    token auth whenever CODINGAGENT_ADMIN_TOKEN is configured so session IDs
-    are never exposed unauthenticated.
+    token auth whenever CODINGAGENT_ADMIN_TOKEN is configured. Per-client
+    session labels are omitted from unauthenticated responses.
     """
     basic_auth = _getenv("CODINGAGENT_METRICS_AUTH", "CODING_AGENT_METRICS_AUTH")
     admin_token = _getenv("CODINGAGENT_ADMIN_TOKEN", "CODING_AGENT_ADMIN_TOKEN")
@@ -263,7 +263,7 @@ async def metrics_endpoint(request: Request):
     elif admin_token:
         _require_admin_auth(request)
 
-    text = format_metrics_text()
+    text = format_metrics_text(include_session_labels=bool(basic_auth or admin_token))
     return Response(content=text, media_type="text/plain; version=0.0.4")
 
 

@@ -298,7 +298,7 @@ Major regressions from 2026-11-16 are **verified fixed** in live code at `acd483
     - **Status:** Partially closed. Removed so far: ghost Track 1 (`_capabilities.py` + gates, follow-up §12.32), legacy checkpoint saver (§12.31), `ConfigWatcher`, manual LSP schemas, `tui/.local/`, and stale prompt/schema artifacts. Remaining: duplicate tool service, direct TUI `src.core` imports, and config-precedence unification.
 
 15. **Developer Experience & Advanced Agent Capabilities**
-    - **Description:** Add CLI `trust`, `hooks approve`, `auth`, `--version`, and `skill --workdir`; implement real plan-step execution/persistence or remove dead plan-resume hooks; wire `create_governor_from_gguf()` + `discover_mlx_server()` into `ProviderManager`; fix remaining TUI UX polish (light-theme modal tokens, `InlineDiff` CSS, real Settings connection test, `$EDITOR` launch, scrolling in `FilePickerOverlay`/`SessionListScreen`, `ThinkingProcess` monotonic clock, `StreamView` cleanup on multi-turn tool calls, off-thread `_save_session_snapshot` & `/compact`).
+    - **Description:** Add CLI `trust`, `hooks approve`, `auth`, `--version`, and `skill --workdir`; implement real plan-step execution/persistence or remove dead plan-resume hooks; remove dead `create_governor_from_gguf()` (post-audit §14; `discover_mlx_server()` remains a separate gap); fix remaining TUI UX polish (light-theme modal tokens, `InlineDiff` CSS, real Settings connection test, `$EDITOR` launch, scrolling in `FilePickerOverlay`/`SessionListScreen`, `ThinkingProcess` monotonic clock, `StreamView` cleanup on multi-turn tool calls, off-thread `_save_session_snapshot` & `/compact`).
     - **Location:** `src/cli/*`, `src/core/inference/kv_cache_governor.py`, `adapters/mlx_adapter.py`, `tui/tui_src/ui/*`
     - **Estimated Complexity:** Medium–High (3 days)
     - **Expected Impact:** Elevates local-first DX, TUI responsiveness, and operator control to production-grade polish.
@@ -568,3 +568,28 @@ the stale prompt. It is excluded from offline gates, skips cleanly without a
 loaded model, and measures one synthetic stale-output shape at the provider
 boundary only; general live token-waste ratios and end-to-end agent trajectories
 remain unverified.
+
+### Post-audit reassessment (2026-11-29)
+
+The Phase 4 item 14 dead-code closure recorded in §14 continued after the
+Track 1 capability retirement. `ToolExecutionService` was removed: its only
+production call reset an idempotency set used solely by its own unreachable
+`pre_execute()`, while the live `Orchestrator.execute_tool()` pipeline already
+owned permissions, approval digest binding, hooks, dispatch, and read-result
+dedup. `create_governor_from_gguf()` had no production caller and was removed;
+GGUF header inspection remains live in local-launch planning and runtime
+governors still come from model profiles. Scheduler persistence/factories were
+already wired in `orchestrator_scheduler.py`, so only the redundant
+`load_persisted_state()` helper was removed. The unconfigured `src/core/logger.py`
+audit writer was removed because its event API had no production caller and
+would log raw command details fail-open if wired as-is; canonical permission and
+plan auditing remain in `tool_constants.py` and `planning_helpers.py`.
+
+The SEC-13 `/metrics` finding was stale for the audited baseline: auth was
+already present at `0299829`. New guard tests now cover 401-with-no-session-body
+and admin-bearer access alongside Basic auth. `/metrics` also omits per-client
+session labels unless the request is authenticated, while preserving aggregate
+counters. Focused suite: `269 passed`; integration-real: `7 passed, 1 skipped in
+1.93s`; full offline gate: `4971 passed, 1 skipped, 19 deselected, 3 subtests
+passed in 93.67s`; ruff, isolated `F821`, `mypy`, and `git diff --check` passed.
+Direct TUI `src.core` imports and config-precedence unification remain deferred.

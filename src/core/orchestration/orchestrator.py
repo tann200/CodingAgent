@@ -102,7 +102,6 @@ class Orchestrator:
     token_monitor: Any
     context_controller: Any
     cost_tracker: Any
-    tool_execution_service: Any
     _mcp_server: Any
     trusted: Optional[bool]
     plugin_dir: Optional[Path]

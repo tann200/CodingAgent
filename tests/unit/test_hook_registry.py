@@ -351,7 +351,6 @@ class TestCallSiteSessionStart(unittest.TestCase):
         orch._session_title_thread = None
         orch.working_dir = "/tmp/test_dir"
         orch.cost_tracker = MagicMock()
-        orch.tool_execution_service = MagicMock()
         orch.msg_mgr = MagicMock()
         orch.msg_mgr.messages = []
         orch.session_store = MagicMock()

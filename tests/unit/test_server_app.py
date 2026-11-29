@@ -175,12 +175,18 @@ class TestServerApp:
         assert "codingagent_corrective_prompts_total" in text
         assert 'reason="empty_response"' in text
 
-    def test_per_client_dropped_metrics(self, test_client):
-        """Ensure per-client dropped metrics appear when incremented."""
+    def test_per_client_dropped_metrics(self, monkeypatch, test_client):
+        """Ensure per-client dropped metrics appear for authenticated callers."""
+        import base64
+
         import src.server.app as app_module
         from src.server.metrics import inc_client_event_dropped_counter
         from src.core.orchestration.event_bus import EventBus
 
+        monkeypatch.setenv("CODINGAGENT_METRICS_AUTH", "user:pass")
+        monkeypatch.delenv("CODING_AGENT_METRICS_AUTH", raising=False)
+        monkeypatch.delenv("CODINGAGENT_ADMIN_TOKEN", raising=False)
+        monkeypatch.delenv("CODING_AGENT_ADMIN_TOKEN", raising=False)
         bus = EventBus()
         # Register bus so server internals (metrics) subscribe
         app_module.register_event_bus(bus)
@@ -189,11 +195,36 @@ class TestServerApp:
         inc_client_event_dropped_counter("agent.start", "s1")
 
         # Query /metrics and assert per-client dropped metric present
-        response = test_client.get("/metrics")
+        creds = base64.b64encode(b"user:pass").decode("ascii")
+        response = test_client.get(
+            "/metrics", headers={"Authorization": f"Basic {creds}"}
+        )
         assert response.status_code == 200
         text = response.text
         assert "codingagent_sse_events_dropped_per_client_total" in text
         assert 'session_id="s1"' in text
+
+    def test_metrics_omit_session_labels_without_auth(self, monkeypatch, test_client):
+        """Unauthenticated metrics preserve aggregate counters without session IDs."""
+        import src.server.app as app_module
+        import src.server.metrics as metrics_module
+        from src.core.orchestration.event_bus import EventBus
+
+        monkeypatch.delenv("CODINGAGENT_METRICS_AUTH", raising=False)
+        monkeypatch.delenv("CODING_AGENT_METRICS_AUTH", raising=False)
+        monkeypatch.delenv("CODINGAGENT_ADMIN_TOKEN", raising=False)
+        monkeypatch.delenv("CODING_AGENT_ADMIN_TOKEN", raising=False)
+        monkeypatch.setenv("CODINGAGENT_SERVER_HOST", "127.0.0.1")
+        app_module.register_event_bus(EventBus())
+
+        metrics_module.inc_event_dropped_counter("agent.start")
+        metrics_module.inc_client_event_dropped_counter("agent.start", "unauth-s1")
+
+        response = test_client.get("/metrics")
+        assert response.status_code == 200
+        assert "codingagent_sse_events_dropped_total" in response.text
+        assert "codingagent_sse_events_dropped_per_client_total" not in response.text
+        assert "session_id=" not in response.text
 
     def test_metrics_endpoint_basic_auth(self, monkeypatch, test_client):
         """Ensure /metrics enforces Basic Auth when CODING_AGENT_METRICS_AUTH is set."""
