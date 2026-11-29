@@ -120,7 +120,8 @@ SAFE_COMMANDS: set[str] = {
     "ls",
     "cat",
     "grep",
-    "find",
+    # NOTE: 'find' is intentionally not auto-allowed: -exec/-execdir can run
+    # arbitrary programs. It requires explicit approval (TIER3_COMMANDS).
     # NOTE: 'git' is intentionally NOT in SAFE_COMMANDS — use GIT_SAFE_SUBCOMMANDS
     # allowlist instead so only read-only git operations pass automatically.
     "head",
@@ -134,7 +135,8 @@ SAFE_COMMANDS: set[str] = {
     "sort",
     "uniq",
     # NOTE: 'awk' intentionally omitted from SAFE_COMMANDS — supports system() and arbitrary file I/O.
-    "sed",
+    # NOTE: 'sed' intentionally not auto-allowed: GNU sed 'e' executes commands
+    # and 'w' writes files. It requires explicit approval (TIER3_COMMANDS).
     "diff",
     "stat",
     "file",
@@ -171,7 +173,8 @@ SAFE_COMMANDS: set[str] = {
     "basename",
     "dirname",
     "readlink",
-    "tar",
+    # NOTE: 'tar' intentionally not auto-allowed: --use-compress-program,
+    # --checkpoint-action, and --to-command can execute arbitrary programs.
     # NOTE: 'zip' intentionally omitted from SAFE_COMMANDS — writes archives and supports -T -TT command exec.
     "unzip",
     "type",
@@ -290,6 +293,11 @@ RESTRICTED_COMMANDS: set[str] = {
     "chown",
     "rm",
     "del",
+    # C-2: execution-capable "inspection" commands. They must never be
+    # auto-allowed; dangerous flag forms are hard-blocked before this gate.
+    "find",
+    "sed",
+    "tar",
     # Network / destructive git operations
     "git clone",
     "git push",

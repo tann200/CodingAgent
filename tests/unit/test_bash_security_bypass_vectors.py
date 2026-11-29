@@ -146,6 +146,43 @@ class TestFindExecBypass:
 
 
 # ===========================================================================
+# C-2: execution-capable "inspection" commands are never auto-allowed
+# ===========================================================================
+
+
+class TestGtfoBinInspectionCommands:
+    @pytest.mark.parametrize(
+        "cmd",
+        [
+            "sed -i 's/a/b/g' file.txt",
+            "sed '1e id' file.txt",
+            "sed -n '1,2w output.txt' file.txt",
+            "tar --use-compress-program='echo TAR_EXEC_TEST' -cf out.tar .",
+            "tar --checkpoint-action=exec='id' -cf out.tar .",
+            r"find . -exec sed '1e id' \;",
+            r"find . -execdir sh -c 'id' \;",
+        ],
+    )
+    def test_execution_forms_are_hard_blocked(self, cmd: str):
+        result = _shell_flags(cmd)
+        assert result is not None
+        assert result.get("status") == "error"
+
+    @pytest.mark.parametrize(
+        "cmd",
+        [
+            "sed 's/hello/world/g' file.txt",
+            "tar -tf archive.tar",
+            r"find . -name '*.txt'",
+        ],
+    )
+    def test_plain_forms_require_approval(self, cmd: str, tmp_path):
+        result = bash(cmd, workdir=tmp_path)
+        assert result["status"] == "error"
+        assert result.get("requires_approval") is True
+
+
+# ===========================================================================
 # DANGEROUS level now hard-blocked in bash() and bash_readonly()
 # ===========================================================================
 

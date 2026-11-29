@@ -188,8 +188,113 @@ def _extract_assistant_and_tool_results(
     }
 
 
+_SUCCESS_STATUSES = frozenset({"completed", "complete", "ok", "success", "done"})
+_FAILURE_STATUSES = frozenset({"failed", "error", "errored"})
+_CANCEL_STATUSES = frozenset({"cancelled", "canceled"})
+_NON_TERMINAL_STATUSES = frozenset(
+    {
+        "running",
+        "awaiting_approval",
+        "verifying",
+        "recovering",
+        "pending",
+        "in_progress",
+        "blocked",
+        "partial",
+    }
+)
+
+
+def _safe_error_text(value: Any) -> str:
+    """Return a redacted error string; never emit raw text if redaction fails."""
+    try:
+        from src.core.security.redaction import redact_secrets
+
+        return redact_secrets(str(value))
+    except Exception:
+        return "[redaction unavailable]"
+
+
+def _derive_run_status(final_state: Any) -> tuple[str, str | None, list[str], bool]:
+    """Derive a fail-closed status/error pair from authoritative graph state."""
+    errors: list[str] = []
+    if isinstance(final_state, dict):
+        errors = [_safe_error_text(e) for e in (final_state.get("errors") or []) if e]
+
+    if not isinstance(final_state, dict) or not final_state:
+        return "failed", "missing_final_state", errors, False
+
+    run = final_state.get("run")
+    status = str(run.get("status") or "").strip().lower() if isinstance(run, dict) else ""
+    outcome = str(run.get("outcome") or "").strip().lower() if isinstance(run, dict) else ""
+    verification_passed = final_state.get("verification_passed")
+    last_result = final_state.get("last_result")
+    last_error = (
+        str(last_result.get("error") or "")
+        if isinstance(last_result, dict) and last_result.get("error")
+        else ""
+    )
+
+    if status in _CANCEL_STATUSES or outcome in _CANCEL_STATUSES:
+        return "cancelled", None, errors, True
+
+    is_failed = (
+        status in _FAILURE_STATUSES
+        or outcome in _FAILURE_STATUSES
+        or verification_passed is False
+        or bool(last_error)
+    )
+    if is_failed:
+        raw_error = (
+            errors[-1]
+            if errors
+            else _safe_error_text(last_error)
+            if last_error
+            else f"Run ended with status={status or outcome or 'failed'}"
+        )
+        return "failed", raw_error, errors, False
+
+    normalized = status or outcome
+    if normalized in _NON_TERMINAL_STATUSES:
+        return (
+            "failed",
+            _safe_error_text(f"Run ended with non-terminal status={normalized}"),
+            errors,
+            False,
+        )
+
+    if normalized in _SUCCESS_STATUSES or (not status and outcome in _SUCCESS_STATUSES):
+        return "completed", None, errors, False
+
+    return (
+        "failed",
+        _safe_error_text(
+            f"Run ended with missing or unknown status={normalized or 'none'}"
+        ),
+        errors,
+        False,
+    )
+
+
+def _apply_run_status(
+    response: Dict[str, Any], final_state: Any
+) -> Dict[str, Any]:
+    """Attach the fail-closed status fields to an otherwise complete envelope."""
+    run_status, error_text, errors, cancelled = _derive_run_status(final_state)
+    response["ok"] = run_status == "completed"
+    response["status"] = run_status
+    if cancelled:
+        response["canceled"] = True
+        response["cancelled"] = True
+    if error_text is not None:
+        response["error"] = error_text
+    if errors:
+        response["errors"] = errors
+    return response
+
+
 def _build_success_response(orch: Any, final_state: Dict[str, Any]) -> Dict[str, Any]:
-    """Build the successful run_agent_once response from final graph state."""
+    """Build the run_agent_once response from final graph state (fail-closed)."""
     if final_state:
         guilogger.info(
             f"Final state verified reads: {final_state.get('verified_reads')}"
@@ -269,57 +374,9 @@ def _build_success_response(orch: Any, final_state: Dict[str, Any]) -> Dict[str,
     except Exception:
         pass
 
-    # REM-02 (CRIT-02): Propagate authoritative failure / cancellation status
-    # from final_state so headless CLI and HTTP /task never misreport failed or
-    # rolled-back pipeline runs as complete (exit code 0 / COMPLETED).
-    if isinstance(final_state, dict):
-        _run = final_state.get("run")
-        _run_status = str(_run.get("status") or "").strip().lower() if isinstance(_run, dict) else ""
-        _run_outcome = str(_run.get("outcome") or "").strip().lower() if isinstance(_run, dict) else ""
-        _ver_passed = final_state.get("verification_passed")
-        _errors = [str(e) for e in (final_state.get("errors") or []) if e]
-        _last_res = final_state.get("last_result")
-        _last_err = (
-            str(_last_res.get("error") or "")
-            if isinstance(_last_res, dict) and _last_res.get("error")
-            else ""
-        )
-
-        is_cancelled = _run_status in ("cancelled", "canceled") or _run_outcome in (
-            "cancelled",
-            "canceled",
-        )
-        is_failed = (
-            not is_cancelled
-            and (
-                _run_status in ("failed", "error")
-                or _run_outcome in ("failed", "error")
-                or _ver_passed is False
-            )
-        )
-        if is_cancelled:
-            response["ok"] = False
-            response["status"] = "cancelled"
-            response["canceled"] = True
-            response["cancelled"] = True
-        elif is_failed:
-            raw_err = _errors[-1] if _errors else (_last_err or f"Run ended with status={_run_status or _run_outcome or 'failed'}")
-            try:
-                from src.core.security.redaction import redact_secrets
-
-                raw_err = redact_secrets(raw_err)
-            except Exception:
-                pass
-            response["ok"] = False
-            response["status"] = "failed"
-            response["error"] = raw_err
-            if _errors:
-                response["errors"] = _errors
-        else:
-            response["ok"] = True
-            response["status"] = "completed"
-
-    return response
+    # REM-02 / C-1: every envelope carries an explicit, fail-closed status.
+    # Non-terminal or missing authoritative state is a failure, not success.
+    return _apply_run_status(response, final_state)
 
 
 def _call_model_fallback_sync(
@@ -394,8 +451,20 @@ def _build_graph_failure_response(
     streaming_enabled: bool,
 ) -> Dict[str, Any]:
     """Build the fallback response after graph execution fails."""
-    guilogger.error(f"Graph execution failed: {error}")
-    orch.msg_mgr.append("user", f"Error during tool execution: {error}")
+    safe_error = _safe_error_text(error)
+    guilogger.error("Graph execution failed: %s", safe_error)
+    orch.msg_mgr.append("user", f"Error during tool execution: {safe_error}")
+
+    def _failure_envelope(content: str = "") -> Dict[str, Any]:
+        return {
+            "ok": False,
+            "status": "failed",
+            "assistant_message": content,
+            "work_summary": "",
+            "error": "graph_failed",
+            "exception": safe_error,
+            "dry_run_intercepted": list(getattr(orch, "_dry_run_log", [])),
+        }
 
     try:
         resp = _call_model_fallback_sync(
@@ -414,12 +483,8 @@ def _build_graph_failure_response(
 
         orch.cost_tracker.flush(task_id=getattr(orch, "_current_task_id", ""))
         orch.flush_execution_trace()
-        return {
-            "assistant_message": content if content else "",
-            "error": "graph_failed",
-            "exception": str(error),
-        }
+        return _failure_envelope(content if content else "")
     except Exception:
         orch.cost_tracker.flush(task_id=getattr(orch, "_current_task_id", ""))
         orch.flush_execution_trace()
-        return {"error": "graph_failed", "exception": str(error)}
+        return _failure_envelope()

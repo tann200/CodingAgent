@@ -120,7 +120,7 @@ class TestBashBlocksSedInplaceTarExtractUnzip:
         assert "in-place" in result["error"].lower() or "-i" in result["error"]
 
     def test_sed_without_i_is_allowed(self):
-        """sed 's/a/b/g' without -i is safe (read-only text transform)."""
+        """Non-executing sed now requires approval instead of being auto-allowed."""
         # We can't run it against a real file in unit tests, but we can confirm
         # the security check does NOT block it.
         from src.tools.file_tools import bash
@@ -130,10 +130,9 @@ class TestBashBlocksSedInplaceTarExtractUnzip:
             p = Path(tmpdir) / "f.txt"
             p.write_text("hello")
             result = bash(f"sed 's/hello/world/g' {p}", workdir=Path(tmpdir))
-            # Should not be blocked by security layer (may fail at OS level in CI)
-            assert result.get("status") != "error" or "in-place" not in result.get(
-                "error", ""
-            )
+            # C-2: sed is no longer blanket-allowed; it must require approval.
+            assert result.get("requires_approval") is True
+            assert "approval" in result.get("error", "").lower()
 
     def test_tar_extract_is_blocked(self):
         result = self._bash("tar -xf archive.tar")
@@ -144,15 +143,11 @@ class TestBashBlocksSedInplaceTarExtractUnzip:
         result = self._bash("tar -xvf archive.tar.gz")
         assert result["status"] == "error"
 
-    def test_tar_list_is_allowed(self):
-        """tar -t (list archive contents) should pass the security check."""
-        # It may still fail because no actual archive exists, but security layer
-        # must not block it.
+    def test_tar_list_requires_approval(self):
+        """tar -t is read-only but no longer blanket-allowed after C-2."""
         result = self._bash("tar -tf /tmp/nonexistent.tar")
-        # Not a security error
-        if result["status"] == "error":
-            assert "extract" not in result["error"].lower()
-            assert "not allowed" not in result["error"].lower()
+        assert result.get("requires_approval") is True
+        assert "approval" in result.get("error", "").lower()
 
     def test_unzip_without_l_is_blocked(self):
         result = self._bash("unzip archive.zip")

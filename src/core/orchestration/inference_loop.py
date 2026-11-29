@@ -24,6 +24,7 @@ from src.core.orchestration.graph.routing_constants import MAX_GRAPH_ROUNDS
 __all__ = ["run_agent_once_impl", "MAX_GRAPH_ROUNDS"]
 
 from src.core.orchestration.inference_loop_responses import (
+    _apply_run_status,
     _build_graph_failure_response,
     _build_success_response,
 )
@@ -535,11 +536,14 @@ def _run_agent_once_with_runtime(
             purge_thread_checkpoint(orch)
         except Exception:
             pass
-        return {
-            "assistant_message": "Graph finished.",
-            "work_summary": work_summary,
-            "dry_run_intercepted": list(getattr(orch, "_dry_run_log", [])),
-        }
+        return _apply_run_status(
+            {
+                "assistant_message": "Graph finished.",
+                "work_summary": work_summary,
+                "dry_run_intercepted": list(getattr(orch, "_dry_run_log", [])),
+            },
+            final_state,
+        )
     except Exception as e:
         return _build_graph_failure_response(
             orch=orch,

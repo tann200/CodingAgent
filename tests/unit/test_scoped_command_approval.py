@@ -42,6 +42,33 @@ def test_scoped_command_approval_rejects_wildcards_and_malformed_shell():
     assert command_approval.autonomous_command_allowed("git status") is False
 
 
+def test_canonicalization_uses_executor_parser_and_rejects_operator_folds():
+    with pytest.raises(ValueError):
+        command_approval.canonicalize_shell_command("git\nstatus")
+    with pytest.raises(ValueError):
+        command_approval.canonicalize_shell_command("git\rstatus")
+    with pytest.raises(ValueError):
+        command_approval.canonicalize_shell_command("git；status")  # NFKC -> ;
+    with pytest.raises(ValueError):
+        command_approval.canonicalize_shell_command("git status && curl x")
+    assert command_approval.canonicalize_shell_command('git "status"') == "git status"
+
+
+def test_exact_approval_cannot_authorize_execution_capable_probe_forms(tmp_path: Path):
+    from src.tools._bash_exec import bash
+
+    probes = (
+        "tar --use-compress-program='echo TAR_EXEC_TEST' -cf out.tar .",
+        "sed '1e id' file.txt",
+        r"find . -exec sed '1e id' \;",
+    )
+    command_approval.set_autonomous_approve_commands(probes)
+    for probe in probes:
+        result = bash(probe, workdir=tmp_path)
+        assert result["status"] == "error"
+        assert result.get("requires_approval") is not True or "blocked" in result["error"].lower()
+
+
 def test_scoped_command_approval_env_override_is_newline_separated(monkeypatch, tmp_path):
     monkeypatch.setenv(
         "CODINGAGENT_AUTONOMOUS_APPROVE_BASH", "git status\npytest -q\n*"

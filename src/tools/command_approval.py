@@ -11,13 +11,12 @@ model output, and untrusted repository content must never write to it.
 from __future__ import annotations
 
 import os
-import shlex
 import threading
-import unicodedata
 from pathlib import Path
 from typing import Iterable, Optional
 
 from src.core.orchestration.graph.policy import compute_action_digest
+from src.tools.bash_security import canonicalize_approved_shell_command
 
 _AUTONOMOUS_APPROVE_COMMANDS: frozenset[str] = frozenset()
 _ENV_COMMANDS = "CODINGAGENT_AUTONOMOUS_APPROVE_BASH"
@@ -30,30 +29,13 @@ _INVALID_COMMAND_MESSAGE = (
 
 
 def canonicalize_shell_command(command: object) -> str:
-    """Return a canonical exact-match form of *command*.
+    """Return the canonical exact-match form shared with the executor parser.
 
-    Normalization is deliberately narrow: Unicode compatibility normalization,
-    control/format stripping, and quote-aware tokenization.  No path, alias,
-    environment, or shell-function resolution is performed.  Malformed shell
-    text raises ``ValueError`` so callers fail closed.
+    The implementation lives in ``src.tools.bash_security`` so approval records
+    and command execution derive from the same ``split_shell_segments()`` parse.
+    This wrapper is retained for the stable public import path.
     """
-    if not isinstance(command, str):
-        raise ValueError(_INVALID_COMMAND_MESSAGE)
-    normalized = unicodedata.normalize("NFKC", command)
-    cleaned = "".join(
-        ch
-        for ch in normalized
-        if unicodedata.category(ch) not in ("Cc", "Cf") or ch in " \t\n\r"
-    )
-    if cleaned.strip() == "*":
-        raise ValueError(_INVALID_COMMAND_MESSAGE)
-    try:
-        parts = shlex.split(cleaned, posix=True)
-    except ValueError as exc:
-        raise ValueError(_INVALID_COMMAND_MESSAGE) from exc
-    if not parts:
-        raise ValueError(_INVALID_COMMAND_MESSAGE)
-    return shlex.join(parts)
+    return canonicalize_approved_shell_command(command)
 
 
 def _canonical_set(commands: Iterable[object]) -> frozenset[str]:

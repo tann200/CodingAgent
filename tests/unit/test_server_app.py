@@ -450,6 +450,31 @@ class TestTaskEndpoints:
         assert resp.status_code == 200
         assert len(resp.json()) == 2
 
+    def test_task_failed_on_non_terminal_result(self, test_client):
+        """A non-terminal orchestrator envelope must never be COMPLETED."""
+        from unittest.mock import patch, MagicMock
+        import src.server.app as app_module
+        import time
+
+        dummy_orch = MagicMock()
+        dummy_orch.get_tools_for_role.return_value = {}
+        dummy_orch.run_agent_once.return_value = {
+            "ok": True,
+            "status": "verifying",
+            "assistant_message": "not actually done",
+        }
+
+        with patch.object(
+            app_module, "_get_or_create_orchestrator", return_value=dummy_orch
+        ):
+            resp = test_client.post("/task", json={"task": "false success"})
+
+        task_id = resp.json()["task_id"]
+        time.sleep(0.3)
+        body = test_client.get(f"/task/{task_id}").json()
+        assert body["status"] == "failed"
+        assert "orchestrator_status_verifying" in (body["error"] or "")
+
     def test_task_failed_on_orchestrator_error(self, test_client):
         """Task transitions to failed when orchestrator raises."""
         from unittest.mock import patch, MagicMock

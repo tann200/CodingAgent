@@ -26,6 +26,12 @@ TIER3_COMMANDS: frozenset[str] = frozenset(
         "chown",
         "rm",
         "del",
+        # C-2: these inspection commands have documented execution primitives
+        # (find -exec, sed e/w, tar --use-compress-program/--checkpoint-action).
+        # They require explicit approval; they are never blanket auto-allowed.
+        "find",
+        "sed",
+        "tar",
     }
 )
 

@@ -321,6 +321,54 @@ def _get_or_create_orchestrator(
     return orch
 
 
+_FAILED_RESULT_STATUSES = frozenset({"failed", "error", "errored"})
+_CANCELLED_RESULT_STATUSES = frozenset({"cancelled", "canceled"})
+_NON_TERMINAL_RESULT_STATUSES = frozenset(
+    {
+        "running",
+        "awaiting_approval",
+        "verifying",
+        "recovering",
+        "pending",
+        "in_progress",
+        "blocked",
+        "partial",
+    }
+)
+
+
+def _classify_result(
+    result: Any,
+) -> tuple[Optional[str], Optional[str], bool]:
+    """Return ``(result_text, error_text, cancelled)`` from an orchestrator result.
+
+    A result is a failure when it explicitly carries ``ok:false``, an ``error``,
+    a failed status, or a non-terminal status.  The CLI classifier is equally
+    strict; the server must not accept older status-less success envelopes.
+    """
+    if not isinstance(result, dict):
+        return str(result), None, False
+
+    result_text = (
+        result.get("assistant_message") or result.get("result") or str(result)
+    )
+    status = str(result.get("status") or "").strip().lower()
+    error: Optional[str] = None
+    if result.get("error"):
+        error = str(result["error"])
+    if (
+        result.get("ok") is False
+        or status in _FAILED_RESULT_STATUSES
+        or status in _NON_TERMINAL_RESULT_STATUSES
+    ):
+        error = error or f"orchestrator_status_{status or 'failed'}"
+    cancelled = (
+        bool(result.get("cancelled") or result.get("canceled"))
+        or status in _CANCELLED_RESULT_STATUSES
+    )
+    return result_text, error, cancelled
+
+
 def _run_task_thread(
     task_id: str,
     session_id: str,
@@ -408,6 +456,7 @@ def _run_task_thread(
 
         result_text: Optional[str] = None
         error_text: Optional[str] = None
+        result_cancelled = False
         orch = None
         try:
             if cancel_event.is_set():
@@ -484,17 +533,18 @@ def _run_task_thread(
                 tools=tools,
                 cancel_event=cancel_event,
             )
-            if isinstance(result, dict):
-                result_text = (
-                    result.get("assistant_message") or result.get("result") or str(result)
-                )
-                if not result.get("ok", True):
-                    error_text = result.get("error")
-            else:
-                result_text = str(result)
+            result_text, result_error, result_cancelled = _classify_result(result)
+            if result_error:
+                error_text = result_error
         except Exception as exc:
-            error_text = str(exc)
-            log.exception("Task %s failed: %s", task_id, exc)
+            if cancel_event.is_set() and "cancel" in str(exc).lower():
+                # Cancellation is an explicit terminal state, not a failure
+                # envelope. Preserve the cancelled contract for /task clients.
+                result_cancelled = True
+                log.info("Task %s cancelled before or during start", task_id)
+            else:
+                error_text = redact_secrets(str(exc))
+                log.error("Task %s failed: %s", task_id, error_text)
         finally:
             if timeout_timer is not None:
                 timeout_timer.cancel()
@@ -511,8 +561,9 @@ def _run_task_thread(
         _checkin_session_lock(session_id)
 
     final_status = TaskStatus.FAILED if error_text else TaskStatus.COMPLETED
-    if cancel_event.is_set():
-        final_status = TaskStatus.CANCELLED
+    if cancel_event.is_set() or result_cancelled:
+        if not error_text:
+            final_status = TaskStatus.CANCELLED
 
     safe_result = redact_secrets(result_text) if result_text else None
     safe_error = redact_secrets(error_text) if error_text else None

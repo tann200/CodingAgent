@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import re
 import shlex
+import unicodedata
 from enum import Enum
 from functools import lru_cache
 from pathlib import Path
@@ -286,6 +287,46 @@ def reconstruct_shell_command(segments: List[List[str]], operators: List[str]) -
             parts.append(op)
             parts.append(" ".join(shlex.quote(tok) for tok in segments[idx + 1]))
     return " ".join(parts)
+
+
+_APPROVAL_OPERATOR_CHARS = frozenset(";&|<>\n\r")
+_INVALID_APPROVAL_COMMAND = (
+    "invalid exact shell command: expected non-empty, single well-quoted command; "
+    "wildcards, shell operators, and newlines are not supported"
+)
+
+
+def canonicalize_approved_shell_command(command: object) -> str:
+    """Return the one canonical form used by approval and execution parsing.
+
+    This is deliberately stricter than ``shlex.split()``: newlines, control
+    characters, and compatibility-folded shell operators are rejected because
+    the executor's segment parser would treat them as command separators even
+    when a naive tokenizer would fold them into one string.
+    """
+    if not isinstance(command, str):
+        raise ValueError(_INVALID_APPROVAL_COMMAND)
+    for char in command:
+        folded = unicodedata.normalize("NFKC", char)
+        if folded in _APPROVAL_OPERATOR_CHARS and folded != char:
+            raise ValueError(_INVALID_APPROVAL_COMMAND)
+    normalized = unicodedata.normalize("NFKC", command)
+    if "\n" in normalized or "\r" in normalized:
+        raise ValueError(_INVALID_APPROVAL_COMMAND)
+    cleaned = "".join(
+        char
+        for char in normalized
+        if unicodedata.category(char) not in ("Cc", "Cf") or char in " \t"
+    )
+    if cleaned.strip() == "*":
+        raise ValueError(_INVALID_APPROVAL_COMMAND)
+    try:
+        segments, operators = split_shell_segments(cleaned)
+    except ValueError as exc:
+        raise ValueError(_INVALID_APPROVAL_COMMAND) from exc
+    if operators or len(segments) != 1 or not segments[0]:
+        raise ValueError(_INVALID_APPROVAL_COMMAND)
+    return shlex.join(segments[0])
 
 
 def analyze_bash_command(

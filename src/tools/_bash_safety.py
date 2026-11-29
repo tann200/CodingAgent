@@ -25,6 +25,7 @@ from src.core.orchestration.event_bus import get_event_bus as _get_event_bus
 from src.core.security.redaction import is_secret_path
 from src.tools import sandbox as _sandbox
 from src.tools._approval import (
+    TIER3_COMMANDS as _TIER3_COMMANDS,
     is_network_capable as _is_network_capable,
     is_tier3 as _is_tier3,
 )
@@ -360,10 +361,15 @@ def _check_shell_flags(cmd_parts: list, first_cmd: str) -> Optional[Dict[str, An
                     "status": "error",
                     "error": "sed -i (in-place edit) is not allowed. Use edit_file or edit_file_atomic instead.",
                 }
-            # Block GNU sed command-execution (`e`) and file-write (`w`) script commands
+            # Block GNU sed command-execution (`e`) and file-write (`w`) script
+            # commands, including `1e id`, `/re/e id`, `s/a/b/e`, and `w file`.
             if not _part.startswith("-"):
-                if _re.search(r"(?:^|[;\s/])(?:e(?:\s|$|;)|w\s+\S)", _part) or _re.search(
-                    r"s([^\\]).*?\1.*?\1[a-zA-Z]*[ew]", _part
+                if (
+                    _re.search(r"(?:^|[0-9,;$])(?:e|w)(?=\s|$|;)", _part)
+                    or _re.search(r"/[^/]*/(?:e|w)(?=\s|$|;)", _part)
+                    or _re.search(
+                        r"s(.)(.*?)\1(.*?)\1[a-zA-Z]*[ew](?=\s|$|;)", _part
+                    )
                 ):
                     return {
                         "status": "error",
@@ -372,7 +378,15 @@ def _check_shell_flags(cmd_parts: list, first_cmd: str) -> Optional[Dict[str, An
     elif first_cmd == "tar":
         for idx, part in enumerate(cmd_parts[1:]):
             p_low = part.lower()
-            if p_low.startswith("--checkpoint-action") or p_low.startswith("--to-command") or p_low == "--rsh-command" or p_low.startswith("--rsh-command="):
+            if (
+                p_low.startswith("--checkpoint-action")
+                or p_low.startswith("--to-command")
+                or p_low.startswith("--use-compress-program")
+                or p_low == "-I"
+                or p_low.startswith("-I")
+                or p_low == "--rsh-command"
+                or p_low.startswith("--rsh-command=")
+            ):
                 return {
                     "status": "error",
                     "error": f"Dangerous tar flag '{part}' is not allowed.",
@@ -646,6 +660,14 @@ def _validate_bash_segment(
     first_cmd = cmd_parts[0].lower()
     cmd_lower = _re.sub(r"\s+", " ", seg_str).lower()
 
+    # C-2: hard-block execution-capable inspection forms before the
+    # restricted-command gate. An explicit approval may authorize `sed` or
+    # `tar` in principle, but it must never authorize their execution flags.
+    if first_cmd in ("find", "sed", "tar"):
+        _hard_flag_err = _check_shell_flags(cmd_parts, first_cmd)
+        if _hard_flag_err is not None:
+            return _hard_flag_err
+
     # Gate 2a: Git subcommand allowlist (run before generic restricted-command check
     # so mutating git subcommands like `git push` return specific git-subcommand errors).
     if first_cmd == "git":
@@ -719,6 +741,11 @@ def _validate_bash_segment(
                 f"permitted: {sorted(SAFE_COMMANDS)}."
             ),
         }
+    elif first_cmd in _TIER3_COMMANDS:
+        # C-2: commands with execution primitives (find/sed/tar and the existing
+        # tier-3 set) may only proceed through the approval gate below. They are
+        # not blanket auto-allowed by SAFE_COMMANDS.
+        pass
     elif first_cmd in TEST_COMPILE_COMMANDS:
         if first_cmd == "npm" and not any(
             x in cmd_lower for x in ["test", "run ", "start", "build", "lint"]
