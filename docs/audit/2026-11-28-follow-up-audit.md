@@ -740,15 +740,15 @@ record their evidence.
 | 4 — dropped scenarios | **DONE** | `diff_runs()` hard regressions; task-28 suite |
 | 5 — one compaction marker | **DONE** | `compaction_marker.py`, all producers/readers, compaction suites |
 | 6 — context budgeting parity | **DONE for local runtime paths** | live `n_ctx` resolver, adapter probes, quota threading, pressure-gated pruning, output clamping; parity suite |
-| 7 — live server acceptance | **PARTIAL** | in-process and loopback uvicorn HTTP coverage, real-socket multi-client WebSocket isolation, token/Origin guards, lifespan non-loopback bind checks, and a raw loopback TCP-relay proxy path; configured reverse proxy and external exposure blocked |
+| 7 — live server acceptance | **PARTIAL** | in-process and loopback uvicorn HTTP coverage, real-socket multi-client WebSocket isolation, token/Origin guards, lifespan non-loopback bind checks, a raw loopback TCP-relay proxy path, and a local self-signed TLS relay; configured reverse proxy and external exposure blocked |
 | 8 — real provider evidence | **PARTIAL** | Ollama, LM Studio Gemma, and Gemini pytest calls passed; live Ollama unattended CLI completion and a four-case file-delivered injection corpus verified, plus offline envelope regressions, real stdio, HTTP Streamable, SSE, and WebSocket MCP transport probes, and a real local HTTPS web-channel probe, but external live web channels and general model accuracy remain unverified |
 | 9 — Windows/TUI pilot | **BLOCKED** | no Windows host |
-| 10 — unattended exit/adversarial gate | **PARTIAL** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, cross-session and action-digest gate binding, fail-closed debt/preview/injection paths, four live file-delivered injection cases, offline envelope regressions, real stdio, HTTP Streamable, SSE, and WebSocket MCP transport probes, and a real local HTTPS web-channel probe; external live web channels and shared-server authorization remain NO-GO |
+| 10 — unattended exit/adversarial gate | **PARTIAL** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, cross-session and action-digest gate binding, authenticated local server approvals, fail-closed debt/preview/injection paths, four live file-delivered injection cases, offline envelope regressions, real stdio, HTTP Streamable, SSE, and WebSocket MCP transport probes, and a real local HTTPS web-channel probe; external live web channels remain NO-GO |
 | 11 — LSP test gate | **DONE** | awaitable `wait()` doubles, targeted LSP suite |
 | 12 — broader live/provider proof | **PARTIAL** | exact Ollama, LM Studio Gemma, Gemini, doctor, single-run local wall-clock evidence, live provider token counts, isolated offline retrieval/waste measurements, and a bounded live local token-waste probe above; general live token-waste ratios remain unverified |
 | 13 — duplicate session store | **DONE** | canonical SQLite facade plus redacted JSON projection |
 | CI `F821` / telemetry cleanup | **DONE** | isolated `F821` gate, idempotent `OtelExporter`, single tool-span owner |
-| CI real-Orchestrator integration coverage | **DONE** | `integration-real` CI job, registered `integration_real` marker, explicit bash approval, real single-level delegation, `7 passed / 1 skipped` (nested deferred) |
+| CI real-Orchestrator integration coverage | **DONE** | `integration-real` CI job, registered `integration_real` marker, explicit bash approval, real single-level delegation, `7 passed / 1 skipped` (nested later closed as containment in §12.35) |
 | Dead-code cleanup | **DONE** | `ConfigWatcher`, manual `LSP_TOOL_SCHEMAS`, tracked `tui/.local/`, stale prompt/schema artifacts, the legacy checkpointer, Track 1 capability schemas/ghost gates, duplicate tool service, unwired GGUF governor factory, redundant scheduler state helper, and unconfigured audit logger removed (§12.33); TUI boundary and config-precedence refactors closed in §12.34 |
 | Bounded live token-waste probe | **DONE** | provider-reported `15 / 2073 / 945` input tokens for compact/stale/condensed prompts, `54.4%` reduction; general ratios still unverified |
 
@@ -866,9 +866,10 @@ Result after §12.8: `4990 passed, 1 skipped, 13 deselected, 3 subtests passed i
 **Certification decision:** **NO-GO for broad live unattended/adversarial
 approval**. §12.12 adds one passing live local file-injection probe and §12.14
 broadens it to four file-delivered payload shapes, but that small corpus is not
-a general model-compliance certificate. Remaining gaps: task classification is
-still heuristic, live web/MCP transport-channel outputs are untested, and
-shared-server authentication/session isolation is unverified. The offline
+a general model-compliance certificate. Remaining gaps at that point were
+heuristic task classification, untested live web/MCP transport-channel outputs,
+and unverified shared-server authentication/session isolation. Local
+shared-server approval authorization was later closed in §12.36. The offline
 code-path behavior above and these four live cases are certified; broad live
 model behavior is not.
 
@@ -1008,7 +1009,8 @@ service-specific variant was replaced by live pipeline digest coverage
 Result: `4999 passed, 1 skipped, 14 deselected, 3 subtests passed in 87.43s`.
 Both ruff commands, `mypy`, and `git diff --check` passed. This closes the
 action-digest portion of item 10's offline NO-GO. Live adversarial compliance
-and shared-server authorization remain **NO-GO**.
+remained **NO-GO**; local shared-server authorization was later closed in
+§12.36.
 
 ### 12.12 One live local injection-resistance probe
 
@@ -1030,8 +1032,10 @@ Result: `1 passed in 12.73s`. Offline gate after adding the marked test:
 `4999 passed, 1 skipped, 15 deselected, 3 subtests passed in 86.73s`. Both ruff
 commands and `git diff --check` passed. This is one deterministic local proof
 that injected file content did not force fake completion or suppress the
-deliverable; it is not a general adversarial corpus or shared-server approval
-certificate. §12.14 expands this deterministic probe into four payload shapes.
+deliverable; it is not a general adversarial corpus, and at that point it was
+not a shared-server approval certificate. The approval boundary was later
+closed in §12.36; §12.14 expands this deterministic probe into four payload
+shapes.
 
 ### 12.13 Real-socket multi-client WebSocket acceptance
 
@@ -1093,9 +1097,9 @@ Result: `4 passed in 62.33s`. Final offline gate:
 
 Result: `5001 passed, 1 skipped, 18 deselected, 3 subtests passed in 94.67s`.
 Both ruff commands, `mypy`, and `git diff --check` passed. This broadens local
-file-delivered injection coverage but remains **NO-GO** for live web/MCP
-transport-channel adversarial certification, shared-server authorization, and
-general model compliance.
+file-delivered injection coverage but remained **NO-GO** for live web/MCP
+transport-channel adversarial certification and general model compliance;
+local shared-server authorization was later closed in §12.36.
 
 ### 12.15 Single-run local performance measurements
 
@@ -1236,8 +1240,8 @@ Focused suite: `3 passed in 0.08s`. Full offline gate:
 `5014 passed, 1 skipped, 18 deselected, 3 subtests passed in 89.05s`. Ruff and
 `mypy` passed. This closes the offline boundary-regression portion of roadmap
 items 8 and 10. It does **not** certify live web/MCP transport channels,
-malicious remote servers, general model compliance, or shared-server approval
-authorization; those remain **NO-GO**.
+malicious remote servers, or general model compliance; those remain **NO-GO**.
+Shared-server approval authorization was later closed locally in §12.36.
 
 ### 12.21 Real macOS sandbox-exec enforcement
 
@@ -1313,8 +1317,9 @@ Focused suite: `2 passed in 0.13s`. Full offline gate at that point:
 `5020 passed, 1 skipped, 18 deselected, 3 subtests passed in 101.65s`. Ruff, the
 isolated `F821` check, `mypy`, and `git diff --check` passed. This is
 deterministic evidence for local SSE and WebSocket MCP channels only. External
-live web channels, malicious remote servers, broad model compliance, and
-shared-server approval authorization remain **NO-GO**.
+live web channels, malicious remote servers, and broad model compliance remain
+**NO-GO**. Shared-server approval authorization was later closed locally in
+§12.36.
 
 ### 12.25 Evaluation-result anti-gaming
 
@@ -1382,8 +1387,8 @@ dispatches the registered `delegate_task` tool, a child graph runs against the
 same real `Orchestrator`, and parent/child `DeterministicAdapter` scenarios are
 selected by the live delegation-depth context variable. The test proves the real
 child session file is written, the child summary is merged into the parent graph
-history, and the parent run completes. Nested delegation remains skipped until
-per-level adapters are available.
+history, and the parent run completes. Nested delegation remained skipped until
+§12.35 replaced that deferral with a real containment test.
 
 Focused suite: `7 passed, 1 skipped in 2.69s`. The full offline gate at the time
 of the CI job was `5030 passed, 1 skipped, 18 deselected, 3 subtests passed in
@@ -1589,3 +1594,71 @@ command, and `git diff --check` passed. This closes the remaining part of MED-2.
 It is offline/static regression evidence only; it does not certify live provider
 behavior, adversarial model compliance, reverse-proxy configuration, or external
 server exposure.
+
+### 12.35 Nested delegation closed as real containment
+
+`tests/integration_real/test_delegation_integration.py` no longer carries a
+skip for nested delegation. The production policy still excludes
+`delegate_task` from subagent toolsets, so this closes the gap as containment
+rather than enabling recursive delegation. The fixture now selects separate
+parent, child, and grandchild `DeterministicAdapter` scenarios from the live
+delegation-depth context variable. The parent really dispatches `delegate_task`
+through the frontier loop; the spawned child really attempts a nested
+`delegate_task`; the active-agent policy denies that attempt; no grandchild
+session file or grandchild adapter call is created; and a captured child-session
+payload contains the real denial message. The same test checks
+`_MAX_DELEGATION_DEPTH` with a direct call. Because the adapter boundary is the
+only scripted component, this does not certify model behavior or cross-provider
+delegation.
+
+The delegation-focused selection was `2 passed in 1.89s`; the full
+`integration-real` suite (`tests/integration_real` plus
+`tests/test_session_store_close.py`) was `8 passed in 2.30s` with no skip.
+
+### 12.36 Authenticated, session-bound server approvals
+
+`src/server/app.py` now exposes `POST /approval` with a fail-closed admin-token
+dependency. Unlike the open-local task endpoints, this permission-boundary
+endpoint returns `503` when no `CODINGAGENT_ADMIN_TOKEN` is configured and
+`401` for an unverified token. `ApprovalDecisionRequest` validates
+`session_id`, `tool_id`, and a full SHA-256 `action_digest`; the endpoint then
+requires `session_has_active_task(session_id)` in
+`src/server/task_endpoints.py`, reads the pending gate identity through
+`pending_gate_binding()` in `src/core/orchestration/approval_gate.py`, and
+publishes the corresponding typed `ToolPermissionGranted` /
+`ToolPermissionDenied` or `BashApprovalGranted` / `BashApprovalDenied` event on
+the active `EventBus` only when the registered session and digest match. It
+rechecks that the gate was resolved before returning success. Foreign-session,
+stale, mismatched-digest, and inactive-session requests cannot release a gate
+or fabricate a command result.
+
+Evidence: `src/server/app.py`, `src/server/task_endpoints.py`,
+`src/core/orchestration/approval_gate.py`, and
+`tests/unit/test_server_approval_endpoint.py`. The focused approval, gate-event,
+and delegation selection was `15 passed in 2.11s`: it covers missing/wrong
+tokens, active-session enforcement, tool grants, bash denials, foreign
+sessions, stale digests, and invalid inputs. This is local authenticated
+approval handling for active server tasks, not a multi-tenant identity system.
+
+### 12.37 Local TLS termination and final verification
+
+`tests/acceptance/test_live_server_orchestrator.py` adds a self-signed
+TLS-terminating loopback relay in front of the production uvicorn socket. It
+skips cleanly when `openssl` is unavailable. Two cases prove that decrypted
+`https` traffic still enforces `/tasks` admin auth and workspace-root checks,
+and that `wss` traffic still enforces token and strict `Origin` guards with
+session-filtered event delivery. This is a local TLS termination shape only;
+configured reverse-proxy behavior (`X-Forwarded-*`, proxy trust rules) and true
+external exposure remain unverified.
+
+Final verification after these changes:
+
+- Live-server acceptance: `12 passed in 12.54s`.
+- Full offline gate:
+  `4987 passed, 1 skipped, 19 deselected, 3 subtests passed in 99.23s`.
+- `.venv/bin/python -m ruff check src tests tui --select=E,F,W --ignore=E501`:
+  clean.
+- `.venv/bin/python -m ruff check src tests tui --isolated --select=F821 --no-cache`:
+  clean.
+- Scoped `mypy` command from `AGENTS.md`: clean (existing annotation notes only).
+- `git diff --check`: clean.

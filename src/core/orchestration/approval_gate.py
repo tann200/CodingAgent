@@ -91,6 +91,12 @@ class _GateRegistry:
         with self._lock:
             return tool_id in self._pending
 
+    def binding(self, tool_id: str) -> Optional[_GateBinding]:
+        """Return the immutable identity a pending gate was registered with."""
+        with self._lock:
+            record = self._pending.get(tool_id)
+            return record[1] if record is not None else None
+
     def register(
         self, tool_id: str, session_id: str = "", action_digest: str = ""
     ) -> "AsyncGate":
@@ -190,6 +196,24 @@ def is_bash_pending(tool_id: str) -> bool:
 def is_tool_pending(tool_id: str) -> bool:
     """Return True if a tool permission gate is currently pending for *tool_id*."""
     return _tool_registry.is_pending(tool_id)
+
+
+def pending_gate_binding(kind: str, tool_id: str) -> Optional[tuple[str, str]]:
+    """Return ``(session_id, action_digest)`` for a pending gate, if one exists.
+
+    Unknown gate kinds return ``None`` so callers cannot use this helper as a
+    routing oracle. The returned binding is the identity recorded at
+    registration time and is the only identity an approval event may match.
+    """
+    registry = (
+        _bash_registry if kind == "bash" else _tool_registry if kind == "tool" else None
+    )
+    if registry is None:
+        return None
+    binding = registry.binding(tool_id)
+    if binding is None:
+        return None
+    return binding.session_id, binding.action_digest
 
 
 # ---------------------------------------------------------------------------

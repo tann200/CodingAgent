@@ -12,6 +12,8 @@ import asyncio
 import ipaddress
 import inspect
 import json
+import shutil
+import ssl
 import subprocess
 import threading
 import time
@@ -441,6 +443,140 @@ def loopback_tcp_proxy(live_loopback_server: dict[str, Any]):
             raise errors[0]
 
 
+@pytest.fixture
+def loopback_tls_proxy(live_loopback_server: dict[str, Any], tmp_path: Path):
+    """Terminate TLS on a loopback port and relay decrypted bytes to uvicorn."""
+    if shutil.which("openssl") is None:
+        pytest.skip("openssl is required for the local self-signed TLS fixture")
+    cert = tmp_path / "proxy.crt"
+    key = tmp_path / "proxy.key"
+    try:
+        subprocess.run(
+            [
+                "openssl",
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-sha256",
+                "-days",
+                "1",
+                "-keyout",
+                str(key),
+                "-out",
+                str(cert),
+                "-subj",
+                "/CN=127.0.0.1",
+                "-addext",
+                "subjectAltName=IP:127.0.0.1,DNS:localhost",
+            ],
+            check=True,
+            capture_output=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pytest.skip("local self-signed certificate generation is unavailable")
+
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(certfile=str(cert), keyfile=str(key))
+    parsed = urlsplit(live_loopback_server["base_url"])
+    upstream_host = parsed.hostname
+    upstream_port = parsed.port
+    assert upstream_host and upstream_port
+
+    ready = threading.Event()
+    holder: dict[str, Any] = {}
+    errors: list[BaseException] = []
+
+    def _run() -> None:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        holder["loop"] = loop
+        holder["tasks"] = set()
+
+        async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            try:
+                while True:
+                    data = await reader.read(65536)
+                    if not data:
+                        break
+                    writer.write(data)
+                    await writer.drain()
+            except (ConnectionError, asyncio.CancelledError):
+                pass
+            finally:
+                try:
+                    writer.close()
+                except Exception:
+                    pass
+
+        async def _handle(
+            client_reader: asyncio.StreamReader, client_writer: asyncio.StreamWriter
+        ) -> None:
+            current = asyncio.current_task()
+            if current is not None:
+                holder["tasks"].add(current)
+            try:
+                upstream_reader, upstream_writer = await asyncio.open_connection(
+                    upstream_host, upstream_port
+                )
+                await asyncio.gather(
+                    _pipe(client_reader, upstream_writer),
+                    _pipe(upstream_reader, client_writer),
+                    return_exceptions=True,
+                )
+            except Exception as exc:
+                errors.append(exc)
+                client_writer.close()
+            finally:
+                if current is not None:
+                    holder["tasks"].discard(current)
+
+        async def _start() -> None:
+            server = await asyncio.start_server(
+                _handle, "127.0.0.1", 0, ssl=context
+            )
+            holder["server"] = server
+            holder["port"] = server.sockets[0].getsockname()[1]
+            ready.set()
+
+        try:
+            loop.run_until_complete(_start())
+            loop.run_forever()
+        except BaseException as exc:
+            errors.append(exc)
+            ready.set()
+
+    thread = threading.Thread(target=_run, name="acceptance-tls-proxy", daemon=True)
+    thread.start()
+    try:
+        assert ready.wait(10.0), "loopback TLS proxy did not start"
+        if errors:
+            raise errors[0]
+        yield {
+            **live_loopback_server,
+            "base_url": f"https://127.0.0.1:{holder['port']}",
+            "cert": str(cert),
+        }
+    finally:
+        loop = holder.get("loop")
+        server = holder.get("server")
+        if loop is not None and not loop.is_closed():
+            for task in list(holder.get("tasks") or ()):
+                loop.call_soon_threadsafe(task.cancel)
+        if loop is not None and server is not None and not loop.is_closed():
+            loop.call_soon_threadsafe(server.close)
+            loop.call_soon_threadsafe(lambda: loop.call_later(0.05, loop.stop))
+        thread.join(timeout=5.0)
+        if thread.is_alive():
+            raise AssertionError("loopback TLS proxy thread leaked after shutdown")
+        if loop is not None and not loop.is_closed():
+            loop.close()
+        if errors:
+            raise errors[0]
+
+
 def test_uvicorn_loopback_single_client_task_over_real_http(
     live_loopback_server: dict[str, Any],
 ) -> None:
@@ -541,7 +677,12 @@ def test_uvicorn_loopback_two_http_clients_submit_independent_tasks(
     assert final_b["status"] == "completed", final_b
 
 
-def _connect_real_ws(uri: str, headers: dict[str, str]) -> Any:
+def _connect_real_ws(
+    uri: str,
+    headers: dict[str, str],
+    *,
+    ssl_context: ssl.SSLContext | None = None,
+) -> Any:
     """Open a real WebSocket connection with optional legacy header support."""
     client_module = pytest.importorskip("websockets.sync.client")
     ws_connect = client_module.connect
@@ -550,6 +691,8 @@ def _connect_real_ws(uri: str, headers: dict[str, str]) -> Any:
         "ping_interval": None,
         "close_timeout": 2.0,
     }
+    if ssl_context is not None:
+        kwargs["ssl"] = ssl_context
     if "proxy" in inspect.signature(ws_connect).parameters:
         kwargs["proxy"] = None
     try:
@@ -724,6 +867,82 @@ def test_loopback_tcp_proxy_preserves_websocket_auth_and_origin_guards(
         _connect_real_ws(uri, {"Origin": origin})
     with pytest.raises(Exception):
         _connect_real_ws(uri, {**headers, "Origin": "https://evil.example"})
+
+
+def test_loopback_tls_termination_preserves_http_auth_and_workdir_guards(
+    loopback_tls_proxy: dict[str, Any],
+) -> None:
+    """A local TLS-terminating relay cannot bypass token or workspace guards."""
+    headers = {"Authorization": f"Bearer {loopback_tls_proxy['token']}"}
+    workdir = loopback_tls_proxy["workdir"]
+
+    with httpx.Client(
+        base_url=loopback_tls_proxy["base_url"],
+        verify=loopback_tls_proxy["cert"],
+        timeout=10.0,
+    ) as client:
+        assert client.get("/health").status_code == 200
+        assert client.get("/tasks").status_code == 401
+
+        client.headers.update(headers)
+        accepted = client.post(
+            "/task",
+            json={
+                "task": "Reply with the exact text DONE.",
+                "session_id": "proxy-tls-http-1",
+                "working_dir": str(workdir),
+            },
+        )
+        assert accepted.status_code == 202
+        final = _wait_for_task(client, accepted.json()["task_id"], timeout=15.0)
+
+        outside = loopback_tls_proxy["tmp_path"] / "outside-tls-proxy"
+        outside.mkdir()
+        denied = client.post(
+            "/task",
+            json={
+                "task": "should be rejected",
+                "session_id": "proxy-tls-http-2",
+                "working_dir": str(outside),
+            },
+        )
+        assert denied.status_code == 403
+
+    assert final["status"] == "completed", final
+
+
+def test_loopback_tls_termination_preserves_websocket_auth_and_origin_guards(
+    loopback_tls_proxy: dict[str, Any],
+) -> None:
+    """A local TLS relay forwards WSS without weakening token/Origin guards."""
+    parsed = urlsplit(loopback_tls_proxy["base_url"])
+    host, port = parsed.hostname, parsed.port
+    assert host and port
+    origin = f"https://{host}:{port}"
+    ssl_context = ssl.create_default_context(cafile=loopback_tls_proxy["cert"])
+    headers = {
+        "Authorization": f"Bearer {loopback_tls_proxy['token']}",
+        "Origin": origin,
+    }
+    uri = f"wss://{host}:{port}/ws/session/proxy-tls-ws?events=agent.start"
+    bus = loopback_tls_proxy["bus"]
+
+    with _connect_real_ws(uri, headers, ssl_context=ssl_context) as ws:
+        bus.publish("agent.start", {"session_id": "proxy-tls-ws", "status": "running"})
+        event = _recv_ws_json(ws)
+        assert event["event"] == "agent.start"
+        assert event["data"]["session_id"] == "proxy-tls-ws"
+
+    with pytest.raises(Exception):
+        _connect_real_ws(
+            uri, {"Origin": origin}, ssl_context=ssl_context
+        )
+    with pytest.raises(Exception):
+        _connect_real_ws(
+            uri,
+            {**headers, "Origin": "https://evil.example"},
+            ssl_context=ssl_context,
+        )
 
 
 def test_server_lifespan_fails_closed_for_unauthenticated_non_loopback_bind(

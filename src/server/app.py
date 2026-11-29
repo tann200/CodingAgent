@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import hmac
 import logging
+import re
 import threading
 import uuid
-from typing import Dict, Optional
+from typing import Dict, Literal, Optional
 
 import uvicorn
 
@@ -17,7 +18,14 @@ from contextlib import asynccontextmanager
 from pydantic import BaseModel, field_validator
 
 from src.core.orchestration.event_bus import EventBus
-from src.core.messaging.event_types import SessionCreated
+from src.core.orchestration.approval_gate import pending_gate_binding
+from src.core.messaging.event_types import (
+    BashApprovalDenied,
+    BashApprovalGranted,
+    SessionCreated,
+    ToolPermissionDenied,
+    ToolPermissionGranted,
+)
 
 from src.server.websocket_handler import websocket_session_handler
 from src.server import task_endpoints as _task_endpoints
@@ -65,6 +73,50 @@ class SessionCreateRequest(BaseModel):
 class SessionResponse(BaseModel):
     session_id: str
     status: str = "created"
+
+
+_TOOL_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+_ACTION_DIGEST_RE = re.compile(r"^[a-f0-9]{64}$")
+
+
+class ApprovalDecisionRequest(BaseModel):
+    """Operator decision for a pending tool or bash approval gate."""
+
+    gate_type: Literal["tool", "bash"]
+    session_id: str
+    tool_id: str
+    action_digest: str
+    approved: bool
+
+    @field_validator("session_id", mode="before")
+    @classmethod
+    def _validate_session_id(cls, v: str) -> str:
+        return validate_session_id(str(v))
+
+    @field_validator("tool_id", mode="before")
+    @classmethod
+    def _validate_tool_id(cls, v: str) -> str:
+        tool_id = str(v)
+        if not _TOOL_ID_RE.fullmatch(tool_id):
+            raise ValueError(
+                "Invalid tool_id: must match ^[A-Za-z0-9._:-]{1,128}$"
+            )
+        return tool_id
+
+    @field_validator("action_digest", mode="before")
+    @classmethod
+    def _validate_action_digest(cls, v: str) -> str:
+        digest = str(v)
+        if not _ACTION_DIGEST_RE.fullmatch(digest):
+            raise ValueError("Invalid action_digest: expected a SHA-256 hex digest")
+        return digest
+
+
+class ApprovalDecisionResponse(BaseModel):
+    status: str = "accepted"
+    session_id: str
+    tool_id: str
+    approved: bool
 
 
 # Create FastAPI app
@@ -159,6 +211,21 @@ def _require_admin_auth(request: Request) -> None:
     raise HTTPException(status_code=401, detail="Unauthorized")
 
 
+def _require_approval_auth(request: Request) -> None:
+    """Fail closed unless an operator token is configured and verified.
+
+    Approval decisions are a permission boundary, so this endpoint does not
+    inherit the open-local default used by read-only and task endpoints.
+    """
+    admin_token = _getenv("CODINGAGENT_ADMIN_TOKEN", "CODING_AGENT_ADMIN_TOKEN")
+    if not admin_token:
+        raise HTTPException(
+            status_code=503,
+            detail="Approval decisions require CODINGAGENT_ADMIN_TOKEN",
+        )
+    _require_admin_auth(request)
+
+
 register_task_endpoints(logger=logger, require_admin_auth=_require_admin_auth)
 
 
@@ -206,6 +273,84 @@ async def session_events(session_id: str, request: Request):
     return StreamingResponse(
         sse_adapter.event_generator(session_id),
         media_type="text/event-stream",
+    )
+
+
+@app.post(
+    "/approval",
+    response_model=ApprovalDecisionResponse,
+    dependencies=[Depends(_require_approval_auth)],
+)
+async def resolve_approval(decision: ApprovalDecisionRequest, request: Request):
+    """Resolve a pending approval gate for an active server session.
+
+    The decision must match the gate's registered session and SHA-256 action
+    digest. A foreign session, stale gate, or mismatched action cannot release
+    another session's approval gate.
+    """
+    if not _task_endpoints.session_has_active_task(decision.session_id):
+        raise HTTPException(status_code=404, detail="No active task for session")
+
+    binding = pending_gate_binding(decision.gate_type, decision.tool_id)
+    if (
+        binding is None
+        or binding[0] != decision.session_id
+        or binding[1] != decision.action_digest
+    ):
+        raise HTTPException(status_code=409, detail="No matching pending approval")
+
+    if event_bus is None:
+        raise HTTPException(status_code=503, detail="Server event bus unavailable")
+
+    if decision.gate_type == "tool":
+        if decision.approved:
+            event_bus.publish_typed(
+                ToolPermissionGranted(
+                    tool_id=decision.tool_id,
+                    session_id=decision.session_id,
+                    action_digest=decision.action_digest,
+                )
+            )
+        else:
+            event_bus.publish_typed(
+                ToolPermissionDenied(
+                    tool_id=decision.tool_id,
+                    session_id=decision.session_id,
+                    action_digest=decision.action_digest,
+                )
+            )
+    elif decision.approved:
+        event_bus.publish_typed(
+            BashApprovalGranted(
+                tool_id=decision.tool_id,
+                session_id=decision.session_id,
+                action_digest=decision.action_digest,
+            )
+        )
+    else:
+        event_bus.publish_typed(
+            BashApprovalDenied(
+                tool_id=decision.tool_id,
+                session_id=decision.session_id,
+                action_digest=decision.action_digest,
+            )
+        )
+
+    if pending_gate_binding(decision.gate_type, decision.tool_id) is not None:
+        raise HTTPException(
+            status_code=409, detail="Approval was not accepted by the active gate"
+        )
+
+    logger.info(
+        "Resolved %s approval %s for session %s",
+        decision.gate_type,
+        decision.tool_id,
+        decision.session_id,
+    )
+    return ApprovalDecisionResponse(
+        session_id=decision.session_id,
+        tool_id=decision.tool_id,
+        approved=decision.approved,
     )
 
 

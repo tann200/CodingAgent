@@ -233,6 +233,16 @@ class TaskStatus(str, Enum):
     CANCELLED = "cancelled"
 
 
+def session_has_active_task(session_id: str) -> bool:
+    """Return whether *session_id* owns a queued or running server task."""
+    with _TASK_REGISTRY_LOCK:
+        return any(
+            str(rec.get("session_id") or "") == session_id
+            and rec.get("status") in (TaskStatus.ACCEPTED, TaskStatus.RUNNING)
+            for rec in _TASK_REGISTRY.values()
+        )
+
+
 class TaskCreateRequest(BaseModel):
     # P2-1: Enforce non-empty task with a reasonable upper bound (32 KB) to
     # prevent OOM / context-overflow from arbitrarily large inputs.
