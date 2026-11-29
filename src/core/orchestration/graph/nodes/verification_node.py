@@ -64,10 +64,6 @@ _WRITE_TOOLS_ALWAYS_VERIFY = {
     "apply_patch",
     "create_file",
     "delete_file",
-    "files_write",
-    "files_edit",
-    "files_delete",
-    "files_patch",
 }
 
 

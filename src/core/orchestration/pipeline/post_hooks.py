@@ -134,7 +134,7 @@ def _record_file_side_effects(
 ) -> None:
     """Update read/modified file tracking and publish file events after a successful call."""
     wd = Path(orch.working_dir or ".")
-    if name in ("read_file", "fs.read", "read_file_chunk", "read_file_bytes", "files_read") and path_arg:
+    if name in ("read_file", "fs.read", "read_file_chunk", "read_file_bytes") and path_arg:
         try:
             resolved_path = str((wd / path_arg).resolve())
             if isinstance(res, dict) and res.get("truncated_by_read_guard"):

@@ -348,7 +348,6 @@ class TestLocalTuiDataBoundary:
 # the registry itself) and therefore carry no @tool / register_* of their own.
 _TOOL_INFRA_ALLOWLIST: dict[str, str] = {
     "src.tools._registry": "the pkgutil registry; imported by tool consumers",
-    "src.tools._capabilities": "capability metadata and legacy adapter mappings",
     "src.tools.__init__": "package initialiser",
 }
 
@@ -438,3 +437,78 @@ class TestLegacyCheckpointerRemoval:
         ):
             assert not hasattr(saver_module, name), name
         assert not hasattr(builder_module, "_graph_checkpointer")
+
+
+class TestRetiredTrack1Capabilities:
+    """Track 1 capability schemas were retired; flat toolsets are authoritative."""
+
+    _RETIRED_TOOL_NAMES = frozenset(
+        {
+            "files_read",
+            "files_list",
+            "files_search",
+            "code_search",
+            "symbols",
+            "repo_inspect",
+            "files_write",
+            "files_edit",
+            "files_move",
+            "files_delete",
+            "patch",
+            "tasks_wait",
+            "verify",
+            "format",
+            "git",
+            "web_read",
+            "memory",
+            "state",
+            "todo",
+            "skills",
+            "user_interact",
+            "delegate",
+            "plan",
+            "files_patch",
+        }
+    )
+
+    def test_capability_module_and_exports_are_absent(self) -> None:
+        import importlib.util
+
+        import src.tools as tools_pkg
+
+        assert importlib.util.find_spec("src.tools._capabilities") is None
+        for name in (
+            "CAPABILITIES",
+            "FRONTIER_FULL_CAPABILITIES",
+            "MEDIUM_CORE_CAPABILITIES",
+            "get_capability",
+            "resolve_to_capability",
+            "get_schemas_for_tier",
+        ):
+            assert not hasattr(tools_pkg, name), name
+
+    def test_retired_names_are_absent_from_tool_classification_tables(self) -> None:
+        from src.core.orchestration.graph.nodes.verification_node import (
+            _WRITE_TOOLS_ALWAYS_VERIFY,
+        )
+        from src.core.orchestration.plan_mode import PlanMode
+        from src.tools.constants import (
+            DRY_RUN_BLOCKED_TOOLS,
+            FILE_TOOLS,
+            IDEMPOTENT_TOOLS,
+            PERMISSION_REQUIRED_TOOLS,
+            WRITE_TOOLS_REQUIRING_READ,
+        )
+        from src.tools.tools_config import TOOL_PERMISSIONS
+
+        for table in (
+            WRITE_TOOLS_REQUIRING_READ,
+            DRY_RUN_BLOCKED_TOOLS,
+            PERMISSION_REQUIRED_TOOLS,
+            FILE_TOOLS,
+            IDEMPOTENT_TOOLS,
+            PlanMode.BLOCKED_TOOLS,
+            _WRITE_TOOLS_ALWAYS_VERIFY,
+            TOOL_PERMISSIONS,
+        ):
+            assert not self._RETIRED_TOOL_NAMES.intersection(table), table

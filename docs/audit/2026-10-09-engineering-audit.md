@@ -193,7 +193,7 @@ Status legend: `VERIFIED FIXED` = contract fully met and regression tests passin
 | :--- | :--- | :---: | :--- | :--- | :--- |
 | Pass registered tools to `SWEBenchRunner`, sanitize `instance_id` path before `shutil.rmtree`, fix `pytest -x` grading, and replace tautological evaluation assertions. | `swebench.py`, `scenario_evaluator.py`, `cli.py` | Low | Makes SWE-bench and scenario evaluations measure real agent capability safely. | **VERIFIED FIXED** (`test_spec20_reliability_safety.py`) | [SPEC-20](#spec-20-medium--fix-filelock-timeout-shutdown-hook-starvation-subprocess-timeout-kill-kvcachegovernor-work-summary-swebench-telemetry-and-cli) |
 | Redact secrets in telemetry error logs and OTel spans, restore `_session_modified_files` in `_build_success_response`, wire `--thinking`, and fix `session export` `fsync`. | `telemetry.py`, `tracer.py`, `inference_loop_responses.py`, `work_summary.py`, `main.py`, `session_cmd.py` | Low | Closes telemetry secret leaks, restores work-summary git diffs, and fixes CLI defects. | **VERIFIED FIXED** (`test_spec20_reliability_safety.py`) | [SPEC-20](#spec-20-medium--fix-filelock-timeout-shutdown-hook-starvation-subprocess-timeout-kill-kvcachegovernor-work-summary-swebench-telemetry-and-cli) |
-| Execute the Tool and Graph Simplification Plan (27 capability tools and single unified graph topology). | `src/tools/`, `src/core/orchestration/graph/`, `tui/` | High | Eliminates legacy/frontier graph divergence and reduces maintenance surface. | **RESOLVED** | Appendix |
+| Execute the Tool and Graph Simplification Plan (27 capability tools and single unified graph topology). | `src/tools/`, `src/core/orchestration/graph/`, `tui/` | High | Eliminates legacy/frontier graph divergence and reduces maintenance surface. | **PARTIALLY SUPERSEDED** — the unified topology remains; the 27-capability tool plan was retired in the 2026-11-28 follow-up §12.32 in favor of flat YAML toolsets and the live registry. | Appendix |
 
 ---
 
@@ -930,6 +930,14 @@ Each specification below defines the exact root cause, affected source locations
 
 ## Appendix: Tool And Graph Simplification Plan
 
+> **Historical plan; current disposition reassessed 2026-11-29.** The unified
+> graph topology from this plan remains live. The 27-capability registry, its
+> compatibility adapters, `capability_tools.py`, and `_capabilities.py` were
+> retired in the 2026-11-28 follow-up (§12.32). Tool names are now selected from
+> `compact-flat`, `standard-flat`, and `frontier-flat` YAML manifests and the
+> live `@tool` registry; aliases are normalized by `resolve_tool_alias()` before
+> permission checks.
+
 ### Design Decision
 
 Reduce the model-facing tool surface to **27 capability-oriented tools**. Preserve legacy names only as compatibility adapters for saved sessions, plugins, scripts, and MCP callers; do not expose those aliases or adapters in model schemas.
@@ -987,9 +995,9 @@ Each target tool has one distinct user intent, a strict `operation` enum where i
 
 The topology is identical for both tiers. Policies are resolved once before graph compilation and stored in state; they cannot be reclassified mid-run.
 
-| Policy                                    |                               15-30B medium |                                                                   Frontier |
+| Policy                                    | Compact/standard (9-70B)                    |                                                                   Frontier |
 | ----------------------------------------- | ------------------------------------------: | -------------------------------------------------------------------------: |
-| Model-facing tools                        |                               18 core tools |                                                               All 27 tools |
+| Model-facing tools                        | `compact-flat` 10 / `standard-flat` 14      |                                                         `frontier-flat` 18 |
 | Internal model turns per agent-loop visit |                                           6 |                                                                         12 |
 | Total tool calls                          |                                          20 |                                                                         40 |
 | Recovery attempts                         |                                           2 |                                                                          3 |
@@ -1029,7 +1037,7 @@ compact -> finalize          repeat overflow or compact failure
 finalize -> END
 ```
 
-**`initialize`** resolves provider, model, tier, capability set, sandbox/permission context, and immutable budgets. It performs no LLM call.
+**`initialize`** resolves provider, model, tier, flat toolset selection, sandbox/permission context, and immutable budgets. It performs no LLM call. `runtime["capabilities"]` is retained only as an empty compatibility field.
 
 **`agent_loop`** is the only LLM-and-tool node. It may execute a bounded batch, but records every action using the same normalized result envelope. It must classify a no-tool model response as `answer`, `clarification`, `refusal`, or `incomplete`; only a valid informational answer may become `complete` without verification.
 
@@ -1050,7 +1058,7 @@ runtime: {
   tier: "medium" | "frontier",
   provider: str,
   model: str,
-  capabilities: set[str],
+  capabilities: []  # retired compatibility field
   policy: { turn_limit, tool_limit, recovery_limit, compaction_limit,
             verification_mode }
 }
@@ -1088,10 +1096,10 @@ Retire graph-control use of `current_plan`, `current_step`, `next_action`, `last
 ### Migration Steps
 
 1. **Stabilize the current registry.** Make built-in import failure fail startup, repair the `kw_only` dependency incompatibility, register or remove LSP declarations, and make toolset resolution fail closed when any configured name is absent. **COMPLETED** (`src/tools/_registry.py:discover_module_name`, `src/tools/lsp_tools.py`, `src/config/toolsets/loader.py:resolve_toolset`; tests: `tests/unit/test_sprint1_improvements.py`, `tests/unit/test_toolsets.py`, `tests/unit/test_registry_builder.py`).
-2. **Create capability metadata.** Define a single capability registry with strict input/output schemas, operation enum, permissions, workspace rules, sandbox requirement, rollback strategy, output budget, and audit classification. Remove policy duplication between constants, tool configuration, and execution-service code. **COMPLETED** (`src/tools/_capabilities.py`; tests: `tests/unit/test_capabilities.py`).
-3. **Build compatibility adapters.** Map legacy names and aliases to the new capability/operation contract before policy checks. Existing MCP callers and persisted sessions continue to function, but schemas sent to models list only the 27 targets. **COMPLETED** (`src/tools/_capabilities.py:LEGACY_TO_CAPABILITY`, `resolve_to_capability`; tests: `tests/unit/test_capabilities.py:test_resolve_to_capability_legacy_mappings`).
-4. **Migrate tool implementations.** Move duplicate reads, edits, verification helpers, and Git helpers behind target capability dispatchers. Ensure `files_move`, `files_delete`, `shell`, `state`, and `delegate` preserve their stricter approval semantics. **COMPLETED** (`src/tools/capability_tools.py`; tests: `tests/unit/test_toolset_coverage.py`).
-5. **Replace YAML role lists.** Remove broad role-specific lists and define explicit `medium-core` and `frontier-full` capability manifests. Selection must never silently fall back to the full registry. **COMPLETED** (`src/config/toolsets/medium-core.yaml`, `src/config/toolsets/frontier-full.yaml`; tests: `tests/unit/test_toolset_coverage.py:test_every_toolset_tool_is_registered`).
+2. **Create capability metadata.** Define a single capability registry with strict input/output schemas, operation enum, permissions, workspace rules, sandbox requirement, rollback strategy, output budget, and audit classification. Remove policy duplication between constants, tool configuration, and execution-service code. **RETIRED** — `_capabilities.py` and `test_capabilities.py` were deleted; strict schemas live on `@tool` definitions, permissions in `tools_config.py`/`constants.py`, and selection in flat YAML manifests (§12.32).
+3. **Build compatibility adapters.** Map legacy names and aliases to the new capability/operation contract before policy checks. Existing MCP callers and persisted sessions continue to function, but schemas sent to models list only the 27 targets. **RETIRED** — the capability/operation mapping was deleted; aliases are normalized by `resolve_tool_alias()` and `get_tool_permission()` so `shell`/`patch` keep their canonical permission levels (§12.32).
+4. **Migrate tool implementations.** Move duplicate reads, edits, verification helpers, and Git helpers behind target capability dispatchers. Ensure `files_move`, `files_delete`, `shell`, `state`, and `delegate` preserve their stricter approval semantics. **RETIRED** — `capability_tools.py` was deleted; the live path uses canonical edit primitives (`write_file`, `edit_file_atomic`, `apply_patch`) and registered single-purpose tools (§12.32).
+5. **Replace YAML role lists.** Remove broad role-specific lists and define explicit `medium-core` and `frontier-full` capability manifests. Selection must never silently fall back to the full registry. **SUPERSEDED** — `medium-core.yaml` and `frontier-full.yaml` were replaced by `compact-flat.yaml`, `standard-flat.yaml`, and `frontier-flat.yaml`, validated against the live registry.
 6. **Introduce the new graph state and policy.** Resolve tier before invocation in `inference_loop.py`, place immutable policy in initial state, and compile one canonical graph. Eliminate post-start tier reclassification as a graph-control input. **COMPLETED** (`src/core/orchestration/graph/policy.py`, `src/core/orchestration/inference_loop_state.py`, `src/core/orchestration/graph/state.py`; tests: `tests/unit/test_canonical_graph.py`).
 7. **Refactor frontier loop.** Reuse prompt construction and tool parsing from `frontier_loop_node.py`, but rename/refactor it to `agent_loop` and emit the target action contract after each batch. Remove internal completion inference based only on absent tool calls. **COMPLETED** (`src/core/orchestration/graph/nodes/frontier_loop_node.py`, `src/core/orchestration/graph/nodes/frontier_completion.py`, `src/core/orchestration/graph/completion_contract.py`; tests: `tests/unit/test_canonical_graph.py`, `tests/unit/test_frontier_loop_node.py`, `tests/unit/test_completion_contract.py`).
 8. **Replace replan/debug behavior.** Implement one recovery node driven by failed action evidence. Remove frontier mappings that redirect planning, step-controller, or replan targets to unrelated nodes. **COMPLETED** (`src/core/orchestration/graph/nodes/recover_node.py`; tests: `tests/unit/test_canonical_graph.py`).
@@ -1102,10 +1110,10 @@ Retire graph-control use of `current_plan`, `current_step`, `next_action`, `last
 
 | Area            | Required test                                                                                                                                    |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Registry        | Exact 27 model-facing tool names; startup fails on built-in import failure; every target has strict input/output schemas.                        |
-| Compatibility   | Each legacy name maps to one capability operation and retains equal-or-stricter authorization.                                                   |
-| Medium policy   | 15B, 26B, and 30B models receive exactly medium-core tools and bounded budgets.                                                                  |
-| Frontier policy | Frontier model receives all 27 tools and frontier budgets, but identical graph topology.                                                         |
+| Registry        | Current flat manifests resolve only to live registered tools; startup fails on built-in import failure; every tool has strict input/output schemas. |
+| Compatibility   | Aliases normalize through `resolve_tool_alias()` before permission lookup; no retired capability-operation mapping remains.                     |
+| Medium policy   | Compact/standard tiers receive exactly their flat toolset and bounded budgets.                                                                  |
+| Frontier policy | Frontier tier receives exactly `frontier-flat` and frontier budgets, with the same graph topology.                                               |
 | Tool contract   | Every action updates `last_action`, counters, side effects, and canonical modified files.                                                        |
 | Completion      | Text-only answer, refusal, clarification, and incomplete response route to distinct outcomes.                                                    |
 | Approval        | Proposed write is non-empty, digest-bound, executes once after approval, and never after rejection.                                              |

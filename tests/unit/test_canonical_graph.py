@@ -56,28 +56,23 @@ class TestTargetPoliciesAndState:
         assert fr_policy["verification_mode"] == "full"
         assert fr_policy["readonly_parallelism"] is True
 
-    def test_capabilities_partition(self):
-        med_caps = get_capabilities_for_tier("medium")
-        assert len(med_caps) == 18
-        assert "files_read" in med_caps
-        assert "files_delete" not in med_caps
-
-        fr_caps = get_capabilities_for_tier("frontier")
-        assert len(fr_caps) == 27
-        assert "files_delete" in fr_caps
-        assert "lsp" in fr_caps
+    def test_retired_capability_metadata_is_empty(self):
+        # Track 1 capability manifests were retired. The accessor survives only
+        # to keep serialized runtime-state shapes stable.
+        assert get_capabilities_for_tier("medium") == []
+        assert get_capabilities_for_tier("frontier") == []
 
     def test_compute_action_digest_deterministic(self):
-        d1 = compute_action_digest("files_write", {"path": "a.py", "content": "print(1)"})
-        d2 = compute_action_digest("files_write", {"content": "print(1)", "path": "a.py"})
-        d3 = compute_action_digest("files_write", {"path": "a.py", "content": "print(2)"})
+        d1 = compute_action_digest("write_file", {"path": "a.py", "content": "print(1)"})
+        d2 = compute_action_digest("write_file", {"content": "print(1)", "path": "a.py"})
+        d3 = compute_action_digest("write_file", {"path": "a.py", "content": "print(2)"})
         assert d1 == d2
         assert d1 != d3
 
     def test_create_target_state_envelopes(self):
         rt = create_runtime_state(tier="medium", provider="mock", model="m1")
         assert rt["tier"] == "medium"
-        assert len(rt["capabilities"]) == 18
+        assert rt["capabilities"] == []
 
         run = create_run_state(status="running", outcome="continue")
         assert run["status"] == "running"
@@ -85,12 +80,12 @@ class TestTargetPoliciesAndState:
         assert run["turns"] == 0
 
         action = create_last_action(
-            name="files_write",
+            name="write_file",
             arguments={"path": "x.py"},
             result={"ok": True},
             modified_files=["x.py"],
         )
-        assert action["name"] == "files_write"
+        assert action["name"] == "write_file"
         assert action["modified_files"] == ["x.py"]
         assert len(action["digest"]) == 64
 
@@ -182,9 +177,9 @@ class TestCanonicalNodes:
 
         # 2. Reject mismatched digest (arguments modified after display)
         pending = {
-            "name": "files_write",
+            "name": "write_file",
             "arguments": {"path": "a.py", "content": "original"},
-            "digest": compute_action_digest("files_write", {"path": "a.py", "content": "tampered"}),
+            "digest": compute_action_digest("write_file", {"path": "a.py", "content": "tampered"}),
         }
         res_tampered = await _approval_node_impl({"pending_action": pending}, config=MagicMock())
         assert res_tampered["run"]["status"] == "cancelled"

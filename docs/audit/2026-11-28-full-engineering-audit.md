@@ -185,7 +185,7 @@ Major regressions from 2026-11-16 are **verified fixed** in live code at `acd483
 
 | Component | Location | Size / Scope | Status & Evidence |
 |---|---|---|---|
-| **Ghost Track-1 Capabilities** | `src/tools/_capabilities.py` (+ ghost names in `constants.py`, `tools_config.py`, `plan_mode.py`, `post_hooks.py`, `frontier_dispatch.py`, `verification_node.py`) | `1,076` LOC | `capability_tools.py` is deleted, yet 27 non-existent tool schemas remain defined and referenced across 6 modules. |
+| **Ghost Track-1 Capabilities — REMOVED** | `src/tools/_capabilities.py` (+ ghost names in `constants.py`, `tools_config.py`, `plan_mode.py`, `post_hooks.py`, `frontier_dispatch.py`, `verification_node.py`) | former `1,076` LOC | The module and all ghost-name gates were removed; flat YAML toolsets and the live registry are authoritative. See follow-up §12.32. |
 | **`ToolExecutionService` Duplicate Pipeline** | `src/core/orchestration/tool_execution_service.py` | `466` LOC | Instantiated/reloaded on every `Orchestrator`, but `pre_execute()`/`execute()`/`execute_with_retry()` have **zero live callers** (drifted from `tool_execution_pipeline.py`). |
 | **`SymbolGraph`** | `src/core/indexing/symbol_graph.py` | `525` LOC | `rebuild_index()` and `update_file()` have **zero callers** in `src/`; always loads empty `nodes={}`. |
 | **Legacy `JsonlCheckpointSaver` Class — REMOVED** | `src/core/orchestration/graph/checkpoint_saver.py` | former `356` LOC | The unused per-superstep saver and its blob/serialization helpers were removed. `AgentRunner` persists redacted round snapshots directly via `save_thread_state()`, with no dummy checkpointer gate. |
@@ -295,6 +295,7 @@ Major regressions from 2026-11-16 are **verified fixed** in live code at `acd483
     - **Location:** `src/tools/_capabilities.py`, `src/core/orchestration/tool_execution_service.py`, `checkpoint_saver.py`, `config_loader.py`, `lsp_tools.py`, `inference_loop_rounds.py`, `routing_constants.py`, `tui/tui_src/ui/*`
     - **Estimated Complexity:** Medium (2 days)
     - **Expected Impact:** Removes `~3,000+` LOC of dead/conflicting surface area and reduces ongoing maintenance and audit burden.
+    - **Status:** Partially closed. Removed so far: ghost Track 1 (`_capabilities.py` + gates, follow-up §12.32), legacy checkpoint saver (§12.31), `ConfigWatcher`, manual LSP schemas, `tui/.local/`, and stale prompt/schema artifacts. Remaining: duplicate tool service, direct TUI `src.core` imports, and config-precedence unification.
 
 15. **Developer Experience & Advanced Agent Capabilities**
     - **Description:** Add CLI `trust`, `hooks approve`, `auth`, `--version`, and `skill --workdir`; implement real plan-step execution/persistence or remove dead plan-resume hooks; wire `create_governor_from_gguf()` + `discover_mlx_server()` into `ProviderManager`; fix remaining TUI UX polish (light-theme modal tokens, `InlineDiff` CSS, real Settings connection test, `$EDITOR` launch, scrolling in `FilePickerOverlay`/`SessionListScreen`, `ThinkingProcess` monotonic clock, `StreamView` cleanup on multi-turn tool calls, off-thread `_save_session_snapshot` & `/compact`).
@@ -400,10 +401,16 @@ and `src/core/orchestration/schema.json`, guarded by
 `tests/unit/test_task18_cleanup_and_mcp_stdio.py`. The unused
 `JsonlCheckpointSaver`, its serialization helpers, and the runner's dummy
 checkpointer parameter were also removed; round snapshots remain the live
-crash-recovery path. `_capabilities.py`, `tool_execution_service.py`, direct TUI
-`src.core` imports, and config-precedence unification remain deferred. Focused
-suites: `56 passed` for dead-code/config/LSP, `23 passed` for prompt artifact/MCP
-stdio/static prompt parts, and `42 passed` for checkpoint/redaction/runner parts.
+crash-recovery path. The 1,076-line Track 1 `_capabilities.py` module, its five
+public re-exports, and its ghost-name entries in tool classification tables were
+removed; `runtime["capabilities"]` is an empty compatibility field and alias
+permissions are enforced by `resolve_tool_alias()`. `tool_execution_service.py`,
+direct TUI `src.core` imports, and config-precedence unification remain deferred.
+Focused suites: `56 passed` for dead-code/config/LSP, `23 passed` for prompt
+artifact/MCP stdio/static prompt parts, `42 passed` for
+checkpoint/redaction/runner parts, and `146 passed` for the capability-removal
+selection. Latest full offline gate after the capability removal:
+`4990 passed, 1 skipped, 19 deselected, 3 subtests passed in 96.56s`.
 
 ### Closed: one compaction protocol (roadmap item 5)
 

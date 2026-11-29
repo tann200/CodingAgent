@@ -100,7 +100,7 @@ Evidence types are `static analysis`, `executed test`, or `measurement`.
 | 22 | LSP lifecycle/design | **FAIL — defect / PASS** | `B` lacked cross-loop `didChange`, `didClose`, and crash recovery; `T:src/core/indexing/lsp_runtime.py:1-41`, `T:src/core/indexing/lsp_client.py:205-293,433-457,625-735`; stdio peer test `T:tests/unit/test_rem11_repository_awareness.py:42-125` |
 | 23 | Full offline test gate | **PASS / FAIL — defect** | executed command; `T` result before remediation: `2 failed, 4932 passed, 6 skipped, 5 deselected, 3 subtests passed` |
 | 24 | Evaluation harness safety and determinism | **FAIL — defect / FAIL — defect** | static; `B:src/core/evaluation/scenario_evaluator.py:245-252,561-570` and `B:src/core/evaluation/swebench.py:301-307` use `subprocess.run` without sandboxing or clean `env`; no seed; `B:src/core/evaluation/regression.py:328-338` ignores `missing_scenarios` |
-| 25 | CI quality gate | **PASS / partially FAIL — defect** | `B:.github/workflows/ci.yml:91,142,172` installs `.[dev,server]`; `B:pyproject.toml:75` ignores `F821` in tests |
+| 25 | CI quality gate | **PASS / PASS** | `.github/workflows/ci.yml` installs `.[dev,server]`; `pyproject.toml` no longer ignores `F821` under `tests/**`, and CI runs an isolated `ruff --select=F821` guard (§12.7). |
 | 26 | Performance/token claims | **FAIL — unverified / FAIL — unverified** | benchmarks were executed but synthetic; real VRAM/latency/token measurements absent |
 | 27 | Documentation factual accuracy | **FAIL — defect / FAIL — defect** | `B:docs/TASKLIST.md:18-27,657-664` claims all tasks DONE; `T:docs/TASKLIST.md:664` claimed REM-11 coverage while the full gate was red; `README.md:130-132` promised LSP updates absent in the committed baseline |
 
@@ -264,8 +264,8 @@ LSP (T): tool worker thread -> lsp_runtime loop -> LSPClient -> stdio server
 | ID | Finding | Status | Evidence and fix detail |
 |---|---|---|---|
 | MED-1 | Retrieval is not mandatory before every planning/edit step | `FAIL — unverified` | `README.md:130-132` states the limitation. Decide explicitly whether to enforce retrieval or keep it documented as best-effort; add a live-path test if enforced. |
-| MED-2 | Dead or partially integrated components enlarge audit surface | `FAIL — partially closed` | `ConfigWatcher`, `LSP_TOOL_SCHEMAS`, tracked `tui/.local/`, and the unused legacy checkpoint saver were removed (§§12.28, 12.31). Remaining: `src/tools/_capabilities.py`, `src/core/orchestration/tool_execution_service.py`, `create_governor_from_gguf`, and direct TUI `src.core` imports. |
-| MED-3 | CI ignores `F821` in tests | **DONE** | `pyproject.toml:75-78` no longer ignores `F821`; CI runs the isolated `ruff --select=F821` guard documented in §12.8. |
+| MED-2 | Dead or partially integrated components enlarge audit surface | `FAIL — partially closed` | `ConfigWatcher`, `LSP_TOOL_SCHEMAS`, tracked `tui/.local/`, the unused legacy checkpoint saver, and the 1,076-line Track 1 capability module plus its ghost-name gates were removed (§§12.28, 12.31, 12.32). Remaining: `src/core/orchestration/tool_execution_service.py`, `create_governor_from_gguf`, and direct TUI `src.core` imports. |
+| MED-3 | CI ignores `F821` in tests | **DONE** | `pyproject.toml` no longer ignores `F821` under `tests/**`; CI runs the isolated `ruff --select=F821` guard documented in §12.7. |
 | MED-4 | Performance claims are synthetic | `FAIL — partially closed` | Real CLI wall-clock, VRAM, retrieval latency, and a bounded live provider token-waste measurement are recorded (§§12.15, 12.19, 12.29). General live token-waste ratios and SLAs remain unverified. |
 | MED-5 | `load_session()` fallback can match unrelated IDs by substring | **DONE** | `src/core/session_snapshot.py:115-128` validates the ID and loads only `session_{safe_sid}.json`; `tests/unit/test_session_snapshot.py:47-54` rejects partial and traversal IDs. |
 | LOW-1 | Documentation is more optimistic than the test gate | `FAIL — defect` | `docs/TASKLIST.md` status dashboard and REM-11 notes should distinguish committed, dirty-tree, verified, and blocked states. |
@@ -749,7 +749,7 @@ record their evidence.
 | 13 — duplicate session store | **DONE** | canonical SQLite facade plus redacted JSON projection |
 | CI `F821` / telemetry cleanup | **DONE** | isolated `F821` gate, idempotent `OtelExporter`, single tool-span owner |
 | CI real-Orchestrator integration coverage | **DONE** | `integration-real` CI job, registered `integration_real` marker, explicit bash approval, real single-level delegation, `7 passed / 1 skipped` (nested deferred) |
-| Dead-code cleanup | **PARTIAL** | `ConfigWatcher`, manual `LSP_TOOL_SCHEMAS`, tracked `tui/.local/`, and stale prompt/schema artifacts removed; larger registry/service/boundary refactors remain |
+| Dead-code cleanup | **PARTIAL** | `ConfigWatcher`, manual `LSP_TOOL_SCHEMAS`, tracked `tui/.local/`, stale prompt/schema artifacts, the legacy checkpointer, and Track 1 capability schemas/ghost gates removed; duplicate service, TUI boundary, and config-precedence refactors remain |
 | Bounded live token-waste probe | **DONE** | provider-reported `15 / 2073 / 945` input tokens for compact/stale/condensed prompts, `54.4%` reduction; general ratios still unverified |
 
 ### 12.7 Post-push implementation pass
@@ -1403,9 +1403,10 @@ their schema-shape tests were removed with them. The tracked
 Focused suite: `56 passed`. Latest full offline gate:
 `5005 passed, 1 skipped, 18 deselected, 3 subtests passed in 104.00s`. Ruff, the
 isolated `F821` check, `mypy`, and `git diff --check` passed. This partially
-closes MED-2 and Phase 4 item 14; `_capabilities.py`,
-`tool_execution_service.py`, LangGraph checkpoint methods, direct TUI `src.core`
-imports, and config-precedence unification remain.
+closes MED-2 and Phase 4 item 14 at that time; LangGraph checkpoint methods were
+later removed (§12.31) and `_capabilities.py` was later removed with its ghost
+name gates (§12.32). `tool_execution_service.py`, direct TUI `src.core` imports,
+and config-precedence unification remain.
 
 ### 12.29 Bounded live local token-waste measurement
 
@@ -1460,6 +1461,40 @@ Focused suite: `42 passed` across checkpoint, redaction, runner, plan-sync, and
 dead-code modules. Full offline gate:
 `4994 passed, 1 skipped, 19 deselected, 3 subtests passed in 96.95s`. Ruff, the
 isolated `F821` check, `mypy`, and `git diff --check` passed. This closes the
-legacy-checkpoint portion of Phase 4 item 14; `_capabilities.py`,
-`tool_execution_service.py`, direct TUI `src.core` imports, and
+legacy-checkpoint portion of Phase 4 item 14; the Track 1 capability portion was
+later closed in §12.32. `tool_execution_service.py`, direct TUI `src.core`
+imports, and config-precedence unification remain deferred.
+
+### 12.32 Retire Track 1 capability schemas and ghost tool names
+
+`src/tools/_capabilities.py` and `tests/unit/test_capabilities.py` were deleted.
+Only 3 of the 27 declared capabilities (`lsp`, `web_search`, `batch`) are real
+registered tools; the other 24 had no decorators, implementations, or schemas
+in the live registry. The five unused public re-exports were removed from
+`src/tools/__init__.py`, and ghost membership was removed from
+`src/tools/constants.py`, `src/tools/tools_config.py`,
+`src/core/orchestration/plan_mode.py`, `src/core/orchestration/pipeline/post_hooks.py`,
+`src/core/orchestration/graph/nodes/frontier_dispatch.py`,
+`src/core/orchestration/graph/nodes/verification_node.py`, and
+`src/core/orchestration/tool_constants.py`.
+
+Flat YAML toolsets and the live registry remain authoritative.
+`runtime["capabilities"]` is retained as an empty compatibility field via
+`get_capabilities_for_tier()`, so serialized state shapes do not require a
+coordinated migration; no live graph component reads the value. To avoid
+weakening alias gates when alias-specific permission entries were removed,
+`get_tool_permission()` and `set_tool_permission()` now normalize through
+`resolve_tool_alias()`: `shell` still resolves to `bash`/`DANGER` and `patch`
+to `edit_file_atomic`/`WORKSPACE_WRITE`. `tests/unit/test_dead_code.py` guards
+the module's absence and rejects reintroduction of retired names into tool
+classification tables; `tests/unit/test_phase2_security_hardening.py` covers the
+alias-permission contract.
+
+Focused suite: `146 passed`. Integration-real suite: `7 passed, 1 skipped in
+2.78s`. Full offline gate:
+`4990 passed, 1 skipped, 19 deselected, 3 subtests passed in 96.56s`. Ruff, the
+isolated `F821` check, `mypy`, and `git diff --check` passed. This closes the
+Track 1 portion of Phase 4 item 14 and supersedes the earlier TASK-42
+"CLOSED / RETAINED" disposition; `tool_execution_service.py`,
+`create_governor_from_gguf`, direct TUI `src.core` imports, and
 config-precedence unification remain deferred.

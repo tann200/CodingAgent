@@ -71,6 +71,16 @@ def test_bash_alias_normalizes_to_danger_permission_level():
     assert get_tool_permission(resolve_tool_alias("run")) == PermissionLevel.DANGER
 
 
+def test_shell_and_patch_aliases_keep_canonical_permissions():
+    # Alias-specific permission entries were retired with the Track 1 tables.
+    # get_tool_permission() must normalize aliases so the approval gate keeps
+    # shell/DANGER and patch/WORKSPACE_WRITE semantics.
+    from src.tools.tools_config import PermissionLevel
+
+    assert get_tool_permission("shell") == PermissionLevel.DANGER
+    assert get_tool_permission("patch") == PermissionLevel.WORKSPACE_WRITE
+
+
 def test_execute_tool_impl_normalizes_alias_before_guards():
     """execute_tool_impl must pass the canonical name to downstream guards when
     invoked with an alias."""

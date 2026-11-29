@@ -15,7 +15,6 @@ from src.core.orchestration.tool_output_reducer import (
     classify_tool_output,
     reduce_tool_output,
 )
-from src.tools._capabilities import resolve_to_capability
 from src.tools._file_io import read_file
 from src.tools._registry import build_registry
 from src.tools.guardrails import reset_guardrail_state
@@ -146,8 +145,6 @@ def test_read_tool_output_registered_and_end_to_end_pipeline(tmp_path):
     reg = build_registry(working_dir=str(tmp_path))
     assert "read_tool_output" in reg.list()
     assert TOOL_PERMISSIONS["read_tool_output"] == PermissionLevel.READ_ONLY
-    cap, op, _ = resolve_to_capability("read_tool_output", {"handle": "out_1"})
-    assert (cap, op) == ("files_read", "read")
 
     # Present in all 3 flat toolsets
     from src.config.toolsets.loader import get_tools_for_toolset

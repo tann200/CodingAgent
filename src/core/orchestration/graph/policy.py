@@ -1,10 +1,14 @@
-"""Graph runtime state contracts and tier capability policies.
+"""Graph runtime state contracts and tier policies.
 
-Implements the target state contract and tier capability policy defined in the
-Engineering Audit (§Appendix & §13):
+Implements the target state contract defined in the Engineering Audit (§Appendix
+& §13):
 - Single unified graph topology for 15-30B medium and frontier models.
 - Immutable policies resolved once before graph compilation and stored in state.
 - Target State Contract: runtime, run, pending_action, last_action, verification.
+
+The retired Track 1 capability manifests are no longer a source of tool names.
+Flat YAML toolsets and the live tool registry are authoritative;
+``runtime["capabilities"]`` remains only as a compatibility field.
 """
 
 from __future__ import annotations
@@ -13,11 +17,6 @@ import hashlib
 import json
 import logging
 from typing import Any, Dict, List, Literal, Mapping, Optional, Sequence, TypedDict
-
-from src.tools._capabilities import (
-    FRONTIER_FULL_CAPABILITIES,
-    MEDIUM_CORE_CAPABILITIES,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +72,7 @@ class RuntimeState(TypedDict, total=False):
     toolset_name: str
     provider: str
     model: str
+    #: Retired compatibility field; always empty after Track 1 removal.
     capabilities: List[str]
     policy: Policy
 
@@ -163,11 +163,13 @@ def get_policy_for_tier(tier: Any) -> Policy:
 
 
 def get_capabilities_for_tier(tier: Any) -> List[str]:
-    """Return the allowed capability tool names for the specified tier."""
-    norm = normalize_target_tier(tier)
-    if norm == "frontier":
-        return sorted(FRONTIER_FULL_CAPABILITIES)
-    return sorted(MEDIUM_CORE_CAPABILITIES)
+    """Compatibility accessor for the retired Track 1 capability field.
+
+    Tool sets are now selected from the flat YAML manifests and the live
+    registry, so this always returns an empty list. The argument is retained so
+    callers and serialized state shapes do not need a coordinated migration.
+    """
+    return []
 
 
 def compute_action_digest(name: str, arguments: Mapping[str, Any] | None) -> str:

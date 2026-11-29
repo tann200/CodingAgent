@@ -33,11 +33,6 @@ class PlanMode:
         "git_add",
         "git_restore",
         "git_stash",
-        "files_write",
-        "files_edit",
-        "files_delete",
-        "files_move",
-        "files_patch",
     }
 
     def __init__(self, orchestrator=None):

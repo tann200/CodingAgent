@@ -141,7 +141,7 @@ _LETHAL_TRIFECTA_MUTATING_TOOLS: frozenset[str] = frozenset(
     }
 )
 _READONLY_WEB_TOOLS: frozenset[str] = frozenset(
-    {"read_web_page", "web_search", "web_read"}
+    {"read_web_page", "web_search"}
 )
 _READONLY_INGESTION_ROLES: frozenset[str] = frozenset(
     {"scout", "analyst", "explore", "researcher", "planner", "strategic"}

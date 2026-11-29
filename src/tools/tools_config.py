@@ -115,49 +115,32 @@ TOOL_PERMISSIONS: Dict[str, PermissionLevel] = {
     "delegate_tasks_parallel": PermissionLevel.PROMPT,
     "lsp_rename": PermissionLevel.PROMPT,
     "ast_rename": PermissionLevel.PROMPT,
-    # --- canonical capability tools (Track 1) ---
-    "files_read": PermissionLevel.READ_ONLY,
-    "files_list": PermissionLevel.READ_ONLY,
-    "files_search": PermissionLevel.READ_ONLY,
-    "code_search": PermissionLevel.READ_ONLY,
-    "symbols": PermissionLevel.READ_ONLY,
-    "repo_inspect": PermissionLevel.READ_ONLY,
-    "files_write": PermissionLevel.WORKSPACE_WRITE,
-    "files_edit": PermissionLevel.WORKSPACE_WRITE,
-    "files_move": PermissionLevel.WORKSPACE_WRITE,
-    "files_delete": PermissionLevel.DANGER,
-    "patch": PermissionLevel.WORKSPACE_WRITE,
-    "shell": PermissionLevel.DANGER,
-    "tasks_wait": PermissionLevel.READ_ONLY,
-    "verify": PermissionLevel.DANGER,
-    "format": PermissionLevel.WORKSPACE_WRITE,
-    "git": PermissionLevel.WORKSPACE_WRITE,
+    # --- registered short-name tools ---
     "lsp": PermissionLevel.READ_ONLY,
-    "web_read": PermissionLevel.DANGER,
-    "memory": PermissionLevel.WORKSPACE_WRITE,
-    "state": PermissionLevel.WORKSPACE_WRITE,
-    "todo": PermissionLevel.WORKSPACE_WRITE,
-    "skills": PermissionLevel.READ_ONLY,
-    "user_interact": PermissionLevel.PROMPT,
-    "delegate": PermissionLevel.PROMPT,
-    "plan": PermissionLevel.PROMPT,
     "batch": PermissionLevel.READ_ONLY,
 }
 
 
 def set_tool_permission(tool_name: str, level: PermissionLevel) -> None:
-    """Override the permission level for a specific tool at runtime."""
+    """Override the permission level for a canonical tool at runtime."""
+    canonical = resolve_tool_alias(tool_name)
     with _config_lock:
-        TOOL_PERMISSIONS[tool_name] = level
+        TOOL_PERMISSIONS[canonical] = level
 
 
 def get_tool_permission(tool_name: str) -> PermissionLevel:
-    """Return the effective permission level for *tool_name*."""
+    """Return the effective permission level for *tool_name*.
+
+    Aliases are normalized before lookup so removing alias-specific table entries
+    cannot weaken their permission gates; ``shell`` still resolves to ``bash``
+    and ``patch`` to ``edit_file_atomic``.
+    """
+    canonical = resolve_tool_alias(tool_name)
     with _config_lock:
-        if tool_name in TOOL_PERMISSIONS:
-            return TOOL_PERMISSIONS[tool_name]
+        if canonical in TOOL_PERMISSIONS:
+            return TOOL_PERMISSIONS[canonical]
         # MCP tools (e.g. "server/tool" or "mcp_*") default to PROMPT for safety (SPEC-03)
-        if "/" in tool_name or tool_name.startswith("mcp_") or tool_name.startswith("mcp__"):
+        if "/" in canonical or canonical.startswith("mcp_") or canonical.startswith("mcp__"):
             return PermissionLevel.PROMPT
         return DEFAULT_PERMISSION_LEVEL
 

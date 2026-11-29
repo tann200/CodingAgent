@@ -26,7 +26,6 @@ _PARALLEL_SAFE_READ_TOOLS: frozenset[str] = frozenset(
         "read_file_chunk",
         "read_file_bytes",
         "batched_file_read",
-        "files_read",
         "fs.read",
         "list_files",
         "glob",
@@ -528,7 +527,7 @@ def append_tool_result_to_history(
 
     files_read = dict(state.get("files_read") or {})
     tool_last_used = dict(state.get("tool_last_used") or {})
-    if path_arg and tool_name in ("read_file", "fs.read", "read_file_chunk", "files_read"):
+    if path_arg and tool_name in ("read_file", "fs.read", "read_file_chunk"):
         try:
             resolved_path = str((Path(str(state.get("working_dir") or ".")) / path_arg).resolve())
             files_read[resolved_path] = True
