@@ -741,9 +741,9 @@ The initial follow-up batch was committed as `0d49c0f` and the second batch as
 | 5 — one compaction marker | **DONE** | `compaction_marker.py`, all producers/readers, compaction suites |
 | 6 — context budgeting parity | **DONE for local runtime paths** | live `n_ctx` resolver, adapter probes, quota threading, pressure-gated pruning, output clamping; parity suite |
 | 7 — live server acceptance | **PARTIAL** | in-process and loopback uvicorn HTTP coverage, real-socket multi-client WebSocket isolation, token/Origin guards, lifespan non-loopback bind checks, and a raw loopback TCP-relay proxy path; configured reverse proxy and external exposure blocked |
-| 8 — real provider evidence | **PARTIAL** | Ollama, LM Studio Gemma, and Gemini pytest calls passed; live Ollama unattended CLI completion and a four-case file-delivered injection corpus verified, but live web/MCP transport channels and general model accuracy remain unverified |
+| 8 — real provider evidence | **PARTIAL** | Ollama, LM Studio Gemma, and Gemini pytest calls passed; live Ollama unattended CLI completion and a four-case file-delivered injection corpus verified, plus offline web/MCP envelope regressions, but live web/MCP transport channels and general model accuracy remain unverified |
 | 9 — Windows/TUI pilot | **BLOCKED** | no Windows host |
-| 10 — unattended exit/adversarial gate | **PARTIAL** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, cross-session and action-digest gate binding, fail-closed debt/preview/injection paths, and four live file-delivered injection cases; live web/MCP transport channels and shared-server authorization remain NO-GO |
+| 10 — unattended exit/adversarial gate | **PARTIAL** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, cross-session and action-digest gate binding, fail-closed debt/preview/injection paths, four live file-delivered injection cases, and offline web/MCP transport-envelope regressions; live web/MCP transport channels and shared-server authorization remain NO-GO |
 | 11 — LSP test gate | **DONE** | awaitable `wait()` doubles, targeted LSP suite |
 | 12 — broader live/provider proof | **PARTIAL** | exact Ollama, LM Studio Gemma, Gemini, doctor, single-run local wall-clock evidence, live provider token counts, and isolated offline retrieval/waste measurements above; general live token-waste ratios remain unverified |
 | 13 — duplicate session store | **DONE** | canonical SQLite facade plus redacted JSON projection |
@@ -1212,3 +1212,24 @@ Full offline gate after adding the script and tests:
 `5011 passed, 1 skipped, 18 deselected, 3 subtests passed in 86.39s`. Ruff for
 `src tests tui`, the isolated `F821` check, the standard `mypy` command, the
 script-specific ruff/mypy checks, and `git diff --check` all passed.
+
+### 12.20 Offline web/MCP transport-envelope regressions
+
+`tests/unit/test_transport_untrusted_boundary.py` now exercises the two real
+ingress wrappers without calling an external service:
+
+- `read_web_page()` returns transport text inside the nonce-fenced
+  `<web_content>` envelope with the final URL as an attribute. A forged
+  `</web_content nonce="forged">` closer and `<system>` opener are escaped before
+  wrapping, while the inert payload text remains visible as data.
+- `McpServerManager._wrap_registry_for_loop()` wraps both synchronous and
+  asynchronous MCP tool registrations, stamps `_mcp_loop` on async tools, and
+  recursively produces nonce-fenced `<mcp_result>` strings with forged closers
+  and structural prompt tags neutralized.
+
+Focused suite: `3 passed in 0.08s`. Full offline gate:
+`5014 passed, 1 skipped, 18 deselected, 3 subtests passed in 89.05s`. Ruff and
+`mypy` passed. This closes the offline boundary-regression portion of roadmap
+items 8 and 10. It does **not** certify live web/MCP transport channels,
+malicious remote servers, general model compliance, or shared-server approval
+authorization; those remain **NO-GO**.
