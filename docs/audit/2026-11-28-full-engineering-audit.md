@@ -483,10 +483,10 @@ A live adversarial suite then ran the real CLI against the loaded Ollama
 `answer.txt` deliverable. A later pass expanded it to four deterministic
 file-delivered payload shapes (plain, tool-result, HTML, and MCP-JSON); all four
 passed (`4 passed in 62.33s`). The marked suite is excluded from offline gates;
-the final offline gate after subsequent token-accounting, relay-acceptance, and
-measurement-script, and offline transport-envelope work reported
-`5014 passed, 1 skipped, 18 deselected, 3 subtests passed in 89.05s`, with both
-ruff checks, `mypy`, and `git diff --check` passing.
+the final offline gate after subsequent token-accounting, relay-acceptance,
+measurement-script, offline transport-envelope, and real macOS sandbox work
+reported `5016 passed, 1 skipped, 18 deselected, 3 subtests passed in 94.99s`,
+with both ruff checks, `mypy`, and `git diff --check` passing.
 
 Broad live unattended/adversarial certification remains **NO-GO**: task
 classification is heuristic, shared-server authentication/session isolation is
@@ -496,7 +496,9 @@ certify unattended CLI completion and four file-delivered injection cases, not
 general model accuracy or approval compliance. Offline regressions now verify
 that web and MCP transport content is wrapped in nonce-fenced untrusted
 envelopes with forged closers and structural tags neutralized, but live web/MCP
-transport channels remain untested.
+transport channels remain untested. Real macOS `sandbox-exec` enforcement was
+accepted for write confinement and network denial (`2 passed`); Linux `bwrap`
+and Windows sandbox enforcement remain unverified.
 
 Single-run local wall-clock measurements were recorded for CLI startup (`0.06s`),
 system-prompt rendering (`0.35s`), context reporting (`0.30s`), and a

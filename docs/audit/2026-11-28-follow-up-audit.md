@@ -82,7 +82,7 @@ Evidence types are `static analysis`, `executed test`, or `measurement`.
 | 4 | Failed/cancelled run propagation and completion contract | **PASS / PASS** | static + test; `B:src/core/orchestration/inference_loop_rounds.py:212-263`, `B:src/core/orchestration/inference_loop_responses.py:263-302`, `B:tests/unit/test_rem02_failure_propagation_and_contracts.py:33-186` |
 | 5 | Single tool pipeline; permission/plan-mode fail-closed | **PASS / PASS** | static + test; `B:src/core/orchestration/tool_execution_pipeline.py:103-245`, `B:src/core/orchestration/pipeline/permissions.py:62-140`, `B:tests/unit/test_rem03_shell_and_failclosed_pipeline.py:105-122` |
 | 6 | Shell parser, GTFOBins, background sandbox | **PASS / PASS** | static + test; `B:src/tools/_bash_safety.py:174-245,287-378,645-675`, `B:tests/unit/test_rem03_shell_and_failclosed_pipeline.py:20-104` |
-| 7 | Real OS sandbox on all platforms | **FAIL — unverified / FAIL — unverified** | static + mock test; `B:src/tools/sandbox.py:114-225,304-391`; no live Linux/`bwrap` or Windows run |
+| 7 | Real OS sandbox on all platforms | **PARTIAL — macOS PASS / Linux+Windows FAIL — unverified** | static + mock test plus real `sandbox-exec` acceptance in `tests/acceptance/test_real_macos_sandbox.py`; no live Linux/`bwrap` or Windows run |
 | 8 | File safety, atomic write, rollback, worktree | **PASS / PASS** | static + test; `B:tests/unit/test_rem06_rollback_worktree_and_file_integrity.py:38-282`, `B:src/tools/_file_io.py`, `B:src/core/orchestration/rollback_manager.py` |
 | 9 | Workspace trust, MCP provenance, GGUF, SWE-bench clone | **PASS / PASS** | static + test; `B:tests/unit/test_rem04_trust_boundaries_and_injection.py:34-395`; `git clone -- ...` now validated |
 | 10 | Live external MCP/web actions | **FAIL — blocked / FAIL — blocked** | read-only audit forbids external calls; `B:src/core/mcp/manager.py`, `B:src/tools/web_tools.py` |
@@ -715,20 +715,20 @@ on `/tasks`. Reverse-proxy behavior and true external exposure remain unverified
 |---|---|
 | Supervised local use | **PASS — conditional**: final offline gate is green, live Ollama, LM Studio, and Gemini adapter generation is evidenced, and the trusted-workspace/human-confirmation model remains required |
 | Unattended local use | **PARTIAL**: failure-to-exit-code, resume-failure, `--parallel` finalize-failure, and approval-gate containment are certified offline; one live CLI completion and one file-injection resistance probe passed, but broad live adversarial compliance remains unverified |
-| Evaluation harness | **PASS — conditional**: commands are sandboxed/fail-closed, environment is scrubbed, seed metadata is recorded, and dropped scenarios are regressions; real OS sandbox enforcement on Linux/Windows is not certified |
+| Evaluation harness | **PASS — conditional**: commands are sandboxed/fail-closed, environment is scrubbed, seed metadata is recorded, and dropped scenarios are regressions; real macOS enforcement is accepted in §12.21, while Linux/Windows sandbox enforcement is not certified |
 | Server use | **PARTIAL — blocked for deployment**: real in-process and loopback uvicorn HTTP `POST /task` acceptance passes, plus real-socket multi-client WebSocket session isolation, Origin/admin-token guards, and dynamic subscriptions; reverse proxy and true external exposure remain unverified |
 
 ### 12.5 Remaining documented-only work
 
 The following items remain open or unverified: real OS sandbox validation on
-Linux/Windows, the Windows/TUI pilot, live web/MCP transport-channel adversarial
-certification, reverse-proxy/deployment-exposure server acceptance, larger
-dead-code/boundary refactors, and real end-to-end performance measurement. LM
+Linux/Windows (macOS is now covered in §12.21), the Windows/TUI pilot, live
+web/MCP transport-channel adversarial certification,
+reverse-proxy/deployment-exposure server acceptance, larger
+dead-code/boundary refactors, and full end-to-end performance measurement. LM
 Studio generation and tool-schema acceptance are evidenced with
 `gemma-4-e4b-it`, but full local `Orchestrator` task completion is not certified.
-The initial follow-up batch was committed as `0d49c0f` and the second batch as
-`f12260f`; both were pushed to `origin/main`. The additional work summarized in
-§§12.7–12.8 is part of the current working tree.
+Follow-up batches through `d5a0cb1` were pushed to `origin/main`; §§12.7–12.20
+record their evidence.
 
 ### 12.6 Roadmap item disposition
 
@@ -1233,3 +1233,24 @@ Focused suite: `3 passed in 0.08s`. Full offline gate:
 items 8 and 10. It does **not** certify live web/MCP transport channels,
 malicious remote servers, general model compliance, or shared-server approval
 authorization; those remain **NO-GO**.
+
+### 12.21 Real macOS sandbox-exec enforcement
+
+`tests/acceptance/test_real_macos_sandbox.py` runs the production
+`run_sandboxed()` helper against the host's enforcing `sandbox-exec` backend. It
+skips cleanly when the platform is not Darwin or the built-in canary probe
+reports no enforcement. Two cases passed locally (`2 passed in 0.16s`):
+
+- A Python child allowed to write `inside.txt` in the approved working directory
+  attempted a second write to a file outside that directory. The inside write
+  succeeded, the outside file was not created, and the child exited non-zero.
+- A sandboxed child attempted a TCP connect to a loopback listener while
+  `network=False`. The connection did not report `CONNECTED` and the child exited
+  non-zero.
+
+Full offline gate after adding the acceptance file:
+`5016 passed, 1 skipped, 18 deselected, 3 subtests passed in 94.99s`. Ruff, the
+isolated `F821` check, `mypy`, and `git diff --check` passed. This provides real
+OS enforcement evidence for macOS `sandbox-exec` only. Linux `bwrap`, Windows
+sandboxing, and adversarial model output under OS sandboxing remain
+**unverified**.
