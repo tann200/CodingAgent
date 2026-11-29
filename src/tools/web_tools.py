@@ -111,6 +111,36 @@ def _is_url_blocked(url: str) -> bool:
         return True  # Block on any parse failure
 
 
+def _load_ssrf_allowlist() -> list[str]:
+    """Return the configured ``web.ssrf_allowlist`` entries.
+
+    Configuration is untrusted input, so malformed values are ignored rather
+    than raising from the SSRF guard.
+    """
+    try:
+        from src.core.config_loader import load_merged_config
+
+        cfg = load_merged_config() or {}
+        raw = (cfg.get("web") or {}).get("ssrf_allowlist") or []
+        return [ent.strip() for ent in raw if isinstance(ent, str) and ent.strip()]
+    except Exception:
+        return []
+
+
+def _ip_allowed_by_allowlist(addr: Any) -> bool:
+    """Return True when *addr* is explicitly permitted by an IP/CIDR allowlist entry."""
+    for ent in _load_ssrf_allowlist():
+        try:
+            if "/" in ent:
+                if addr in ipaddress.ip_network(ent, strict=False):
+                    return True
+            elif addr == ipaddress.ip_address(ent):
+                return True
+        except (ValueError, TypeError):
+            continue
+    return False
+
+
 def _is_ssrf_blocked(url: str) -> None:
     """Raise PermissionError when *url* points to a blocked/internal address.
 
@@ -133,22 +163,13 @@ def _is_ssrf_blocked(url: str) -> None:
         if not host:
             raise PermissionError(f"Blocked URL with missing hostname: {url}")
 
-        # Load optional allowlist from config (web.ssrf_allowlist)
-        try:
-            from src.core.config_loader import load_merged_config
-
-            cfg = load_merged_config() or {}
-            allowlist = (cfg.get("web") or {}).get("ssrf_allowlist") or []
-        except Exception:
-            allowlist = []
+        allowlist = _load_ssrf_allowlist()
 
         def _host_allowed_by_allowlist(h: str) -> bool:
             if not allowlist:
                 return False
             h_low = h.lower().rstrip(".")
             for ent in allowlist:
-                if not isinstance(ent, str):
-                    continue
                 ent_clean = ent.strip().lower().rstrip(".")
                 if not ent_clean or ent_clean == "*" or "/" in ent_clean:
                     continue
@@ -183,29 +204,8 @@ def _is_ssrf_blocked(url: str) -> None:
             addr_str = str(info[4][0])
             try:
                 addr = ipaddress.ip_address(addr_str)
-
-                # If allowlist contains CIDR or IP entries, respect them
-                allowed_by_net = False
-                if allowlist:
-                    for ent in allowlist:
-                        try:
-                            # IP or network
-                            if "/" in ent:
-                                net = ipaddress.ip_network(ent, strict=False)
-                                if addr in net:
-                                    allowed_by_net = True
-                                    break
-                            else:
-                                # exact IP match
-                                ipent = ipaddress.ip_address(ent)
-                                if addr == ipent:
-                                    allowed_by_net = True
-                                    break
-                        except Exception:
-                            continue
-                if allowed_by_net:
+                if _ip_allowed_by_allowlist(addr):
                     continue
-
                 if _is_ip_blocked(addr_str):
                     raise PermissionError(
                         f"URL '{url}' resolved to internal address {addr_str}"
@@ -386,7 +386,12 @@ def _fetch_with_validated_redirects(url: str, timeout: int = 15) -> Tuple[Any, s
                 ) from peer_exc
             if peer and isinstance(peer, (tuple, list)) and len(peer) > 0:
                 peer_ip = str(peer[0])
-                if _is_ip_blocked(peer_ip):
+                peer_allowed = False
+                try:
+                    peer_allowed = _ip_allowed_by_allowlist(ipaddress.ip_address(peer_ip))
+                except ValueError:
+                    pass
+                if _is_ip_blocked(peer_ip) and not peer_allowed:
                     if hasattr(resp, "close"):
                         resp.close()
                     raise PermissionError(

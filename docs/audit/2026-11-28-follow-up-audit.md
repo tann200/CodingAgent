@@ -741,9 +741,9 @@ record their evidence.
 | 5 — one compaction marker | **DONE** | `compaction_marker.py`, all producers/readers, compaction suites |
 | 6 — context budgeting parity | **DONE for local runtime paths** | live `n_ctx` resolver, adapter probes, quota threading, pressure-gated pruning, output clamping; parity suite |
 | 7 — live server acceptance | **PARTIAL** | in-process and loopback uvicorn HTTP coverage, real-socket multi-client WebSocket isolation, token/Origin guards, lifespan non-loopback bind checks, and a raw loopback TCP-relay proxy path; configured reverse proxy and external exposure blocked |
-| 8 — real provider evidence | **PARTIAL** | Ollama, LM Studio Gemma, and Gemini pytest calls passed; live Ollama unattended CLI completion and a four-case file-delivered injection corpus verified, plus offline envelope regressions and real stdio, HTTP Streamable, SSE, and WebSocket MCP transport probes, but live web channels and general model accuracy remain unverified |
+| 8 — real provider evidence | **PARTIAL** | Ollama, LM Studio Gemma, and Gemini pytest calls passed; live Ollama unattended CLI completion and a four-case file-delivered injection corpus verified, plus offline envelope regressions, real stdio, HTTP Streamable, SSE, and WebSocket MCP transport probes, and a real local HTTPS web-channel probe, but external live web channels and general model accuracy remain unverified |
 | 9 — Windows/TUI pilot | **BLOCKED** | no Windows host |
-| 10 — unattended exit/adversarial gate | **PARTIAL** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, cross-session and action-digest gate binding, fail-closed debt/preview/injection paths, four live file-delivered injection cases, offline envelope regressions, and real stdio, HTTP Streamable, SSE, and WebSocket MCP transport probes; live web channels and shared-server authorization remain NO-GO |
+| 10 — unattended exit/adversarial gate | **PARTIAL** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, cross-session and action-digest gate binding, fail-closed debt/preview/injection paths, four live file-delivered injection cases, offline envelope regressions, real stdio, HTTP Streamable, SSE, and WebSocket MCP transport probes, and a real local HTTPS web-channel probe; external live web channels and shared-server authorization remain NO-GO |
 | 11 — LSP test gate | **DONE** | awaitable `wait()` doubles, targeted LSP suite |
 | 12 — broader live/provider proof | **PARTIAL** | exact Ollama, LM Studio Gemma, Gemini, doctor, single-run local wall-clock evidence, live provider token counts, and isolated offline retrieval/waste measurements above; general live token-waste ratios remain unverified |
 | 13 — duplicate session store | **DONE** | canonical SQLite facade plus redacted JSON projection |
@@ -1307,9 +1307,9 @@ offline gates, while remaining optional for runtime consumers.
 Focused suite: `2 passed in 0.13s`. Full offline gate at that point:
 `5020 passed, 1 skipped, 18 deselected, 3 subtests passed in 101.65s`. Ruff, the
 isolated `F821` check, `mypy`, and `git diff --check` passed. This is
-deterministic evidence for local SSE and WebSocket MCP channels only. Live web
-channels, malicious remote servers, broad model compliance, and shared-server
-approval authorization remain **NO-GO**.
+deterministic evidence for local SSE and WebSocket MCP channels only. External
+live web channels, malicious remote servers, broad model compliance, and
+shared-server approval authorization remain **NO-GO**.
 
 ### 12.25 Evaluation-result anti-gaming
 
@@ -1333,3 +1333,26 @@ with the SWE-bench suite. Full offline gate:
 isolated `F821` check, `mypy`, and `git diff --check` passed. This closes the
 locally testable weak-assertion portion of roadmap item 2; broad live pass@1
 claims and hardware-gated benchmark comparison remain unverified.
+
+### 12.26 Real local HTTPS web-channel boundary
+
+`web.ssrf_allowlist` now governs both URL validation and the connected-peer
+DNS-rebinding check in `_fetch_with_validated_redirects()`. Previously an
+explicitly allowlisted private peer could still be rejected after a successful
+connection; `tests/unit/test_web_tools_ssrf.py` now covers allowlisted-peer
+acceptance while the default no-allowlist rebinding denial remains intact.
+
+`tests/acceptance/test_real_web_channel.py` starts a self-signed TLS server on
+loopback, trusts its ephemeral certificate only for the test process, and drives
+the production `read_web_page()` path. The fetched injection payload is returned
+as an inert nonce-fenced `web_content` envelope; a redirect from the allowed
+loopback host to `https://10.0.0.1/` is rejected as a blocked host. The fixture
+uses an ephemeral key/certificate in `tmp_path`, skips when `openssl` is absent,
+and contacts no external service.
+
+Focused suite: `16 passed` (SSRF unit plus real local HTTPS acceptance). Full
+offline gate: `5030 passed, 1 skipped, 18 deselected, 3 subtests passed in
+91.05s`. Ruff, the isolated `F821` check, `mypy`, and `git diff --check` passed.
+This is deterministic evidence for the local HTTPS loopback channel only;
+external web sites, configured reverse proxies, malicious remote servers, and
+broad model compliance remain **NO-GO**.

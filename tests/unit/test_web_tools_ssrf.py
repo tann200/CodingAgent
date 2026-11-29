@@ -203,6 +203,35 @@ def test_read_web_page_blocks_dns_rebinding(monkeypatch):
     assert "dns rebinding" in res["error"].lower() or "blocked" in res["error"].lower()
 
 
+def test_allowlisted_peer_ip_satisfies_rebinding_guard():
+    class _AllowedResp(_Resp):
+        def __init__(self):
+            super().__init__(200, text="LOCAL_OK")
+
+            class _FakeSock:
+                def getpeername(self):
+                    return ("127.0.0.1", 8443)
+
+            class _FakeConn:
+                sock = _FakeSock()
+
+            class _FakeRaw:
+                _connection = _FakeConn()
+
+            self.raw = _FakeRaw()
+
+    with patch(
+        "src.core.config_loader.load_merged_config",
+        return_value={"web": {"ssrf_allowlist": ["127.0.0.1"]}},
+    ), patch("requests.get", return_value=_AllowedResp()):
+        resp, final_url = web_tools._fetch_with_validated_redirects(
+            "https://127.0.0.1:8443/allowed"
+        )
+
+    assert resp.status_code == 200
+    assert final_url == "https://127.0.0.1:8443/allowed"
+
+
 def test_read_web_page_blocks_https_to_http_downgrade(monkeypatch):
     monkeypatch.setattr(web_tools.socket, "getaddrinfo", _resolver())
 
