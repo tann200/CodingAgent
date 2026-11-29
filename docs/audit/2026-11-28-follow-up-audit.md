@@ -745,7 +745,7 @@ The initial follow-up batch was committed as `0d49c0f` and the second batch as
 | 9 — Windows/TUI pilot | **BLOCKED** | no Windows host |
 | 10 — unattended exit/adversarial gate | **PARTIAL** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, cross-session and action-digest gate binding, fail-closed debt/preview/injection paths, and four live file-delivered injection cases; live web/MCP transport channels and shared-server authorization remain NO-GO |
 | 11 — LSP test gate | **DONE** | awaitable `wait()` doubles, targeted LSP suite |
-| 12 — broader live/provider proof | **PARTIAL** | exact Ollama, LM Studio Gemma, Gemini, doctor, single-run local wall-clock evidence, and live provider token counts above; isolated retrieval latency and token-waste ratios remain unverified |
+| 12 — broader live/provider proof | **PARTIAL** | exact Ollama, LM Studio Gemma, Gemini, doctor, single-run local wall-clock evidence, live provider token counts, and isolated offline retrieval/waste measurements above; general live token-waste ratios remain unverified |
 | 13 — duplicate session store | **DONE** | canonical SQLite facade plus redacted JSON projection |
 | CI `F821` / telemetry cleanup | **DONE** | isolated `F821` gate, idempotent `OtelExporter`, single tool-span owner |
 
@@ -1160,9 +1160,9 @@ Full offline gate after the change:
 `5006 passed, 1 skipped, 18 deselected, 3 subtests passed in 91.09s`. Both ruff
 commands, `mypy`, and `git diff --check` passed. This closes provider-reported
 token accounting for the live headless envelope; isolated retrieval latency and
-token-waste ratios (unused context / duplicate prompt growth) remain
-unmeasured. LM Studio was closed by the user during this pass, so no new LM
-Studio evidence was collected.
+a synthetic duplicate-output waste ratio were subsequently measured in §12.19.
+General live token-waste ratios remain unmeasured. LM Studio was closed by the
+user during this pass, so no new LM Studio evidence was collected.
 
 ### 12.18 Loopback TCP-relay proxy acceptance
 
@@ -1183,3 +1183,32 @@ loopback relay does not weaken HTTP admin auth, workdir confinement, or WS
 token/Origin guards. It is **not** a configured reverse-proxy certification:
 `X-Forwarded-*`, TLS termination, proxy trust rules, and true external exposure
 remain **NO-GO**.
+
+### 12.19 Isolated retrieval latency and synthetic waste measurement
+
+`scripts/measure_context_overhead.py` now provides a repeatable offline command
+for the two previously unmeasured local overheads. It calls no model provider,
+writes no repository files, and emits a JSON envelope. `tests/unit/test_measure_context_overhead.py`
+covers the status/match mapping, the reduction math, and the JSON envelope
+(`3 passed in 0.05s`).
+
+Running `.venv/bin/python scripts/measure_context_overhead.py` on this host
+reported:
+
+| Measurement | Result |
+|---|---|
+| `find_references("approval_gate")` over the existing repo index | `222.72ms`, status `ok`, `14` matches |
+| `find_references("call_model")` over the existing repo index | `226.49ms`, status `ok`, `173` matches |
+| Synthetic stale-output case with twelve 2,000-character `read_file` results | estimated `6008 -> 2402` tokens; `3606` saved (`60.0%`) |
+
+The stale-output case exercises the production `condense_stale_large_tool_outputs()`
+pruning function at a `2000`-token budget; the token estimates use the same
+four-characters-per-token approximation as existing offline analysis. These are
+single-host observations and a synthetic upper-bound waste case, not provider
+measurements, regression thresholds, SLAs, or evidence of general live prompt
+waste. General live token-waste ratios remain **NO-GO**.
+
+Full offline gate after adding the script and tests:
+`5011 passed, 1 skipped, 18 deselected, 3 subtests passed in 86.39s`. Ruff for
+`src tests tui`, the isolated `F821` check, the standard `mypy` command, the
+script-specific ruff/mypy checks, and `git diff --check` all passed.
