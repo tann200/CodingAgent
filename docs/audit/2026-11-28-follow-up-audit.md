@@ -749,7 +749,7 @@ record their evidence.
 | 13 — duplicate session store | **DONE** | canonical SQLite facade plus redacted JSON projection |
 | CI `F821` / telemetry cleanup | **DONE** | isolated `F821` gate, idempotent `OtelExporter`, single tool-span owner |
 | CI real-Orchestrator integration coverage | **DONE** | `integration-real` CI job, registered `integration_real` marker, explicit bash approval, `6 passed / 3 skipped` |
-| Dead-code cleanup | **PARTIAL** | `ConfigWatcher`, manual `LSP_TOOL_SCHEMAS`, tracked `tui/.local/` removed; larger registry/service/boundary refactors remain |
+| Dead-code cleanup | **PARTIAL** | `ConfigWatcher`, manual `LSP_TOOL_SCHEMAS`, tracked `tui/.local/`, and stale prompt/schema artifacts removed; larger registry/service/boundary refactors remain |
 | Bounded live token-waste probe | **DONE** | provider-reported `15 / 2073 / 945` input tokens for compact/stale/condensed prompts, `54.4%` reduction; general ratios still unverified |
 
 ### 12.7 Post-push implementation pass
@@ -1412,10 +1412,25 @@ provider's `prompt_eval_count` / `eval_count`, not character heuristics.
 
 Observed on this host with `qwen3.5:9b`: compact `15` input tokens, stale `2073`,
 condensed `945`; `1128` input tokens saved (`54.4%` reduction versus the stale
-prompt). Focused suite: `1 passed in 1.01s`. The full offline gate after this change
-reported `5005 passed, 1 skipped, 19 deselected, 3 subtests passed in 110.90s`;
-ruff, the isolated `F821` check, `mypy`, and `git diff --check` passed. This is
-a bounded provider-level measurement for a synthetic stale-output shape. It is not a general live
-token-waste ratio, not an end-to-end agent benchmark, and not an SLA. Other
-providers, real task trajectories, and hardware-independent ratios remain
-unverified.
+prompt). Focused suite: `1 passed in 1.01s`. The full offline gate after this
+change reported `5005 passed, 1 skipped, 19 deselected, 3 subtests passed in
+110.90s`; ruff, the isolated `F821` check, `mypy`, and `git diff --check` passed.
+This is a bounded provider-level measurement for a synthetic stale-output shape.
+It is not a general live token-waste ratio, not an end-to-end agent benchmark,
+and not an SLA. Other providers, real task trajectories, and hardware-independent
+ratios remain unverified.
+
+### 12.30 Final stale-prompt artifact removal
+
+The remaining unreferenced prompt artifacts were removed:
+`src/core/prompts/templates/reasoning.md`, the stale
+`src/core/prompts/templates/README.md` that still described already-deleted
+templates, and `src/core/orchestration/schema.json`. No source module referenced
+any of them. `tests/unit/test_task18_cleanup_and_mcp_stdio.py` now guards their
+absence alongside the earlier TASK-18 artifact checks.
+
+Focused suite: `23 passed`. The full offline gate after this change reported
+`5005 passed, 1 skipped, 19 deselected, 3 subtests passed in 97.07s`; ruff, the
+isolated `F821` check, `mypy`, and `git diff --check` passed. This is a
+file-removal-only continuation of the Phase 4 item 14 cleanup; the larger
+registry/service/boundary refactors remain deferred.

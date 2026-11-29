@@ -392,10 +392,14 @@ the parent's scripted adapter.
 
 Phase 4 item 14 is partially closed: `ConfigWatcher`, manual
 `LSP_TOOL_SCHEMAS`/`register_lsp_tools()`, and the tracked `tui/.local/` consumer
-tree were removed, with an ignore guard in `tests/unit/test_dead_code.py`.
-`_capabilities.py`, `tool_execution_service.py`, LangGraph checkpoint methods,
-direct TUI `src.core` imports, and config-precedence unification remain
-deferred. Focused dead-code/config/LSP suite: `56 passed`.
+tree were removed, with an ignore guard in `tests/unit/test_dead_code.py`. A
+follow-up removed the unreferenced `reasoning.md`, stale templates `README.md`,
+and `src/core/orchestration/schema.json`, guarded by
+`tests/unit/test_task18_cleanup_and_mcp_stdio.py`. `_capabilities.py`,
+`tool_execution_service.py`, LangGraph checkpoint methods, direct TUI `src.core`
+imports, and config-precedence unification remain deferred. Focused suites:
+`56 passed` for dead-code/config/LSP and `23 passed` for prompt artifact/MCP
+stdio/static prompt parts.
 
 ### Closed: one compaction protocol (roadmap item 5)
 
@@ -511,8 +515,9 @@ the final offline gate after subsequent token-accounting, relay-acceptance,
 measurement-script, offline transport-envelope, real macOS sandbox, real stdio,
 HTTP Streamable, SSE, and WebSocket MCP transport, evaluation anti-gaming, and
 real local HTTPS web-channel, CI real-Orchestrator integration, and the first
-dead-code cleanup and bounded live token-waste probe reported `5005 passed, 1
-skipped, 19 deselected, 3 subtests passed in 110.90s`, with both ruff checks,
+dead-code cleanup, bounded live token-waste probe, and stale artifact removal
+reported `5005 passed, 1 skipped, 19 deselected, 3 subtests passed in 97.07s`,
+with both ruff checks,
 `mypy`, and `git diff --check` passing. The separate `integration-real` CI
 selection reported `6 passed, 3 skipped in 2.13s`.
 
