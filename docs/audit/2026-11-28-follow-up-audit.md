@@ -695,7 +695,7 @@ Server acceptance was advanced with:
   -p no:logging -o addopts='' -q --tb=short
 ```
 
-Result after §12.13: `6 passed`. The in-process cases use the production FastAPI
+Result after §12.16: `8 passed`. The in-process cases use the production FastAPI
 app, task executor, event bus, and real `Orchestrator`; the model boundary is a
 scripted `MockAdapter`. Two additional cases start the production app on a real
 loopback uvicorn socket and drive one and two independent `httpx` clients. They
@@ -704,8 +704,10 @@ the allowlist), `agent.end` publication, cancellation, and real HTTP transport.
 Two further cases drive real WebSocket clients over that socket with the
 `websockets` package: two session-scoped clients receive only their own events,
 an admin `all` client receives both, missing tokens and foreign Origins are
-rejected, and dynamic subscribe/unsubscribe works. Reverse-proxy behavior and
-true external exposure remain unverified.
+rejected, and dynamic subscribe/unsubscribe works. Two further cases verify the
+lifespan deployment guard: a non-loopback bind without an admin token fails
+closed at startup, and the same bind with a token starts and enforces admin auth
+on `/tasks`. Reverse-proxy behavior and true external exposure remain unverified.
 
 ### 12.4 Updated decisions after remediation
 
@@ -738,7 +740,7 @@ The initial follow-up batch was committed as `0d49c0f` and the second batch as
 | 4 — dropped scenarios | **DONE** | `diff_runs()` hard regressions; task-28 suite |
 | 5 — one compaction marker | **DONE** | `compaction_marker.py`, all producers/readers, compaction suites |
 | 6 — context budgeting parity | **DONE for local runtime paths** | live `n_ctx` resolver, adapter probes, quota threading, pressure-gated pruning, output clamping; parity suite |
-| 7 — live server acceptance | **PARTIAL** | in-process and loopback uvicorn HTTP coverage plus real-socket multi-client WebSocket isolation and token/Origin guards; reverse proxy and external exposure blocked |
+| 7 — live server acceptance | **PARTIAL** | in-process and loopback uvicorn HTTP coverage plus real-socket multi-client WebSocket isolation, token/Origin guards, and lifespan non-loopback bind checks; reverse proxy and external exposure blocked |
 | 8 — real provider evidence | **PARTIAL** | Ollama, LM Studio Gemma, and Gemini pytest calls passed; live Ollama unattended CLI completion and a four-case file-delivered injection corpus verified, but live web/MCP transport channels and general model accuracy remain unverified |
 | 9 — Windows/TUI pilot | **BLOCKED** | no Windows host |
 | 10 — unattended exit/adversarial gate | **PARTIAL** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, cross-session and action-digest gate binding, fail-closed debt/preview/injection paths, and four live file-delivered injection cases; live web/MCP transport channels and shared-server authorization remain NO-GO |
@@ -1038,7 +1040,7 @@ from the `server` extra supplies it in a fully provisioned environment.
   -p no:logging -o addopts='' -q --tb=short
 ```
 
-Result: `6 passed in 8.97s`. Two new cases prove:
+Result after §12.16: `8 passed in 9.25s`. Two new WebSocket cases prove:
 
 - session-scoped clients receive only events carrying their own `session_id`;
   an authenticated `all` client receives both sessions' events;
@@ -1055,8 +1057,8 @@ Full offline gate after the change:
   --timeout=60 -o addopts='' -q --tb=short
 ```
 
-Result: `5001 passed, 1 skipped, 15 deselected, 3 subtests passed in 85.95s`.
-Both ruff commands, `mypy`, and `git diff --check` passed. This closes the
+Result after §12.16: `5003 passed, 1 skipped, 18 deselected, 3 subtests passed
+in 92.27s`. Both ruff commands, `mypy`, and `git diff --check` passed. This closes the
 multi-client WebSocket and deployment-auth guard portions of roadmap item 7 for
 local loopback; reverse-proxy configuration and true external exposure remain
 **NO-GO**.
@@ -1108,3 +1110,25 @@ quantization. These are single-run observations, not regression thresholds or
 SLAs. The live result envelope reported `input_tokens=0` and
 `output_tokens=0`, so token-waste accounting could not be derived from this
 adapter path; isolated retrieval latency was not measured.
+
+### 12.16 Lifespan deployment-exposure guard acceptance
+
+`tests/acceptance/test_live_server_orchestrator.py` now exercises the production
+FastAPI lifespan with a simulated non-loopback bind:
+
+- `CODINGAGENT_SERVER_HOST=0.0.0.0` without `CODINGAGENT_ADMIN_TOKEN` raises the
+  `RuntimeError` from `validate_server_exposure()` during startup;
+- the same bind with an admin token starts successfully, `/health` returns
+  `200`, unauthenticated `/tasks` returns `401`, and an authorized `/tasks`
+  request returns `200`.
+
+```bash
+.venv/bin/python -m pytest tests/acceptance/test_live_server_orchestrator.py \
+  -p no:logging -o addopts='' -q --tb=short
+```
+
+Result: `8 passed in 9.25s`. Full offline gate:
+`5003 passed, 1 skipped, 18 deselected, 3 subtests passed in 92.27s`. Both ruff
+commands, `mypy`, and `git diff --check` passed. This verifies the deployment
+exposure guard in the lifespan path; reverse-proxy configuration and true
+external exposure remain **NO-GO**.

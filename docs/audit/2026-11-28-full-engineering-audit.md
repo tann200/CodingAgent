@@ -404,14 +404,16 @@ contracts, and Windows TUI behavior remain unverified at that point.
 
 A later working-tree pass added the following evidence:
 
-- `tests/acceptance/test_live_server_orchestrator.py` now passes `4` tests:
+- `tests/acceptance/test_live_server_orchestrator.py` now passes `8` tests:
   two original in-process cases plus real loopback uvicorn cases with one and
   two independent `httpx` clients. The bound address is asserted to be
   `127.0.0.1`; unauthenticated `401`, authenticated completion, and
   outside-workdir `403` are checked over real HTTP. A later pass added real
   socket WebSocket clients: session isolation, admin `all` visibility,
-  token/Origin rejection, and dynamic subscribe/unsubscribe all passed. Reverse
-  proxy behavior and true external exposure remain unverified.
+  token/Origin rejection, and dynamic subscribe/unsubscribe all passed. Two
+  lifespan cases also verified that a non-loopback bind fails closed without an
+  admin token and enforces `/tasks` auth with one. Reverse proxy behavior and
+  true external exposure remain unverified.
 - Context budgeting now has one effective-window resolver
   (`provider_context.resolve_effective_context_window()`). Live local `n_ctx`
   from LM Studio, llama-server, and Ollama is preferred by runtime policy and
@@ -479,8 +481,8 @@ A live adversarial suite then ran the real CLI against the loaded Ollama
 `answer.txt` deliverable. A later pass expanded it to four deterministic
 file-delivered payload shapes (plain, tool-result, HTML, and MCP-JSON); all four
 passed (`4 passed in 62.33s`). The marked suite is excluded from offline gates;
-the final offline gate reported `5001 passed, 1 skipped, 18 deselected,
-3 subtests passed in 94.67s`, with both ruff checks, `mypy`, and
+the final offline gate reported `5003 passed, 1 skipped, 18 deselected,
+3 subtests passed in 92.27s`, with both ruff checks, `mypy`, and
 `git diff --check` passing.
 
 Broad live unattended/adversarial certification remains **NO-GO**: task

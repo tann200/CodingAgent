@@ -560,3 +560,53 @@ def test_uvicorn_loopback_real_websocket_control_subscribe_and_unsubscribe(
         bus.publish("custom.real", {"session_id": "ws-real-control", "marker": "beta"})
         with pytest.raises(TimeoutError):
             ws.recv(timeout=0.5)
+
+
+def test_server_lifespan_fails_closed_for_unauthenticated_non_loopback_bind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deployment exposure checks run during lifespan startup, not only in run_server."""
+    monkeypatch.setenv("CODINGAGENT_SERVER_HOST", "0.0.0.0")
+    monkeypatch.delenv("CODINGAGENT_ADMIN_TOKEN", raising=False)
+    monkeypatch.delenv("CODING_AGENT_ADMIN_TOKEN", raising=False)
+
+    with pytest.raises(RuntimeError, match="non-loopback"):
+        with TestClient(server_app.app):
+            pass
+
+
+def test_server_lifespan_allows_non_loopback_bind_with_admin_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An explicitly authenticated deployment bind starts and enforces the token."""
+    monkeypatch.setenv("CODINGAGENT_SERVER_HOST", "0.0.0.0")
+    monkeypatch.setenv("CODINGAGENT_ADMIN_TOKEN", "deployment-acceptance-token")
+    monkeypatch.delenv("CODING_AGENT_ADMIN_TOKEN", raising=False)
+
+    old_bus = server_app.event_bus
+    old_sse = server_app.sse_adapter
+    old_corrective_bus = server_app._REGISTERED_CORRECTIVE_BUS
+    bus = EventBus()
+    server_app.register_event_bus(bus)
+    try:
+        with TestClient(server_app.app) as client:
+            assert client.get("/health").status_code == 200
+            assert client.get("/tasks").status_code == 401
+            authorized = client.get(
+                "/tasks",
+                headers={"Authorization": "Bearer deployment-acceptance-token"},
+            )
+            assert authorized.status_code == 200
+    finally:
+        with server_app._REGISTER_EVENT_BUS_LOCK:
+            if server_app.event_bus is bus:
+                try:
+                    bus.unsubscribe(
+                        "perception.corrective_prompt",
+                        server_app._on_perception_corrective,
+                    )
+                except Exception:
+                    pass
+            server_app.event_bus = old_bus
+            server_app.sse_adapter = old_sse
+            server_app._REGISTERED_CORRECTIVE_BUS = old_corrective_bus
