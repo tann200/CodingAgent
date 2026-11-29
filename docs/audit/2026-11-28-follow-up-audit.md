@@ -740,7 +740,7 @@ The initial follow-up batch was committed as `0d49c0f` and the second batch as
 | 4 — dropped scenarios | **DONE** | `diff_runs()` hard regressions; task-28 suite |
 | 5 — one compaction marker | **DONE** | `compaction_marker.py`, all producers/readers, compaction suites |
 | 6 — context budgeting parity | **DONE for local runtime paths** | live `n_ctx` resolver, adapter probes, quota threading, pressure-gated pruning, output clamping; parity suite |
-| 7 — live server acceptance | **PARTIAL** | in-process and loopback uvicorn HTTP coverage plus real-socket multi-client WebSocket isolation, token/Origin guards, and lifespan non-loopback bind checks; reverse proxy and external exposure blocked |
+| 7 — live server acceptance | **PARTIAL** | in-process and loopback uvicorn HTTP coverage, real-socket multi-client WebSocket isolation, token/Origin guards, lifespan non-loopback bind checks, and a raw loopback TCP-relay proxy path; configured reverse proxy and external exposure blocked |
 | 8 — real provider evidence | **PARTIAL** | Ollama, LM Studio Gemma, and Gemini pytest calls passed; live Ollama unattended CLI completion and a four-case file-delivered injection corpus verified, but live web/MCP transport channels and general model accuracy remain unverified |
 | 9 — Windows/TUI pilot | **BLOCKED** | no Windows host |
 | 10 — unattended exit/adversarial gate | **PARTIAL** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, cross-session and action-digest gate binding, fail-closed debt/preview/injection paths, and four live file-delivered injection cases; live web/MCP transport channels and shared-server authorization remain NO-GO |
@@ -1163,3 +1163,23 @@ token accounting for the live headless envelope; isolated retrieval latency and
 token-waste ratios (unused context / duplicate prompt growth) remain
 unmeasured. LM Studio was closed by the user during this pass, so no new LM
 Studio evidence was collected.
+
+### 12.18 Loopback TCP-relay proxy acceptance
+
+`tests/acceptance/test_live_server_orchestrator.py` now adds a session-scoped
+per-test raw TCP relay on a second `127.0.0.1` port that forwards bytes in both
+directions to the production uvicorn socket. Two cases drive traffic through it:
+
+- HTTP: unauthenticated `/tasks` returns `401`, authenticated `/health` and
+  `/tasks` return `200`, an approved workdir `POST /task` completes, and an
+  outside-workdir `POST /task` returns `403`;
+- WebSocket: an authorized client with a loopback `Origin` receives its
+  `agent.start` event, while a missing token and a foreign `Origin` are rejected.
+
+Focused suite: `10 passed in 13.59s`. Full offline gate:
+`5008 passed, 1 skipped, 18 deselected, 3 subtests passed in 90.89s`. Both ruff
+commands, `mypy`, and `git diff --check` passed. This verifies that a simple
+loopback relay does not weaken HTTP admin auth, workdir confinement, or WS
+token/Origin guards. It is **not** a configured reverse-proxy certification:
+`X-Forwarded-*`, TLS termination, proxy trust rules, and true external exposure
+remain **NO-GO**.

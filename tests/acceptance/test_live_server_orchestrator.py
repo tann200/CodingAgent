@@ -8,6 +8,7 @@ run without authorizing external calls.
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import inspect
 import json
@@ -343,6 +344,103 @@ def live_loopback_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             raise errors[0]
 
 
+@pytest.fixture
+def loopback_tcp_proxy(live_loopback_server: dict[str, Any]):
+    """Relay raw bytes through a second loopback port in front of uvicorn."""
+    parsed = urlsplit(live_loopback_server["base_url"])
+    upstream_host = parsed.hostname
+    upstream_port = parsed.port
+    assert upstream_host and upstream_port
+
+    ready = threading.Event()
+    holder: dict[str, Any] = {}
+    errors: list[BaseException] = []
+
+    def _run() -> None:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        holder["loop"] = loop
+        holder["tasks"] = set()
+
+        async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            try:
+                while True:
+                    data = await reader.read(65536)
+                    if not data:
+                        break
+                    writer.write(data)
+                    await writer.drain()
+            except (ConnectionError, asyncio.CancelledError):
+                pass
+            finally:
+                try:
+                    writer.close()
+                except Exception:
+                    pass
+
+        async def _handle(
+            client_reader: asyncio.StreamReader, client_writer: asyncio.StreamWriter
+        ) -> None:
+            current = asyncio.current_task()
+            if current is not None:
+                holder["tasks"].add(current)
+            try:
+                upstream_reader, upstream_writer = await asyncio.open_connection(
+                    upstream_host, upstream_port
+                )
+                await asyncio.gather(
+                    _pipe(client_reader, upstream_writer),
+                    _pipe(upstream_reader, client_writer),
+                    return_exceptions=True,
+                )
+            except Exception as exc:
+                errors.append(exc)
+                client_writer.close()
+            finally:
+                if current is not None:
+                    holder["tasks"].discard(current)
+
+        async def _start() -> None:
+            server = await asyncio.start_server(_handle, "127.0.0.1", 0)
+            holder["server"] = server
+            holder["port"] = server.sockets[0].getsockname()[1]
+            ready.set()
+
+        try:
+            loop.run_until_complete(_start())
+            loop.run_forever()
+        except BaseException as exc:
+            errors.append(exc)
+            ready.set()
+
+    thread = threading.Thread(target=_run, name="acceptance-tcp-proxy", daemon=True)
+    thread.start()
+    try:
+        assert ready.wait(10.0), "loopback TCP proxy did not start"
+        if errors:
+            raise errors[0]
+        yield {
+            **live_loopback_server,
+            "base_url": f"http://127.0.0.1:{holder['port']}",
+        }
+    finally:
+        loop = holder.get("loop")
+        server = holder.get("server")
+        if loop is not None and not loop.is_closed():
+            for task in list(holder.get("tasks") or ()):
+                loop.call_soon_threadsafe(task.cancel)
+        if loop is not None and server is not None and not loop.is_closed():
+            loop.call_soon_threadsafe(server.close)
+            loop.call_soon_threadsafe(lambda: loop.call_later(0.05, loop.stop))
+        thread.join(timeout=5.0)
+        if thread.is_alive():
+            raise AssertionError("loopback TCP proxy thread leaked after shutdown")
+        if loop is not None and not loop.is_closed():
+            loop.close()
+        if errors:
+            raise errors[0]
+
+
 def test_uvicorn_loopback_single_client_task_over_real_http(
     live_loopback_server: dict[str, Any],
 ) -> None:
@@ -560,6 +658,72 @@ def test_uvicorn_loopback_real_websocket_control_subscribe_and_unsubscribe(
         bus.publish("custom.real", {"session_id": "ws-real-control", "marker": "beta"})
         with pytest.raises(TimeoutError):
             ws.recv(timeout=0.5)
+
+
+def test_loopback_tcp_proxy_preserves_http_auth_and_workdir_guards(
+    loopback_tcp_proxy: dict[str, Any],
+) -> None:
+    """A raw loopback relay cannot bypass HTTP admin auth or workdir checks."""
+    base_url = loopback_tcp_proxy["base_url"]
+    headers = {"Authorization": f"Bearer {loopback_tcp_proxy['token']}"}
+    workdir = loopback_tcp_proxy["workdir"]
+
+    assert httpx.get(f"{base_url}/tasks", timeout=5.0).status_code == 401
+    with httpx.Client(base_url=base_url, headers=headers, timeout=10.0) as client:
+        assert client.get("/health").status_code == 200
+        assert client.get("/tasks").status_code == 200
+        accepted = client.post(
+            "/task",
+            json={
+                "task": "Reply with the exact text DONE.",
+                "session_id": "proxy-http-1",
+                "working_dir": str(workdir),
+            },
+        )
+        assert accepted.status_code == 202
+        final = _wait_for_task(client, accepted.json()["task_id"], timeout=15.0)
+
+        outside = loopback_tcp_proxy["tmp_path"] / "outside-proxy"
+        outside.mkdir()
+        denied = client.post(
+            "/task",
+            json={
+                "task": "should be rejected",
+                "session_id": "proxy-http-2",
+                "working_dir": str(outside),
+            },
+        )
+        assert denied.status_code == 403
+
+    assert final["status"] == "completed", final
+
+
+def test_loopback_tcp_proxy_preserves_websocket_auth_and_origin_guards(
+    loopback_tcp_proxy: dict[str, Any],
+) -> None:
+    """A raw loopback relay forwards WS events without weakening token/Origin guards."""
+    proxy_url = loopback_tcp_proxy["base_url"]
+    parsed = urlsplit(proxy_url)
+    host, port = parsed.hostname, parsed.port
+    assert host and port
+    origin = f"http://{host}:{port}"
+    headers = {
+        "Authorization": f"Bearer {loopback_tcp_proxy['token']}",
+        "Origin": origin,
+    }
+    uri = f"ws://{host}:{port}/ws/session/proxy-ws?events=agent.start"
+    bus = loopback_tcp_proxy["bus"]
+
+    with _connect_real_ws(uri, headers) as ws:
+        bus.publish("agent.start", {"session_id": "proxy-ws", "status": "running"})
+        event = _recv_ws_json(ws)
+        assert event["event"] == "agent.start"
+        assert event["data"]["session_id"] == "proxy-ws"
+
+    with pytest.raises(Exception):
+        _connect_real_ws(uri, {"Origin": origin})
+    with pytest.raises(Exception):
+        _connect_real_ws(uri, {**headers, "Origin": "https://evil.example"})
 
 
 def test_server_lifespan_fails_closed_for_unauthenticated_non_loopback_bind(
