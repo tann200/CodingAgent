@@ -1,66 +1,153 @@
-"""
-Real integration tests for delegation (subagent spawning and execution).
+"""Real integration coverage for single-level delegation.
 
-Per the integration_real README, "real" delegation means delegate_task_async
-is NOT mocked: a sub-orchestrator must actually spawn, execute, and merge its
-results into the parent session state.
-
-Status: SKIPPED. Real delegation spawns a sub-orchestrator whose LLM calls
-must be replayed too; the scripted DeterministicAdapter used by the tool-chain
-suite is not yet wired through the sub-agent path, so these tests cannot assert
-real subagent behavior deterministically. Un-skip once the sub-orchestrator
-shares the parent's scripted adapter and its task/result merging is verified.
+``delegate_task_async`` is not mocked: the parent frontier loop really dispatches
+the registered tool, which spawns a child graph against a real ``Orchestrator``.
+Only the LLM boundary is scripted, with separate parent/child
+``DeterministicAdapter`` scenarios selected by the live delegation-depth
+context variable. Nested delegation remains deferred.
 """
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
 
 import pytest
+
+from tests.integration.mocks.deterministic_adapter import DeterministicAdapter
 
 
 pytestmark = pytest.mark.integration_real
 
+_CALL_MODEL_TARGETS = [
+    "src.core.orchestration.graph.nodes.frontier_loop_node.call_model",
+    "src.core.inference.llm_manager.call_model",
+]
 
-@pytest.mark.skip(reason="Requires sub-orchestrator to share the scripted LLM adapter")
-class TestDelegationIntegration:
-    """Tests for real delegation integration (not mocked)."""
+_PARENT_DELEGATE = [
+    "```yaml\nname: delegate_task\narguments:\n"
+    "  role: scout\n"
+    "  subtask_description: Read REPORT.md and report the marker\n"
+    "  mode: scout\n"
+    "  task_id: delegation_probe\n"
+    "```",
+    "Done — the delegated scout reported the marker.",
+]
 
-    def test_subagent_spawns_and_executes(self, tmp_path):
-        """Parent delegates to a real sub-agent that completes an analysis task.
-
-        Implementation sketch (mirror the tool-chain loop wiring):
-        - Build the parent Orchestrator with a DeterministicAdapter scripted to
-          emit ``delegate_task`` with role/subtask_description/working_dir.
-        - Patch the ``_CALL_MODEL_TARGETS`` call_model modules (same set as
-          tests/integration_real/test_tool_chain_integration.py) so the child's
-          LLM calls are replayed by the same adapter.
-        - Authenticate delegation: verify task result is merged into parent
-          session state, and subagent files/temp dirs are isolated.
-        """
-        pytest.skip("Requires sub-orchestrator adapter wiring")
-
-    def test_delegation_result_merging(self, tmp_path):
-        """Subagent results merge into the parent agent's session state.
-
-        Requires the sub-agent completion to flow back through the delegation
-        node into ``AgentState`` and the parent's message history. Cannot be
-        asserted until the sub-orchestrator runs against the scripted adapter.
-        """
-        pytest.skip("Requires sub-orchestrator adapter wiring")
-
-    def test_nested_delegation(self, tmp_path):
-        """Subagent delegates to a sub-subagent without infinite loops.
-
-        Requires per-level task isolation plus depth-limit enforcement. Deferred
-        until single-level delegation is un-skipped and stable.
-        """
-        pytest.skip("Requires sub-orchestrator adapter wiring")
+_CHILD_SCOUT = [
+    "SCOUT_MARKER_FOUND: the report contains the expected marker.",
+]
 
 
-# NOTE: These tests are skipped because real (non-mocked) delegation requires
-# the sub-orchestrator to consume the parent's scripted adapter; until then the
-# only delegation coverage lives in mocked unit tests:
-# tests/unit/orchestration/test_delegation_node_unit.py
-#
-# When re-enabling, verify:
-# - Real subagent spawning (delegate_task_async not mocked)
-# - Task isolation (subagent workdir/temp files)
-# - Result merging into parent state/messages
-# - Error propagation and depth limits
+def _trace_tools(workdir: Path) -> list[str]:
+    trace_path = workdir / ".codingAgent" / "execution_trace.json"
+    try:
+        trace = json.loads(trace_path.read_text()) if trace_path.exists() else []
+    except Exception:
+        return []
+    return [str(step.get("tool") or "") for step in trace if isinstance(step, dict)]
+
+
+def _make_delegation_loop(monkeypatch, tmp_path: Path):
+    from src.core.orchestration.orchestrator import Orchestrator
+
+    monkeypatch.setattr("src.tools.tools_config._AUTONOMOUS_MODE", True)
+    monkeypatch.setattr(
+        "src.tools.tools_config._AUTONOMOUS_APPROVE", frozenset({"*"})
+    )
+    # The production policy disables delegation on compact/nano tiers; this
+    # fixture is explicitly exercising the opt-in full delegation path.
+    monkeypatch.setenv("CODINGAGENT_ALLOW_COMPACT_DELEGATION", "1")
+    try:
+        monkeypatch.setattr(
+            "src.core.memory.distiller.generate_session_title",
+            lambda msg: "Test Session",
+        )
+    except AttributeError:
+        pass
+
+    parent_adapter = DeterministicAdapter(
+        scenarios={"parent_delegate": _PARENT_DELEGATE}
+    )
+    child_adapter = DeterministicAdapter(scenarios={"child_scout": _CHILD_SCOUT})
+    parent_adapter.set_scenario("parent_delegate")
+    child_adapter.set_scenario("child_scout")
+
+    async def mock_call_model(messages, model=None, provider=None, *args, **kwargs):
+        from src.tools.subagent_tools import _DELEGATION_DEPTH_VAR
+
+        adapter = (
+            child_adapter if _DELEGATION_DEPTH_VAR.get() > 0 else parent_adapter
+        )
+        return adapter.generate(messages, model=model, provider=provider, **kwargs)
+
+    for target in _CALL_MODEL_TARGETS:
+        try:
+            monkeypatch.setattr(target, mock_call_model)
+        except AttributeError:
+            pass
+
+    monkeypatch.setattr(
+        "src.tools.subagent_tools.get_sessions_dir",
+        lambda: tmp_path / ".codingAgent" / "sessions",
+    )
+
+    # Capture real final graph states without replacing any production logic.
+    from src.core.orchestration import inference_loop
+
+    states: list[dict] = []
+    original_save = inference_loop._try_save_thread_state
+
+    def capture_state(orch, state):
+        states.append(state)
+        return original_save(orch, state)
+
+    monkeypatch.setattr(inference_loop, "_try_save_thread_state", capture_state)
+
+    orch = Orchestrator(adapter=parent_adapter, working_dir=str(tmp_path))
+    return orch, parent_adapter, child_adapter, states
+
+
+def test_subagent_spawns_executes_and_merges_result(tmp_path: Path, monkeypatch) -> None:
+    """A real delegated scout runs and its result reaches the parent transcript."""
+    (tmp_path / "REPORT.md").write_text("SCOUT_MARKER_FOUND\n")
+    orch, _, child_adapter, states = _make_delegation_loop(monkeypatch, tmp_path)
+
+    messages = [{"role": "user", "content": "Delegate a scout to inspect REPORT.md"}]
+    results = []
+    for _ in range(12):
+        results.append(orch.run_agent_once(None, messages, {}))
+        time.sleep(0.05)
+        if child_adapter.step_index >= len(_CHILD_SCOUT):
+            break
+
+    assert "delegate_task" in _trace_tools(tmp_path), _trace_tools(tmp_path)
+    assert child_adapter.step_index > 0, "child graph did not consume a scripted turn"
+
+    session_path = (
+        tmp_path
+        / ".codingAgent"
+        / "sessions"
+        / "session_delegation_probe.json"
+    )
+    assert session_path.exists(), "real child session was not persisted"
+    child_payload = json.loads(session_path.read_text())
+    assert "SCOUT_MARKER_FOUND" in json.dumps(child_payload)
+
+    merged = [
+        str(msg.get("content") or "")
+        for state in states
+        for msg in (state.get("history") or [])
+        if isinstance(msg, dict)
+        and "Subagent [scout] Execution Complete" in str(msg.get("content") or "")
+    ]
+    assert merged, "delegation result was not merged into the parent graph history"
+    assert "SCOUT_MARKER_FOUND" in merged[-1], merged[-1][:500]
+    assert results[-1]["status"] == "completed", results[-1]
+
+
+@pytest.mark.skip(reason="nested delegation needs per-level scripted adapters")
+def test_nested_delegation_depth_limit(tmp_path: Path, monkeypatch) -> None:
+    """Deferred until single-level delegation is stable across providers."""
+    pytest.skip("Requires per-level scripted adapters")

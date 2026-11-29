@@ -386,9 +386,11 @@ The CI portion of roadmap item 2 is also closed: `.github/workflows/ci.yml` now
 runs `tests/integration_real` and `tests/test_session_store_close.py` in an
 `integration-real` job, and `pytest.ini` registers the `integration_real`
 marker. The direct `bash` contract test now opts into the current explicit
-autonomous-approval allowlist. Verification: `6 passed, 3 skipped in 2.13s`;
-delegation cases remain intentionally skipped until the sub-orchestrator shares
-the parent's scripted adapter.
+autonomous-approval allowlist. Single-level delegation is also real now: the
+registered `delegate_task` tool runs a child graph against the same
+`Orchestrator`, with parent/child scripted adapters selected by delegation depth;
+the test verifies child-session persistence and merging into parent history.
+Verification: `7 passed, 1 skipped in 2.69s`; nested delegation remains deferred.
 
 Phase 4 item 14 is partially closed: `ConfigWatcher`, manual
 `LSP_TOOL_SCHEMAS`/`register_lsp_tools()`, and the tracked `tui/.local/` consumer
@@ -519,7 +521,7 @@ dead-code cleanup, bounded live token-waste probe, and stale artifact removal
 reported `5005 passed, 1 skipped, 19 deselected, 3 subtests passed in 97.07s`,
 with both ruff checks,
 `mypy`, and `git diff --check` passing. The separate `integration-real` CI
-selection reported `6 passed, 3 skipped in 2.13s`.
+selection reported `7 passed, 1 skipped in 2.69s` (nested delegation deferred).
 
 Broad live unattended/adversarial certification remains **NO-GO**: task
 classification is heuristic, shared-server authentication/session isolation is

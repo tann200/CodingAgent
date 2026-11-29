@@ -748,7 +748,7 @@ record their evidence.
 | 12 — broader live/provider proof | **PARTIAL** | exact Ollama, LM Studio Gemma, Gemini, doctor, single-run local wall-clock evidence, live provider token counts, isolated offline retrieval/waste measurements, and a bounded live local token-waste probe above; general live token-waste ratios remain unverified |
 | 13 — duplicate session store | **DONE** | canonical SQLite facade plus redacted JSON projection |
 | CI `F821` / telemetry cleanup | **DONE** | isolated `F821` gate, idempotent `OtelExporter`, single tool-span owner |
-| CI real-Orchestrator integration coverage | **DONE** | `integration-real` CI job, registered `integration_real` marker, explicit bash approval, `6 passed / 3 skipped` |
+| CI real-Orchestrator integration coverage | **DONE** | `integration-real` CI job, registered `integration_real` marker, explicit bash approval, real single-level delegation, `7 passed / 1 skipped` (nested deferred) |
 | Dead-code cleanup | **PARTIAL** | `ConfigWatcher`, manual `LSP_TOOL_SCHEMAS`, tracked `tui/.local/`, and stale prompt/schema artifacts removed; larger registry/service/boundary refactors remain |
 | Bounded live token-waste probe | **DONE** | provider-reported `15 / 2073 / 945` input tokens for compact/stale/condensed prompts, `54.4%` reduction; general ratios still unverified |
 
@@ -1372,15 +1372,22 @@ The direct `bash` execution contract in
 `tests/integration_real/test_tool_chain_integration.py` now opts into the same
 explicit autonomous-approval allowlist used by the scripted-loop helper before
 calling `execute_tool()`; this matches the current gated-tool policy instead of
-assuming an implicit approval bypass. The delegation cases remain intentionally
-skipped because the sub-orchestrator does not yet share the parent's scripted
-adapter.
+assuming an implicit approval bypass.
 
-Focused suite: `6 passed, 3 skipped in 2.13s`. Latest full offline gate:
-`5030 passed, 1 skipped, 18 deselected, 3 subtests passed in 98.53s`. Ruff, the
-isolated `F821` check, `mypy`, and `git diff --check` passed. This closes the
-offline CI-coverage portion of roadmap item 2; delegation adapter wiring and
-live-provider checks remain separate.
+Single-level delegation is now real in
+`tests/integration_real/test_delegation_integration.py`: the parent frontier loop
+dispatches the registered `delegate_task` tool, a child graph runs against the
+same real `Orchestrator`, and parent/child `DeterministicAdapter` scenarios are
+selected by the live delegation-depth context variable. The test proves the real
+child session file is written, the child summary is merged into the parent graph
+history, and the parent run completes. Nested delegation remains skipped until
+per-level adapters are available.
+
+Focused suite: `7 passed, 1 skipped in 2.69s`. The full offline gate at the time
+of the CI job was `5030 passed, 1 skipped, 18 deselected, 3 subtests passed in
+98.53s`. Ruff, the isolated `F821` check, `mypy`, and `git diff --check` passed.
+This closes the offline CI-coverage and single-level delegation wiring portions
+of roadmap item 2; live-provider checks remain separate.
 
 ### 12.28 Dead-code cleanup: watcher, manual LSP schemas, local TUI data
 
