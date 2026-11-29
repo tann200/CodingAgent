@@ -91,8 +91,6 @@ def _status_servers(workdir: str, as_json: bool) -> int:
 
 
 def _add_server(workdir: str, name: str, cmd: list) -> int:
-    import json
-
     if not name or not _NAME_RE.match(name):
         print(
             f"Error: invalid server name '{name}': use only letters, digits, - and _",
@@ -106,36 +104,9 @@ def _add_server(workdir: str, name: str, cmd: list) -> int:
         print("Error: command contains unsafe shell characters", file=sys.stderr)
         return 1
 
-    from src.tools.tools_config import agent_context_path
+    from src.core.config_loader import add_workspace_mcp_server
 
-    agent_dir = agent_context_path(Path(workdir))
-    config_path = agent_dir / "config.json"
-    cfg: dict = {}
-    if config_path.exists():
-        try:
-            cfg = json.loads(config_path.read_text(encoding="utf-8"))
-        except Exception:
-            cfg = {}
-    mcp_section = cfg.setdefault("mcp", {})
-    servers_list: list = mcp_section.setdefault("servers", [])
-    servers_list = [s for s in servers_list if s.get("name") != name]
-    servers_list.append(
-        {"name": name, "cmd": cmd, "auto_register_tools": True}
-    )
-    mcp_section["servers"] = servers_list
-    cfg["mcp"] = mcp_section
-
-    import logging
-
-    _logger = logging.getLogger("cli.mcp")
-    try:
-        from src.core.io_utils import atomic_write_json
-
-        ok = atomic_write_json(config_path, cfg, logger=_logger)
-    except Exception:
-        ok = False
-    if not ok:
-        config_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    config_path = add_workspace_mcp_server(name, cmd, workdir)
 
     print(f"MCP server added: {name}")
     print(f"  cmd: {' '.join(cmd)}")

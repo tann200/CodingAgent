@@ -24,8 +24,6 @@ from __future__ import annotations
 
 import logging
 import subprocess
-import time
-import uuid
 from pathlib import Path
 from typing import Optional
 
@@ -180,28 +178,11 @@ class SessionScreen(SessionListScreen):
             sessions_dir = getattr(self.app, "_get_sessions_dir", lambda: None)()
             if not sessions_dir:
                 raise RuntimeError("sessions directory unavailable")
-            ts = int(time.time())
-            fork_name = f"session_fork_{ts}.json"
-            fork_path = Path(sessions_dir) / fork_name
-            from src.core.session_snapshot import StoredSession, save_session
+            from .._bridge_ui_services import BridgeUiServicesMixin
 
-            fork_session_id = str(uuid.uuid4())
-            fork_snapshot = StoredSession(
-                version=int(data.get("version", 1)),
-                session_id=fork_session_id,
-                task_name=f"[fork] {data.get('task_name', 'session')}",
-                working_dir=str(data.get("working_dir", "")),
-                messages=list(data.get("messages") or []),
-                message_count=int(data.get("message_count") or len(data.get("messages") or [])),
-                turn_count=int(data.get("turn_count") or 0),
-                input_tokens=int(data.get("input_tokens") or 0),
-                output_tokens=int(data.get("output_tokens") or 0),
-                created_at=str(data.get("created_at") or ""),
-                timestamp=float(ts),
-                git_sha=data.get("git_sha"),
-                forked_from=str(path.name),
+            fork_session_id, fork_name = BridgeUiServicesMixin.fork_session_projection(
+                data, str(path.name), Path(sessions_dir)
             )
-            save_session(fork_snapshot, path=fork_path)
             self.app.notify(f"Session forked → {fork_name}")
             self._load_sessions()
             self._render_list()

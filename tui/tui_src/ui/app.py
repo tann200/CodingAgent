@@ -437,9 +437,7 @@ class AgentApp(
     def handle_save_credentials(self, event: SaveProviderCredentials) -> None:
         logger.info(f"Save provider credentials: {event.provider_id}")
         try:
-            from tui.tui_src.ui.config_writer import save_provider_credentials
-
-            save_provider_credentials(
+            self._bridge.save_provider_credentials(
                 provider_id=event.provider_id,
                 api_key=event.api_key,
                 base_url=getattr(event, "base_url", None),

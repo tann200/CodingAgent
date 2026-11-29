@@ -38,10 +38,10 @@ class AppSessionMixin(AgentAppProtocol):
     # ── Session snapshot ──────────────────────────────────────────────────
 
     def _get_sessions_dir(self: AgentAppProtocol) -> Path:
-        # Cross-platform sessions directory — prefer core.paths.get_sessions_dir()
-        from ._core_paths_loader import get_sessions_dir as _get_sessions_dir_helper
+        # Cross-platform sessions directory, resolved through the bridge layer.
+        from ._bridge_ui_services import BridgeUiServicesMixin
 
-        d = _get_sessions_dir_helper()
+        d = BridgeUiServicesMixin.get_sessions_dir()
         d.mkdir(parents=True, exist_ok=True)
         return d
 
@@ -53,7 +53,7 @@ class AppSessionMixin(AgentAppProtocol):
         TASK-05: enriched payload includes version, session_id, turn_count,
         input_tokens, output_tokens for SessionListScreen + resumption.
         """
-        from src.core.session_snapshot import StoredSession, save_session
+        from ._bridge_ui_services import BridgeUiServicesMixin
 
         try:
             with self._bridge._history_lock:
@@ -83,8 +83,7 @@ class AppSessionMixin(AgentAppProtocol):
                     git_sha = res.stdout.strip()
             except Exception:
                 pass
-            snapshot = StoredSession(
-                version=1,
+            path = BridgeUiServicesMixin.save_session_snapshot(
                 session_id=str(self._session_id),
                 task_name=task_name,
                 working_dir=wd_str,
@@ -96,10 +95,7 @@ class AppSessionMixin(AgentAppProtocol):
                 created_at=created_at,
                 timestamp=time.time(),
                 git_sha=git_sha,
-            )
-            path = save_session(
-                snapshot,
-                path=self._get_sessions_dir() / f"session_{snapshot.session_id}.json",
+                path=self._get_sessions_dir() / f"session_{self._session_id}.json",
             )
             logger.info("Session snapshot written atomically: %s", path)
         except Exception as exc:

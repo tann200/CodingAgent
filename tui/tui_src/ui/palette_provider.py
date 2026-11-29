@@ -72,11 +72,11 @@ class CodingAgentCommands(Provider):
 
         # Discovered skills
         try:
-            from src.core.context.agent_brain_loading import discover_skills
+            from ._bridge_ui_services import BridgeUiServicesMixin
 
             bridge = getattr(app, "_bridge", None)
             wdir = getattr(bridge, "working_dir", None) if bridge is not None else None
-            for meta in discover_skills(wdir).values():
+            for meta in BridgeUiServicesMixin.list_skills(wdir).values():
                 entries.append(
                     (
                         f"Skill: /{meta.name}",

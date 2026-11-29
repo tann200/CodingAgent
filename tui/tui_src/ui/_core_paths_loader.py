@@ -1,26 +1,17 @@
-"""Helper to load src/core/paths.py from the TUI package.
+"""Compatibility wrappers around the bridge-owned core path resolver.
 
-TUI runs with sys.modules['src'] remapped to tui/src in dev mode, so
-direct imports of src.core.* may fail.  Loading the real core.paths by
-absolute file path and caching it under a fake module name avoids the
-shadow while keeping behaviour identical to the canonical helpers.
-
-This module provides a small, conservative surface: load_core_paths_module()
-returns the module when available (or None), and convenience wrappers return
-Path values with sensible TUI fallbacks when the core module cannot be loaded.
+The real import and shadow handling live in ``_bridge_ui_services``; this
+module keeps the historical helper names used by older TUI modules and tests.
 """
 
 from __future__ import annotations
 
-import importlib.util
-import sys
 import os
 from pathlib import Path
 from types import ModuleType
 from typing import Optional
 
-_MOD_NAME = "_core_paths_real"
-
+from ._bridge_ui_services import BridgeUiServicesMixin
 
 def load_core_paths_module() -> Optional[ModuleType]:
     """Load and return the real src.core.paths module, or None on failure.
@@ -28,21 +19,9 @@ def load_core_paths_module() -> Optional[ModuleType]:
     The module is registered in sys.modules under a stable fake name so
     repeated callers reuse the same module object.
     """
-    if _MOD_NAME in sys.modules:
-        return sys.modules[_MOD_NAME]
-
     try:
-        path = Path(__file__).parents[3] / "src" / "core" / "paths.py"
-        spec = importlib.util.spec_from_file_location(_MOD_NAME, str(path))
-        if spec is None or spec.loader is None:
-            return None
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules[_MOD_NAME] = mod
-        spec.loader.exec_module(mod)  # type: ignore[attr-defined]
-        return mod
+        return BridgeUiServicesMixin.load_core_paths_module()
     except Exception:
-        # Clean up partial registration on failure
-        sys.modules.pop(_MOD_NAME, None)
         return None
 
 

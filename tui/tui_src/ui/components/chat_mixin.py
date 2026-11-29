@@ -364,7 +364,9 @@ class ChatDisplayMixin(AgentAppProtocol):
             return text
 
         try:
-            from src.core.security.redaction import is_secret_path as _is_secret_path
+            from .._bridge_ui_services import BridgeUiServicesMixin
+
+            _is_secret_path = BridgeUiServicesMixin.is_secret_path
         except Exception:
             _is_secret_path = None  # type: ignore[assignment]
 

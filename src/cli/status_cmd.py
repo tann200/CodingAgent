@@ -69,11 +69,14 @@ def _apply_workspace_provider_overrides(active: dict, workdir: str) -> dict:
     """Layer workspace-scoped config/settings provider & model overrides if present."""
     result = dict(active)
     try:
-        from pathlib import Path
+        from src.core.config_loader import resolve_project_config_paths
 
-        ctx_dir = Path(workdir) / ".codingAgent"
-        for fname in ("config.json", "config.local.json", "settings.json", "settings.local.json"):
-            p = ctx_dir / fname
+        for p in resolve_project_config_paths(
+            workdir,
+            include_bundled=False,
+            include_user=False,
+            include_legacy=True,
+        ):
             if not p.is_file():
                 continue
             try:

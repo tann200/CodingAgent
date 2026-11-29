@@ -808,18 +808,12 @@ class AppToolHandlersMixin(AgentAppProtocol):
             if tool_name and tool_name != "delete_file":
                 self._allow_always_tools.add(tool_name)
                 try:
-                    from src.core.orchestration.permission_policy import (
-                        PermissionRule,
-                        Behavior,
-                        get_permission_policy,
-                    )
+                    from ._bridge_ui_services import BridgeUiServicesMixin
 
-                    policy = get_permission_policy()
-                    policy.add_rule(
-                        PermissionRule(pattern=tool_name, behavior=Behavior.ALLOW)
-                    )
-                    policy.save()
-                    logger.info(f"Allow always persisted for: {tool_name}")
+                    if BridgeUiServicesMixin.allow_always(tool_name):
+                        logger.info(f"Allow always persisted for: {tool_name}")
+                    else:
+                        logger.warning("Allow-always rule was not persisted")
                 except Exception as e:
                     logger.warning(f"Failed to persist allow-always rule: {e}")
             try:

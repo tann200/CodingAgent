@@ -28,14 +28,15 @@ def run_init(target_dir: Optional[str], force: bool, *, dbg_fn: Optional[Callabl
     from pathlib import Path as _Path
 
     root = _Path(target_dir).resolve() if target_dir else _Path.cwd()
-    try:
-        from src.tools.tools_config import get_context_dir_name
+    from src.core.config_loader import resolve_project_config_paths
 
-        ctx_name = get_context_dir_name()
-    except Exception:
-        ctx_name = ".codingAgent"
-
-    agent_dir = root / ctx_name
+    workspace_paths = resolve_project_config_paths(
+        root,
+        include_bundled=False,
+        include_user=False,
+        include_settings=True,
+    )
+    agent_dir = workspace_paths[0].parent
 
     if dbg_fn is not None:
         dbg_fn(f"[src.main] init: scaffolding {agent_dir}")
@@ -136,24 +137,15 @@ def run_validate_config(workdir: Optional[str]) -> int:
     from pathlib import Path as _Path
 
     base = _Path(workdir).resolve() if workdir else _Path.cwd()
-    try:
-        from src.tools.tools_config import get_context_dir_name
+    from src.core.config_loader import resolve_project_config_paths
 
-        ctx_name = get_context_dir_name()
-    except Exception:
-        import os
-
-        ctx_name = os.getenv("CODINGAGENT_CONTEXT_DIR") or ".codingAgent"
-
-    # Only the canonical .codingAgent directory is used; legacy dirs are no longer created.
-    candidates = [base / ctx_name]
-
-    settings_files = []
-    for cand in candidates:
-        settings_files.append(cand / "config.json")
-        settings_files.append(cand / "config.local.json")
-        settings_files.append(cand / "settings.json")
-        settings_files.append(cand / "settings.local.json")
+    settings_files = resolve_project_config_paths(
+        base,
+        include_bundled=False,
+        include_user=False,
+        include_settings=True,
+    )
+    context_dir = settings_files[0].parent
 
     any_found = False
     any_error = False
@@ -205,7 +197,7 @@ def run_validate_config(workdir: Optional[str]) -> int:
             print(f"  {k}: {_json.dumps(v)}{tag}")
 
     if not any_found:
-        print(f"No settings files found under {base / ctx_name}")
+        print(f"No settings files found under {context_dir}")
         print("Run 'codingagent init' to create a workspace.")
         return 0
 

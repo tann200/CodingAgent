@@ -84,53 +84,44 @@ class ConfigReloader:
             self._watcher_thread.start()
 
     def _get_watched_paths(self) -> List[Path]:
-        """Collect all active configuration files across user and workspace layers."""
+        """Collect active config files from the canonical config chain."""
         paths: List[Path] = []
-        try:
-            from src.core.paths import get_user_config_path
 
-            user_cfg = get_user_config_path()
-            if user_cfg.exists():
-                paths.append(user_cfg)
-        except Exception:
-            pass
+        def _add(path: Path) -> None:
+            if path.is_file() and path not in paths:
+                paths.append(path)
 
         try:
-            ac_dir: Optional[Path] = None
-            if self._workdir:
-                try:
-                    from src.tools.tools_config import agent_context_path
+            from src.core.config_loader import resolve_project_config_paths
 
-                    ac_dir = agent_context_path(self._workdir)
-                except Exception:
-                    ac_dir = self._workdir / ".codingAgent"
-            else:
-                try:
-                    from src.core.paths import get_agent_context_dir
-
-                    ac_dir = get_agent_context_dir()
-                except Exception:
-                    pass
-
-            if ac_dir and ac_dir.exists():
-                for name in (
-                    "config.json",
-                    "config.local.json",
-                    "providers.json",
-                    "tools.json",
-                    "config.user.yaml",
-                ):
-                    p = ac_dir / name
-                    if p.exists() and p not in paths:
-                        paths.append(p)
+            for path in resolve_project_config_paths(
+                self._workdir,
+                include_bundled=False,
+                include_user=True,
+                include_settings=True,
+                include_legacy=True,
+            ):
+                _add(path)
         except Exception as exc:
-            logger.debug("ConfigReloader: failed to resolve workspace paths: %s", exc)
+            logger.debug("ConfigReloader: failed to resolve config chain: %s", exc)
 
-        # Fallback to config.user.yaml in cwd if present
-        cwd_yaml = Path.cwd() / "config.user.yaml"
-        if cwd_yaml.exists() and cwd_yaml not in paths:
-            paths.append(cwd_yaml)
+        # Additional workspace-local files that do not participate in the
+        # precedence chain but still affect runtime behavior.
+        ac_dir: Optional[Path] = None
+        try:
+            if self._workdir:
+                ac_dir = self._workdir / ".codingAgent"
+            else:
+                from src.core.paths import get_agent_context_dir
 
+                ac_dir = get_agent_context_dir()
+        except Exception:
+            ac_dir = None
+        if ac_dir and ac_dir.exists():
+            for name in ("providers.json", "tools.json", "config.user.yaml"):
+                _add(ac_dir / name)
+
+        _add(Path.cwd() / "config.user.yaml")
         return paths
 
     def _calculate_hashes(self) -> Dict[str, str]:

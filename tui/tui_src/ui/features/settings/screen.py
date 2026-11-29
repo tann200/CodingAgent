@@ -30,6 +30,7 @@ from ...events import (
     UpdateRoleModel,
 )
 from ...logging import get_logger
+from ..._bridge_ui_services import BridgeUiServicesMixin
 
 logger = get_logger("settings")
 
@@ -298,52 +299,15 @@ class SettingsScreen(ModalScreen):
 
     # ── Helpers ───────────────────────────────────────────────────────────────
 
-    @staticmethod
-    def _load_copilot_auth_module():
-        """Load github_copilot_auth by absolute file path to avoid the TUI
-        sys.modules shadow where ``src`` → ``tui/src`` (not the project root src).
+    def _load_copilot_auth_module(self):
+        """Load github_copilot_auth through the AgentBridge boundary."""
+        return BridgeUiServicesMixin.load_copilot_auth_module()
 
-        The module is registered in sys.modules under its fake name so that
-        Python's @dataclass decorator works correctly.  Subsequent calls return
-        the cached module.
-        """
-        import importlib.util
-        import sys
-        from pathlib import Path
-
-        _MOD_NAME = "_copilot_auth_real"
-        if _MOD_NAME in sys.modules:
-            return sys.modules[_MOD_NAME]
-
-        # screen.py is at tui/src/ui/features/settings/screen.py
-        # parents[5] = project root
-        auth_path = (
-            Path(__file__).parents[5]
-            / "src"
-            / "core"
-            / "inference"
-            / "adapters"
-            / "github_copilot_auth.py"
-        )
-        spec = importlib.util.spec_from_file_location(_MOD_NAME, str(auth_path))
-        if spec is None or spec.loader is None:
-            raise ImportError(f"Cannot load spec from {auth_path}")
-        mod = importlib.util.module_from_spec(spec)
-        # Register BEFORE exec_module so @dataclass can resolve cls.__module__
-        sys.modules[_MOD_NAME] = mod
-        try:
-            spec.loader.exec_module(mod)  # type: ignore[attr-defined]
-        except Exception:
-            sys.modules.pop(_MOD_NAME, None)
-            raise
-        return mod
-
-    @staticmethod
-    def _check_copilot_auth() -> bool:
+    def _check_copilot_auth(self) -> bool:
         """Return True if a GitHub Copilot token is already stored. No network call."""
         try:
-            mod = SettingsScreen._load_copilot_auth_module()
-            return mod.is_authenticated()
+            mod = self._load_copilot_auth_module()
+            return bool(mod.is_authenticated())
         except Exception as exc:
             logger.warning(f"_check_copilot_auth failed: {exc}")
             return False

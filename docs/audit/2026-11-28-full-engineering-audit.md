@@ -404,8 +404,9 @@ checkpointer parameter were also removed; round snapshots remain the live
 crash-recovery path. The 1,076-line Track 1 `_capabilities.py` module, its five
 public re-exports, and its ghost-name entries in tool classification tables were
 removed; `runtime["capabilities"]` is an empty compatibility field and alias
-permissions are enforced by `resolve_tool_alias()`. `tool_execution_service.py`,
-direct TUI `src.core` imports, and config-precedence unification remain deferred.
+permissions are enforced by `resolve_tool_alias()`. `tool_execution_service.py`
+was deferred at audit time and later removed; direct TUI backend imports and
+config-precedence divergence were later closed by follow-up §12.34.
 Focused suites: `56 passed` for dead-code/config/LSP, `23 passed` for prompt
 artifact/MCP stdio/static prompt parts, `42 passed` for
 checkpoint/redaction/runner parts, and `146 passed` for the capability-removal
@@ -592,4 +593,5 @@ session labels unless the request is authenticated, while preserving aggregate
 counters. Focused suite: `269 passed`; integration-real: `7 passed, 1 skipped in
 1.93s`; full offline gate: `4971 passed, 1 skipped, 19 deselected, 3 subtests
 passed in 93.67s`; ruff, isolated `F821`, `mypy`, and `git diff --check` passed.
-Direct TUI `src.core` imports and config-precedence unification remain deferred.
+Direct TUI backend imports and config-precedence divergence were later closed by
+follow-up §12.34.

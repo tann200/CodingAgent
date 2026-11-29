@@ -5,8 +5,6 @@ Extracted from ``tui/tui_src/ui/_app_slash_commands_mixin.py`` (TASK-43).
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from rich.markup import escape
 from textual.containers import Horizontal
 from textual.widgets import Button, Static
@@ -15,28 +13,6 @@ from ._app_protocol import AgentAppProtocol
 from .logging import get_logger
 
 logger = get_logger("app_slash")
-
-
-def _load_config_loader_module():
-    """Return the real src.core.config_loader module, cached in sys.modules."""
-    import importlib.util
-    import sys as _sys
-
-    _MOD_NAME = "_config_loader_real"
-    if _MOD_NAME in _sys.modules:
-        return _sys.modules[_MOD_NAME]
-    _path = Path(__file__).parents[3] / "src" / "core" / "config_loader.py"
-    spec = importlib.util.spec_from_file_location(_MOD_NAME, str(_path))
-    if spec is None or spec.loader is None:
-        raise ImportError(f"Cannot load config_loader from {_path}")
-    mod = importlib.util.module_from_spec(spec)
-    _sys.modules[_MOD_NAME] = mod
-    try:
-        spec.loader.exec_module(mod)
-    except Exception:
-        _sys.modules.pop(_MOD_NAME, None)
-        raise
-    return mod
 
 
 class _SlashSessionCommandsMixin(AgentAppProtocol):
@@ -105,17 +81,19 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
     async def _slash_mcp(self: AgentAppProtocol, args: str) -> None:
         """S3-C: /mcp [list|add <name> <cmd…>|status] — manage MCP servers."""
         try:
-            _cl = _load_config_loader_module()
-            get_mcp_servers = _cl.get_mcp_servers
-            from pathlib import Path as _Path
-            import json as _json
+            from ._bridge_ui_services import BridgeUiServicesMixin as _Services
 
+            _wdir = (
+                getattr(getattr(self._bridge, "_orchestrator", None), "working_dir", None)
+                or getattr(self._bridge, "working_dir", None)
+                or "."
+            )
             sub = args.strip().split(None, 1)
             subcmd = sub[0].lower() if sub else "list"
             rest = sub[1] if len(sub) > 1 else ""
 
             if subcmd in ("list", ""):
-                servers = get_mcp_servers()
+                servers = _Services.list_mcp_servers(_wdir)
                 if not servers:
                     text = "[dim]No MCP servers configured.[/]\n\nAdd one with: [bold]/mcp add <name> <cmd>[/]"
                 else:
@@ -153,87 +131,8 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
                         severity="warning",
                     )
                     return
-                from src.tools.tools_config import agent_context_path
-
-                _wdir = (
-                    getattr(
-                        getattr(self._bridge, "_orchestrator", None),
-                        "working_dir",
-                        None,
-                    )
-                    or getattr(self._bridge, "working_dir", None)
-                    or "."
-                )
-                agent_dir = agent_context_path(_Path(_wdir))
-                agent_dir.mkdir(parents=True, exist_ok=True)
-                config_path = agent_dir / "config.json"
-                cfg: dict = {}
-                if config_path.exists():
-                    try:
-                        cfg = _json.loads(config_path.read_text(encoding="utf-8"))
-                    except Exception:
-                        cfg = {}
-                mcp_section = cfg.setdefault("mcp", {})
-                servers_list: list = mcp_section.setdefault("servers", [])
-                servers_list = [s for s in servers_list if s.get("name") != new_name]
-                servers_list.append(
-                    {"name": new_name, "cmd": new_cmd, "auto_register_tools": True}
-                )
-                mcp_section["servers"] = servers_list
-                cfg["mcp"] = mcp_section
-                try:
-                    from src.core.io_utils import atomic_write_json
-
-                    logger.debug(
-                        "app: attempting atomic_write_json for %s", config_path
-                    )
-                    ok = atomic_write_json(config_path, cfg, logger=logger)
-                    if ok:
-                        logger.info("MCP config saved atomically: %s", config_path)
-                    else:
-                        logger.warning(
-                            "app: atomic_write_json returned False for %s; falling back",
-                            config_path,
-                        )
-                        raise RuntimeError("atomic_write_json returned False")
-                except Exception:
-                    import tempfile as _tempfile
-                    import os as _os
-                    import shutil as _shutil
-                    import traceback as _traceback
-
-                    fd = None
-                    tmp = None
-                    try:
-                        config_path.parent.mkdir(parents=True, exist_ok=True)
-                        fd, tmp = _tempfile.mkstemp(
-                            dir=str(config_path.parent), suffix=".tmp"
-                        )
-                        with _os.fdopen(fd, "w", encoding="utf-8") as f:
-                            fd = None
-                            f.write(_json.dumps(cfg, indent=2))
-                            try:
-                                f.flush()
-                                _os.fsync(f.fileno())
-                            except Exception:
-                                pass
-                        try:
-                            _os.replace(tmp, str(config_path))
-                        except Exception:
-                            try:
-                                _shutil.move(tmp, str(config_path))
-                            except Exception:
-                                logger.debug(
-                                    "app: fallback write failed for %s\n%s",
-                                    config_path,
-                                    _traceback.format_exc(),
-                                )
-                    finally:
-                        try:
-                            if fd is not None:
-                                _os.close(fd)
-                        except Exception:
-                            pass
+                config_path = _Services.add_mcp_server(new_name, new_cmd, _wdir)
+                logger.info("MCP config saved through bridge: %s", config_path)
                 text = (
                     f"[bold]MCP server added:[/] {new_name}\n"
                     f"  cmd: {' '.join(new_cmd)}\n"
@@ -286,10 +185,10 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
             workdir = _Path(getattr(orch, "working_dir", ".") if orch else ".")
 
             def _compute_diff() -> str:
-                from src.tools.git_tools import git_diff
+                from ._bridge_ui_services import BridgeUiServicesMixin
 
-                res = git_diff(workdir=str(workdir))
-                if isinstance(res, dict) and res.get("status") == "ok":
+                res = BridgeUiServicesMixin.git_diff(workdir)
+                if res.get("status") == "ok":
                     txt = str(res.get("diff") or res.get("output") or "").strip()
                     if txt:
                         return txt
@@ -336,36 +235,15 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
                 self.notify("No active session to fork", severity="warning")
                 return
 
-            fork_id = store.fork_session(current_id)
-
-            # Keep the redacted JSON projection in sync with the canonical
-            # SQLite fork so /sessions and `session list` see the same fork.
-            try:
-                import time as _time
-
-                from src.core.session_snapshot import StoredSession, save_session
-
-                with self._bridge._history_lock:
-                    history = list(self._bridge.history)
-                input_tokens, output_tokens = self._bridge.get_usage_totals()
-                snapshot = StoredSession(
-                    version=1,
-                    session_id=str(fork_id),
-                    task_name=f"[fork] {getattr(self, '_session_custom_title', None) or current_id}",
-                    working_dir=str(self._bridge.working_dir or ""),
-                    messages=[{"role": role, "content": text} for role, text in history],
-                    message_count=len(history),
-                    turn_count=self._bridge.get_turn_count(),
-                    input_tokens=input_tokens,
-                    output_tokens=output_tokens,
-                    created_at=_time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime()),
-                    timestamp=_time.time(),
-                    forked_from=current_id,
-                )
-                sessions_dir = self._get_sessions_dir()
-                save_session(snapshot, path=sessions_dir / f"session_{fork_id}.json")
-            except Exception as exc:
-                logger.debug("/fork: projection snapshot failed: %s", exc)
+            # The bridge forks canonical SQLite state and mirrors the redacted
+            # JSON projection used by /sessions and `session list`.
+            fork_id = self._bridge.fork_session(
+                current_id,
+                getattr(self, "_session_custom_title", None) or current_id,
+            )
+            if not fork_id:
+                self.notify("Session fork failed", severity="error")
+                return
 
             w = Static(
                 f"[bold]Session forked[/]\n"
@@ -427,10 +305,10 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
                 markup=True,
             )
         else:
-            from ._core_paths_loader import get_data_dir as _get_data_dir_helper
+            from ._bridge_ui_services import BridgeUiServicesMixin
 
             export_path = (
-                _get_data_dir_helper()
+                BridgeUiServicesMixin.get_data_dir()
                 / f"export_{_dt.datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
             )
             try:
@@ -556,7 +434,7 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
         from pathlib import Path as _Path
 
         try:
-            from src.core.orchestration.git_worktree_manager import GitWorktreeManager
+            from ._bridge_ui_services import BridgeUiServicesMixin
         except ImportError:
             self.notify("GitWorktreeManager not available", severity="error")
             return
@@ -564,7 +442,7 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
         orch = self._bridge._orchestrator
         workspace = _Path(getattr(orch, "working_dir", ".") if orch else ".")
         if not hasattr(self, "_worktree_mgr"):
-            self._worktree_mgr = GitWorktreeManager(workspace)
+            self._worktree_mgr = BridgeUiServicesMixin.create_worktree_manager(workspace)
 
         parts = args.strip().split(None, 1)
         sub = parts[0].lower() if parts else "list"

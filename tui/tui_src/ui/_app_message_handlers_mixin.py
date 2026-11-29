@@ -109,11 +109,13 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         ctx = getattr(event, "context_window", None)
         if not ctx and getattr(event, "model", None):
             try:
-                from src.core.inference.model_capability_profile import get_model_profile
+                from ._bridge_ui_services import BridgeUiServicesMixin
 
-                prof = get_model_profile(str(event.model))
-                if prof and prof.max_context:
-                    ctx = prof.max_context
+                profile_ctx = BridgeUiServicesMixin.get_model_context_window(
+                    str(event.model)
+                )
+                if profile_ctx:
+                    ctx = profile_ctx
             except Exception:
                 pass
         if ctx and ctx > 0:

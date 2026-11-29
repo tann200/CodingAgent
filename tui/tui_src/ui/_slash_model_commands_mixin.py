@@ -10,9 +10,8 @@ from pathlib import Path
 from rich.markup import escape
 from textual.widgets import Static
 
-from src.core.messaging.event_types import ModelRouting
-
 from ._app_protocol import AgentAppProtocol
+from ._bridge_ui_services import BridgeUiServicesMixin
 from .logging import get_logger
 
 logger = get_logger("app_slash")
@@ -162,17 +161,9 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
 
     async def _slash_reasoning(self: AgentAppProtocol, args: str) -> None:
         """TASK-29: /reasoning [off|low|medium|high|unset|reset|status] (aliases: /effort, /thinking)."""
-        from src.core.inference.thinking_utils import (
-            get_active_reasoning_effort,
-            reasoning_budget_tokens,
-            set_active_reasoning_effort,
-        )
-
         arg = (args or "").strip().lower()
         if not arg or arg == "status":
-            cur = get_active_reasoning_effort()
-            label = cur.value if cur is not None else "unset (tier default)"
-            budget = reasoning_budget_tokens(cur) if cur is not None else None
+            label, budget = BridgeUiServicesMixin.reasoning_status()
             b_str = f" ({budget:,} tok budget)" if budget is not None else ""
             w = Static(
                 f"[bold]Reasoning effort:[/] {escape(label)}{b_str}\n"
@@ -184,7 +175,7 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
             return
 
         try:
-            resolved = set_active_reasoning_effort(arg)
+            resolved_label, budget = BridgeUiServicesMixin.set_reasoning_effort(arg)
         except ValueError:
             w = Static(
                 f"[red]Invalid reasoning level:[/] {escape(arg)} "
@@ -195,10 +186,9 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
             await self._mount_chat_widget(w)
             return
 
-        budget = reasoning_budget_tokens(resolved)
         b_str = f" ({budget:,} tok budget)" if budget is not None else ""
         w = Static(
-            f"[green]✓ Reasoning effort set to[/] [bold]{escape(resolved.value)}[/]{b_str}",
+            f"[green]✓ Reasoning effort set to[/] [bold]{escape(resolved_label)}[/]{b_str}",
             classes="system_msg",
             markup=True,
         )
@@ -228,13 +218,7 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
                         self._bridge.update_role_model(nano_model, provider_id=_prov or None)
                     except Exception:
                         pass
-                self._bridge.publish_typed(
-                    ModelRouting(
-                        provider=_prov,
-                        selected=nano_model,
-                        available_models=[nano_model],
-                    )
-                )
+                self._bridge.publish_model_routing(_prov, nano_model, [nano_model])
                 try:
                     self.query_one("#sb_model_info", Static).update(nano_model)
                 except Exception:
@@ -299,12 +283,8 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
                 banner.add_class("connected")
             except Exception:
                 pass
-            self._bridge.publish_typed(
-                ModelRouting(
-                    provider=pid,
-                    selected=first_model,
-                    available_models=[str(m) for m in model_list if m],
-                )
+            self._bridge.publish_model_routing(
+                pid, first_model, [str(m) for m in model_list if m]
             )
             self.notify(f"Switched to provider: {pid}")
 
@@ -366,12 +346,10 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
                     banner.update(f"  {provider_id}  ·  {target_model}")
             except Exception:
                 pass
-            self._bridge.publish_typed(
-                ModelRouting(
-                    provider=target_provider or self._settings.get("default_provider", ""),
-                    selected=target_model,
-                    available_models=[m["model"] for m in all_models if m.get("model")] or [target_model],
-                )
+            self._bridge.publish_model_routing(
+                target_provider or self._settings.get("default_provider", ""),
+                target_model,
+                [m["model"] for m in all_models if m.get("model")] or [target_model],
             )
             self.notify(f"Model switched to: {target_model}")
 
@@ -379,16 +357,13 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
         """Return or lazily initialize the session AdvisorSessionState (TASK-36)."""
         state = getattr(self, "_advisor_state", None)
         if state is None:
-            from src.tools.advisor_tool import AdvisorSessionState
-
-            state = AdvisorSessionState()
+            bridge = getattr(self, "_bridge", None)
+            state = (
+                bridge.get_advisor_state()
+                if bridge is not None
+                else BridgeUiServicesMixin.create_advisor_state()
+            )
             setattr(self, "_advisor_state", state)
-            orch = getattr(getattr(self, "_bridge", None), "_orchestrator", None)
-            if orch is not None:
-                try:
-                    setattr(orch, "_advisor_state", state)
-                except Exception:
-                    pass
         return state
 
     async def _slash_advisor(self: AgentAppProtocol, args: str) -> None:
@@ -440,8 +415,6 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
             )
             return
 
-        from src.core.orchestration.btw_query import run_btw_query
-
         bridge = getattr(self, "_bridge", None)
         orch = getattr(bridge, "_orchestrator", None) if bridge is not None else None
         msg_mgr = getattr(orch, "msg_mgr", None) if orch is not None else None
@@ -449,10 +422,10 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
         call_fn = getattr(self, "_btw_call_fn", None)
 
         result = await _asyncio.to_thread(
-            run_btw_query,
+            BridgeUiServicesMixin.run_btw_query,
             question,
-            history_snapshot=history_snap,
-            call_fn=call_fn,
+            history_snap,
+            call_fn,
         )
         if result.get("status") == "ok":
             text = f"[BTW — read-only, not added to history]\nQ: {question}\n{result.get('answer', '')}"

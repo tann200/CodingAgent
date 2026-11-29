@@ -26,7 +26,7 @@
 ## 2. Entrypoints, CLI & Workspace Trust Specification
 
 ### 2.1 Strict Entry Boundary (`src/main.py`)
-- `src/main.py` MUST remain the strict CLI/dispatch boundary. Core packages under `src/core/` and `src/tools/` MUST NOT import modules from `tui/`.
+- `src/main.py` MUST remain the strict CLI/dispatch boundary. Core packages under `src/core/` and `src/tools/` MUST NOT import modules from `tui/`. TUI presentation modules MUST NOT import `src.core`, `src.tools`, or `src.inference` directly or dynamically load those backends; only explicitly allowlisted bridge implementation modules MAY do so, and static/dynamic boundary tests MUST enforce the allowlist.
 - CLI argument parsing (`_parse_args`) MUST reject unrecognized flags cleanly (`parse_args()`) rather than silently discarding typos on security flags (`--permission-mode`, `--untrusted`, `--sandbox-level`, `--deny-tool`).
 - When launching the TUI, `src/main.py` MUST pass `--workdir`, `--trusted` / `--untrusted`, and `--plugin-dir` directly into `AgentApp.__init__(...)` before `AgentBridge` or `Orchestrator` is constructed.
 - Headless structured outputs (`--output-format json | raw | stream | stream-json`, `--output text | json | stream-json`) MUST keep `stdout` strictly machine-readable: diagnostic/info logs (`GUILogger` and adapter warnings) MUST write to `sys.stderr` (or structured log sinks), never `stdout`. `--output stream-json` MUST omit raw secrets and raw tool bodies from NDJSON lifecycle events, terminate with an authoritative `{type: "result", status, result, usage}` envelope, and exit `0` strictly when `status == "complete"`.
@@ -40,7 +40,7 @@
 - **Trust Gate Invariant:** Unless `is_trusted(orchestrator)` is explicitly `True`:
   1. Workspace config/settings MUST NOT escalate `PermissionLevel` (e.g., `permissionMode: "allow"`), inject/override active providers or endpoints, or enable `hooks_enabled` / `.codingAgent/hooks/*` execution (`ToolHookRunner`).
   2. Workspace MCP servers MUST require explicit user trust confirmation across **all transports** (`stdio`, `http`, `sse`, `ws`), never only `stdio`.
-- Project configuration schemas (`config.json` vs `settings.json`) MUST resolve from one documented precedence chain; `codingagent init` MUST NOT scaffold dead/unread keys (`autonomous`, `permission_mode`, `sandbox_level`) unless wired into startup resolution, and `--validate-config` MUST validate the active config files.
+- Project configuration schemas (`config.json` vs `settings.json`) MUST resolve from one documented precedence chain: bundled defaults, user config, workspace `config.json`, workspace `config.local.json`, workspace `settings.json`, then workspace `settings.local.json` (later layers win). Callers MUST filter that chain instead of deriving paths independently; `codingagent init` MUST NOT scaffold dead/unread keys (`autonomous`, `permission_mode`, `sandbox_level`) unless wired into startup resolution, and `--validate-config` MUST validate the active config files.
 - `CODINGAGENT_CONTEXT_DIR` MUST be validated as a single relative directory name (rejecting `/`, `\`, `..`, and empty strings).
 - Credential persistence (`UserPrefs`, OAuth caches) MUST enforce `0o600` file permissions on temporary files *before* atomic move/replace and MUST surface write failures instead of swallowing exceptions.
 

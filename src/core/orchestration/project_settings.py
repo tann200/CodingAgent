@@ -44,32 +44,22 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
+from src.core.config_loader import UNTRUSTED_WORKSPACE_KEYS
+
 logger = logging.getLogger(__name__)
 
 
 # Candidate settings files, in merge order (last wins for scalars).
 def _candidate_settings_files_for_workdir(workdir: Path) -> list[Path]:
-    """Return candidate settings files for a workdir, respecting the
-    configured context-dir name and falling back to legacy directories.
-    """
-    try:
-        from src.tools.tools_config import get_context_dir_name
+    """Return candidate settings files from the canonical config resolver."""
+    from src.core.config_loader import resolve_project_config_paths
 
-        ctx_name = get_context_dir_name()
-    except Exception:
-        # Use .codingAgent as fallback
-        ctx_name = ".codingAgent"
-
-    candidate = Path(ctx_name)
-    # The caller will resolve relative to the provided base workdir.
-    # Unify `.codingAgent/config.json` (created by `codingagent init`) and
-    # `.codingAgent/settings.json` (later wins).
-    return [
-        candidate / "config.json",
-        candidate / "config.local.json",
-        candidate / "settings.json",
-        candidate / "settings.local.json",
-    ]
+    return resolve_project_config_paths(
+        workdir,
+        include_bundled=False,
+        include_user=False,
+        include_legacy=True,
+    )
 
 
 # Mapping from the JSON ``permissionMode`` string to CodingAgent's
@@ -149,19 +139,9 @@ class ProjectSettings:
 # ---------------------------------------------------------------------------
 
 
-_UNTRUSTED_SETTINGS_KEYS: frozenset[str] = frozenset(
-    {
-        "permissionMode",
-        "permission_mode",
-        "hooks",
-        "mcpServers",
-        "mcp_servers",
-        "model",
-        "budgetCeiling",
-        "budget_ceiling_usd",
-        "maxLlmWaitSeconds",
-        "max_llm_wait_seconds",
-    }
+# Project settings add only aliases missing from the shared workspace key set.
+_UNTRUSTED_SETTINGS_KEYS: frozenset[str] = UNTRUSTED_WORKSPACE_KEYS | frozenset(
+    {"mcp_servers"}
 )
 
 
@@ -189,16 +169,8 @@ def load_project_settings(
             seen_paths.add(key)
             resolved.append(p)
 
-    for rel in _candidate_settings_files_for_workdir(base):
-        _add_path(base / rel)
-
-    from src.tools.tools_config import get_context_dir_name
-
-    ctx_dir = get_context_dir_name()
-    for context_name in (ctx_dir, ".codingAgent"):
-        context_base = base / context_name
-        _add_path(context_base / "settings.json")
-        _add_path(context_base / "settings.local.json")
+    for path in _candidate_settings_files_for_workdir(base):
+        _add_path(path)
 
     for path in resolved:
         if not path.exists():

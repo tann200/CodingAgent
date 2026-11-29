@@ -1,14 +1,18 @@
 """Hierarchical configuration loader.
 
-Merges configuration from four layers (later layers override earlier ones):
+The ordered chain is defined by :func:`resolve_project_config_paths`:
 
-1. ``src/config/providers.json``         — bundled defaults (committed to repo)
-2. ``~/.config/codingagent/config.json``   — user-level overrides
-3. ``<cwd>/.codingAgent/config.json``           — workspace config (committable)
-4. ``<cwd>/.codingAgent/config.local.json``     — local overrides (add to .gitignore)
+1. ``src/config/providers.json``             — bundled defaults
+2. ``~/.config/codingagent/config.json``     — user-level overrides
+3. ``<workdir>/<context>/config.json``       — workspace config (committable)
+4. ``<workdir>/<context>/config.local.json`` — local workspace overrides
+5. ``<workdir>/<context>/settings.json``     — workspace settings (committable)
+6. ``<workdir>/<context>/settings.local.json`` — local settings overrides
 
-Dictionaries are deep-merged; scalar values and lists are replaced by the
-later layer.
+Callers filter this single chain rather than deriving paths independently.
+``load_merged_config`` consumes layers 1–4; settings layers are consumed by
+``project_settings``, CLI validation/status, and hot reload. Dictionaries are
+deep-merged; scalar values and lists are replaced by later layers.
 """
 
 from __future__ import annotations
@@ -71,8 +75,16 @@ def _load_config_file(path: Path) -> Dict[str, Any]:
     return {}
 
 
-def _get_workspace_config_paths() -> List[Path]:
-    """Get workspace config paths (cwd-based)."""
+_PROJECT_CONFIG_FILENAMES: tuple[str, ...] = (
+    "config.json",
+    "config.local.json",
+    "settings.json",
+    "settings.local.json",
+)
+
+
+def _workspace_context_dirs(workdir: Path, *, include_legacy: bool) -> list[Path]:
+    """Return canonical (and optional legacy) workspace context directories."""
     try:
         from src.tools.tools_config import get_context_dir_name
 
@@ -80,9 +92,102 @@ def _get_workspace_config_paths() -> List[Path]:
     except Exception:
         ctx_name = ".codingAgent"
 
-    cwd = Path.cwd()
-    candidate = cwd / ctx_name
-    return [candidate / "config.json", candidate / "config.local.json"]
+    dirs = [workdir / ctx_name]
+    if include_legacy and ctx_name != ".codingAgent":
+        dirs.append(workdir / ".codingAgent")
+    return dirs
+
+
+def resolve_project_config_paths(
+    workdir: Path | str | None = None,
+    *,
+    include_bundled: bool = True,
+    include_user: bool = True,
+    include_settings: bool = True,
+    include_legacy: bool = False,
+) -> List[Path]:
+    """Return the single ordered config path chain in precedence order.
+
+    Later paths override earlier ones.  Workspace files always use the
+    configured context directory; ``include_legacy`` additionally covers the
+    historical ``.codingAgent`` directory when it differs from the configured
+    name.  Callers choose which layers they consume, but no caller re-derives
+    the paths itself.
+    """
+    base = Path(workdir) if workdir is not None else Path.cwd()
+    paths: list[Path] = []
+    if include_bundled:
+        paths.append(_BUNDLED_DEFAULTS)
+    if include_user:
+        paths.append(_USER_CONFIG)
+
+    filenames = (
+        _PROJECT_CONFIG_FILENAMES
+        if include_settings
+        else _PROJECT_CONFIG_FILENAMES[:2]
+    )
+    for context_dir in _workspace_context_dirs(base, include_legacy=include_legacy):
+        paths.extend(context_dir / name for name in filenames)
+
+    deduped: list[Path] = []
+    seen: set[str] = set()
+    for path in paths:
+        key = str(path.resolve()) if path.exists() else str(path.absolute())
+        if key not in seen:
+            seen.add(key)
+            deduped.append(path)
+    return deduped
+
+
+def _get_workspace_config_paths(
+    workdir: Path | str | None = None,
+) -> List[Path]:
+    """Get workspace config paths, without bundled/user/settings layers."""
+    return resolve_project_config_paths(
+        workdir,
+        include_bundled=False,
+        include_user=False,
+        include_settings=False,
+    )
+
+
+def get_workspace_config_path(workdir: Path | str | None = None) -> Path:
+    """Return the canonical writable workspace config file for *workdir*."""
+    return _get_workspace_config_paths(workdir)[0]
+
+
+def write_workspace_config(path: Path, config: Dict[str, Any]) -> Path:
+    """Atomically write a workspace config mapping; return the written path."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        from src.core.io_utils import atomic_write_json
+
+        if atomic_write_json(target, config, logger=logger):
+            return target
+    except Exception as exc:
+        logger.debug("atomic workspace config write unavailable: %s", exc)
+
+    import os
+    import tempfile
+
+    fd, tmp = tempfile.mkstemp(dir=str(target.parent), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(config, handle, indent=2, ensure_ascii=False, default=str)
+            handle.flush()
+            try:
+                os.fsync(handle.fileno())
+            except OSError:
+                pass
+        os.replace(tmp, str(target))
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return target
 
 
 # Privileged keys ignored from untrusted workspace config.json / config.local.json
@@ -128,6 +233,9 @@ _UNTRUSTED_WORKSPACE_PRIVILEGED_KEYS: frozenset[str] = frozenset(
     }
 )
 
+# Public alias for consumers that must apply the same untrusted-workspace filter.
+UNTRUSTED_WORKSPACE_KEYS = _UNTRUSTED_WORKSPACE_PRIVILEGED_KEYS
+
 
 def _workspace_config_is_trusted() -> bool:
     try:
@@ -156,44 +264,11 @@ def load_merged_config(
     result: Dict[str, Any] = {}
     effective_trusted = bool(trusted) if trusted is not None else _workspace_config_is_trusted()
 
-    # Always include bundled defaults and user config; workspace layer depends on working_dir
-    base_paths = [_BUNDLED_DEFAULTS, _USER_CONFIG]
-    if working_dir is None:
-        workspace_paths = _get_workspace_config_paths()
-    else:
-        # Resolve the workspace agent directory using the central helper when
-        # available. This ensures consistent semantics across code and tests.
-        try:
-            from src.tools.tools_config import agent_context_path
-
-            wd = Path(working_dir)
-            agent_dir = agent_context_path(wd)
-            workspace_paths = [
-                agent_dir / "config.json",
-                agent_dir / "config.local.json",
-            ]
-        except Exception:
-            # Fallback to prior heuristic when tools_config is unavailable
-            try:
-                from src.tools.tools_config import get_context_dir_name
-
-                ctx_name = get_context_dir_name()
-            except Exception:
-                ctx_name = ".codingAgent"
-            wd = Path(working_dir)
-            candidate = wd / ctx_name
-            if candidate.exists():
-                workspace_paths = [
-                    candidate / "config.json",
-                    candidate / "config.local.json",
-                ]
-            else:
-                workspace_paths = [
-                    candidate / "config.json",
-                    candidate / "config.local.json",
-                ]
+    # One canonical chain: bundled defaults, user config, then workspace layers.
+    # _get_workspace_config_paths() remains the testable indirection point.
+    workspace_paths = _get_workspace_config_paths(working_dir)
     workspace_path_set = set(workspace_paths)
-    paths = base_paths + workspace_paths
+    paths = [_BUNDLED_DEFAULTS, _USER_CONFIG] + workspace_paths
     skipped = []
 
     for path in paths:
@@ -334,27 +409,14 @@ def get_mcp_config(working_dir: Optional[Path] = None) -> Dict[str, Any]:
     }
 
     mcp_cfg: Dict[str, Any] = {}
-    if _USER_CONFIG.exists():
-        raw_user = _load_config_file(_USER_CONFIG)
-        if isinstance(raw_user, dict) and isinstance(raw_user.get("mcp"), dict):
-            mcp_cfg = _deep_merge(mcp_cfg, raw_user["mcp"])
-
-    if working_dir is None:
-        ws_paths = _get_workspace_config_paths()
-    else:
-        try:
-            from src.tools.tools_config import agent_context_path
-
-            _ad = agent_context_path(Path(working_dir))
-        except Exception:
-            _ad = Path(working_dir) / ".codingAgent"
-        ws_paths = [_ad / "config.json", _ad / "config.local.json"]
-
-    for cfg_path in ws_paths:
-        if cfg_path.exists():
-            raw_ws = _load_config_file(cfg_path)
-            if isinstance(raw_ws, dict) and isinstance(raw_ws.get("mcp"), dict):
-                mcp_cfg = _deep_merge(mcp_cfg, raw_ws["mcp"])
+    for cfg_path in resolve_project_config_paths(
+        working_dir, include_settings=False
+    ):
+        if not cfg_path.exists():
+            continue
+        raw = _load_config_file(cfg_path)
+        if isinstance(raw, dict) and isinstance(raw.get("mcp"), dict):
+            mcp_cfg = _deep_merge(mcp_cfg, raw["mcp"])
 
     result = _deep_merge(defaults, mcp_cfg)
     result["servers"] = get_mcp_servers(working_dir=working_dir)
@@ -378,38 +440,31 @@ def _normalize_mcp_server_entry(s: Dict[str, Any], *, source: str) -> Dict[str, 
 
 def get_mcp_servers(working_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
     """Return configured MCP servers tagged strictly by originating layer (global vs workspace)."""
+    workspace_paths = set(
+        resolve_project_config_paths(
+            working_dir,
+            include_bundled=False,
+            include_user=False,
+            include_settings=False,
+        )
+    )
     global_entries: List[Dict[str, Any]] = []
-    if _USER_CONFIG.exists():
-        try:
-            raw = _load_config_file(_USER_CONFIG)
-            raw_servers = raw.get("mcp", {}).get("servers") if isinstance(raw, dict) else None
-            if isinstance(raw_servers, list):
-                for s in raw_servers:
-                    if isinstance(s, dict):
-                        global_entries.append(_normalize_mcp_server_entry(s, source="global"))
-        except Exception:
-            pass
-
     ws_entries: List[Dict[str, Any]] = []
-    if working_dir is None:
-        ws_paths = _get_workspace_config_paths()
-    else:
-        try:
-            from src.tools.tools_config import agent_context_path
 
-            _ad = agent_context_path(Path(working_dir))
-        except Exception:
-            _ad = Path(working_dir) / ".codingAgent"
-        ws_paths = [_ad / "config.json", _ad / "config.local.json"]
-    ws_cfg: Dict[str, Any] = {}
-    for cfg_path in ws_paths:
-        if cfg_path.exists():
-            ws_cfg = _deep_merge(ws_cfg, _load_config_file(cfg_path))
-    ws_servers = ws_cfg.get("mcp", {}).get("servers") if isinstance(ws_cfg, dict) else None
-    if isinstance(ws_servers, list):
-        for s in ws_servers:
+    for cfg_path in resolve_project_config_paths(
+        working_dir, include_settings=False
+    ):
+        if not cfg_path.exists():
+            continue
+        raw = _load_config_file(cfg_path)
+        servers = raw.get("mcp", {}).get("servers") if isinstance(raw, dict) else None
+        if not isinstance(servers, list):
+            continue
+        source = "workspace" if cfg_path in workspace_paths else "global"
+        target = ws_entries if source == "workspace" else global_entries
+        for s in servers:
             if isinstance(s, dict):
-                ws_entries.append(_normalize_mcp_server_entry(s, source="workspace"))
+                target.append(_normalize_mcp_server_entry(s, source=source))
 
     # Workspace entries override global entries with the same name, while retaining
     # source="workspace" so a repo cannot spoof a global server name to bypass trust.
@@ -422,6 +477,28 @@ def get_mcp_servers(working_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
         else:
             unnamed.append(entry)
     return list(by_name.values()) + unnamed
+
+
+def add_workspace_mcp_server(
+    name: str,
+    command: List[str],
+    workdir: Path | str | None = None,
+) -> Path:
+    """Add or replace an MCP server in the canonical workspace config file."""
+    path = get_workspace_config_path(workdir)
+    cfg_raw = _load_config_file(path) if path.exists() else {}
+    cfg = dict(cfg_raw) if isinstance(cfg_raw, dict) else {}
+    section_raw = cfg.get("mcp")
+    section = dict(section_raw) if isinstance(section_raw, dict) else {}
+    servers_raw = section.get("servers")
+    servers = [s for s in servers_raw if isinstance(s, dict)] if isinstance(servers_raw, list) else []
+    servers = [s for s in servers if s.get("name") != name]
+    servers.append(
+        {"name": name, "cmd": list(command), "auto_register_tools": True}
+    )
+    section["servers"] = servers
+    cfg["mcp"] = section
+    return write_workspace_config(path, cfg)
 
 
 # Keys for per-role model overrides in providers.json / config
@@ -516,15 +593,10 @@ def get_small_model(working_dir: Optional[Path] = None) -> Optional[str]:
       2. active provider small_model entry in providers.json
       3. None
     """
-    # 1. workspace override — check canonical .codingAgent config ONLY when workspace is trusted
+    # 1. workspace override — only when the workspace is explicitly trusted.
     if working_dir is not None and _workspace_config_is_trusted():
-        try:
-            from src.tools.tools_config import agent_context_path
-            agent_dir = agent_context_path(Path(working_dir))
-        except Exception:
-            agent_dir = Path(working_dir) / ".codingAgent"
         cfg: Dict[str, Any] = {}
-        for p in (agent_dir / "config.json", agent_dir / "config.local.json"):
+        for p in _get_workspace_config_paths(working_dir):
             if p.exists():
                 cfg = _deep_merge(cfg, _load_config_file(p))
         if isinstance(cfg, dict) and "small_model" in cfg:
@@ -570,12 +642,7 @@ def load_project_config(working_dir: str) -> Dict[str, Any]:
           "deny_write": ["*.env", "db/migrations/*"]
         }
     """
-    try:
-        from src.tools.tools_config import agent_context_path
-
-        path = agent_context_path(Path(working_dir)) / "config.json"
-    except Exception:
-        path = Path(working_dir) / ".codingAgent" / "config.json"
+    path = get_workspace_config_path(working_dir)
     if not path.exists():
         return {}
     try:

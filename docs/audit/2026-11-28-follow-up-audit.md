@@ -264,7 +264,7 @@ LSP (T): tool worker thread -> lsp_runtime loop -> LSPClient -> stdio server
 | ID | Finding | Status | Evidence and fix detail |
 |---|---|---|---|
 | MED-1 | Retrieval is not mandatory before every planning/edit step | `FAIL — unverified` | `README.md:130-132` states the limitation. Decide explicitly whether to enforce retrieval or keep it documented as best-effort; add a live-path test if enforced. |
-| MED-2 | Dead or partially integrated components enlarge audit surface | `FAIL — partially closed` | `ConfigWatcher`, `LSP_TOOL_SCHEMAS`, tracked `tui/.local/`, the unused legacy checkpoint saver, the 1,076-line Track 1 capability module plus ghost-name gates, the duplicate `ToolExecutionService`, `create_governor_from_gguf`, the redundant scheduler `load_persisted_state()` helper, and the unconfigured `src/core/logger.py` audit writer were removed (§§12.28, 12.31, 12.32, 12.33). Remaining: direct TUI `src.core` imports and config-precedence unification. |
+| MED-2 | Dead or partially integrated components enlarge audit surface | **DONE** | `ConfigWatcher`, `LSP_TOOL_SCHEMAS`, tracked `tui/.local/`, the unused legacy checkpoint saver, the 1,076-line Track 1 capability module plus ghost-name gates, the duplicate `ToolExecutionService`, `create_governor_from_gguf`, the redundant scheduler `load_persisted_state()` helper, and the unconfigured `src/core/logger.py` audit writer were removed (§§12.28, 12.31, 12.32, 12.33). Direct TUI backend imports and config-precedence divergence were then closed by the bridge facade and canonical resolver (§12.34). |
 | MED-3 | CI ignores `F821` in tests | **DONE** | `pyproject.toml` no longer ignores `F821` under `tests/**`; CI runs the isolated `ruff --select=F821` guard documented in §12.7. |
 | MED-4 | Performance claims are synthetic | `FAIL — partially closed` | Real CLI wall-clock, VRAM, retrieval latency, and a bounded live provider token-waste measurement are recorded (§§12.15, 12.19, 12.29). General live token-waste ratios and SLAs remain unverified. |
 | MED-5 | `load_session()` fallback can match unrelated IDs by substring | **DONE** | `src/core/session_snapshot.py:115-128` validates the ID and loads only `session_{safe_sid}.json`; `tests/unit/test_session_snapshot.py:47-54` rejects partial and traversal IDs. |
@@ -749,7 +749,7 @@ record their evidence.
 | 13 — duplicate session store | **DONE** | canonical SQLite facade plus redacted JSON projection |
 | CI `F821` / telemetry cleanup | **DONE** | isolated `F821` gate, idempotent `OtelExporter`, single tool-span owner |
 | CI real-Orchestrator integration coverage | **DONE** | `integration-real` CI job, registered `integration_real` marker, explicit bash approval, real single-level delegation, `7 passed / 1 skipped` (nested deferred) |
-| Dead-code cleanup | **PARTIAL** | `ConfigWatcher`, manual `LSP_TOOL_SCHEMAS`, tracked `tui/.local/`, stale prompt/schema artifacts, the legacy checkpointer, Track 1 capability schemas/ghost gates, duplicate tool service, unwired GGUF governor factory, redundant scheduler state helper, and unconfigured audit logger removed (§12.33); TUI boundary and config-precedence refactors remain |
+| Dead-code cleanup | **DONE** | `ConfigWatcher`, manual `LSP_TOOL_SCHEMAS`, tracked `tui/.local/`, stale prompt/schema artifacts, the legacy checkpointer, Track 1 capability schemas/ghost gates, duplicate tool service, unwired GGUF governor factory, redundant scheduler state helper, and unconfigured audit logger removed (§12.33); TUI boundary and config-precedence refactors closed in §12.34 |
 | Bounded live token-waste probe | **DONE** | provider-reported `15 / 2073 / 945` input tokens for compact/stale/condensed prompts, `54.4%` reduction; general ratios still unverified |
 
 ### 12.7 Post-push implementation pass
@@ -1407,8 +1407,8 @@ Focused suite: `56 passed`. Latest full offline gate:
 isolated `F821` check, `mypy`, and `git diff --check` passed. This partially
 closes MED-2 and Phase 4 item 14 at that time; LangGraph checkpoint methods were
 later removed (§12.31), `_capabilities.py` was later removed with its ghost
-name gates (§12.32), and the duplicate tool service was removed in §12.33.
-Direct TUI `src.core` imports and config-precedence unification remain.
+name gates (§12.32), the duplicate tool service was removed in §12.33, and the
+TUI boundary and config-precedence remainders were closed in §12.34.
 
 ### 12.29 Bounded live local token-waste measurement
 
@@ -1464,8 +1464,8 @@ dead-code modules. Full offline gate:
 `4994 passed, 1 skipped, 19 deselected, 3 subtests passed in 96.95s`. Ruff, the
 isolated `F821` check, `mypy`, and `git diff --check` passed. This closes the
 legacy-checkpoint portion of Phase 4 item 14; the Track 1 capability portion was
-later closed in §12.32 and the duplicate tool service in §12.33. Direct TUI
-`src.core` imports and config-precedence unification remain deferred.
+later closed in §12.32, the duplicate tool service in §12.33, and the TUI
+boundary and config-precedence remainders in §12.34.
 
 ### 12.32 Retire Track 1 capability schemas and ghost tool names
 
@@ -1499,8 +1499,8 @@ isolated `F821` check, `mypy`, and `git diff --check` passed. This closes the
 Track 1 portion of Phase 4 item 14 and supersedes the earlier TASK-42
 "CLOSED / RETAINED" disposition; the duplicate tool service, GGUF governor
 factory, redundant scheduler state helper, and unconfigured audit logger were
-later removed in §12.33. Direct TUI `src.core` imports and config-precedence
-unification remain deferred.
+later removed in §12.33; the TUI boundary and config-precedence remainders were
+closed in §12.34.
 
 ### 12.33 Remove duplicate services and suppress unauthenticated session labels
 
@@ -1542,5 +1542,50 @@ Focused suite: `269 passed`. Integration-real suite: `7 passed, 1 skipped in
 1.93s`. Full offline gate:
 `4971 passed, 1 skipped, 19 deselected, 3 subtests passed in 93.67s`. Ruff, the
 isolated `F821` check, `mypy` over `src tui/tui_src`, and `git diff --check`
-passed. Direct TUI `src.core` imports and config-precedence unification remain
-the deferred parts of MED-2.
+passed. The TUI boundary and config-precedence remainders were later closed in
+§12.34.
+
+### 12.34 Unify config resolution and close the TUI/Core boundary
+
+`resolve_project_config_paths()` in `src/core/config_loader.py` is now the only
+source of workspace config paths. It returns the ordered chain: bundled
+`src/config/providers.json`, user config, then `<workdir>/<context>/config.json`,
+`config.local.json`, `settings.json`, and `settings.local.json` (later layers
+win). Callers filter that chain instead of deriving paths: `load_merged_config()`
+intentionally uses `include_settings=False`; `project_settings`,
+`--validate-config`, `status`, and hot reload consume settings layers; and
+`init` / `mcp add` write through `get_workspace_config_path()` and
+`add_workspace_mcp_server()`. The `_get_workspace_config_paths()` seam remains
+as the resolver-backed workspace-only view used by config readers and reload
+tests. `UNTRUSTED_WORKSPACE_KEYS` is exported from `config_loader.py` and reused
+by `project_settings.py`, with `mcp_servers` added there as a settings alias.
+Evidence: `src/core/config_loader.py`, `src/core/orchestration/project_settings.py`,
+`src/core/config_hot_reload/__init__.py`, `src/cli/init_cmd.py`,
+`src/cli/mcp_cmd.py`, `src/cli/status_cmd.py`, and
+`tests/unit/test_config_precedence_guard.py`.
+
+TUI presentation modules no longer import `src.core`, `src.tools`, or
+`src.inference` directly, and duplicate dynamic backend loaders were removed.
+`BridgeUiServicesMixin` (`tui/tui_src/ui/_bridge_ui_services.py`) provides
+lazy, bridge-side adapters for paths, credentials, skills, snapshots, MCP
+writes, git, permission rules, reasoning effort, advisor state, `/btw`, and
+model-routing events; `AgentBridge` composes it. The Copilot auth loader and
+provider credential writer now delegate through that facade. A session-snapshot
+regression found during the refactor was fixed by passing the explicit canonical
+snapshot path. `TYPE_CHECKING` imports preserve static reachability edges for
+the dead-code ratchet without making backend loading eager. Both static imports
+and literal dynamic loader calls are guarded, with only bridge implementation
+files allowlisted. Evidence: `tui/tui_src/ui/core_bridge.py`,
+`tui/tui_src/ui/_bridge_ui_services.py`, `tui/tui_src/ui/config_writer.py`,
+`tui/tui_src/ui/features/settings/screen.py`,
+`tui/tui_src/ui/_app_session_mixin.py`, and
+`tests/unit/test_tui_boundary_guard.py`.
+
+Focused config/TUI/boundary suite: `295 passed`. Integration-real suite:
+`7 passed, 1 skipped in 1.99s`. Full offline gate:
+`4980 passed, 1 skipped, 19 deselected, 3 subtests passed in 89.21s`. Ruff
+`E,F,W --ignore=E501`, the isolated `F821` check, the repository's scoped mypy
+command, and `git diff --check` passed. This closes the remaining part of MED-2.
+It is offline/static regression evidence only; it does not certify live provider
+behavior, adversarial model compliance, reverse-proxy configuration, or external
+server exposure.

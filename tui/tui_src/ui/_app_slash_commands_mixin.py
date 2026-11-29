@@ -15,10 +15,7 @@ from .logging import get_logger
 
 from ._app_protocol import AgentAppProtocol
 from ._slash_model_commands_mixin import _SlashModelCommandsMixin
-from ._slash_session_commands_mixin import (
-    _SlashSessionCommandsMixin,
-    _load_config_loader_module,  # noqa: F401
-)
+from ._slash_session_commands_mixin import _SlashSessionCommandsMixin
 
 logger = get_logger("app_slash")
 
@@ -248,14 +245,10 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
             # TASK-32: Check if /<cmd> matches a discovered skill before plain-text fallback
             _skill_meta = None
             try:
-                from src.core.context.agent_brain_loading import (
-                    discover_skills,
-                    find_skill_meta,
-                    read_skill_content,
-                )
+                from ._bridge_ui_services import BridgeUiServicesMixin
 
                 _wd = getattr(self._bridge, "working_dir", None)
-                _skill_meta = find_skill_meta(cmd, discover_skills(_wd))
+                _skill_meta = BridgeUiServicesMixin.find_skill(cmd, _wd)
             except Exception:
                 _skill_meta = None
 
@@ -267,7 +260,7 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
                     )
                 else:
                     try:
-                        skill_body = read_skill_content(_skill_meta)
+                        skill_body = BridgeUiServicesMixin.read_skill(_skill_meta)
                     except Exception as exc:
                         self.notify(f"Failed to load skill '{_skill_meta.name}': {exc}", severity="error")
                         return

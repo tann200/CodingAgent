@@ -39,7 +39,7 @@ Start a project-local agent workspace:
 codingagent init --dir /path/to/repository
 ```
 
-`init` creates `.codingAgent/` with agent configuration, hooks, and a project instruction file. Use `codingagent --help` for the complete command surface. Key commands include `init`, `system-prompt`, `session`, `status`, `doctor`, `local-launch`, `context-report`, `bench-diff`, `skill`, `mcp`, and `diff`.
+`init` creates the configured workspace context directory (`.codingAgent/` by default) with agent configuration, hooks, and a project instruction file. `src.core.config_loader.resolve_project_config_paths()` is the single precedence chain: bundled defaults < user config < `<workdir>/<context>/config.json` < `config.local.json` < `settings.json` < `settings.local.json` (later entries win). `init`, `mcp add`, `--validate-config`, `status`, hot reload, and project settings all consume this resolver; untrusted workspace keys cannot escalate permissions or provider configuration. Use `codingagent --help` for the complete command surface. Key commands include `init`, `system-prompt`, `session`, `status`, `doctor`, `local-launch`, `context-report`, `bench-diff`, `skill`, `mcp`, and `diff`.
 
 Diagnose local model engines (Ollama, LM Studio, MLX, llama-server, vLLM, LiteLLM), inspect zero-config local runtime auto-tuning (`n_ctx`, KV quant, RAM headroom, recommended flat toolset), size local `.gguf` files safely (`local-launch` uses a pure-stdlib DoS-bounded GGUF v2/v3 header reader with `O_NOFOLLOW` + regular-file verification), and validate native tool schemas (automatically probing the live discovered local model with a cold-load-safe 30s timeout):
 
@@ -141,8 +141,8 @@ The CI workflow defines the maintained quality (including TUI single-source tree
 - `src/core/`: orchestration, graph workflows, providers, memory, indexing, evaluation, telemetry, and configuration.
 - `src/tools/`: registered tool implementations and local safety helpers.
 - `src/server/`: optional FastAPI task, event-streaming, scheduler, and WebSocket interfaces.
-  Tasks sharing a session ID run one at a time. `CODINGAGENT_TASK_TIMEOUT` sets a cooperative execution timeout in seconds. When `CODINGAGENT_ADMIN_TOKEN` or `CODINGAGENT_METRICS_AUTH` is set, `/metrics` requires authentication and includes per-client `session_id` labels; unauthenticated responses omit those labels.
-- `tui/`: Textual UI and bridge to the core event bus.
+  Tasks sharing a session ID run one at a time. `CODINGAGENT_TASK_TIMEOUT` sets a cooperative execution timeout in seconds. When `CODINGAGENT_ADMIN_TOKEN` or `CODINGAGENT_METRICS_AUTH` is set, `/metrics` requires authentication; only authenticated responses include per-client `session_id` labels, while aggregate counters remain available.
+- `tui/`: Textual UI and bridge to the core event bus. Presentation modules use `AgentBridge` / `BridgeUiServicesMixin`; static and dynamic guards allow only bridge implementation files to import backend packages directly.
 - `src/config/`: providers, toolsets, roles, skills, formatters, and LSP configuration.
 - `tests/`: unit, integration, E2E, benchmark, acceptance, and real-provider test suites.
 - `docs/audit/`: audit instructions and the source-derived audit reports.

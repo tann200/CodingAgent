@@ -30,6 +30,7 @@ from ._bridge_tools import BridgeToolsMixin
 from ._bridge_context import BridgeContextMixin
 from ._bridge_session import BridgeSessionMixin
 from ._bridge_agent import BridgeAgentMixin
+from ._bridge_ui_services import BridgeUiServicesMixin
 
 if TYPE_CHECKING:
     from tui.tui_src.ui.app import AgentApp
@@ -196,6 +197,8 @@ def _make_orchestrator(
 #                            start_new_session, restore_and_continue
 # BridgeAgentMixin:          send_prompt, _run_agent, interrupt, force_interrupt,
 #                            pop_pending_injections, get_turn_count, get_usage_totals
+# BridgeUiServicesMixin:     path/credential/skill/snapshot/MCP/git adapters,
+#                            reasoning/advisor/BTW helpers, publish_model_routing
 
 
 class AgentBridge(
@@ -205,6 +208,7 @@ class AgentBridge(
     BridgeContextMixin,
     BridgeSessionMixin,
     BridgeAgentMixin,
+    BridgeUiServicesMixin,
 ):
     """
     Wires the Textual app to the backend EventBus.
