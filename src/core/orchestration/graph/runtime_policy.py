@@ -15,6 +15,10 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Mapping, Optional
 
+from src.core.context.quality_profiles import (
+    QualityProfile,
+    resolve_quality_profile,
+)
 from src.core.inference.model_tiers import ModelTier, classify_model, is_nano_model
 from src.core.orchestration.graph.tool_budget import (
     effective_tool_limit,
@@ -94,6 +98,7 @@ class ModelRuntimePolicy:
     compaction_target_ratio: float
     context_window: int
     tool_output_max_chars: int = 24_000
+    quality_profile: QualityProfile = "standard"
 
     def to_policy_dict(self) -> Dict[str, Any]:
         """Serialize into the ``state['runtime']['policy']`` contract dictionary."""
@@ -115,6 +120,7 @@ class ModelRuntimePolicy:
             "compaction_target_ratio": self.compaction_target_ratio,
             "context_window": self.context_window,
             "tool_output_max_chars": self.tool_output_max_chars,
+            "quality_profile": self.quality_profile,
         }
 
 
@@ -135,6 +141,7 @@ NANO_RUNTIME_POLICY = ModelRuntimePolicy(
     compaction_target_ratio=0.45,
     context_window=16384,
     tool_output_max_chars=6000,
+    quality_profile="minimal",
 )
 
 COMPACT_RUNTIME_POLICY = ModelRuntimePolicy(
@@ -154,6 +161,7 @@ COMPACT_RUNTIME_POLICY = ModelRuntimePolicy(
     compaction_target_ratio=0.45,
     context_window=32768,
     tool_output_max_chars=12000,
+    quality_profile="minimal",
 )
 
 STANDARD_RUNTIME_POLICY = ModelRuntimePolicy(
@@ -173,6 +181,7 @@ STANDARD_RUNTIME_POLICY = ModelRuntimePolicy(
     compaction_target_ratio=0.50,
     context_window=65536,
     tool_output_max_chars=24000,
+    quality_profile="standard",
 )
 
 FRONTIER_RUNTIME_POLICY = ModelRuntimePolicy(
@@ -192,6 +201,7 @@ FRONTIER_RUNTIME_POLICY = ModelRuntimePolicy(
     compaction_target_ratio=0.50,
     context_window=200000,
     tool_output_max_chars=48000,
+    quality_profile="strict",
 )
 
 TIER_TOOL_OUTPUT_MAX_CHARS: Dict[PolicyTier, int] = {
@@ -319,6 +329,92 @@ def _resolve_provider_policy_tier_override(
     return None
 
 
+def _resolve_quality_profile_overrides(
+    orchestrator: Any,
+    provider: Optional[str],
+    model: str,
+) -> tuple[Any, Any, Any]:
+    """Return trusted (model, provider, global) quality-profile overrides.
+
+    Sources are limited to the adapter, ``UserPrefs``, and bundled provider
+    config.  Workspace configuration is filtered by ``config_loader`` and is
+    never consulted here.
+    """
+    from src.core.context.quality_profiles import normalize_quality_profile
+
+    adapter = (
+        (getattr(orchestrator, "_adapter", None) or getattr(orchestrator, "adapter", None))
+        if orchestrator is not None
+        else None
+    )
+    prov_name = (
+        provider
+        or (getattr(orchestrator, "_provider_name", None) if orchestrator is not None else None)
+        or (getattr(adapter, "name", None) if adapter is not None else None)
+        or ""
+    )
+    prov_key = str(prov_name).strip().lower().replace("-", "_").replace(" ", "_")
+    model_lower = (model or "").strip().lower()
+
+    def _extract(cfg: Any) -> tuple[Any, Any]:
+        if not isinstance(cfg, dict):
+            return None, None
+        model_value = None
+        mapping = cfg.get("model_quality_profiles")
+        if isinstance(mapping, dict) and model_lower:
+            for key, value in mapping.items():
+                if str(key).strip().lower() == model_lower:
+                    candidate = normalize_quality_profile(value)
+                    if candidate is not None:
+                        model_value = candidate
+                        break
+        provider_value = normalize_quality_profile(cfg.get("quality_profile"))
+        return model_value, provider_value
+
+    model_override = None
+    provider_override = None
+    global_override = None
+
+    if adapter is not None:
+        m, p = _extract(getattr(adapter, "provider", None))
+        model_override = model_override or m
+        provider_override = provider_override or p
+
+    try:
+        from src.core.user_prefs import UserPrefs
+
+        prefs = UserPrefs.load()
+        global_override = normalize_quality_profile(prefs.data.get("quality_profile"))
+        provs = prefs.data.get("providers")
+        if isinstance(provs, dict) and prov_key:
+            m, p = _extract(provs.get(prov_key))
+            model_override = model_override or m
+            provider_override = provider_override or p
+    except Exception:
+        pass
+
+    try:
+        import json
+        from pathlib import Path
+
+        cfg_path = Path(__file__).parents[3] / "config" / "providers.json"
+        if cfg_path.exists():
+            raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+            entries = raw if isinstance(raw, list) else [raw]
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                key = str(entry.get("type") or entry.get("name") or "").strip().lower().replace("-", "_").replace(" ", "_")
+                if key == prov_key:
+                    m, p = _extract(entry)
+                    model_override = model_override or m
+                    provider_override = provider_override or p
+    except Exception:
+        pass
+
+    return model_override, provider_override, global_override
+
+
 def resolve_runtime_policy(
     orchestrator: Any = None,
     *,
@@ -371,6 +467,19 @@ def resolve_runtime_policy(
     )
     p_tier = override_tier or resolve_policy_tier(resolved_model, resolved_ctx)
     base = get_runtime_policy_for_tier(p_tier)
+
+    explicit_profile = getattr(orchestrator, "quality_profile", None) if orchestrator else None
+    model_profile, provider_profile, global_profile = _resolve_quality_profile_overrides(
+        orchestrator, provider, resolved_model
+    )
+    quality_profile = resolve_quality_profile(
+        explicit=explicit_profile,
+        model_override=model_profile,
+        provider_override=provider_profile,
+        global_override=global_profile,
+        policy_tier=p_tier,
+    )
+    base = replace(base, quality_profile=quality_profile)
 
     if resolved_ctx > 0:
         base = replace(base, context_window=resolved_ctx)

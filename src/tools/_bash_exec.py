@@ -53,6 +53,10 @@ from src.tools._bash_safety import (
     _truncate_bash_output,
     _validate_bash_segment,
 )
+from src.tools.command_approval import (  # noqa: F401
+    autonomous_command_allowed as _autonomous_command_allowed,
+    compute_bash_action_digest as _compute_bash_action_digest,
+)
 from src.tools._security import (
     BASH_STRICT_ALLOWLIST,  # noqa: F401
     DANGEROUS_PATTERNS,

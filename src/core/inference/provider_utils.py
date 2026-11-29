@@ -56,6 +56,15 @@ def resolve_provider_capabilities(
     except Exception:
         explicit_provider = None
 
+    # Phase 4: a confirmed escalation is authoritative for this run only.
+    try:
+        _esc = getattr(orchestrator, "_model_escalation_run_override", None)
+        if isinstance(_esc, dict):
+            explicit_provider = _extract_str(_esc.get("provider")) or explicit_provider
+            explicit_model = _extract_str(_esc.get("model")) or explicit_model
+    except Exception:
+        pass
+
     # 1) Orchestrator-level capabilities (authoritative)
     try:
         if (

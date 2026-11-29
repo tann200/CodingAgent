@@ -151,6 +151,26 @@ def main(argv: Optional[list] = None) -> int:
 
     args = _parse_args(argv)
 
+    # Phase 4: install a validated, default-off model escalation policy.
+    if getattr(args, "escalate_provider", None) or getattr(args, "escalate_model", None):
+        try:
+            from src.core.inference.model_escalation import (
+                configure_policy,
+                validate_escalation_request,
+            )
+
+            configure_policy(
+                validate_escalation_request(
+                    enabled=True,
+                    provider=args.escalate_provider,
+                    model=args.escalate_model,
+                    confirmed=getattr(args, "confirm_escalation", False),
+                    source="cli",
+                )
+            )
+        except Exception as _esc_err:
+            _dbg(f"[src.main] escalation policy rejected: {_esc_err}")
+
     # Apply --debug flag: set env var so _dbg() activates everywhere
     if getattr(args, "debug", False):
         os.environ["CODINGAGENT_DEBUG"] = "1"
@@ -259,6 +279,15 @@ def main(argv: Optional[list] = None) -> int:
                 from src.tools.tools_config import set_autonomous_approve
 
                 set_autonomous_approve(set(approve))
+            # Phase 4: shell execution requires exact command approval; broad
+            # tool allowlists deliberately do not suppress bash gates.
+            scoped = getattr(args, "autonomous_approve_bash", None)
+            if scoped:
+                from src.tools.tools_config import set_autonomous_approve_commands
+
+                set_autonomous_approve_commands(
+                    command for group in scoped for command in group
+                )
         except Exception:
             pass
 

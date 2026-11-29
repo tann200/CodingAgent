@@ -44,11 +44,12 @@ SCENARIOS = {
 def test_agent_loop_plaintext_tools(
     tmp_path, monkeypatch, scenario_name, expected_sequence
 ):
-    # bash is DANGER-level; enable autonomous mode so the permission gate is skipped.
-    # HS-1: autonomous approval requires an explicit operator allowlist opt-in.
+    # bash is DANGER-level; enable autonomous mode with an exact command entry.
+    # A broad tool allowlist must not suppress the shell permission gate.
     monkeypatch.setattr("src.tools.tools_config._AUTONOMOUS_MODE", True)
     monkeypatch.setattr(
-        "src.tools.tools_config._AUTONOMOUS_APPROVE", frozenset({"bash"})
+        "src.tools.command_approval._AUTONOMOUS_APPROVE_COMMANDS",
+        frozenset({"ls -la"}),
     )
 
     # Prevent the ORCH-W5 background title-generation thread from consuming

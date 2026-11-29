@@ -122,6 +122,27 @@ def run_agent_once_impl(
         except Exception:
             pass
 
+    # Phase 4: consume the single confirmed escalation for this run. The
+    # override is run-scoped and removed in the finally block below.
+    _escalation_run_id = str(sid or "")
+    if not _escalation_run_id:
+        import uuid as _uuid
+
+        _escalation_run_id = _uuid.uuid4().hex[:8]
+    try:
+        from src.core.inference.model_escalation import consume_escalation_budget
+
+        _esc_override = consume_escalation_budget(
+            orch,
+            _escalation_run_id,
+            str(getattr(orch, "session_id", "") or ""),
+        )
+        if _esc_override is not None:
+            setattr(orch, "_model_escalation_run_override", _esc_override)
+    except Exception:
+        _esc_override = None
+    _has_run_escalation = bool(getattr(orch, "_model_escalation_run_override", None))
+
     # F16: Reset session read-file tracking at the start of each new task so reads
     # from a previous task cannot bypass the read-before-edit guard in a new task.
     orch._session_read_files = set()
@@ -165,6 +186,11 @@ def run_agent_once_impl(
         if isinstance(_ctx_models, list) and _ctx_models:
             _ctx_model = _valid_runtime_str(_ctx_models[0])
 
+    _esc_context = getattr(orch, "_model_escalation_run_override", None)
+    if isinstance(_esc_context, dict):
+        _ctx_provider = _valid_runtime_str(_esc_context.get("provider")) or _ctx_provider
+        _ctx_model = _valid_runtime_str(_esc_context.get("model")) or _ctx_model
+
     if not _ctx_provider or not _ctx_model:
         try:
             if hasattr(orch, "get_provider_capabilities"):
@@ -196,15 +222,22 @@ def run_agent_once_impl(
         except Exception:
             _runtime_cm = _contextlib.nullcontext()
 
-    with _runtime_cm:
-        return _run_agent_once_with_runtime(
-            orch=orch,
-            system_prompt_name=system_prompt_name,
-            messages=messages,
-            tools=tools,
-            cancel_event=cancel_event,
-            _streaming_enabled=_streaming_enabled,
-        )
+    try:
+        with _runtime_cm:
+            return _run_agent_once_with_runtime(
+                orch=orch,
+                system_prompt_name=system_prompt_name,
+                messages=messages,
+                tools=tools,
+                cancel_event=cancel_event,
+                _streaming_enabled=_streaming_enabled,
+            )
+    finally:
+        if _has_run_escalation:
+            try:
+                delattr(orch, "_model_escalation_run_override")
+            except AttributeError:
+                pass
 
 
 def _run_agent_once_with_runtime(

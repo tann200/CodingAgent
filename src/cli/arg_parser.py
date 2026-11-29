@@ -5,6 +5,16 @@ from __future__ import annotations
 import argparse
 
 
+def _scoped_bash_command(value: str) -> str:
+    """Argparse type for exact, operator-supplied shell commands."""
+    from src.tools.command_approval import canonicalize_shell_command
+
+    try:
+        return canonicalize_shell_command(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
 def parse_args(argv: list) -> argparse.Namespace:
     import argparse
 
@@ -387,7 +397,8 @@ def parse_args(argv: list) -> argparse.Namespace:
             "Run in autonomous mode: DANGER and PROMPT-level tools execute without "
             "interactive user approval — but ONLY for tools listed via "
             "--autonomous-approve (or the CODINGAGENT_AUTONOMOUS_APPROVE env var). "
-            "Unlisted gated tools are denied, never silently approved."
+            "Unlisted gated tools are denied, never silently approved. Bash requires "
+            "separate exact-command approval via --autonomous-approve-bash."
         ),
     )
     # HS-1: operator override for autonomous approval suppression
@@ -399,7 +410,20 @@ def parse_args(argv: list) -> argparse.Namespace:
         help=(
             "Explicit operator override listing canonical tool names that "
             "autonomous mode may auto-approve without prompting; pass '*' to allow "
-            "every gated tool. Equivalent to CODINGAGENT_AUTONOMOUS_APPROVE."
+            "every gated tool except bash. Equivalent to CODINGAGENT_AUTONOMOUS_APPROVE."
+        ),
+    )
+    parser.add_argument(
+        "--autonomous-approve-bash",
+        metavar="COMMAND",
+        nargs="+",
+        action="append",
+        type=_scoped_bash_command,
+        default=None,
+        help=(
+            "Exact shell commands autonomous mode may execute without a prompt. "
+            "Quote each command; no wildcards or prefix matching. Repeatable. "
+            "Equivalent to newline-separated CODINGAGENT_AUTONOMOUS_APPROVE_BASH."
         ),
     )
     # TASK-20: permission-mode flag
@@ -504,6 +528,25 @@ def parse_args(argv: list) -> argparse.Namespace:
         default=None,
         help="Model id to use for --task runs (live model.routing switch before run).",
     )
+    # Phase 4: explicit, confirmed, one-shot model escalation. Disabled by default.
+    parser.add_argument(
+        "--escalate-provider",
+        metavar="NAME",
+        default=None,
+        help="Provider for a one-run escalation; requires --escalate-model and --confirm-escalation.",
+    )
+    parser.add_argument(
+        "--escalate-model",
+        metavar="MODEL_ID",
+        default=None,
+        help="Model for a one-run escalation; requires --escalate-provider and --confirm-escalation.",
+    )
+    parser.add_argument(
+        "--confirm-escalation",
+        action="store_true",
+        default=False,
+        help="Explicitly confirm the one-run model escalation requested by --escalate-*.",
+    )
     # Phase 3.7: --continue — re-run the most recent task (mirror TUI /continue)
     parser.add_argument(
         "--continue",
@@ -541,6 +584,15 @@ def parse_args(argv: list) -> argparse.Namespace:
     )
     # Fail closed on unrecognized flags so typos on security flags (e.g.
     # --untrsted or --permision-mode) never degrade silently.
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    escalate_provider = bool(args.escalate_provider)
+    escalate_model = bool(args.escalate_model)
+    if escalate_provider != escalate_model:
+        parser.error("--escalate-provider and --escalate-model must be supplied together")
+    if (escalate_provider or escalate_model) and not args.confirm_escalation:
+        parser.error("model escalation requires explicit --confirm-escalation")
+    if (escalate_provider or escalate_model) and (args.provider or args.model):
+        parser.error("model escalation cannot be combined with --provider/--model")
+    return args
 
 _parse_args = parse_args

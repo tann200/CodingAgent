@@ -177,6 +177,7 @@ def resolve_tool_alias(name: str) -> str:
 from src.tools.constants import (  # noqa: E402
     IDEMPOTENT_TOOLS as _CANONICAL_IDEMPOTENT_TOOLS,
 )
+from src.tools import command_approval as _command_approval  # noqa: E402
 
 IDEMPOTENT_TOOLS: FrozenSet[str] = _CANONICAL_IDEMPOTENT_TOOLS
 
@@ -232,6 +233,7 @@ def configure(
     autonomous_mode: bool = False,
     require_preview_confirmation: bool = False,
     autonomous_approve: Optional[set] = None,
+    autonomous_approve_commands: Optional[set] = None,
 ) -> None:
     """Override default tool configuration.
 
@@ -258,8 +260,13 @@ def configure(
     autonomous_approve:
         HS-1: explicit operator override controlling which DANGER/PROMPT
         tools autonomous mode may auto-approve.  Canonical tool names, or
-        ``{"*"}`` to allow every gated tool.  When *None* the current
-        allowlist is left unchanged (defaults to empty, i.e. fail-closed).
+        ``{"*"}`` to allow every gated tool.  This does **not** authorize
+        ``bash``; shell commands require exact-command approval.  When *None*
+        the current tool allowlist is left unchanged (defaults to empty).
+    autonomous_approve_commands:
+        Exact shell commands autonomous mode may execute without a prompt.
+        Wildcards are rejected.  When *None* the current command allowlist is
+        left unchanged (defaults to empty, i.e. fail-closed).
     """
     global _CONTEXT_DIR, _DEFAULT_WORKDIR, _AUTONOMOUS_MODE, _REQUIRE_PREVIEW_CONFIRMATION, _AUTONOMOUS_APPROVE
     with _config_lock:
@@ -269,6 +276,10 @@ def configure(
         _REQUIRE_PREVIEW_CONFIRMATION = require_preview_confirmation
         if autonomous_approve is not None:
             _AUTONOMOUS_APPROVE = frozenset(autonomous_approve)
+    if autonomous_approve_commands is not None:
+        _command_approval.set_autonomous_approve_commands(
+            autonomous_approve_commands
+        )
 
 
 def agent_context_path(workdir: Path) -> Path:
@@ -370,6 +381,10 @@ def autonomous_approval_allowed(name: str) -> bool:
     ``run``/``shell``/``cmd``.  When nothing is configured this returns
     *False* for every tool (fail-closed — the approval prompt is never
     suppressed without an explicit override).
+
+    This check does not authorize ``bash``.  Shell commands require an exact
+    entry in the separate command allowlist; a broad tool entry or ``*`` must
+    never suppress a shell approval gate.
     """
     canonical = resolve_tool_alias(name)
     with _config_lock:
@@ -383,6 +398,16 @@ def autonomous_approval_allowed(name: str) -> bool:
         if token == "*" or token == canonical:
             return True
     return False
+
+
+# Scoped shell-command approval (Phase 4). Broad tool approval is intentionally
+# insufficient for `bash`; callers must require autonomous mode separately.
+canonicalize_shell_command = _command_approval.canonicalize_shell_command
+compute_bash_action_digest = _command_approval.compute_bash_action_digest
+set_autonomous_approve_commands = _command_approval.set_autonomous_approve_commands
+get_autonomous_approve_commands = _command_approval.get_autonomous_approve_commands
+autonomous_command_allowed = _command_approval.autonomous_command_allowed
+parse_scoped_bash_approvals = _command_approval.parse_scoped_bash_approvals
 
 
 # PREV-1: Preview confirmation helpers
@@ -446,3 +471,4 @@ def reset_to_defaults() -> None:
         _ACTIVE_PERMISSION_MODE = None
         _REQUIRE_PREVIEW_CONFIRMATION = False
         _AUTONOMOUS_APPROVE = frozenset()
+    _command_approval.reset_to_defaults()

@@ -29,11 +29,11 @@ def test_loop_prevention(tmp_path, monkeypatch):
         ]
     }
 
-    # bash is DANGER-level; enable autonomous mode so the permission gate is skipped.
-    # HS-1: autonomous approval requires an explicit operator allowlist opt-in.
+    # bash is DANGER-level; enable autonomous mode with an exact command entry.
     monkeypatch.setattr("src.tools.tools_config._AUTONOMOUS_MODE", True)
     monkeypatch.setattr(
-        "src.tools.tools_config._AUTONOMOUS_APPROVE", frozenset({"bash"})
+        "src.tools.command_approval._AUTONOMOUS_APPROVE_COMMANDS",
+        frozenset({"ls -la"}),
     )
 
     adapter = DeterministicAdapter(scenarios=scenarios)

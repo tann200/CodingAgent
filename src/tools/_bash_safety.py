@@ -40,6 +40,10 @@ from src.tools._security import (
     TAR_EXTRACT_FLAGS,
     TEST_COMPILE_COMMANDS,
 )
+from src.tools.command_approval import (  # noqa: F401
+    autonomous_command_allowed as _autonomous_command_allowed,
+    compute_bash_action_digest as _compute_bash_action_digest,
+)
 from src.tools.tools_config import is_autonomous as _is_autonomous
 
 _logger = logging.getLogger(__name__)
@@ -732,7 +736,9 @@ def _validate_bash_segment(
         }
 
     # Tier-3 approval gate
-    _approval_result = _bx_attr("_check_tier3_approval", _check_tier3_approval)(seg_str)
+    _approval_result = _bx_attr("_check_tier3_approval", _check_tier3_approval)(
+        seg_str, workdir=workdir
+    )
     if _approval_result is not None:
         return _approval_result
 
@@ -752,27 +758,30 @@ def _validate_bash_segment(
 
 
 
-def _check_tier3_approval(command: str) -> Optional[Dict[str, Any]]:
+def _check_tier3_approval(
+    command: str, workdir: Optional[Path] = None
+) -> Optional[Dict[str, Any]]:
     """Check tier-3 approval gate.
 
-    Returns approval result dict if command should be blocked, None if approved.
+    Returns an approval result dict if the command should be blocked, or None
+    if it may proceed.  Autonomous suppression requires an exact command entry;
+    a broad ``bash`` tool allowlist is never sufficient.
     """
-    # HS-1: autonomous mode only suppresses the tier-3 prompt when the
-    # operator explicitly allowlisted "bash" (or opted into "*").
-    _bash_auto_approved = False
+    _command_auto_approved = False
     try:
-        from src.tools.tools_config import autonomous_approval_allowed
-
-        _bash_auto_approved = autonomous_approval_allowed("bash")
+        _command_auto_approved = _bx_attr(
+            "_autonomous_command_allowed", _autonomous_command_allowed
+        )(command, workdir=workdir)
     except Exception:
-        _bash_auto_approved = False
+        _command_auto_approved = False
 
     is_autonomous_fn = _bx_attr("_is_autonomous", _is_autonomous)
-    if _is_tier3(command) and not (is_autonomous_fn() and _bash_auto_approved):
-        from src.core.orchestration.graph.policy import compute_action_digest
-
+    if _is_tier3(command) and not (is_autonomous_fn() and _command_auto_approved):
+        _compute_digest = _bx_attr(
+            "_compute_bash_action_digest", _compute_bash_action_digest
+        )
         _tool_id = str(uuid.uuid4())[:8]
-        _action_digest = compute_action_digest("bash", {"command": command})
+        _action_digest = _compute_digest(command, workdir=workdir)
         _gate_ev = _bx_attr("register_bash_gate", register_bash_gate)(
             _tool_id, action_digest=_action_digest
         )

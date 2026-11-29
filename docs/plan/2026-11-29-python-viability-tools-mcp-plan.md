@@ -4,7 +4,7 @@
 **Status:** Research, implementation, and verification plan. Runtime code was changed in the logged phases; this document records the decisions and evidence.
 **Scope:** Reassess Python as the implementation language now that LangGraph was removed; define a bounded model-facing tool surface; simplify the most common MCP setup; compare against the projects used in the prior QE/escalation analysis.
 
-**Implementation log (2026-11-29):** Phase 1 documentation/comment cleanup is complete. Phase 2 is complete: explicit effective tool budgets, MCP exposure gating, one-group-per-turn limiting, config-declared MCP registration reporting through `context-report --include-mcp`, budget reporting in `doctor`, and focused offline tests are implemented. Phase 3 is complete: canonical `mcp.servers` with `mcpServers`/`.mcp.json` import, `${workspaceFolder}` interpolation, one `http` transport mapping, reviewed presets, expanded `mcp` CLI with headless fail-closed confirmation, TUI trust-and-add confirmation, redacted live manager status, canonical `mcp__<server>__<tool>` names with hidden legacy aliases, per-tier MCP caps, and the inbound `tools/list` description fix. The repository has no CI workflow file, so the offline unit-test command is the enforceable gate. Final offline verification: unit `4894 passed, 1 skipped, 2 deselected, 3 subtests passed`; integration `76 passed, 6 deselected`; ruff, scoped mypy, and `git diff --check` were clean. No live provider, external MCP server, reverse proxy, or public-exposure claim is made by these offline checks.
+**Implementation log (2026-11-29):** Phase 1 documentation/comment cleanup is complete. Phase 2 is complete: explicit effective tool budgets, MCP exposure gating, one-group-per-turn limiting, config-declared MCP registration reporting through `context-report --include-mcp`, budget reporting in `doctor`, and focused offline tests are implemented. Phase 3 is complete: canonical `mcp.servers` with `mcpServers`/`.mcp.json` import, `${workspaceFolder}` interpolation, one `http` transport mapping, reviewed presets, expanded `mcp` CLI with headless fail-closed confirmation, TUI trust-and-add confirmation, redacted live manager status, canonical `mcp__<server>__<tool>` names with hidden legacy aliases, per-tier MCP caps, and the inbound `tools/list` description fix. Phase 4 is complete: exact-command autonomous bash approval, deterministic advisory quality profiles, and default-off confirmed one-shot model escalation are implemented. The repository has no CI workflow file, so the offline unit-test command is the enforceable gate. Final offline verification: `5048 passed, 1 skipped, 19 deselected, 3 subtests passed`; real local MCP stdio/HTTP/SSE/WS transport acceptance tests passed; ruff, scoped mypy, and `git diff --check` were clean. No live provider, external MCP server, reverse proxy, or public-exposure claim is made by these offline checks.
 
 ## 1. Executive recommendation
 
@@ -539,15 +539,15 @@ Deliverables:
 
 Gate: offline unit tests + existing real local transport acceptance tests pass.
 
-### Phase 4 — Optional policy follow-up
+### Phase 4 — Optional policy follow-up (complete)
 
-Separate from this plan, but related to the prior escalation analysis:
+Implemented after the tool/MCP plan stabilized, keeping trust-boundary changes separate:
 
-- scoped command-level approval instead of broad `--autonomous-approve bash`;
-- explicit model escalation policy, disabled by default;
-- quality profiles that remain proportional but deterministic.
+- **Scoped command-level bash approval** (`src/tools/command_approval.py`): autonomous bash execution now requires an exact canonical command entry via `--autonomous-approve-bash` or newline-separated `CODINGAGENT_AUTONOMOUS_APPROVE_BASH`. Broad tool allowlists (`--autonomous-approve bash` or `*`) no longer suppress bash gates. Canonicalization uses NFKC + control stripping + `shlex.split`/`shlex.join`; wildcards and malformed shell are rejected. Approval digests bind the canonical command and resolved workdir. The tier-3 bash safety gate and pipeline permission gate both use the exact-command check. Evaluation scenarios that previously auto-approved broad `bash` now approve only `run_tests`/`delegate_task`.
+- **Quality profiles** (`src/core/context/quality_profiles.py`, `src/core/context/quality_cards.py`): advisory-only `minimal / standard / strict` profiles control how much installed-bundle guidance is injected. Tier defaults are `nano/compact -> minimal`, `standard -> standard`, `frontier -> strict`. Trusted overrides come from `UserPrefs`, bundled provider config, or an explicit orchestrator attribute; workspace config keys are filtered. Profiles never change phase selection, permissions, verification, settlement, or report shape. Cards are omitted rather than truncated when over budget.
+- **Model escalation** (`src/core/inference/model_escalation.py`): default-off, trusted opt-in only (`cli`, `tui`, `user_config`), requiring explicit target provider+model and `--confirm-escalation`. One confirmed use per run; no credential/fallback inference; no graph node or model-callable tool; no persistent default change. Run-scoped overrides are consumed through `resolve_provider_and_model()` and cleaned up in `inference_loop.py`; history is normalized before a provider/model switch; reasons are redacted and digests bind run/session/target. Workspace config cannot enable escalation.
 
-Gate: only implement after the tool/MCP plan is stable, to avoid mixing trust-boundary changes.
+Gate: offline unit + integration + acceptance + e2e tests, ruff, scoped mypy, and `git diff --check` all pass. No live-provider escalation behavior is claimed.
 
 ### Phase 5 — Measurement and rewrite decision gate
 
@@ -561,7 +561,7 @@ Collect:
 - repair-loop count;
 - provider adapter maintenance cost.
 
-Revisit the language choice only if a measured threshold is breached for two consecutive release cycles.
+Revisit the language choice only if a measured threshold is breached for two consecutive release cycles. The first offline baseline is recorded in `docs/measurements/2026-11-29-phase5-baseline.md`; provider-scoped task success, tool-call error, repair-loop, and steady-state metrics remain unmeasured and are not claimed by that baseline.
 
 ## 7. Risks, non-goals, and decision gates
 

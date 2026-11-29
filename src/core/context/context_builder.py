@@ -564,6 +564,7 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
         model_name: Optional[str] = None,
         include_prior_context: bool = True,
         quality_phase: str | None = None,
+        quality_profile: str | None = None,
     ) -> List[Dict[str, str]]:
         # F10: Use dynamic token budget when max_tokens is not explicitly provided.
         if max_tokens is None:
@@ -642,15 +643,25 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
 
         if quality_phase:
             from src.core.context.quality_cards import quality_card
+            from src.core.context.quality_profiles import (
+                normalize_quality_profile,
+                profile_fallbacks,
+                profile_rule,
+                quality_profile_for_model_tier,
+            )
 
-            small = model_tier in {"nano", "small", "compact"}
+            selected = (
+                normalize_quality_profile(quality_profile)
+                or quality_profile_for_model_tier(model_tier)
+            )
             # Keep the stable prefix cacheable, leave room for the task/history,
             # and omit optional guidance rather than truncate a card mid-rule.
-            for brief in ((True,) if small else (False, True)):
-                card = quality_card(quality_phase, brief=brief)
+            for candidate in profile_fallbacks(selected):
+                card = quality_card(quality_phase, profile=candidate)
                 if not card:
                     break
-                if (self.token_estimator(card) <= (120 if brief else 240)
+                cap = profile_rule(candidate).token_cap
+                if (self.token_estimator(card) <= cap
                         and self.token_estimator(full_system + "\n\n" + card) <= max_tokens * 0.85):
                     full_system += "\n\n" + card
                     break

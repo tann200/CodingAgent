@@ -1,0 +1,98 @@
+"""Phase 4: exact shell-command approval for autonomous bash execution."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from src.cli.arg_parser import parse_args
+from src.tools import command_approval
+
+
+@pytest.fixture(autouse=True)
+def _reset_command_approval():
+    command_approval.reset_to_defaults()
+    yield
+    command_approval.reset_to_defaults()
+
+
+def test_scoped_command_approval_fails_closed_by_default():
+    assert command_approval.get_autonomous_approve_commands() == frozenset()
+    assert command_approval.autonomous_command_allowed("git status") is False
+
+
+def test_scoped_command_approval_allows_only_exact_canonical_command(tmp_path: Path):
+    command_approval.set_autonomous_approve_commands({"git   status"})
+    canonical = "git status"
+    assert command_approval.get_autonomous_approve_commands() == frozenset({canonical})
+    assert command_approval.autonomous_command_allowed("git status", tmp_path) is True
+    assert command_approval.autonomous_command_allowed("  git\tstatus ", tmp_path) is True
+    assert command_approval.autonomous_command_allowed("git status --short", tmp_path) is False
+    assert command_approval.autonomous_command_allowed("git status && curl x", tmp_path) is False
+    assert command_approval.autonomous_command_allowed("git stat", tmp_path) is False
+
+
+def test_scoped_command_approval_rejects_wildcards_and_malformed_shell():
+    with pytest.raises(ValueError):
+        command_approval.set_autonomous_approve_commands({"*"})
+    with pytest.raises(ValueError):
+        command_approval.canonicalize_shell_command('git "status')
+    assert command_approval.get_autonomous_approve_commands() == frozenset()
+    assert command_approval.autonomous_command_allowed("git status") is False
+
+
+def test_scoped_command_approval_env_override_is_newline_separated(monkeypatch, tmp_path):
+    monkeypatch.setenv(
+        "CODINGAGENT_AUTONOMOUS_APPROVE_BASH", "git status\npytest -q\n*"
+    )
+    assert command_approval.autonomous_command_allowed("git status", tmp_path) is True
+    assert command_approval.autonomous_command_allowed("pytest -q", tmp_path) is True
+    assert command_approval.autonomous_command_allowed("pytest", tmp_path) is False
+
+    monkeypatch.setenv("CODINGAGENT_AUTONOMOUS_APPROVE_BASH", 'git "status')
+    assert command_approval.autonomous_command_allowed("git status", tmp_path) is False
+
+
+def test_bash_action_digest_binds_command_and_resolved_workdir(tmp_path: Path):
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+
+    digest = command_approval.compute_bash_action_digest("git status", first)
+    assert digest == command_approval.compute_bash_action_digest("git status", first)
+    assert digest != command_approval.compute_bash_action_digest("git status", second)
+    assert digest != command_approval.compute_bash_action_digest("git status --short", first)
+
+
+def test_scoped_approval_does_not_bypass_bash_security_hard_block(tmp_path: Path):
+    from src.tools._bash_exec import bash
+
+    command_approval.set_autonomous_approve_commands({"mkfs.ext4 /dev/null"})
+    result = bash("mkfs.ext4 /dev/null", workdir=tmp_path)
+    assert result["status"] == "error"
+    assert "blocked" in result["error"].lower() or "approval" in result["error"].lower()
+
+
+def test_cli_parses_exact_bash_approvals():
+    args = parse_args(
+        [
+            "--autonomous",
+            "--autonomous-approve-bash",
+            "git status",
+            "pytest -q",
+            "--autonomous-approve-bash",
+            "ls -la",
+        ]
+    )
+    assert args.autonomous is True
+    assert args.autonomous_approve_bash == [
+        ["git status", "pytest -q"],
+        ["ls -la"],
+    ]
+
+
+def test_cli_rejects_wildcard_bash_approval():
+    with pytest.raises(SystemExit):
+        parse_args(["--autonomous", "--autonomous-approve-bash", "*"])

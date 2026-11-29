@@ -67,6 +67,7 @@ async def prepare_turn_messages_impl(
     """Build the messages list for one LLM turn while preserving the KV-cache prefix."""
     try:
         from src.core.context.context_builder import ContextBuilder
+        from src.core.context.quality_profiles import quality_profile_from_runtime_policy
         from src.core.context.tool_output_pruning import condense_stale_large_tool_outputs
         from src.core.inference.provider_context import get_context_budget
         from src.core.orchestration.event_bus import run_with_correlation
@@ -83,6 +84,9 @@ async def prepare_turn_messages_impl(
                 orchestrator, runtime_policy, active_role=role
             )
         provider_caps = _resolve_pc(orchestrator)
+        quality_profile = quality_profile_from_runtime_policy(
+            runtime_policy, orchestrator=orchestrator
+        )
 
         loop = asyncio.get_running_loop()
         # Use keywords: build_prompt's second positional parameter is
@@ -94,6 +98,7 @@ async def prepare_turn_messages_impl(
             role_name=role,
             active_skills=[],
             quality_phase=quality_phase,
+            quality_profile=quality_profile,
             task_description=task,
             tools=tools_schema or [],
             conversation=history,

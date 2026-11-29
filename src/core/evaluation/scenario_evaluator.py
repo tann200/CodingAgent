@@ -449,20 +449,24 @@ class ScenarioEvaluator:
                     pass
 
             # TASK-39: In isolated temporary evaluation workdirs with no interactive
-            # TUI attached, allow sandboxed `run_tests`, `bash`, and `delegate_task`
-            # via scoped autonomous approval so the agent doesn't hang 120s waiting
-            # for a non-existent approval button. Always restore prior state.
+            # TUI attached, allow `run_tests` and `delegate_task` via scoped
+            # autonomous approval so the agent does not hang waiting for a
+            # non-existent approval button. Bash is deliberately excluded: broad
+            # tool approval must never authorize shell execution without exact
+            # commands from the operator. Always restore prior state.
             _prev_autonomous: Optional[bool] = None
             _prev_approve: Optional[set[str]] = None
+            _prev_commands: Optional[frozenset[str]] = None
             try:
                 from src.tools import tools_config as _tc
 
                 _prev_autonomous = _tc.is_autonomous()
                 _prev_approve = set(_tc.get_autonomous_approve())
+                _prev_commands = _tc.get_autonomous_approve_commands()
                 if not _prev_autonomous:
                     _tc.set_autonomous(True)
                     _tc.set_autonomous_approve(
-                        _prev_approve | {"run_tests", "bash", "delegate_task"}
+                        _prev_approve | {"run_tests", "delegate_task"}
                     )
             except Exception:
                 _prev_autonomous = None
@@ -490,6 +494,8 @@ class ScenarioEvaluator:
 
                         _tc.set_autonomous(_prev_autonomous)
                         _tc.set_autonomous_approve(_prev_approve or set())
+                        if _prev_commands is not None:
+                            _tc.set_autonomous_approve_commands(_prev_commands)
                     except Exception:
                         pass
 

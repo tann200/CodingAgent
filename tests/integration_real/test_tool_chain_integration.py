@@ -181,9 +181,12 @@ def test_bash_execution_contract_integration(tmp_path, monkeypatch):
     from src.core.orchestration.orchestrator import Orchestrator
 
     # Direct execute_tool() calls bypass the scripted loop helper's autonomy
-    # opt-in; bash is gated, so approve it explicitly for this contract test.
+    # opt-in; bash requires an exact command entry for this contract test.
     monkeypatch.setattr("src.tools.tools_config._AUTONOMOUS_MODE", True)
-    monkeypatch.setattr("src.tools.tools_config._AUTONOMOUS_APPROVE", frozenset({"*"}))
+    monkeypatch.setattr(
+        "src.tools.command_approval._AUTONOMOUS_APPROVE_COMMANDS",
+        frozenset({"echo bash-ok"}),
+    )
 
     orch = Orchestrator(working_dir=str(tmp_path))
 

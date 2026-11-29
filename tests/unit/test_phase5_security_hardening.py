@@ -148,9 +148,8 @@ def test_pipeline_denies_gated_tool_in_autonomous_mode_without_allowlist():
     assert result == {
         "ok": False,
         "error": (
-            "Tool 'bash' requires approval and is not in the autonomous "
-            "approval allowlist. Add it via set_autonomous_approve() or the "
-            "CODINGAGENT_AUTONOMOUS_APPROVE env var to auto-approve it."
+            "Bash requires exact approval via --autonomous-approve-bash; "
+            "broad tool allowlists do not authorize shell execution."
         ),
     }
 
@@ -158,10 +157,26 @@ def test_pipeline_denies_gated_tool_in_autonomous_mode_without_allowlist():
 def test_pipeline_auto_approves_allowlisted_tool_in_autonomous_mode():
     from src.tools.tools_config import set_autonomous_approve
 
-    set_autonomous_approve({"bash"})
+    set_autonomous_approve({"run_tests"})
     with patch("src.tools.tools_config.is_autonomous", return_value=True):
         result = pipe._run_permission_gate(
-            _make_orch(), "bash", {"command": "ls"}, "id-2", needs_gate=True
+            _make_orch(), "run_tests", {}, "id-2", needs_gate=True
+        )
+
+    assert result is None
+
+
+def test_pipeline_scoped_command_approval_skips_bash_gate():
+    from src.tools.tools_config import set_autonomous_approve_commands
+
+    set_autonomous_approve_commands({"ls -la"})
+    with patch("src.tools.tools_config.is_autonomous", return_value=True):
+        result = pipe._run_permission_gate(
+            _make_orch(),
+            "bash",
+            {"command": "ls   -la"},
+            "id-scoped",
+            needs_gate=True,
         )
 
     assert result is None
@@ -236,7 +251,7 @@ def test_bash_tier3_no_longer_suppressed_by_autonomous_alone():
 
     with (
         patch.object(bx, "_is_autonomous", return_value=True),
-        patch("src.tools.tools_config.autonomous_approval_allowed", return_value=False),
+        patch.object(bx, "_autonomous_command_allowed", return_value=False),
         patch.object(bx, "register_bash_gate", side_effect=AssertionError),
     ):
         # Approval gate is reached: register_bash_gate would be called, so if
@@ -245,11 +260,11 @@ def test_bash_tier3_no_longer_suppressed_by_autonomous_alone():
             bx._check_tier3_approval("rm -rf /tmp/x")
 
 
-def test_bash_tier3_auto_approved_when_allowlisted():
+def test_bash_tier3_auto_approved_when_exact_command_allowlisted():
     import src.tools._bash_exec as bx
-    from src.tools.tools_config import set_autonomous_approve
+    from src.tools.tools_config import set_autonomous_approve_commands
 
-    set_autonomous_approve({"bash"})
+    set_autonomous_approve_commands({"rm -rf /tmp/x"})
     with patch.object(bx, "_is_autonomous", return_value=True):
         assert bx._check_tier3_approval("rm -rf /tmp/x") is None
 
@@ -271,17 +286,25 @@ def test_bash_tier3_prompts_when_not_autonomous():
     assert result["status"] == "error"
 
 
-def test_bash_allowlist_uses_canonical_bash_name_not_command():
-    """The tier-3 bash gate must consult the allowlist for the *tool* name
-    ("bash"), not the command string being executed."""
+def test_bash_gate_uses_exact_command_allowlist_not_broad_tool_allowlist():
+    """A broad tool allowlist must never suppress the tier-3 bash gate."""
     import src.tools._bash_exec as bx
+    from src.tools.tools_config import (
+        set_autonomous_approve,
+        set_autonomous_approve_commands,
+    )
 
+    set_autonomous_approve({"*"})
     with (
         patch.object(bx, "_is_autonomous", return_value=True),
-        patch("src.tools.tools_config.autonomous_approval_allowed", return_value=True) as m,
+        patch.object(bx, "register_bash_gate", side_effect=AssertionError),
     ):
+        with pytest.raises(AssertionError):
+            bx._check_tier3_approval("rm -rf /tmp/x")
+
+    set_autonomous_approve_commands({"rm -rf /tmp/x"})
+    with patch.object(bx, "_is_autonomous", return_value=True):
         assert bx._check_tier3_approval("rm -rf /tmp/x") is None
-        m.assert_called_once_with("bash")
 
 
 # ---------------------------------------------------------------------------

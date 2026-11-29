@@ -205,6 +205,36 @@ def run_headless(
         except Exception:
             pass
 
+        # Phase 4: apply a confirmed, one-shot escalation as a run-scoped
+        # override. It is not persisted as the new provider/model default.
+        try:
+            from src.core.inference.model_escalation import consume_escalation_budget
+
+            _esc_task_id = (
+                orch.get_current_task_id()
+                if hasattr(orch, "get_current_task_id")
+                else getattr(orch, "_current_task_id", "")
+            )
+            _esc_run_id = str(_esc_task_id or "")
+            _esc_override = consume_escalation_budget(
+                orch, _esc_run_id, str(getattr(orch, "session_id", "") or "")
+            )
+            if _esc_override is not None:
+                setattr(orch, "_model_escalation_run_override", _esc_override)
+                if _messages:
+                    from src.core.inference.history_normalizer import (
+                        normalize_history_for_model_switch,
+                    )
+
+                    _messages = normalize_history_for_model_switch(_messages)
+                (dbg_fn or (lambda _m: None))(
+                    "[src.main] confirmed model escalation applied for this run only"
+                )
+        except Exception as _esc_err:
+            (dbg_fn or (lambda _m: None))(
+                f"[src.main] model escalation failed closed: {_esc_err}"
+            )
+
         # Phase 3.7: apply --provider/--model overrides via a live model.routing
         # switch (same mechanism the TUI uses for /provider + /model). Publish
         # after Orchestrator construction so ProviderManager is wired to the bus.

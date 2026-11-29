@@ -298,12 +298,26 @@ def _run_permission_gate(
 
     if autonomous:
         try:
-            from src.tools.tools_config import autonomous_approval_allowed
+            from src.tools import tools_config as _tc
 
-            if autonomous_approval_allowed(name):
+            if name == "bash":
+                if _tc.autonomous_command_allowed(
+                    args.get("command", ""),
+                    workdir=getattr(orch, "working_dir", None),
+                ):
+                    return None
+            elif _tc.autonomous_approval_allowed(name):
                 return None
         except Exception:
             pass
+        if name == "bash":
+            return {
+                "ok": False,
+                "error": (
+                    "Bash requires exact approval via --autonomous-approve-bash; "
+                    "broad tool allowlists do not authorize shell execution."
+                ),
+            }
         return {
             "ok": False,
             "error": (
@@ -313,11 +327,7 @@ def _run_permission_gate(
             ),
         }
 
-    if (
-        matched_rule is not None
-        and matched_rule.behavior == Behavior.ALLOW
-        and name != "delete_file"
-    ):
+    if matched_rule is not None and matched_rule.behavior == Behavior.ALLOW and name != "delete_file":
         return None
 
     _pipe_mod = sys.modules.get("src.core.orchestration.tool_execution_pipeline")
@@ -330,10 +340,15 @@ def _run_permission_gate(
     try:
         from src.core.orchestration.graph.policy import compute_action_digest
 
-        _gate_args = {
-            k: str(v)[:200] for k, v in args.items() if k != "content"
-        }
-        _gate_digest = compute_action_digest(name, _gate_args)
+        _gate_args = {k: str(v)[:200] for k, v in args.items() if k != "content"}
+        if name == "bash":
+            from src.tools.command_approval import compute_bash_action_digest
+
+            _gate_digest = compute_bash_action_digest(
+                args.get("command", ""), workdir=getattr(orch, "working_dir", None)
+            )
+        else:
+            _gate_digest = compute_action_digest(name, _gate_args)
         gate_event = _reg_gate(tool_call_id, action_digest=_gate_digest)
         if name == "delegate_task":
             orch.event_bus.publish_typed(

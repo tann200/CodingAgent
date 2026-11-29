@@ -230,6 +230,14 @@ _UNTRUSTED_WORKSPACE_PRIVILEGED_KEYS: frozenset[str] = frozenset(
         "max_llm_wait_seconds",
         "budgetCeiling",
         "budget_ceiling_usd",
+        "quality_profile",
+        "model_quality_profiles",
+        "model_escalation",
+        "escalation_enabled",
+        "escalation_provider",
+        "escalation_model",
+        "escalationModel",
+        "escalation_confirm",
     }
 )
 
