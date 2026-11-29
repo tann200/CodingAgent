@@ -363,36 +363,6 @@ class TestLSPToolsWithDummy:
             assert "ok" in r
 
 
-# ── S2-B: LSP tool schemas ────────────────────────────────────────────────────
-
-class TestLSPToolSchemas:
-    def test_all_schemas_have_required_fields(self):
-        from src.tools.lsp_tools import LSP_TOOL_SCHEMAS
-
-        for schema in LSP_TOOL_SCHEMAS:
-            assert "name" in schema
-            assert "description" in schema
-            assert "parameters" in schema
-            assert "fn" in schema
-            assert callable(schema["fn"])
-
-    def test_schema_names_unique(self):
-        from src.tools.lsp_tools import LSP_TOOL_SCHEMAS
-
-        names = [s["name"] for s in LSP_TOOL_SCHEMAS]
-        assert len(names) == len(set(names))
-
-    def test_expected_tools_present(self):
-        from src.tools.lsp_tools import LSP_TOOL_SCHEMAS
-
-        names = {s["name"] for s in LSP_TOOL_SCHEMAS}
-        assert "lsp_diagnostics" in names
-        assert "lsp_references" in names
-        assert "lsp_definition" in names
-        assert "lsp_symbols" in names
-        assert "lsp_hover" in names
-        assert "lsp_rename" in names
-
 
 # ── S2-C: Formatter ───────────────────────────────────────────────────────────
 

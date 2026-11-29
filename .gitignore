@@ -65,6 +65,9 @@ node_modules/
 .env.local
 secrets.json
 
+# Local TUI data (never commit consumer skills or session plans)
+tui/.local/
+
 # Temporary files
 *.swp
 *~

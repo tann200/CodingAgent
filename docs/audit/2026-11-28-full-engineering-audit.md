@@ -390,6 +390,13 @@ autonomous-approval allowlist. Verification: `6 passed, 3 skipped in 2.13s`;
 delegation cases remain intentionally skipped until the sub-orchestrator shares
 the parent's scripted adapter.
 
+Phase 4 item 14 is partially closed: `ConfigWatcher`, manual
+`LSP_TOOL_SCHEMAS`/`register_lsp_tools()`, and the tracked `tui/.local/` consumer
+tree were removed, with an ignore guard in `tests/unit/test_dead_code.py`.
+`_capabilities.py`, `tool_execution_service.py`, LangGraph checkpoint methods,
+direct TUI `src.core` imports, and config-precedence unification remain
+deferred. Focused dead-code/config/LSP suite: `56 passed`.
+
 ### Closed: one compaction protocol (roadmap item 5)
 
 All compaction producers and readers now share
@@ -503,10 +510,11 @@ passed (`4 passed in 62.33s`). The marked suite is excluded from offline gates;
 the final offline gate after subsequent token-accounting, relay-acceptance,
 measurement-script, offline transport-envelope, real macOS sandbox, real stdio,
 HTTP Streamable, SSE, and WebSocket MCP transport, evaluation anti-gaming, and
-real local HTTPS web-channel, and CI real-Orchestrator integration work
-reported `5030 passed, 1 skipped, 18 deselected, 3 subtests passed in 98.53s`,
-with both ruff checks, `mypy`, and `git diff --check` passing. The separate
-`integration-real` CI selection reported `6 passed, 3 skipped in 2.13s`.
+real local HTTPS web-channel, CI real-Orchestrator integration, and the first
+dead-code cleanup pass reported `5005 passed, 1 skipped, 18 deselected, 3
+subtests passed in 104.00s`, with both ruff checks, `mypy`, and `git diff
+--check` passing. The separate `integration-real` CI selection reported
+`6 passed, 3 skipped in 2.13s`.
 
 Broad live unattended/adversarial certification remains **NO-GO**: task
 classification is heuristic, shared-server authentication/session isolation is

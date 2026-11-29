@@ -14,14 +14,12 @@ later layer.
 from __future__ import annotations
 
 
-from src.core.messaging.event_types import ConfigReloaded
 import json
 import logging
 import time
 from pathlib import Path
-import importlib.util
 import threading
-from typing import Any, Dict, List, Optional, Callable
+from typing import Any, Dict, List, Optional
 
 from src.core.paths import get_user_config_path, get_agent_context_dir
 
@@ -628,139 +626,3 @@ def get_project_deny_write_patterns(working_dir: str) -> List[str]:
         if isinstance(nested, list):
             patterns.extend(str(p) for p in nested if p)
     return patterns
-
-
-# ---------------------------------------------------------------------------
-# ConfigWatcher — simple optional watcher wrapper around ``watchfiles``
-# (keeps tests hermetic when watchfiles is absent)
-# ---------------------------------------------------------------------------
-
-
-class ConfigWatcher:
-    """Watch configuration files and invoke callbacks on change.
-
-    The implementation is intentionally small and resilient — it will be a
-    no-op when the optional ``watchfiles`` dependency is not available.
-    """
-
-    def __init__(
-        self,
-        *,
-        working_dir: Optional[Path] = None,
-        event_bus: Optional[Any] = None,
-        reload_callbacks: Optional[List[Callable[[set], None]]] = None,
-    ) -> None:
-        self._working_dir: Path = (
-            Path(working_dir) if working_dir is not None else Path.cwd()
-        )
-        self._event_bus = event_bus
-        self._callbacks: List[Callable[[set], None]] = (
-            list(reload_callbacks) if reload_callbacks else []
-        )
-        self._stop_flag: bool = False
-        self._stop_event: threading.Event = threading.Event()
-        self._thread: Optional[threading.Thread] = None
-        # Pre-compute availability to let tests override easily
-        self._available: bool = self._check_watchfiles()
-
-    def add_callback(self, cb: Callable[[set], None]) -> None:
-        if cb not in self._callbacks:
-            self._callbacks.append(cb)
-
-    @staticmethod
-    def _check_watchfiles() -> bool:
-        """Return True when the optional ``watchfiles`` module appears importable."""
-        try:
-            return importlib.util.find_spec("watchfiles") is not None
-        except Exception:
-            return False
-
-    def _on_change(self, changed_paths: set) -> None:
-        # Invoke all callbacks; log failures but do not let one broken callback
-        # prevent others from running.
-        for cb in list(self._callbacks):
-            try:
-                cb(changed_paths)
-            except Exception:
-                logger.warning("config_watcher: callback %r raised an exception", cb, exc_info=True)
-
-        # Publish event if an event bus is provided (exceptions swallowed)
-        if self._event_bus is not None:
-            try:
-                self._event_bus.publish_typed(ConfigReloaded(changed_paths=list(changed_paths)))
-            except Exception:
-                pass
-
-    def start(self) -> bool:
-        """Start the watch loop in a daemon thread. Returns True when started.
-
-        If the optional watchfiles module is not available, returns False.
-        Subsequent calls are idempotent while the thread is alive.
-        """
-        if not self._available:
-            return False
-        if self._thread is not None and self._thread.is_alive():
-            return True
-        # Clear/ensure stop flag
-        self._stop_flag = False
-        self._stop_event.clear()
-        t = threading.Thread(
-            target=self._watch_loop, daemon=True, name="config-watcher"
-        )
-        self._thread = t
-        t.start()
-        return True
-
-    def stop(self) -> None:
-        self._stop_flag = True
-        self._stop_event.set()
-
-    def _watch_loop(self) -> None:
-        """Watch the workspace .agent directory using watchfiles.watch.
-
-        The function tolerates different event payload shapes and will call
-        ``_on_change`` with a set of string file paths.  If ``_stop_flag`` is
-        set before handling a change, the change is ignored and the loop
-        exits.
-        """
-        try:
-            import watchfiles  # type: ignore[import-not-found]
-        except Exception:
-            return
-
-        watch_dir = Path(self._working_dir) / ".codingAgent"
-        # If the directory doesn't exist, still call watchfiles.watch so that
-        # tests that inject a fake module (or real watchfiles) can still drive
-        # the loop.
-        try:
-            for changes in watchfiles.watch(str(watch_dir), stop_event=self._stop_event):
-                # Exit early if requested
-                if self._stop_flag:
-                    break
-
-                changed: set = set()
-                try:
-                    for ch in changes:
-                        if isinstance(ch, (list, tuple)) and len(ch) >= 2:
-                            changed.add(str(ch[1]))
-                        elif isinstance(ch, (list, tuple)):
-                            changed.add(str(ch[0]) if isinstance(ch, (list, tuple)) else str(ch))  # type: ignore[index]
-                        else:
-                            changed.add(str(ch))
-                except Exception:
-                    # Ignore malformed change entries
-                    continue
-
-                # If stop requested after receiving the change, exit without
-                # invoking callbacks (tests expect this behaviour).
-                if self._stop_flag:
-                    break
-
-                if changed:
-                    self._on_change(changed)
-        finally:
-            # Clear thread reference on exit
-            try:
-                self._thread = None
-            except Exception:
-                pass

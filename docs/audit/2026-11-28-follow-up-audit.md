@@ -264,7 +264,7 @@ LSP (T): tool worker thread -> lsp_runtime loop -> LSPClient -> stdio server
 | ID | Finding | Status | Evidence and fix detail |
 |---|---|---|---|
 | MED-1 | Retrieval is not mandatory before every planning/edit step | `FAIL — unverified` | `README.md:130-132` states the limitation. Decide explicitly whether to enforce retrieval or keep it documented as best-effort; add a live-path test if enforced. |
-| MED-2 | Dead or partially integrated components enlarge audit surface | `FAIL — defect` | `src/tools/_capabilities.py` (1,076 LOC), `src/core/orchestration/tool_execution_service.py` (466 LOC), LangGraph checkpoint methods, `ConfigWatcher`, `LSP_TOOL_SCHEMAS`, `create_governor_from_gguf`. Remove or label retired after the gate is green. |
+| MED-2 | Dead or partially integrated components enlarge audit surface | `FAIL — partially closed` | `ConfigWatcher`, `LSP_TOOL_SCHEMAS`, and tracked `tui/.local/` were removed (§12.28). Remaining: `src/tools/_capabilities.py`, `src/core/orchestration/tool_execution_service.py`, LangGraph checkpoint methods, `create_governor_from_gguf`, and direct TUI `src.core` imports. |
 | MED-3 | CI ignores `F821` in tests | `FAIL — defect` | `pyproject.toml:75`; remove the ignore after fixing undefined names, then enforce in CI. |
 | MED-4 | Performance claims are synthetic | `FAIL — unverified` | Benchmarks exist but no real VRAM, latency, or token-waste measurements. Measure before changing README claims. |
 | MED-5 | `load_session()` fallback can match unrelated IDs by substring | `FAIL — defect` | `B:src/core/orchestration/session_store.py:125-145` uses `if safe_sid in p.stem`; require exact `session_{safe_sid}.json` and migrate legacy IDs explicitly. |
@@ -749,6 +749,7 @@ record their evidence.
 | 13 — duplicate session store | **DONE** | canonical SQLite facade plus redacted JSON projection |
 | CI `F821` / telemetry cleanup | **DONE** | isolated `F821` gate, idempotent `OtelExporter`, single tool-span owner |
 | CI real-Orchestrator integration coverage | **DONE** | `integration-real` CI job, registered `integration_real` marker, explicit bash approval, `6 passed / 3 skipped` |
+| Dead-code cleanup | **PARTIAL** | `ConfigWatcher`, manual `LSP_TOOL_SCHEMAS`, tracked `tui/.local/` removed; larger registry/service/boundary refactors remain |
 
 ### 12.7 Post-push implementation pass
 
@@ -1379,3 +1380,21 @@ Focused suite: `6 passed, 3 skipped in 2.13s`. Latest full offline gate:
 isolated `F821` check, `mypy`, and `git diff --check` passed. This closes the
 offline CI-coverage portion of roadmap item 2; delegation adapter wiring and
 live-provider checks remain separate.
+
+### 12.28 Dead-code cleanup: watcher, manual LSP schemas, local TUI data
+
+The unused `ConfigWatcher` class was removed from `src/core/config_loader.py`
+along with its dedicated test module; hot reload is owned by
+`src/core/config_hot_reload/`. The manual `LSP_TOOL_SCHEMAS` list and
+`register_lsp_tools()` helper were removed from `src/tools/lsp_tools.py` because
+the `@tool`-decorated functions are discovered by the shared `ToolRegistry`;
+their schema-shape tests were removed with them. The tracked
+`tui/.local/` consumer-skill and session-plan tree was removed and added to
+`.gitignore`, with a guard test in `tests/unit/test_dead_code.py`.
+
+Focused suite: `56 passed`. Latest full offline gate:
+`5005 passed, 1 skipped, 18 deselected, 3 subtests passed in 104.00s`. Ruff, the
+isolated `F821` check, `mypy`, and `git diff --check` passed. This partially
+closes MED-2 and Phase 4 item 14; `_capabilities.py`,
+`tool_execution_service.py`, LangGraph checkpoint methods, direct TUI `src.core`
+imports, and config-precedence unification remain.

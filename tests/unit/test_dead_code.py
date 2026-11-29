@@ -323,6 +323,15 @@ class TestImportResolverSoundness:
         assert not stale, f"baseline lists reachable modules: {sorted(stale)}"
 
 
+class TestLocalTuiDataBoundary:
+    """Consumer skills and session plans are local data, not source."""
+
+    def test_tui_local_directory_is_gitignored(self) -> None:
+        gitignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
+        assert "tui/.local/" in gitignore
+
+
+
 # ---------------------------------------------------------------------------
 # Tools-package contribution ratchet — the module-reachability gate above
 # treats every ``src.tools`` submodule as a dynamic root (the registry walks

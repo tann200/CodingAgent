@@ -26,9 +26,7 @@ def test_config_reloader_callbacks_invoked(tmp_path):
     sample = {"/fake/path/config.user.yaml"}
     # Use the public-facing method if present; otherwise call the private
     # helper used in the module.
-    # The watcher uses ConfigWatcher._on_change; here we simulate by calling
-    # the reloader's _invoke_callbacks (since _on_change belongs to the
-    # ConfigWatcher). We'll call _invoke_callbacks to simulate the watcher
-    # behavior.
+    # The hot-reload watcher publishes through the reloader; here we simulate
+    # that path by calling _invoke_callbacks directly.
     reloader._invoke_callbacks(sample)
     assert calls[-1] == sample

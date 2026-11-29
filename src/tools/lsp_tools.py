@@ -16,12 +16,8 @@ than raising.
 
 Registration
 ------------
-These tools are registered in ``toolsets/coding.yaml`` and
-``toolsets/debug.yaml``.  Add them to the orchestrator's
-``example_registry()`` via::
-
-    from src.tools.lsp_tools import register_lsp_tools
-    register_lsp_tools(registry)
+These tools are discovered from their ``@tool`` decorators by the shared
+``ToolRegistry``; no manual schema list or registration helper is required.
 """
 
 from __future__ import annotations
@@ -30,7 +26,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, Literal, Optional
 
-from src.tools._tool import TOOL_ATTR, PermissionKind, ok, tool
+from src.tools._tool import PermissionKind, ok, tool
 
 logger = logging.getLogger(__name__)
 
@@ -478,175 +474,3 @@ async def lsp(
             "Expected 'diagnostics', 'definition', 'references', 'symbols', or 'hover'."
         ),
     }
-
-
-# ---------------------------------------------------------------------------
-# Tool schema definitions (used by ToolRegistry.register)
-# ---------------------------------------------------------------------------
-
-LSP_TOOL_SCHEMAS = [
-    {
-        "name": "lsp",
-        "description": "Unified read-only LSP query (`diagnostics`, `definition`, `references`, `symbols`, or `hover`).",
-        "permission": "read_only",
-        "permission_kind": "LSP",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "action": {
-                    "type": "string",
-                    "enum": ["diagnostics", "definition", "references", "symbols", "hover"],
-                    "description": "LSP query type.",
-                },
-                "path": {"type": "string", "description": "Path to the target file."},
-                "line": {"type": "integer", "description": "0-based line number (for definition/references/hover)."},
-                "col": {"type": "integer", "description": "0-based column number (for definition/references/hover)."},
-            },
-            "required": ["action", "path"],
-        },
-        "fn": lsp,
-    },
-    {
-        "name": "lsp_diagnostics",
-        "description": "Get lint/type errors for a file from the language server.",
-        "permission": "read_only",
-        "permission_kind": "LSP",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "path": {"type": "string", "description": "Path to the file to check."},
-            },
-            "required": ["path"],
-        },
-        "fn": lsp_diagnostics,
-    },
-    {
-        "name": "lsp_references",
-        "description": "Find all references to the symbol at the given line/column.",
-        "permission": "read_only",
-        "permission_kind": "LSP",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "path": {
-                    "type": "string",
-                    "description": "File containing the symbol.",
-                },
-                "line": {"type": "integer", "description": "0-based line number."},
-                "col": {"type": "integer", "description": "0-based column number."},
-            },
-            "required": ["path", "line", "col"],
-        },
-        "fn": lsp_references,
-    },
-    {
-        "name": "lsp_definition",
-        "description": "Go to the definition of the symbol at the given line/column.",
-        "permission": "read_only",
-        "permission_kind": "LSP",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "path": {
-                    "type": "string",
-                    "description": "File containing the symbol.",
-                },
-                "line": {"type": "integer", "description": "0-based line number."},
-                "col": {"type": "integer", "description": "0-based column number."},
-            },
-            "required": ["path", "line", "col"],
-        },
-        "fn": lsp_definition,
-    },
-    {
-        "name": "lsp_symbols",
-        "description": "List all symbols (functions, classes, variables) in a file.",
-        "permission": "read_only",
-        "permission_kind": "LSP",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "path": {
-                    "type": "string",
-                    "description": "Path to the file to inspect.",
-                },
-            },
-            "required": ["path"],
-        },
-        "fn": lsp_symbols,
-    },
-    {
-        "name": "lsp_hover",
-        "description": "Get type information and documentation for symbol at position.",
-        "permission": "read_only",
-        "permission_kind": "LSP",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "path": {
-                    "type": "string",
-                    "description": "File containing the symbol.",
-                },
-                "line": {"type": "integer", "description": "0-based line number."},
-                "col": {"type": "integer", "description": "0-based column number."},
-            },
-            "required": ["path", "line", "col"],
-        },
-        "fn": lsp_hover,
-    },
-    {
-        "name": "lsp_rename",
-        "description": "Rename a symbol and all its references across the workspace.",
-        "permission": "workspace_write",
-        "permission_kind": "LSPWrite",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "path": {
-                    "type": "string",
-                    "description": "File containing the symbol.",
-                },
-                "line": {"type": "integer", "description": "0-based line number."},
-                "col": {"type": "integer", "description": "0-based column number."},
-                "new_name": {
-                    "type": "string",
-                    "description": "New name for the symbol.",
-                },
-            },
-            "required": ["path", "line", "col", "new_name"],
-        },
-        "fn": lsp_rename,
-    },
-]
-
-
-def register_lsp_tools(registry: Any) -> None:
-    """Register all LSP tools into *registry*.
-
-    Supports both ``ToolRegistry`` instances and legacy registries.
-    """
-    for schema in LSP_TOOL_SCHEMAS:
-        try:
-            fn = schema["fn"]
-            name = schema["name"]
-            if hasattr(registry, "register_definition") and hasattr(fn, TOOL_ATTR):
-                registry.register_definition(getattr(fn, TOOL_ATTR))
-            elif hasattr(registry, "register"):
-                registry.register(
-                    name=name,
-                    fn=fn,
-                    side_effects=["write"] if schema.get("permission") == "workspace_write" else [],
-                    description=schema.get("description", ""),
-                    tags=["coding", "debug"],
-                )
-            elif hasattr(registry, "tools") and isinstance(registry.tools, dict):
-                registry.tools[name] = {
-                    "fn": fn,
-                    "side_effects": ["write"] if schema.get("permission") == "workspace_write" else [],
-                    "description": schema.get("description", ""),
-                }
-            logger.debug("lsp_tools: registered %s", name)
-        except Exception as exc:
-            logger.warning(
-                "lsp_tools: failed to register %s: %s", schema.get("name"), exc
-            )
