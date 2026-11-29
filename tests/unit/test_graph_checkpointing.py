@@ -6,7 +6,6 @@ drive crash recovery, checkpointing toggles, and the tier-graph wiring.
 
 from __future__ import annotations
 
-import json
 import threading
 import typing
 from pathlib import Path
@@ -28,22 +27,6 @@ class _Orch:
         self._current_task_id = task_id
 
 
-def _full_checkpoint(channel_values: dict | None = None, cid: str = "c1") -> dict:
-    return {
-        "v": 4,
-        "ts": "2026-01-01T00:00:00Z+00:00",
-        "id": cid,
-        "channel_values": channel_values or {} if channel_values is not None else {},
-        "channel_versions": {"__start__": 1},
-        "versions_seen": {"__input__": {}, "__start__": {"__start__": 1}},
-        "versions": {},
-        "pending_sends": [],
-        "current_tasks": {},
-        "next": (),
-        "metadata": {},
-    }
-
-
 @pytest.fixture
 def orch(tmp_path: Path) -> _Orch:
     return _Orch(tmp_path, task_id="T1")
@@ -56,152 +39,6 @@ def _enable_checkpointing(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _base_config(orch: _Orch) -> typing.Any:
     return {"configurable": {"thread_id": cs.thread_key(orch), "orchestrator": orch}}
-
-
-# ---------------------------------------------------------------------------
-# TestJsonBlobSerde
-# ---------------------------------------------------------------------------
-
-
-class TestJsonBlobSerde:
-    def test_round_trip_json_primitives(self) -> None:
-        for payload in (42, "hi", {"a": [1, 2]}):
-            blob = cs._encode_json_blob(payload)
-            assert isinstance(blob, str)
-            assert cs._decode_json_blob(blob) == payload
-
-    def test_threading_event_rejected(self) -> None:
-        with pytest.raises(ValueError):
-            cs._encode_json_blob(threading.Event())
-
-
-# ---------------------------------------------------------------------------
-# TestJsonlCheckpointSaver
-# ---------------------------------------------------------------------------
-
-
-class TestJsonlCheckpointSaver:
-    def test_round_trip(self, orch: _Orch) -> None:
-        saver = cs.JsonlCheckpointSaver()
-        ckpt = _full_checkpoint(channel_values={"count": 3, "label": "B"}, cid="c1")
-        cfg = _base_config(orch)
-        returned = saver.put(cfg, ckpt, {"source": "loop", "step": 2}, {"__start__": 1})
-        assert returned["configurable"]["checkpoint_id"] == "c1"
-
-        tup = saver.get_tuple(cfg)
-        assert tup is not None
-        assert tup.checkpoint["channel_values"] == {"count": 3, "label": "B"}
-        assert tup.checkpoint["channel_versions"] == {"__start__": 1}
-        assert tup.metadata["step"] == 2
-        assert tup.parent_config is None
-
-    def test_live_channels_excluded(self, orch: _Orch) -> None:
-        saver = cs.JsonlCheckpointSaver()
-        ev = threading.Event()
-        ckpt = _full_checkpoint(
-            channel_values={"count": 1, "cancel_event": ev, "_file_lock_manager": object()},
-            cid="c1",
-        )
-        saver.put(_base_config(orch), ckpt, {}, {})
-        tup = saver.get_tuple(_base_config(orch))
-        assert tup is not None
-        assert tup.checkpoint["channel_values"] == {"count": 1}
-        assert "cancel_event" not in tup.checkpoint["channel_values"]
-
-    def test_unpicklable_value_dropped(self, orch: _Orch) -> None:
-        saver = cs.JsonlCheckpointSaver()
-        ckpt = _full_checkpoint(
-            channel_values={"count": 1, "fn": lambda: 1},
-            cid="c1",
-        )
-        saver.put(_base_config(orch), ckpt, {}, {})
-        tup = saver.get_tuple(_base_config(orch))
-        assert tup is not None
-        assert tup.checkpoint["channel_values"] == {"count": 1}
-
-    def test_get_tuple_missing_thread_returns_none(self, orch: _Orch) -> None:
-        saver = cs.JsonlCheckpointSaver()
-        assert saver.get_tuple(_base_config(orch)) is None
-
-    def test_latest_wins(self, orch: _Orch) -> None:
-        saver = cs.JsonlCheckpointSaver()
-        saver.put(
-            _base_config(orch), _full_checkpoint(channel_values={"count": 1}, cid="c1"), {}, {}
-        )
-        saver.put(
-            _base_config(orch), _full_checkpoint(channel_values={"count": 2}, cid="c2"), {}, {}
-        )
-        tup = saver.get_tuple(_base_config(orch))
-        assert tup is not None
-        assert tup.checkpoint["channel_values"] == {"count": 2}
-
-    def test_explicit_checkpoint_id(self, orch: _Orch) -> None:
-        saver = cs.JsonlCheckpointSaver()
-        saver.put(
-            _base_config(orch), _full_checkpoint(channel_values={"count": 1}, cid="c1"), {}, {}
-        )
-        saver.put(
-            _base_config(orch), _full_checkpoint(channel_values={"count": 2}, cid="c2"), {}, {}
-        )
-        cfg = {**_base_config(orch)}
-        cfg["configurable"] = {**cfg["configurable"], "checkpoint_id": "c1"}
-        tup = saver.get_tuple(cfg)
-        assert tup is not None
-        assert tup.checkpoint["channel_values"] == {"count": 1}
-
-    def test_list_newest_first_before_limit(self, orch: _Orch) -> None:
-        saver = cs.JsonlCheckpointSaver()
-        for i in range(4):
-            saver.put(
-                _base_config(orch),
-                _full_checkpoint(channel_values={"count": i}, cid=f"c{i}"),
-                {},
-                {},
-            )
-        listed = list(saver.list(_base_config(orch)))
-        assert [t.checkpoint["id"] for t in listed] == ["c3", "c2", "c1", "c0"]
-        limited = list(saver.list(_base_config(orch), limit=2))
-        assert [t.checkpoint["id"] for t in limited] == ["c3", "c2"]
-        before_c2 = list(saver.list(_base_config(orch), before={"configurable": {"checkpoint_id": "c2"}}))
-        assert [t.checkpoint["id"] for t in before_c2] == ["c1", "c0"]
-
-    def test_put_writes_pending_and_dedup(self, orch: _Orch) -> None:
-        saver = cs.JsonlCheckpointSaver()
-        cfg = _base_config(orch)
-        saver.put(cfg, _full_checkpoint(channel_values={"count": 0}, cid="c1"), {}, {})
-        writes_cfg = {
-            "configurable": {**cfg["configurable"], "checkpoint_id": "c1"}
-        }
-        saver.put_writes(writes_cfg, [("branch:to:__interrupt__", ("msg", "hello"))], "t1")
-        saver.put_writes(writes_cfg, [("branch:to:__interrupt__", ("msg", "bye"))], "t2")
-        tup = saver.get_tuple(cfg)
-        assert tup is not None
-        assert tup.pending_writes is not None
-        assert len(tup.pending_writes) == 2
-        assert tup.pending_writes[0][1] == "branch:to:__interrupt__"
-
-    def test_delete_thread_removes_files(self, orch: _Orch) -> None:
-        saver = cs.JsonlCheckpointSaver()
-        saver.put(_base_config(orch), _full_checkpoint(channel_values={"count": 1}, cid="c1"), {}, {})
-        saver.put_writes(
-            {"configurable": {**_base_config(orch)["configurable"], "checkpoint_id": "c1"}},
-            [("branch:to:x", "value")],
-            "t",
-        )
-        base = Path(orch.working_dir) / ".codingAgent" / "checkpoints"
-        assert (base / "checkpoint_T1.jsonl").exists()
-        assert (base / "checkpoint_T1.writes.jsonl").exists()
-        saver.delete_thread("T1")
-        assert not (base / "checkpoint_T1.jsonl").exists()
-        assert not (base / "checkpoint_T1.writes.jsonl").exists()
-        assert "T1" not in cs._DIR_REGISTRY
-
-    def test_get_tuple_corrupt_record(self, orch: _Orch) -> None:
-        saver = cs.JsonlCheckpointSaver()
-        base = Path(orch.working_dir) / ".codingAgent" / "checkpoints"
-        base.mkdir(parents=True, exist_ok=True)
-        (base / "checkpoint_T1.jsonl").write_text("{not-json\n", encoding="utf-8")
-        assert saver.get_tuple(_base_config(orch)) is None
 
 
 # ---------------------------------------------------------------------------
@@ -307,7 +144,6 @@ class TestResumeIntegration:
                 "compact": make_stage("compact", "C", "complete"),
                 "finalize": make_stage("finalize", "F", "complete"),
             },
-            checkpointer=cs.JsonlCheckpointSaver(),
         )
         cfg = _base_config(orch)
         svc = app.invoke({"count": 0, "history": [], "label": ""}, cfg)
@@ -316,9 +152,7 @@ class TestResumeIntegration:
         cs.save_thread_state(orch, svc)
         assert cs.has_resumable_checkpoint(app, orch) is True
 
-        # "Process crash": drop the thread files, keep the round snapshot.
-        saver = cs.JsonlCheckpointSaver()
-        saver.delete_thread(cs.thread_key(orch))
+        # "Process crash": discard in-memory progress, keep the round snapshot.
         calls.clear()
 
         # Fresh restart of the same thread: rehydrate, then run the next round.
@@ -340,7 +174,7 @@ class TestResumeIntegration:
 
 
 class TestBuilderIntegration:
-    def test_tier_graphs_use_checkpointer(self) -> None:
+    def test_tier_graphs_do_not_install_legacy_checkpointer(self) -> None:
         from src.core.orchestration.graph.builder import (
             _reset_compiled_graph,
             build_tier_graph,
@@ -350,7 +184,7 @@ class TestBuilderIntegration:
             for tier in ("frontier", "lite"):
                 _reset_compiled_graph()
                 compiled = build_tier_graph(tier)
-                assert isinstance(compiled.checkpointer, cs.JsonlCheckpointSaver)
+                assert not hasattr(compiled, "checkpointer")
         finally:
             _reset_compiled_graph()
 

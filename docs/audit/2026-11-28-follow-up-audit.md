@@ -264,12 +264,12 @@ LSP (T): tool worker thread -> lsp_runtime loop -> LSPClient -> stdio server
 | ID | Finding | Status | Evidence and fix detail |
 |---|---|---|---|
 | MED-1 | Retrieval is not mandatory before every planning/edit step | `FAIL — unverified` | `README.md:130-132` states the limitation. Decide explicitly whether to enforce retrieval or keep it documented as best-effort; add a live-path test if enforced. |
-| MED-2 | Dead or partially integrated components enlarge audit surface | `FAIL — partially closed` | `ConfigWatcher`, `LSP_TOOL_SCHEMAS`, and tracked `tui/.local/` were removed (§12.28). Remaining: `src/tools/_capabilities.py`, `src/core/orchestration/tool_execution_service.py`, LangGraph checkpoint methods, `create_governor_from_gguf`, and direct TUI `src.core` imports. |
-| MED-3 | CI ignores `F821` in tests | `FAIL — defect` | `pyproject.toml:75`; remove the ignore after fixing undefined names, then enforce in CI. |
+| MED-2 | Dead or partially integrated components enlarge audit surface | `FAIL — partially closed` | `ConfigWatcher`, `LSP_TOOL_SCHEMAS`, tracked `tui/.local/`, and the unused legacy checkpoint saver were removed (§§12.28, 12.31). Remaining: `src/tools/_capabilities.py`, `src/core/orchestration/tool_execution_service.py`, `create_governor_from_gguf`, and direct TUI `src.core` imports. |
+| MED-3 | CI ignores `F821` in tests | **DONE** | `pyproject.toml:75-78` no longer ignores `F821`; CI runs the isolated `ruff --select=F821` guard documented in §12.8. |
 | MED-4 | Performance claims are synthetic | `FAIL — partially closed` | Real CLI wall-clock, VRAM, retrieval latency, and a bounded live provider token-waste measurement are recorded (§§12.15, 12.19, 12.29). General live token-waste ratios and SLAs remain unverified. |
-| MED-5 | `load_session()` fallback can match unrelated IDs by substring | `FAIL — defect` | `B:src/core/orchestration/session_store.py:125-145` uses `if safe_sid in p.stem`; require exact `session_{safe_sid}.json` and migrate legacy IDs explicitly. |
+| MED-5 | `load_session()` fallback can match unrelated IDs by substring | **DONE** | `src/core/session_snapshot.py:115-128` validates the ID and loads only `session_{safe_sid}.json`; `tests/unit/test_session_snapshot.py:47-54` rejects partial and traversal IDs. |
 | LOW-1 | Documentation is more optimistic than the test gate | `FAIL — defect` | `docs/TASKLIST.md` status dashboard and REM-11 notes should distinguish committed, dirty-tree, verified, and blocked states. |
-| LOW-2 | `SqliteSessionStore` docstring calls itself archival/not default | `FAIL — defect` | `B:src/core/memory/sqlite_session_store.py:45-49` conflicts with the canonical facade in `src/core/memory/session_store.py`; update the docstring. |
+| LOW-2 | `SqliteSessionStore` docstring calls itself archival/not default | **DONE** | `src/core/memory/sqlite_session_store.py:58-62` now documents the canonical SQLite engine behind the public facade; `tests/unit/test_session_store_factory.py` covers legacy-backend routing to it. |
 
 ---
 
@@ -1441,3 +1441,25 @@ Focused suite: `23 passed`. The full offline gate after this change reported
 isolated `F821` check, `mypy`, and `git diff --check` passed. This is a
 file-removal-only continuation of the Phase 4 item 14 cleanup; the larger
 registry/service/boundary refactors remain deferred.
+
+### 12.31 Remove the legacy per-superstep checkpoint saver
+
+`JsonlCheckpointSaver`, its `CheckpointTuple`, blob codecs, and
+`default_checkpointer()` singleton were removed from
+`src/core/orchestration/graph/checkpoint_saver.py`. None of their `put` /
+`get_tuple` / `list` methods were called by the live graph; `AgentRunner` only
+used the instance as a presence gate before calling the module-level
+`save_thread_state()`. That gate was removed from `src/core/orchestration/runner.py`
+along with the `checkpointer` constructor parameter, so round-boundary SQLite
+and JSONL snapshots are now controlled solely by `_checkpointing_enabled()` and
+the orchestrator on the graph config. Builder tests assert that no legacy
+checkpointer is installed, and `tests/unit/test_dead_code.py` guards against
+reintroducing the removed symbols.
+
+Focused suite: `42 passed` across checkpoint, redaction, runner, plan-sync, and
+dead-code modules. Full offline gate:
+`4994 passed, 1 skipped, 19 deselected, 3 subtests passed in 96.95s`. Ruff, the
+isolated `F821` check, `mypy`, and `git diff --check` passed. This closes the
+legacy-checkpoint portion of Phase 4 item 14; `_capabilities.py`,
+`tool_execution_service.py`, direct TUI `src.core` imports, and
+config-precedence unification remain deferred.

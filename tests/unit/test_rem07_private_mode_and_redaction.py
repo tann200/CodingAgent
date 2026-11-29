@@ -16,8 +16,8 @@ from src.core.io_utils import atomic_write_json, is_private_mode
 from src.core.memory.distiller import _atomic_write_json, _atomic_write_text
 from src.core.orchestration.change_log import _append_entry
 from src.core.orchestration.graph.checkpoint_saver import (
-    JsonlCheckpointSaver,
     _checkpointing_enabled,
+    _safe_thread_id,
     save_thread_state,
 )
 from src.core.orchestration.session_cost_tracker import SessionCostTracker
@@ -150,8 +150,7 @@ class TestPersistenceRedactionIdValidationAndMode:
         bad_orch = SimpleNamespace(working_dir=str(tmp_path), _current_task_id="../../escape")
         save_thread_state(bad_orch, {"task": "x"})
         assert not (tmp_path / "escape.state.jsonl").exists()
-        saver = JsonlCheckpointSaver(dir_resolver=lambda cfg: tmp_path / "ckpts")
-        assert saver._thread_files({"configurable": {"thread_id": "../evil"}}) is None
+        assert _safe_thread_id("../evil") is None
 
         # Valid thread_id redacts secrets before writing
         good_orch = SimpleNamespace(working_dir=str(tmp_path), _current_task_id="task-123")

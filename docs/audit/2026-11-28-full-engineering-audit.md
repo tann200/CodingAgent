@@ -188,7 +188,7 @@ Major regressions from 2026-11-16 are **verified fixed** in live code at `acd483
 | **Ghost Track-1 Capabilities** | `src/tools/_capabilities.py` (+ ghost names in `constants.py`, `tools_config.py`, `plan_mode.py`, `post_hooks.py`, `frontier_dispatch.py`, `verification_node.py`) | `1,076` LOC | `capability_tools.py` is deleted, yet 27 non-existent tool schemas remain defined and referenced across 6 modules. |
 | **`ToolExecutionService` Duplicate Pipeline** | `src/core/orchestration/tool_execution_service.py` | `466` LOC | Instantiated/reloaded on every `Orchestrator`, but `pre_execute()`/`execute()`/`execute_with_retry()` have **zero live callers** (drifted from `tool_execution_pipeline.py`). |
 | **`SymbolGraph`** | `src/core/indexing/symbol_graph.py` | `525` LOC | `rebuild_index()` and `update_file()` have **zero callers** in `src/`; always loads empty `nodes={}`. |
-| **LangGraph `JsonlCheckpointSaver` Class** | `src/core/orchestration/graph/checkpoint_saver.py:360-715` | `356` LOC | `AgentRunner` calls module-level `save_thread_state()` directly; none of `JsonlCheckpointSaver`'s `put`/`get_tuple`/`list` methods are invoked. |
+| **Legacy `JsonlCheckpointSaver` Class — REMOVED** | `src/core/orchestration/graph/checkpoint_saver.py` | former `356` LOC | The unused per-superstep saver and its blob/serialization helpers were removed. `AgentRunner` persists redacted round snapshots directly via `save_thread_state()`, with no dummy checkpointer gate. |
 | **Dead Multi-Round & Legacy Graph Leftovers** | `inference_loop_rounds.py:52-210`, `planning_helpers.py:16-92, 225-269`, `routing_constants.py:9-39`, `policy.py:121-141`, `runner.py:43-95`, `completion_contract.py:371-429` | `~420` LOC | Retired multi-round helpers, 12/13 unused `routing_constants`, overridden `MEDIUM_POLICY`/`FRONTIER_POLICY`, unused `AgentRunState`, and unused `classify_no_tool_response()`. |
 | **Unwired OPT-03 / OPT-05 / Local Helpers** | `provider_context.py:267-316` (`response_reserve`, `clamp_response_tokens`), `verification_helpers.py:421-572` (validation command keys), `kv_cache_governor.py:288-320` (`create_governor_from_gguf`), `mlx_adapter.py:21-42` | `~260` LOC | Well-tested helpers with **zero callers** in `src/` yet. |
 | **Unwired Scheduler Persistence & Audit Logger** | `scheduler/worker.py:48-98, 151-184`, `src/core/logger.py:255-423` | `~280` LOC | `set_state_path`/`load_persisted_state`/`register_job_factory` and `set_audit_log_path`/`audit_*` have **zero callers** in `src/`. |
@@ -397,11 +397,13 @@ Phase 4 item 14 is partially closed: `ConfigWatcher`, manual
 tree were removed, with an ignore guard in `tests/unit/test_dead_code.py`. A
 follow-up removed the unreferenced `reasoning.md`, stale templates `README.md`,
 and `src/core/orchestration/schema.json`, guarded by
-`tests/unit/test_task18_cleanup_and_mcp_stdio.py`. `_capabilities.py`,
-`tool_execution_service.py`, LangGraph checkpoint methods, direct TUI `src.core`
-imports, and config-precedence unification remain deferred. Focused suites:
-`56 passed` for dead-code/config/LSP and `23 passed` for prompt artifact/MCP
-stdio/static prompt parts.
+`tests/unit/test_task18_cleanup_and_mcp_stdio.py`. The unused
+`JsonlCheckpointSaver`, its serialization helpers, and the runner's dummy
+checkpointer parameter were also removed; round snapshots remain the live
+crash-recovery path. `_capabilities.py`, `tool_execution_service.py`, direct TUI
+`src.core` imports, and config-precedence unification remain deferred. Focused
+suites: `56 passed` for dead-code/config/LSP, `23 passed` for prompt artifact/MCP
+stdio/static prompt parts, and `42 passed` for checkpoint/redaction/runner parts.
 
 ### Closed: one compaction protocol (roadmap item 5)
 

@@ -41,13 +41,6 @@ _GRAPH_CACHE: Dict[str, AgentRunner] = {}
 _GRAPH_CACHE_LOCK = threading.Lock()
 
 
-def _graph_checkpointer() -> Any:
-    """Durable checkpoint saver for automatic crash recovery (audit 3.4)."""
-    from src.core.orchestration.graph.checkpoint_saver import default_checkpointer
-
-    return default_checkpointer()
-
-
 def _compile_canonical_graph() -> AgentRunner:
     """Assemble the unified 6-stage native async ``AgentRunner`` pipeline.
 
@@ -68,7 +61,6 @@ def _compile_canonical_graph() -> AgentRunner:
             "compact": _validated("compact", compact_node),
             "finalize": _validated("finalize", finalize_node),
         },
-        checkpointer=_graph_checkpointer(),
     )
 
 

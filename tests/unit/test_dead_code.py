@@ -417,3 +417,24 @@ class TestToolsPackageContributes:
             "(dead module) — delete or wire them up:\n"
             + "\n".join(f"  {n}: {why}" for n, why in sorted(offenders.items()))
         )
+
+
+class TestLegacyCheckpointerRemoval:
+    """Round snapshots are the live crash-recovery mechanism; do not reintroduce
+    the unused per-superstep checkpointer surface."""
+
+    def test_legacy_checkpointer_symbols_are_absent(self) -> None:
+        import src.core.orchestration.graph.checkpoint_saver as saver_module
+        import src.core.orchestration.graph.builder as builder_module
+
+        for name in (
+            "CheckpointTuple",
+            "JsonlCheckpointSaver",
+            "default_checkpointer",
+            "get_checkpoint_id",
+            "get_checkpoint_metadata",
+            "_encode_json_blob",
+            "_decode_json_blob",
+        ):
+            assert not hasattr(saver_module, name), name
+        assert not hasattr(builder_module, "_graph_checkpointer")

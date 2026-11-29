@@ -144,7 +144,6 @@ async def test_agent_runner_zero_unserializable_channel_warnings_and_sqlite_chec
     tmp_path: Path, monkeypatch
 ) -> None:
     from src.core.memory.session_store import SessionStore
-    from src.core.orchestration.graph.checkpoint_saver import default_checkpointer
 
     monkeypatch.setenv("CODINGAGENT_GRAPH_CHECKPOINTING", "1")
     store = SessionStore(workdir=str(tmp_path))
@@ -184,7 +183,6 @@ async def test_agent_runner_zero_unserializable_channel_warnings_and_sqlite_chec
                 "compact": fin_node,
                 "finalize": fin_node,
             },
-            checkpointer=default_checkpointer(),
         )
 
         class _UnserializableWorkflowConfig:

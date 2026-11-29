@@ -139,7 +139,6 @@ class AgentRunner:
         self,
         *,
         nodes: Mapping[str, NodeFn],
-        checkpointer: Optional[Any] = None,
         routers: Optional[Mapping[str, RouterFn]] = None,
     ) -> None:
         self._node_fns: Dict[str, NodeFn] = dict(nodes)
@@ -147,7 +146,6 @@ class AgentRunner:
             name: _RunnerNodeRef(name=name, bound=_BoundNodeCallable(afunc=fn))
             for name, fn in self._node_fns.items()
         }
-        self.checkpointer = checkpointer
         self._routers: Dict[str, RouterFn] = (
             dict(routers)
             if routers is not None
@@ -187,8 +185,6 @@ class AgentRunner:
         self, state: Dict[str, Any], config: Dict[str, Any], completed_node: str
     ) -> None:
         """Persist a redacted JSON crash-recovery checkpoint when enabled."""
-        if self.checkpointer is None:
-            return
         try:
             from src.core.orchestration.graph.checkpoint_saver import (
                 _checkpointing_enabled,

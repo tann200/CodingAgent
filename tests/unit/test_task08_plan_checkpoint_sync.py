@@ -11,8 +11,9 @@ import pytest
 
 from src.core.orchestration.approval_gate import AsyncGate
 from src.core.orchestration.graph.checkpoint_saver import (
-    JsonlCheckpointSaver,
+    load_thread_state,
     rehydrate_initial_state,
+    save_thread_state,
 )
 from src.core.orchestration.graph.completion_contract import (
     TaskType,
@@ -134,7 +135,7 @@ class TestTask08PlanModeAndApprovalNode:
 
 
 class TestTask08JsonCheckpointingAndSync:
-    def test_jsonl_checkpoint_saver_uses_json_and_redacts_secrets(
+    def test_round_boundary_snapshot_uses_json_and_redacts_secrets(
         self, tmp_path, monkeypatch
     ):
         monkeypatch.setenv("CODINGAGENT_GRAPH_CHECKPOINTING", "1")
@@ -143,29 +144,22 @@ class TestTask08JsonCheckpointingAndSync:
             working_dir=str(tmp_path),
             _current_task_id="sess1",
         )
-        saver = JsonlCheckpointSaver()
-        cfg = {"configurable": {"thread_id": "sess1", "orchestrator": orch}}
-        ckpt = {
-            "v": 1,
-            "id": "ckpt-1",
-            "ts": "2026-11-16T00:00:00Z",
-            "channel_values": {
+        save_thread_state(
+            orch,
+            {
                 "task": "use key sk-secret1234567890abcdefghijklmnop",
                 "count": 2,
             },
-            "channel_versions": {"count": 1},
-            "versions_seen": {},
-        }
-        # Verify pickle is completely removed from checkpoint_saver
+        )
+        prior = load_thread_state(orch)
+
+        # Verify pickle is completely removed from checkpoint_saver.
         import src.core.orchestration.graph.checkpoint_saver as _cs_mod
 
         assert not hasattr(_cs_mod, "pickle")
-        saver.put(cfg, ckpt, {"step": 1}, {"count": 1})
-        tup = saver.get_tuple(cfg)
-
-        assert tup is not None
-        assert tup.checkpoint["channel_values"]["count"] == 2
-        assert "sk-secret1234567890abcdefghijklmnop" not in tup.checkpoint["channel_values"]["task"]
+        assert prior is not None
+        assert prior["count"] == 2
+        assert "sk-secret1234567890abcdefghijklmnop" not in json.dumps(prior)
 
     def test_rehydrate_ignores_cancelled_and_mismatched_tasks(self):
         fresh = {"task": "new task", "history": []}
