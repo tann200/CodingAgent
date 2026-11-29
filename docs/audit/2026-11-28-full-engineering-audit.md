@@ -511,10 +511,10 @@ the final offline gate after subsequent token-accounting, relay-acceptance,
 measurement-script, offline transport-envelope, real macOS sandbox, real stdio,
 HTTP Streamable, SSE, and WebSocket MCP transport, evaluation anti-gaming, and
 real local HTTPS web-channel, CI real-Orchestrator integration, and the first
-dead-code cleanup pass reported `5005 passed, 1 skipped, 18 deselected, 3
-subtests passed in 104.00s`, with both ruff checks, `mypy`, and `git diff
---check` passing. The separate `integration-real` CI selection reported
-`6 passed, 3 skipped in 2.13s`.
+dead-code cleanup and bounded live token-waste probe reported `5005 passed, 1
+skipped, 19 deselected, 3 subtests passed in 110.90s`, with both ruff checks,
+`mypy`, and `git diff --check` passing. The separate `integration-real` CI
+selection reported `6 passed, 3 skipped in 2.13s`.
 
 Broad live unattended/adversarial certification remains **NO-GO**: task
 classification is heuristic, shared-server authentication/session isolation is
@@ -543,3 +543,12 @@ offline script measured indexed `find_references` calls at `222.72ms` (`14`
 matches) and `226.49ms` (`173` matches), and a synthetic stale-output case
 reduced estimated prompt tokens from `6008` to `2402` (`60.0%`). These are
 single-host observations, not SLAs or general live token-waste ratios.
+
+A later bounded live probe (`tests/acceptance/test_live_ollama_context_waste.py`,
+`1 passed in 1.01s`) sent compact, stale, and production-condensed prompts to the
+loaded `qwen3.5:9b` runner and recorded provider-reported input tokens of `15`,
+`2073`, and `945` respectively: `1128` tokens saved, a `54.4%` reduction against
+the stale prompt. It is excluded from offline gates, skips cleanly without a
+loaded model, and measures one synthetic stale-output shape at the provider
+boundary only; general live token-waste ratios and end-to-end agent trajectories
+remain unverified.

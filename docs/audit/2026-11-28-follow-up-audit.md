@@ -266,7 +266,7 @@ LSP (T): tool worker thread -> lsp_runtime loop -> LSPClient -> stdio server
 | MED-1 | Retrieval is not mandatory before every planning/edit step | `FAIL — unverified` | `README.md:130-132` states the limitation. Decide explicitly whether to enforce retrieval or keep it documented as best-effort; add a live-path test if enforced. |
 | MED-2 | Dead or partially integrated components enlarge audit surface | `FAIL — partially closed` | `ConfigWatcher`, `LSP_TOOL_SCHEMAS`, and tracked `tui/.local/` were removed (§12.28). Remaining: `src/tools/_capabilities.py`, `src/core/orchestration/tool_execution_service.py`, LangGraph checkpoint methods, `create_governor_from_gguf`, and direct TUI `src.core` imports. |
 | MED-3 | CI ignores `F821` in tests | `FAIL — defect` | `pyproject.toml:75`; remove the ignore after fixing undefined names, then enforce in CI. |
-| MED-4 | Performance claims are synthetic | `FAIL — unverified` | Benchmarks exist but no real VRAM, latency, or token-waste measurements. Measure before changing README claims. |
+| MED-4 | Performance claims are synthetic | `FAIL — partially closed` | Real CLI wall-clock, VRAM, retrieval latency, and a bounded live provider token-waste measurement are recorded (§§12.15, 12.19, 12.29). General live token-waste ratios and SLAs remain unverified. |
 | MED-5 | `load_session()` fallback can match unrelated IDs by substring | `FAIL — defect` | `B:src/core/orchestration/session_store.py:125-145` uses `if safe_sid in p.stem`; require exact `session_{safe_sid}.json` and migrate legacy IDs explicitly. |
 | LOW-1 | Documentation is more optimistic than the test gate | `FAIL — defect` | `docs/TASKLIST.md` status dashboard and REM-11 notes should distinguish committed, dirty-tree, verified, and blocked states. |
 | LOW-2 | `SqliteSessionStore` docstring calls itself archival/not default | `FAIL — defect` | `B:src/core/memory/sqlite_session_store.py:45-49` conflicts with the canonical facade in `src/core/memory/session_store.py`; update the docstring. |
@@ -745,11 +745,12 @@ record their evidence.
 | 9 — Windows/TUI pilot | **BLOCKED** | no Windows host |
 | 10 — unattended exit/adversarial gate | **PARTIAL** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, cross-session and action-digest gate binding, fail-closed debt/preview/injection paths, four live file-delivered injection cases, offline envelope regressions, real stdio, HTTP Streamable, SSE, and WebSocket MCP transport probes, and a real local HTTPS web-channel probe; external live web channels and shared-server authorization remain NO-GO |
 | 11 — LSP test gate | **DONE** | awaitable `wait()` doubles, targeted LSP suite |
-| 12 — broader live/provider proof | **PARTIAL** | exact Ollama, LM Studio Gemma, Gemini, doctor, single-run local wall-clock evidence, live provider token counts, and isolated offline retrieval/waste measurements above; general live token-waste ratios remain unverified |
+| 12 — broader live/provider proof | **PARTIAL** | exact Ollama, LM Studio Gemma, Gemini, doctor, single-run local wall-clock evidence, live provider token counts, isolated offline retrieval/waste measurements, and a bounded live local token-waste probe above; general live token-waste ratios remain unverified |
 | 13 — duplicate session store | **DONE** | canonical SQLite facade plus redacted JSON projection |
 | CI `F821` / telemetry cleanup | **DONE** | isolated `F821` gate, idempotent `OtelExporter`, single tool-span owner |
 | CI real-Orchestrator integration coverage | **DONE** | `integration-real` CI job, registered `integration_real` marker, explicit bash approval, `6 passed / 3 skipped` |
 | Dead-code cleanup | **PARTIAL** | `ConfigWatcher`, manual `LSP_TOOL_SCHEMAS`, tracked `tui/.local/` removed; larger registry/service/boundary refactors remain |
+| Bounded live token-waste probe | **DONE** | provider-reported `15 / 2073 / 945` input tokens for compact/stale/condensed prompts, `54.4%` reduction; general ratios still unverified |
 
 ### 12.7 Post-push implementation pass
 
@@ -1398,3 +1399,23 @@ isolated `F821` check, `mypy`, and `git diff --check` passed. This partially
 closes MED-2 and Phase 4 item 14; `_capabilities.py`,
 `tool_execution_service.py`, LangGraph checkpoint methods, direct TUI `src.core`
 imports, and config-precedence unification remain.
+
+### 12.29 Bounded live local token-waste measurement
+
+`tests/acceptance/test_live_ollama_context_waste.py` is marked `real_llm`,
+`ollama`, and `slow`, so it stays outside the offline gate and skips cleanly
+when no `qwen3.5` model is loaded. It sends three small chats to the live local
+Ollama llama.cpp runner: a compact prompt, the same prompt after six stale
+2,000-character `read_file` outputs, and that history after the production
+`condense_stale_large_tool_outputs()` helper. Token counts come from the
+provider's `prompt_eval_count` / `eval_count`, not character heuristics.
+
+Observed on this host with `qwen3.5:9b`: compact `15` input tokens, stale `2073`,
+condensed `945`; `1128` input tokens saved (`54.4%` reduction versus the stale
+prompt). Focused suite: `1 passed in 1.01s`. The full offline gate after this change
+reported `5005 passed, 1 skipped, 19 deselected, 3 subtests passed in 110.90s`;
+ruff, the isolated `F821` check, `mypy`, and `git diff --check` passed. This is
+a bounded provider-level measurement for a synthetic stale-output shape. It is not a general live
+token-waste ratio, not an end-to-end agent benchmark, and not an SLA. Other
+providers, real task trajectories, and hardware-independent ratios remain
+unverified.
