@@ -258,6 +258,14 @@ def _build_success_response(orch: Any, final_state: Dict[str, Any]) -> Dict[str,
         "delegation_results": delegation_results or {},
         "dry_run_intercepted": list(getattr(orch, "_dry_run_log", [])),
     }
+    try:
+        totals = orch.cost_tracker.token_totals()
+        response["usage"] = {
+            "input_tokens": int(totals.get("input_tokens", 0)),
+            "output_tokens": int(totals.get("output_tokens", 0)),
+        }
+    except Exception:
+        pass
 
     # REM-02 (CRIT-02): Propagate authoritative failure / cancellation status
     # from final_state so headless CLI and HTTP /task never misreport failed or

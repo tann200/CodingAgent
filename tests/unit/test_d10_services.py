@@ -27,6 +27,16 @@ class TestSessionCostTracker:
         assert t.session_cost_usd == 0.0
         assert t.tool_call_total == 0
 
+    def test_record_llm_usage_accumulates_token_totals(self, tmp_path):
+        from src.core.orchestration.session_cost_tracker import SessionCostTracker
+
+        t = SessionCostTracker(working_dir=tmp_path)
+        t.record_llm_usage(prompt_tokens=120, completion_tokens=24, model="qwen3.5:9b")
+        t.record_llm_usage(prompt_tokens=80, completion_tokens=16, model="qwen3.5:9b")
+        assert t.token_totals() == {"input_tokens": 200, "output_tokens": 40}
+        t.reset()
+        assert t.token_totals() == {"input_tokens": 0, "output_tokens": 0}
+
     def test_record_tool_call(self, tmp_path):
         from src.core.orchestration.session_cost_tracker import SessionCostTracker
 

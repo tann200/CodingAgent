@@ -43,6 +43,7 @@ from src.core.orchestration.graph.nodes.in_loop_verification import (
 from src.core.orchestration.graph.nodes.repo_context import refresh_index_after_write
 from src.core.orchestration.graph.nodes.tool_output_truncation import prune_tool_outputs
 from src.core.orchestration.graph.runtime_policy import resolve_effective_tool_schemas
+from src.core.orchestration.graph.token_usage import record_turn_token_usage
 from src.core.orchestration.graph.state import StateLike
 from src.core.orchestration.tool_parser import parse_response_tool_call, parse_tool_block
 
@@ -162,6 +163,9 @@ async def call_llm_for_turn_impl(
         model=model_name,
         tools=tools_schema or None,
     )
+    _session_id = getattr(orchestrator, "_current_task_id", None)
+    if isinstance(_session_id, str) and _session_id:
+        _call_kwargs["session_id"] = _session_id
     if thinking_mode == "off":
         _call_kwargs["disable_thinking"] = True
     if isinstance(runtime_policy, dict):
@@ -180,6 +184,8 @@ async def call_llm_for_turn_impl(
             _call_kwargs["verification_retries"] = _ver_retries
         _call_kwargs["temperature"] = compute_retry_temperature(0.2, _retry_idx)
     response = await asyncio.wait_for(call_model_fn(**_call_kwargs), timeout=_llm_timeout)
+
+    record_turn_token_usage(orchestrator, response, model_name or provider_name)
 
     content_text = _extract_content_text(response)
 

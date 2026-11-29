@@ -1,0 +1,58 @@
+"""Provider-reported token usage recording for graph turns."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+
+def record_turn_token_usage(
+    orchestrator: Any,
+    response: Any,
+    fallback_model: str | None,
+) -> None:
+    """Accumulate provider-reported token counts for the current session."""
+    if not isinstance(response, dict):
+        return
+    try:
+        raw_usage = response.get("usage")
+        usage = raw_usage if isinstance(raw_usage, dict) else {}
+        prompt_tokens = int(
+            response.get("prompt_tokens")
+            or usage.get("prompt_tokens")
+            or usage.get("input_tokens")
+            or 0
+        )
+        completion_tokens = int(
+            response.get("completion_tokens")
+            or usage.get("completion_tokens")
+            or usage.get("output_tokens")
+            or 0
+        )
+        if prompt_tokens <= 0 and completion_tokens <= 0:
+            return
+
+        tracker = getattr(orchestrator, "cost_tracker", None)
+        record = getattr(tracker, "record_llm_usage", None)
+        if not callable(record):
+            return
+        record(
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            model=str(response.get("model") or fallback_model or "unknown"),
+            task_id=str(getattr(orchestrator, "_current_task_id", "") or ""),
+            cache_creation_tokens=int(
+                usage.get("cache_creation_input_tokens")
+                or response.get("cache_creation_input_tokens")
+                or 0
+            ),
+            cache_read_tokens=int(
+                usage.get("cache_read_input_tokens")
+                or response.get("cache_read_input_tokens")
+                or 0
+            ),
+        )
+    except Exception as exc:
+        logger.debug("frontier_loop_node: token usage recording skipped: %s", exc)

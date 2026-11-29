@@ -70,6 +70,9 @@ class SessionCostTracker:
         self._lock: threading.Lock = threading.Lock()
         # Cumulative session cost in USD
         self._session_cost_usd: float = 0.0
+        # Cumulative provider-reported token totals for this task/session.
+        self._total_prompt_tokens: int = 0
+        self._total_completion_tokens: int = 0
         # P4-4: budget ceiling
         self._budget_ceiling_usd: Optional[float] = (
             float(budget_ceiling_usd) if budget_ceiling_usd is not None else None
@@ -104,6 +107,14 @@ class SessionCostTracker:
     def tool_call_total(self) -> int:
         with self._lock:
             return sum(self._usage_buffer.values())
+
+    def token_totals(self) -> Dict[str, int]:
+        """Return cumulative provider-reported input/output token totals."""
+        with self._lock:
+            return {
+                "input_tokens": self._total_prompt_tokens,
+                "output_tokens": self._total_completion_tokens,
+            }
 
     def record_tool_call(self, tool_name: str, count: int = 1) -> None:
         """Increment the in-memory usage counter for *tool_name*."""
@@ -142,6 +153,8 @@ class SessionCostTracker:
         )
         budget_exceeded = False
         with self._lock:
+            self._total_prompt_tokens += max(0, int(prompt_tokens or 0))
+            self._total_completion_tokens += max(0, int(completion_tokens or 0))
             self._session_cost_usd = round(self._session_cost_usd + cost, 8)
             current_cost = self._session_cost_usd
             # P4-4: Budget ceiling alert — publish once when the ceiling is first crossed.
@@ -298,6 +311,8 @@ class SessionCostTracker:
         with self._lock:
             self._usage_buffer = {}
             self._session_cost_usd = 0.0
+            self._total_prompt_tokens = 0
+            self._total_completion_tokens = 0
             self._budget_exceeded_notified = False
 
     def get_buffer(self) -> Dict[str, int]:

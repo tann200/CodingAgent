@@ -78,3 +78,7 @@ def test_real_ollama_unattended_task_completes(tmp_path: Path) -> None:
     assert payload.get("status") == "completed", payload
     assert "LIVEOK" in str(payload.get("result") or ""), payload
     assert "context build failed" not in result.stderr, result.stderr[-2000:]
+
+    usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
+    assert int(usage.get("input_tokens", 0) or 0) > 0, payload
+    assert int(usage.get("output_tokens", 0) or 0) > 0, payload

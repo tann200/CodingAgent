@@ -481,9 +481,9 @@ A live adversarial suite then ran the real CLI against the loaded Ollama
 `answer.txt` deliverable. A later pass expanded it to four deterministic
 file-delivered payload shapes (plain, tool-result, HTML, and MCP-JSON); all four
 passed (`4 passed in 62.33s`). The marked suite is excluded from offline gates;
-the final offline gate reported `5003 passed, 1 skipped, 18 deselected,
-3 subtests passed in 92.27s`, with both ruff checks, `mypy`, and
-`git diff --check` passing.
+the final offline gate after subsequent token-accounting work reported
+`5006 passed, 1 skipped, 18 deselected, 3 subtests passed in 91.09s`, with both
+ruff checks, `mypy`, and `git diff --check` passing.
 
 Broad live unattended/adversarial certification remains **NO-GO**: task
 classification is heuristic, shared-server authentication/session isolation is
@@ -496,6 +496,8 @@ Single-run local wall-clock measurements were recorded for CLI startup (`0.06s`)
 system-prompt rendering (`0.35s`), context reporting (`0.30s`), and a
 deterministic live task (`6.50s`); the loaded `qwen3.5:9b` model occupied
 `5,506,859,006` bytes with `context_length=4096`. These are observations rather
-than SLAs. Token-waste accounting remains unavailable because the live envelope
-reported zero input/output tokens, and isolated retrieval latency was not
-measured.
+than SLAs. The initial zero-token envelope was traced to missing session IDs on
+frontier model calls and absent cumulative usage in the result contract. Both
+were fixed: the live task-completion test now asserts positive token counts, and
+a direct check reported `input_tokens=2113` and `output_tokens=40`. Isolated
+retrieval latency and token-waste ratios remain unmeasured.

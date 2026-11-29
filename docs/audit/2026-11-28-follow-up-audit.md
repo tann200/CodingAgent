@@ -745,7 +745,7 @@ The initial follow-up batch was committed as `0d49c0f` and the second batch as
 | 9 — Windows/TUI pilot | **BLOCKED** | no Windows host |
 | 10 — unattended exit/adversarial gate | **PARTIAL** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, cross-session and action-digest gate binding, fail-closed debt/preview/injection paths, and four live file-delivered injection cases; live web/MCP transport channels and shared-server authorization remain NO-GO |
 | 11 — LSP test gate | **DONE** | awaitable `wait()` doubles, targeted LSP suite |
-| 12 — broader live/provider proof | **PARTIAL** | exact Ollama, LM Studio Gemma, Gemini, doctor, and single-run local wall-clock evidence above; isolated retrieval latency and token-waste accounting remain unverified |
+| 12 — broader live/provider proof | **PARTIAL** | exact Ollama, LM Studio Gemma, Gemini, doctor, single-run local wall-clock evidence, and live provider token counts above; isolated retrieval latency and token-waste ratios remain unverified |
 | 13 — duplicate session store | **DONE** | canonical SQLite facade plus redacted JSON projection |
 | CI `F821` / telemetry cleanup | **DONE** | isolated `F821` gate, idempotent `OtelExporter`, single tool-span owner |
 
@@ -1107,9 +1107,9 @@ The live task returned `status=completed`, `ok=true`, and `result="LIVEOK"`.
 Ollama `/api/ps` reported the loaded `qwen3.5:9b` model at
 `5,506,859,006` resident bytes with `context_length=4096` and `Q4_K_M`
 quantization. These are single-run observations, not regression thresholds or
-SLAs. The live result envelope reported `input_tokens=0` and
-`output_tokens=0`, so token-waste accounting could not be derived from this
-adapter path; isolated retrieval latency was not measured.
+SLAs. The initial live result envelope reported `input_tokens=0` and
+`output_tokens=0`; that accounting gap was subsequently fixed in §12.17.
+Isolated retrieval latency remains unmeasured.
 
 ### 12.16 Lifespan deployment-exposure guard acceptance
 
@@ -1132,3 +1132,34 @@ Result: `8 passed in 9.25s`. Full offline gate:
 commands, `mypy`, and `git diff --check` passed. This verifies the deployment
 exposure guard in the lifespan path; reverse-proxy configuration and true
 external exposure remain **NO-GO**.
+
+### 12.17 Provider token accounting in headless results
+
+The live envelope previously reported zero tokens even though the Ollama
+adapter normalizes `prompt_eval_count` and `eval_count`. The cause was twofold:
+frontier model calls did not pass the session ID, and successful run results
+did not expose cumulative provider-reported token counts. `call_llm_for_turn_impl`
+now passes `_current_task_id` to `call_model` and records each response's
+prompt/completion counts through `SessionCostTracker.record_llm_usage()`.
+`_build_success_response()` publishes `usage.input_tokens` and
+`usage.output_tokens`; the headless runner falls back to the tracker totals when
+a result omits them.
+
+Focused evidence:
+
+- New `tests/unit/test_frontier_token_accounting.py` verifies the session ID is
+  forwarded and two turns accumulate to `200` input / `40` output tokens.
+- `SessionCostTracker.token_totals()` is covered in `tests/unit/test_d10_services.py`,
+  including reset behavior.
+- `tests/acceptance/test_live_ollama_task_completion.py` now asserts positive
+  input and output token counts. Live result:
+  `1 passed in 37.27s`. A direct CLI check reported
+  `input_tokens=2113`, `output_tokens=40`, `status=completed`, and `ok=true`.
+
+Full offline gate after the change:
+`5006 passed, 1 skipped, 18 deselected, 3 subtests passed in 91.09s`. Both ruff
+commands, `mypy`, and `git diff --check` passed. This closes provider-reported
+token accounting for the live headless envelope; isolated retrieval latency and
+token-waste ratios (unused context / duplicate prompt growth) remain
+unmeasured. LM Studio was closed by the user during this pass, so no new LM
+Studio evidence was collected.

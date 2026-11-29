@@ -284,9 +284,22 @@ def run_headless(
                 pass
 
         _headless_status = classify_headless_status(result)
+        _result_usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
+        _input_tokens = int(_result_usage.get("input_tokens", 0) or 0)
+        _output_tokens = int(_result_usage.get("output_tokens", 0) or 0)
+        if _input_tokens <= 0 and _output_tokens <= 0:
+            _tracker = getattr(orch, "cost_tracker", None)
+            _token_totals_fn = getattr(_tracker, "token_totals", None)
+            _totals = _token_totals_fn() if callable(_token_totals_fn) else {}
+            _input_tokens = int(_totals.get("input_tokens", 0) or 0)
+            _output_tokens = int(_totals.get("output_tokens", 0) or 0)
+        if _input_tokens <= 0 and _output_tokens <= 0:
+            _legacy_usage = getattr(orch, "_usage_buffer", {}) or {}
+            _input_tokens = int(_legacy_usage.get("input_tokens", 0) or 0)
+            _output_tokens = int(_legacy_usage.get("output_tokens", 0) or 0)
         _usage_summary = {
-            "input_tokens": int((result.get("usage") or {}).get("input_tokens", 0) if isinstance(result.get("usage"), dict) else (getattr(orch, "_usage_buffer", {}) or {}).get("input_tokens", 0)),
-            "output_tokens": int((result.get("usage") or {}).get("output_tokens", 0) if isinstance(result.get("usage"), dict) else (getattr(orch, "_usage_buffer", {}) or {}).get("output_tokens", 0)),
+            "input_tokens": _input_tokens,
+            "output_tokens": _output_tokens,
         }
 
         if dry_run and output_format not in ("json", "stream-json"):
