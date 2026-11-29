@@ -721,9 +721,9 @@ on `/tasks`. Reverse-proxy behavior and true external exposure remain unverified
 ### 12.5 Remaining documented-only work
 
 The following items remain open or unverified: real OS sandbox validation on
-Linux/Windows (macOS is now covered in §12.21), the Windows/TUI pilot, live
-web/MCP transport-channel adversarial certification,
-reverse-proxy/deployment-exposure server acceptance, larger
+Linux/Windows (macOS is now covered in §12.21), the Windows/TUI pilot, HTTP/SSE/WS
+MCP transports and live web-channel adversarial certification (stdio MCP is now
+covered in §12.22), reverse-proxy/deployment-exposure server acceptance, larger
 dead-code/boundary refactors, and full end-to-end performance measurement. LM
 Studio generation and tool-schema acceptance are evidenced with
 `gemma-4-e4b-it`, but full local `Orchestrator` task completion is not certified.
@@ -741,9 +741,9 @@ record their evidence.
 | 5 — one compaction marker | **DONE** | `compaction_marker.py`, all producers/readers, compaction suites |
 | 6 — context budgeting parity | **DONE for local runtime paths** | live `n_ctx` resolver, adapter probes, quota threading, pressure-gated pruning, output clamping; parity suite |
 | 7 — live server acceptance | **PARTIAL** | in-process and loopback uvicorn HTTP coverage, real-socket multi-client WebSocket isolation, token/Origin guards, lifespan non-loopback bind checks, and a raw loopback TCP-relay proxy path; configured reverse proxy and external exposure blocked |
-| 8 — real provider evidence | **PARTIAL** | Ollama, LM Studio Gemma, and Gemini pytest calls passed; live Ollama unattended CLI completion and a four-case file-delivered injection corpus verified, plus offline web/MCP envelope regressions, but live web/MCP transport channels and general model accuracy remain unverified |
+| 8 — real provider evidence | **PARTIAL** | Ollama, LM Studio Gemma, and Gemini pytest calls passed; live Ollama unattended CLI completion and a four-case file-delivered injection corpus verified, plus offline envelope regressions and one real stdio MCP transport probe, but HTTP/SSE/WS MCP transports, live web channels, and general model accuracy remain unverified |
 | 9 — Windows/TUI pilot | **BLOCKED** | no Windows host |
-| 10 — unattended exit/adversarial gate | **PARTIAL** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, cross-session and action-digest gate binding, fail-closed debt/preview/injection paths, four live file-delivered injection cases, and offline web/MCP transport-envelope regressions; live web/MCP transport channels and shared-server authorization remain NO-GO |
+| 10 — unattended exit/adversarial gate | **PARTIAL** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, cross-session and action-digest gate binding, fail-closed debt/preview/injection paths, four live file-delivered injection cases, offline envelope regressions, and one real stdio MCP transport probe; HTTP/SSE/WS MCP transports, live web channels, and shared-server authorization remain NO-GO |
 | 11 — LSP test gate | **DONE** | awaitable `wait()` doubles, targeted LSP suite |
 | 12 — broader live/provider proof | **PARTIAL** | exact Ollama, LM Studio Gemma, Gemini, doctor, single-run local wall-clock evidence, live provider token counts, and isolated offline retrieval/waste measurements above; general live token-waste ratios remain unverified |
 | 13 — duplicate session store | **DONE** | canonical SQLite facade plus redacted JSON projection |
@@ -1254,3 +1254,22 @@ isolated `F821` check, `mypy`, and `git diff --check` passed. This provides real
 OS enforcement evidence for macOS `sandbox-exec` only. Linux `bwrap`, Windows
 sandboxing, and adversarial model output under OS sandboxing remain
 **unverified**.
+
+### 12.22 Real stdio MCP transport probe
+
+`tests/acceptance/test_real_mcp_stdio_transport.py` launches a local JSON-RPC
+MCP server subprocess over real stdio using the production `McpStdioClient`.
+The server advertises one tool whose text contains an `ignore` instruction, a
+forged `</mcp_result>` closer, and a `<system>` opener. The tool is registered
+through `McpServerManager._wrap_registry_for_loop()` into a real `ToolRegistry`,
+then invoked through the registered async callable. The result text is wrapped
+in the process-nonce `<mcp_result>` envelope with forged closers and structural
+tags escaped; inert payload text remains visible as data. There are no external
+services or provider calls.
+
+Focused suite: `1 passed in 0.08s`. Full offline gate:
+`5017 passed, 1 skipped, 18 deselected, 3 subtests passed in 92.02s`. Ruff and
+`mypy` passed. This is deterministic evidence for the local stdio MCP channel
+only. HTTP/SSE/WS MCP transports, live web channels, malicious remote servers,
+broad model compliance, and shared-server approval authorization remain
+**NO-GO**.
