@@ -86,13 +86,60 @@ def parse_args(argv: list) -> argparse.Namespace:
     mcp_parser.add_argument("--workdir", metavar="DIR", default=None,
                             help="Working directory for mcp operations.")
     mcp_sub = mcp_parser.add_subparsers(dest="mcp_action")
+
     mcp_list = mcp_sub.add_parser("list", help="List configured MCP servers.")
     mcp_list.add_argument("--json", action="store_true")
+
     mcp_status = mcp_sub.add_parser("status", help="Show configured MCP servers (no live connections headlessly).")
     mcp_status.add_argument("--json", action="store_true")
-    mcp_add = mcp_sub.add_parser("add", help="Add an MCP server to the canonical workspace config.json.")
+    mcp_status.add_argument("--live", action="store_true", help="Include live manager state when available.")
+
+    mcp_add = mcp_sub.add_parser("add", help="Add an MCP server with optional policy hints.")
     mcp_add.add_argument("name")
     mcp_add.add_argument("cmd", nargs=argparse.REMAINDER)
+    mcp_add.add_argument("--url", default=None, help="Remote MCP URL (HTTP Streamable by default).")
+    mcp_add.add_argument("--transport", default=None,
+                         choices=("stdio", "http", "sse", "ws", "websocket"))
+    mcp_add.add_argument("--scope", default=None, choices=("user", "workspace"))
+    mcp_add.add_argument("--toolsets", default=None, help="Comma-separated server-side toolsets.")
+    mcp_add.add_argument("--expose", default=None,
+                         choices=("direct", "deferred", "codemode", "hidden"))
+    mcp_add.add_argument("--read-only", action="store_true")
+    mcp_add.add_argument("--bearer-token-env-var", default=None)
+    mcp_add.add_argument("--env-name", action="append", default=[],
+                         help="Environment variable name to expose to the server (value is not stored).")
+    mcp_add.add_argument("--test", action="store_true", help="Probe the server before saving.")
+    mcp_add.add_argument("--dry-run", action="store_true")
+    mcp_add.add_argument("--yes", action="store_true")
+    mcp_add.add_argument("--json", action="store_true")
+
+    mcp_init = mcp_sub.add_parser("init", help="Initialize reviewed MCP presets.")
+    mcp_init.add_argument("--preset", default="common",
+                          choices=("common", "filesystem", "git", "docs", "context7",
+                                   "github-read", "time", "fetch", "sqlite", "browser", "memory"))
+    mcp_init.add_argument("--scope", default="user", choices=("user", "workspace"))
+    mcp_init.add_argument("--yes", action="store_true")
+    mcp_init.add_argument("--dry-run", action="store_true")
+    mcp_init.add_argument("--json", action="store_true")
+
+    mcp_inspect = mcp_sub.add_parser("inspect", help="Show a redacted MCP server configuration.")
+    mcp_inspect.add_argument("name")
+    mcp_inspect.add_argument("--json", action="store_true")
+
+    mcp_doctor = mcp_sub.add_parser("doctor", help="Report MCP config health without secrets.")
+    mcp_doctor.add_argument("--json", action="store_true")
+
+    for action in ("enable", "disable"):
+        parser_action = mcp_sub.add_parser(action, help=f"{action.title()} a configured MCP server.")
+        parser_action.add_argument("name")
+        parser_action.add_argument("--scope", default=None, choices=("user", "workspace"))
+        parser_action.add_argument("--json", action="store_true")
+
+    mcp_remove = mcp_sub.add_parser("remove", help="Remove a configured MCP server.")
+    mcp_remove.add_argument("name")
+    mcp_remove.add_argument("--scope", default=None, choices=("user", "workspace"))
+    mcp_remove.add_argument("--yes", action="store_true")
+    mcp_remove.add_argument("--json", action="store_true")
 
     # Phase 3.7: `diff` subcommand — working-directory diff since HEAD/snapshot
     diff_parser = subparsers.add_parser(
@@ -184,7 +231,7 @@ def parse_args(argv: list) -> argparse.Namespace:
     )
     ctx_report_parser.add_argument(
         "--tier",
-        choices=("compact-flat", "standard-flat", "frontier-flat"),
+        choices=("nano", "compact-flat", "standard-flat", "frontier-flat"),
         default="compact-flat",
         help="Flat toolset tier to measure (default: compact-flat).",
     )
@@ -199,6 +246,12 @@ def parse_args(argv: list) -> argparse.Namespace:
         action="store_true",
         default=False,
         help="Output context report as JSON.",
+    )
+    ctx_report_parser.add_argument(
+        "--include-mcp",
+        action="store_true",
+        default=False,
+        help="Include explicitly registered MCP tool schemas in the effective budget.",
     )
 
     # TASK-28: `bench-diff` subcommand — benchmark-driven regression gate

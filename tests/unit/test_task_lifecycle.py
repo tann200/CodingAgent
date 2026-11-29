@@ -441,7 +441,7 @@ class TestGetToolsForRoleImpl:
 
 
 class TestGetToolsForRoleMcp:
-    """Verify that get_tools_for_role_impl includes MCP tools (origin=mcp)."""
+    """Verify exposure-gated MCP tools in get_tools_for_role_impl."""
 
     def _orch_with_tools(self, tools_dict):
         orch = MagicMock()
@@ -455,8 +455,21 @@ class TestGetToolsForRoleMcp:
 
         tools = {
             "read_file": {"description": "reads"},
-            "git/commit": {"description": "commit changes", "origin": "mcp"},
-            "git/push": {"description": "push remote", "origin": "mcp"},
+            "git/commit": {
+                "description": "commit changes",
+                "origin": "mcp",
+                "exposure": "direct",
+            },
+            "git/push": {
+                "description": "push remote",
+                "origin": "mcp",
+                "exposure": "deferred",
+            },
+            "git/admin": {
+                "description": "admin-only tool",
+                "origin": "mcp",
+                "exposure": "hidden",
+            },
         }
         orch = self._orch_with_tools(tools)
 
@@ -473,13 +486,18 @@ class TestGetToolsForRoleMcp:
         names = [r["name"] for r in result]
         assert "git/commit" in names
         assert "git/push" in names
+        assert "git/admin" not in names
 
     def test_mcp_tools_included_in_fallback(self):
         from src.core.orchestration.task_lifecycle import get_tools_for_role_impl
 
         tools = {
             "bash": {"description": "run bash"},
-            "srv/tool1": {"description": "mcp tool", "origin": "mcp"},
+            "srv/tool1": {
+                "description": "mcp tool",
+                "origin": "mcp",
+                "allowlisted": True,
+            },
         }
         orch = self._orch_with_tools(tools)
 

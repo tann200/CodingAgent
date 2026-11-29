@@ -391,16 +391,28 @@ def get(key: str, default: Any = None, working_dir: Optional[Path] = None) -> An
 # ---------------------------------------------------------------------------
 
 
+def _mcp_config_paths(working_dir: Optional[Path] = None) -> List[Path]:
+    """Return the single MCP config chain, including workspace ``.mcp.json``."""
+    base = Path(working_dir) if working_dir is not None else Path.cwd()
+    paths = list(resolve_project_config_paths(base, include_settings=False))
+    mcp_json = base / ".mcp.json"
+    if mcp_json not in paths:
+        paths.append(mcp_json)
+    return paths
+
+
+def _mcp_source_for_path(cfg_path: Path, workspace_paths: set[Path]) -> str:
+    """Classify a config path as global or workspace by origin, never by content."""
+    return "workspace" if cfg_path in workspace_paths else "global"
+
+
 def get_mcp_config(working_dir: Optional[Path] = None) -> Dict[str, Any]:
-    """Return the resolved MCP configuration dict with layer-tagged server provenance.
+    """Return resolved MCP settings with layer-tagged server provenance.
 
-    The function returns a dict containing at least the keys:
-      - servers: list (each entry tagged ``source="global"`` or ``"workspace"``)
-      - timeout_seconds: int
-      - auto_register_tools: bool
-
-    Workspace MCP servers remain gated by ``McpServerManager`` trust checks at
-    startup; ``load_merged_config(..., trusted=False)`` still strips ``mcp``.
+    Supported inputs are canonical ``mcp.servers``, the ``mcpServers`` import
+    alias, and workspace ``.mcp.json``. Workspace servers remain gated by
+    ``McpServerManager`` trust checks at startup; ``load_merged_config(...,
+    trusted=False)`` still strips the privileged keys from merged runtime config.
     """
     defaults: Dict[str, Any] = {
         "servers": [],
@@ -408,75 +420,72 @@ def get_mcp_config(working_dir: Optional[Path] = None) -> Dict[str, Any]:
         "auto_register_tools": True,
     }
 
-    mcp_cfg: Dict[str, Any] = {}
-    for cfg_path in resolve_project_config_paths(
-        working_dir, include_settings=False
-    ):
-        if not cfg_path.exists():
-            continue
-        raw = _load_config_file(cfg_path)
-        if isinstance(raw, dict) and isinstance(raw.get("mcp"), dict):
-            mcp_cfg = _deep_merge(mcp_cfg, raw["mcp"])
-
-    result = _deep_merge(defaults, mcp_cfg)
-    result["servers"] = get_mcp_servers(working_dir=working_dir)
-    return result
-
-
-def _normalize_mcp_server_entry(s: Dict[str, Any], *, source: str) -> Dict[str, Any]:
-    entry = dict(s)
-    if "cmd" in entry and isinstance(entry["cmd"], list) and entry["cmd"]:
-        if "command" not in entry:
-            entry["command"] = entry["cmd"][0]
-        if "args" not in entry:
-            entry["args"] = entry["cmd"][1:]
-    # REM-04 (SEC-04): Assign source strictly by originating config layer — never
-    # let a workspace config self-tag "source": "global" or "trusted": true.
-    entry["source"] = source
-    if source == "workspace":
-        entry.pop("trusted", None)
-    return entry
-
-
-def get_mcp_servers(working_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
-    """Return configured MCP servers tagged strictly by originating layer (global vs workspace)."""
+    base = Path(working_dir) if working_dir is not None else Path.cwd()
     workspace_paths = set(
         resolve_project_config_paths(
-            working_dir,
+            base,
             include_bundled=False,
             include_user=False,
             include_settings=False,
         )
     )
-    global_entries: List[Dict[str, Any]] = []
-    ws_entries: List[Dict[str, Any]] = []
+    workspace_paths.add(base / ".mcp.json")
 
-    for cfg_path in resolve_project_config_paths(
-        working_dir, include_settings=False
-    ):
+    mcp_cfg: Dict[str, Any] = {}
+    for cfg_path in _mcp_config_paths(base):
         if not cfg_path.exists():
             continue
         raw = _load_config_file(cfg_path)
-        servers = raw.get("mcp", {}).get("servers") if isinstance(raw, dict) else None
-        if not isinstance(servers, list):
+        if not isinstance(raw, dict):
             continue
-        source = "workspace" if cfg_path in workspace_paths else "global"
-        target = ws_entries if source == "workspace" else global_entries
-        for s in servers:
-            if isinstance(s, dict):
-                target.append(_normalize_mcp_server_entry(s, source=source))
+        section = raw.get("mcp")
+        if isinstance(section, dict):
+            scalar_section = {
+                key: value
+                for key, value in section.items()
+                if key not in {"servers", "mcpServers"}
+            }
+            mcp_cfg = _deep_merge(mcp_cfg, scalar_section)
+        alias = raw.get("mcpServers")
+        if isinstance(alias, dict):
+            timeout = alias.get("timeout_seconds")
+            if isinstance(timeout, (int, float)):
+                mcp_cfg["timeout_seconds"] = int(timeout)
 
-    # Workspace entries override global entries with the same name, while retaining
-    # source="workspace" so a repo cannot spoof a global server name to bypass trust.
-    by_name: Dict[str, Dict[str, Any]] = {}
-    unnamed: List[Dict[str, Any]] = []
-    for entry in global_entries + ws_entries:
-        name = str(entry.get("name") or "").strip()
-        if name:
-            by_name[name] = entry
-        else:
-            unnamed.append(entry)
-    return list(by_name.values()) + unnamed
+    result = _deep_merge(defaults, mcp_cfg)
+    result["servers"] = get_mcp_servers(working_dir=base)
+    return result
+
+
+def get_mcp_servers(working_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
+    """Return configured MCP servers from all supported config shapes."""
+    from src.core.mcp.config import extract_mcp_servers, merge_mcp_entries
+
+    base = Path(working_dir) if working_dir is not None else Path.cwd()
+    workspace_paths = set(
+        resolve_project_config_paths(
+            base,
+            include_bundled=False,
+            include_user=False,
+            include_settings=False,
+        )
+    )
+    workspace_paths.add(base / ".mcp.json")
+
+    all_entries: List[Dict[str, Any]] = []
+    for cfg_path in _mcp_config_paths(base):
+        if not cfg_path.exists():
+            continue
+        source = _mcp_source_for_path(cfg_path, workspace_paths)
+        all_entries.extend(
+            extract_mcp_servers(
+                _load_config_file(cfg_path), source=source, working_dir=base
+            )
+        )
+
+    # Workspace entries override global entries with the same name, while their
+    # provenance stays workspace so a repo cannot spoof a global server identity.
+    return merge_mcp_entries(all_entries)
 
 
 def add_workspace_mcp_server(
@@ -485,20 +494,118 @@ def add_workspace_mcp_server(
     workdir: Path | str | None = None,
 ) -> Path:
     """Add or replace an MCP server in the canonical workspace config file."""
-    path = get_workspace_config_path(workdir)
+    return upsert_mcp_server(
+        name,
+        {"cmd": list(command), "auto_register_tools": True},
+        scope="workspace",
+        workdir=workdir,
+    )
+
+
+def _writable_mcp_config_paths(workdir: Path | str | None = None) -> List[Path]:
+    """Return user and workspace config paths that CLI setup may mutate."""
+    paths = [get_user_config_path(), get_workspace_config_path(workdir)]
+    deduped: List[Path] = []
+    for path in paths:
+        if path not in deduped:
+            deduped.append(path)
+    return deduped
+
+
+def upsert_mcp_server(
+    name: str,
+    entry: Dict[str, Any],
+    *,
+    scope: str = "workspace",
+    workdir: Path | str | None = None,
+) -> Path:
+    """Atomically add or replace one server in user or workspace scope."""
+    clean_name = str(name).strip()
+    if not clean_name:
+        raise ValueError("MCP server name must not be empty")
+    if scope not in {"user", "workspace"}:
+        raise ValueError(f"Unknown MCP scope {scope!r}")
+    path = get_user_config_path() if scope == "user" else get_workspace_config_path(workdir)
+
     cfg_raw = _load_config_file(path) if path.exists() else {}
     cfg = dict(cfg_raw) if isinstance(cfg_raw, dict) else {}
     section_raw = cfg.get("mcp")
     section = dict(section_raw) if isinstance(section_raw, dict) else {}
     servers_raw = section.get("servers")
     servers = [s for s in servers_raw if isinstance(s, dict)] if isinstance(servers_raw, list) else []
-    servers = [s for s in servers if s.get("name") != name]
-    servers.append(
-        {"name": name, "cmd": list(command), "auto_register_tools": True}
-    )
+    normalized = dict(entry)
+    normalized["name"] = clean_name
+    servers = [s for s in servers if str(s.get("name")) != clean_name]
+    servers.append(normalized)
     section["servers"] = servers
     cfg["mcp"] = section
     return write_workspace_config(path, cfg)
+
+
+def set_mcp_server_enabled(
+    name: str,
+    enabled: bool,
+    *,
+    workdir: Path | str | None = None,
+    scope: str | None = None,
+) -> bool:
+    """Enable or disable a configured server; return whether it was found."""
+    clean_name = str(name).strip()
+    found = False
+    for path in _writable_mcp_config_paths(workdir):
+        if scope and ((scope == "user") != (path == get_user_config_path())):
+            continue
+        cfg_raw = _load_config_file(path) if path.exists() else {}
+        cfg = dict(cfg_raw) if isinstance(cfg_raw, dict) else {}
+        section = cfg.get("mcp")
+        if not isinstance(section, dict):
+            continue
+        servers = section.get("servers")
+        if not isinstance(servers, list):
+            continue
+        changed = False
+        for server in servers:
+            if isinstance(server, dict) and str(server.get("name")) == clean_name:
+                server["enabled"] = bool(enabled)
+                changed = found = True
+        if changed:
+            write_workspace_config(path, cfg)
+    return found
+
+
+def remove_mcp_server(
+    name: str,
+    *,
+    workdir: Path | str | None = None,
+    scope: str | None = None,
+) -> bool:
+    """Remove a configured server from writable scopes; return whether found."""
+    clean_name = str(name).strip()
+    found = False
+    for path in _writable_mcp_config_paths(workdir):
+        if scope and ((scope == "user") != (path == get_user_config_path())):
+            continue
+        cfg_raw = _load_config_file(path) if path.exists() else {}
+        cfg = dict(cfg_raw) if isinstance(cfg_raw, dict) else {}
+        section = cfg.get("mcp")
+        if not isinstance(section, dict):
+            continue
+        servers = section.get("servers")
+        if not isinstance(servers, list):
+            continue
+        remaining = [
+            server
+            for server in servers
+            if not (
+                isinstance(server, dict) and str(server.get("name")) == clean_name
+            )
+        ]
+        if len(remaining) != len(servers):
+            section["servers"] = remaining
+            cfg["mcp"] = section
+            write_workspace_config(path, cfg)
+            found = True
+    return found
 
 
 # Keys for per-role model overrides in providers.json / config

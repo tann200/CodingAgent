@@ -172,19 +172,13 @@ class McpHttpClient:
         except Exception as exc:
             return McpToolResult(ok=False, error=str(exc))
 
-    async def register_tools(self, registry) -> int:
-        """Register MCP tools into the tool registry.
+    async def register_tools(self, registry, policy=None) -> int:
+        """Register MCP tools with canonical names and legacy aliases."""
+        from src.core.mcp.tool_names import register_mcp_tool
 
-        Tools are registered as ``{server_name}/{tool_name}`` to avoid
-        collisions with local tools.
-
-        Returns the number of tools registered.
-        """
         tools = await self.list_tools()
         count = 0
         for tool_def in tools:
-            tool_name = f"{self.name}/{tool_def.name}"
-
             async def _call(tool_def=tool_def, **kwargs):
                 result = await self.call_tool(tool_def.name, kwargs)
                 if result.ok:
@@ -192,18 +186,20 @@ class McpHttpClient:
                 return {"ok": False, "error": result.error}
 
             try:
-                registry.register(
-                    name=tool_name,
+                register_mcp_tool(
+                    registry,
+                    server=self.name,
+                    tool=tool_def.name,
                     fn=_call,
                     description=tool_def.description,
-                    schema=tool_def.input_schema,
-                    origin="mcp",
+                    input_schema=tool_def.input_schema,
+                    policy=policy,
                 )
                 count += 1
             except Exception as e:
-                logger.warning(f"Failed to register {tool_name}: {e}")
+                logger.warning("Failed to register %s: %s", tool_def.name, e)
 
-        logger.info(f"McpHttpClient: registered {count} tools from {self.name}")
+        logger.info("McpHttpClient: registered %d tools from %s", count, self.name)
         return count
 
     async def _notify(self, method: str, params: Optional[Dict[str, Any]] = None) -> None:

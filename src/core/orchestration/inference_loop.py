@@ -97,7 +97,7 @@ def run_agent_once_impl(
     cancel_event: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """
-    Invokes the LangGraph cognitive pipeline to execute the task.
+    Invokes the native async AgentRunner state machine to execute the task.
     """
     # G12: opt-in token streaming — mirrors llm_helpers._STREAMING_ENABLED
     try:

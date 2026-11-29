@@ -456,11 +456,14 @@ class McpServerStatusEvent(Message):
         count: int = 0,
         server_names: Optional[list] = None,
         has_error: bool = False,
+        servers: Optional[Dict[str, Any]] = None,
     ) -> None:
         self.running = running
         self.count = count
         self.server_names = server_names or []
         self.has_error = has_error  # GAP-FOOTER-2: True when any server has an error
+        # Rich per-server payload from the core McpServerStatus event.
+        self.servers = servers
         super().__init__()
 
 

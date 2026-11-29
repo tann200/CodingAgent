@@ -39,6 +39,7 @@ class NodeOutputSchema:
 
 _CANONICAL_LOOP_KEYS = frozenset(
     {
+        "quality_handoff",
         "history",
         "tool_call_count",
         "last_result",
@@ -68,6 +69,7 @@ _CANONICAL_LOOP_KEYS = frozenset(
 
 _CANONICAL_APPROVAL_KEYS = frozenset(
     {
+        "quality_handoff",
         "pending_action",
         "next_action",
         "last_action",
@@ -130,6 +132,7 @@ _NODE_OUTPUT_SCHEMAS: dict[str, NodeOutputSchema] = {
     "compact": NodeOutputSchema(
         frozenset(
             {
+                "quality_handoff",
                 "history",
                 "run",
                 "errors",
@@ -144,6 +147,7 @@ _NODE_OUTPUT_SCHEMAS: dict[str, NodeOutputSchema] = {
     "finalize": NodeOutputSchema(
         frozenset(
             {
+                "quality_report",
                 "run",
                 "history",
                 "errors",

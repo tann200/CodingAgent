@@ -1,4 +1,4 @@
-"""Approval Node for the unified 6-node LangGraph cognitive pipeline.
+"""Approval Node for the unified 6-node AgentRunner cognitive pipeline.
 
 Enforces approval contract per Engineering Audit §Appendix:
 - Renders one pending action or structured mini-plan.
@@ -201,6 +201,7 @@ async def _approval_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
                 "arguments": dict(pending_action.get("arguments") or {}),
             }
         res["next_action"] = resumed_action
+        res["quality_handoff"] = "approval"
         res["pending_action"] = None
         run_state["status"] = "running"
         run_state["outcome"] = "continue"

@@ -426,6 +426,7 @@ def finalize_frontier_exit(
         modified_files=sorted(mod_files),
     )
     result["modified_files"] = sorted(mod_files)
+    result["quality_handoff"] = None
     if verified_file_hashes:
         merged_hashes = dict(state.get("_verified_file_hashes") or {})
         merged_hashes.update(verified_file_hashes)
@@ -593,5 +594,4 @@ def compute_replan_trigger(*, result: Mapping[str, Any]) -> dict[str, Any]:
             "next_action": None,
         }
     return {}
-
 

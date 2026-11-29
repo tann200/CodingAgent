@@ -194,7 +194,14 @@ class MCPStdioServer:
                 registry = getattr(self._orchestrator, "tool_registry", None)
                 if registry and hasattr(registry, "tools"):
                     tools_list = [
-                        {"name": name, "description": getattr(t, "description", "")}
+                        {
+                            "name": name,
+                            "description": (
+                                str(t.get("description", ""))
+                                if isinstance(t, dict)
+                                else str(getattr(t, "description", ""))
+                            ),
+                        }
                         for name, t in registry.tools.items()
                     ]
             except Exception as _te:

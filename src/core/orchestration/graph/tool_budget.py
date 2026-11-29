@@ -1,0 +1,143 @@
+"""Explicit tool-surface budgets for the native AgentRunner state machine.
+
+The runtime policy owns turn/recovery/verification budgets. This module owns only
+the model-facing schema budget: how many tools may be declared in one turn and
+the upper bound for the deterministic ``context-report`` token estimate.
+
+These limits are guardrails, not provider tokenizers or service-level targets.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Dict, List, Mapping
+
+
+@dataclass(frozen=True)
+class ToolBudget:
+    """Bounded model-facing tool surface for one runtime policy tier."""
+
+    policy_tier: str
+    max_visible_tools: int
+    max_schema_tokens: int
+
+
+_TOOL_BUDGETS: Dict[str, ToolBudget] = {
+    "nano": ToolBudget("nano", 10, 1_300),
+    "compact": ToolBudget("compact", 10, 1_300),
+    "standard": ToolBudget("standard", 14, 1_900),
+    "frontier": ToolBudget("frontier", 18, 2_500),
+}
+
+# Tools that may be displaced when a live-state or explicitly unlocked tool
+# needs one of the limited schema slots. Core read/edit/execution tools stay
+# visible unless the curated toolset itself omits them.
+_DISPLACABLE_BASE_TOOLS: frozenset[str] = frozenset(
+    {"delete_file", "find_symbol", "manage_todo", "read_web_page", "web_search"}
+)
+
+# MCP tools consume the same overall budget, but an external server must not be
+# able to displace the whole built-in surface in one turn.
+_MAX_VISIBLE_MCP_TOOLS: Dict[str, int] = {
+    "nano": 2,
+    "compact": 3,
+    "standard": 6,
+    "frontier": 10,
+}
+
+
+def is_model_visible_mcp(entry: Any) -> bool:
+    """Return whether an MCP registry entry is explicitly model-visible.
+
+    MCP servers may register many tools. Only entries marked ``direct``,
+    ``deferred``, or ``codemode`` — or explicitly allowlisted by a preset/group
+    unlock — may enter a model-facing schema set. Everything else stays
+    registered but hidden.
+    """
+    if not isinstance(entry, Mapping):
+        return False
+    if str(entry.get("schema_visibility") or "").strip().lower() == "alias_only":
+        return False
+    exposure = str(
+        entry.get("exposure") or entry.get("model_exposure") or ""
+    ).strip().lower()
+    if exposure in {"hidden", "none", "off"}:
+        return False
+    if entry.get("allowlisted") is True:
+        return True
+    return exposure in {"direct", "deferred", "codemode"}
+
+
+def prioritize_tool_names(base_names: List[str], extra_names: List[str]) -> List[str]:
+    """Order tool names so bounded selection keeps core tools before extras.
+
+    Explicitly unlocked tools are placed first because they were requested by
+    live state or the model. Protected baseline tools follow. Displaceable
+    baseline tools come last, so they lose a slot before core tools do.
+    """
+    seen: set[str] = set()
+    ordered_extras: List[str] = []
+    for name in extra_names:
+        if name not in seen:
+            seen.add(name)
+            ordered_extras.append(name)
+
+    ordered_base: List[str] = []
+    ordered_displaceable: List[str] = []
+    for name in base_names:
+        if name in seen:
+            continue
+        seen.add(name)
+        if name in _DISPLACABLE_BASE_TOOLS:
+            ordered_displaceable.append(name)
+        else:
+            ordered_base.append(name)
+
+    return [*ordered_extras, *ordered_base, *ordered_displaceable]
+
+
+def get_tool_budget(policy_tier: str | Mapping[str, Any] | None) -> ToolBudget:
+    """Return the tool budget for *policy_tier*, defaulting to ``standard``."""
+    if isinstance(policy_tier, Mapping):
+        policy_tier = str(policy_tier.get("policy_tier") or "standard")
+    key = str(policy_tier or "standard").strip().lower()
+    return _TOOL_BUDGETS.get(key, _TOOL_BUDGETS["standard"])
+
+
+def mcp_tool_limit(policy_tier: str | Mapping[str, Any] | None) -> int:
+    """Return the maximum model-visible MCP tools for *policy_tier*."""
+    if isinstance(policy_tier, Mapping):
+        policy_tier = str(policy_tier.get("policy_tier") or "standard")
+    key = str(policy_tier or "standard").strip().lower()
+    return _MAX_VISIBLE_MCP_TOOLS.get(key, _MAX_VISIBLE_MCP_TOOLS["standard"])
+
+
+def budget_violations(
+    policy_tier: str | Mapping[str, Any] | None,
+    *,
+    visible_tools: int,
+    schema_tokens: int,
+) -> List[str]:
+    """Return human-readable budget violations; an empty list means compliant."""
+    budget = get_tool_budget(policy_tier)
+    violations: List[str] = []
+    if visible_tools > budget.max_visible_tools:
+        violations.append(
+            f"visible tools {visible_tools} exceeds {budget.max_visible_tools} "
+            f"for {budget.policy_tier}"
+        )
+    if schema_tokens > budget.max_schema_tokens:
+        violations.append(
+            f"tool-schema tokens {schema_tokens} exceeds {budget.max_schema_tokens} "
+            f"for {budget.policy_tier}"
+        )
+    return violations
+
+
+def effective_tool_limit(
+    policy_tier: str | Mapping[str, Any] | None,
+    configured_limit: int,
+) -> int:
+    """Clamp a configured tool limit to the explicit model-facing budget."""
+    budget = get_tool_budget(policy_tier)
+    return max(1, min(max(1, int(configured_limit)), budget.max_visible_tools))

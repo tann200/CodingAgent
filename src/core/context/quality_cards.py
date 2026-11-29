@@ -1,0 +1,26 @@
+"""Bounded prompt guidance from the installed skill, never workspace overrides."""
+
+from functools import lru_cache
+from pathlib import Path
+import re
+
+_PLAYBOOK = Path(__file__).resolve().parents[2] / "config/skills/engineering-lifecycle/SKILL.md"
+PHASES = frozenset({"scope", "implement", "review", "repair", "approval", "resume", "acceptance"})
+
+
+@lru_cache(maxsize=1)
+def _cards() -> dict[str, str]:
+    try:
+        sections = re.split(r"^## (\w+)\s*\n", _PLAYBOOK.read_text(encoding="utf-8"), flags=re.M)
+    except OSError:
+        return {}  # Optional guidance; do not discard the rest of the prompt.
+    return {name.lower(): body.strip() for name, body in zip(sections[1::2], sections[2::2])}
+
+
+def quality_card(phase: str, *, brief: bool) -> str:
+    if phase not in PHASES:
+        return ""
+    text = _cards().get(phase, "")
+    if brief:
+        text = text.partition("\n\n")[0]
+    return f'<engineering_phase name="{phase}">\n{text}\n</engineering_phase>' if text else ""

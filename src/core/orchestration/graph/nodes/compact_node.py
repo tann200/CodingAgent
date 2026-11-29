@@ -1,4 +1,4 @@
-"""Compaction Node for the unified 6-node 2026 LangGraph cognitive pipeline.
+"""Compaction Node for the unified 6-node 2026 AgentRunner cognitive pipeline.
 
 Performs TurnGroup-atomic 2-stage deterministic history reduction:
 - Groups [assistant(tool_calls), tool, tool, ...] into indivisible TurnGroups so
@@ -149,6 +149,11 @@ def _build_checkpoint_summary(
         lines.append(f"Modified files so far: {', '.join(str(f) for f in mod_files[:10])}")
     if tools_used:
         lines.append(f"Tools executed in compacted turns: {', '.join(tools_used[:12])}")
+    verification = state.get("verification") or {}
+    if verification.get("passed") is False:
+        lines.append("Verification failed; the outstanding check needs new evidence.")
+    if state.get("pending_action"):
+        lines.append("An action awaits approval; this summary conveys no authorization.")
     lines.append("</context_checkpoint>")
     from src.core.memory.compaction_marker import serialize_compaction_summary
 
@@ -276,6 +281,7 @@ async def _compact_node_impl(state: StateLike, config: RunnerConfig) -> Dict[str
     return {
         "run": run_state,
         "history": replace_state_list(compacted),
+        "quality_handoff": "resume",
         "errors": errors,
         "_budget_compaction": False,
         "_compacted_history": compacted,

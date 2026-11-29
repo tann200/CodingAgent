@@ -17,6 +17,7 @@ from src.core.messaging.event_types import McpServerStatus, McpToolsListChanged
 import asyncio
 import inspect
 import logging
+import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,6 +31,17 @@ from src.core.mcp.mcp_ws_client import McpWsClient
 import os
 
 logger = logging.getLogger(__name__)
+
+_ENV_REF_RE = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
+
+
+def _resolve_env_reference(value: Any) -> str:
+    """Resolve ``${ENV_VAR}`` references without recording the resolved value."""
+    text = str(value)
+    match = _ENV_REF_RE.match(text)
+    if match:
+        return os.environ.get(match.group(1), "")
+    return text
 
 
 @dataclass
@@ -232,6 +244,33 @@ class McpServerManager:
             )
         )
 
+    def status_snapshot(self) -> Dict[str, Any]:
+        """Return a redacted, read-only view of live MCP manager state."""
+        with self._lock:
+            servers = [
+                {
+                    "name": name,
+                    "status": st.status,
+                    "connected": bool(st.connected),
+                    "needs_auth": bool(st.needs_auth),
+                    "tool_count": int(st.tool_count),
+                    "error": str(st.last_error or ""),
+                }
+                for name, st in self._states.items()
+            ]
+            connected = [item["name"] for item in servers if item["connected"]]
+            started = bool(self._started)
+            client_count = len(self._clients)
+        return {
+            "available": True,
+            "running": started and bool(connected),
+            "count": len(connected),
+            "server_names": connected,
+            "has_error": any(item["status"] == "failed" for item in servers),
+            "client_count": client_count,
+            "servers": servers,
+        }
+
     def _publish_status(self) -> None:
         with self._lock:
             connected_names = [s.name for s in self._states.values() if s.connected]
@@ -325,6 +364,29 @@ class McpServerManager:
             name = str(cfg.get("name") or "").strip()
             if not name:
                 continue
+
+            config_error = str(cfg.get("config_error") or "").strip()
+            if config_error:
+                with self._lock:
+                    st = McpServerState(
+                        name=name,
+                        transport=str(cfg.get("transport") or "stdio"),
+                    )
+                    self._states[name] = st
+                    st.last_error = config_error
+                self._publish_status()
+                continue
+
+            if cfg.get("enabled") is False:
+                with self._lock:
+                    st = McpServerState(
+                        name=name,
+                        transport=str(cfg.get("transport") or "stdio"),
+                    )
+                    self._states[name] = st
+                self._publish_status()
+                continue
+
             transport = str(cfg.get("transport") or "stdio").strip().lower()
 
             supported_transports = {"stdio", "http", "sse", "ws", "websocket"}
@@ -368,6 +430,11 @@ class McpServerManager:
             cfg_env = cfg.get("env") if isinstance(cfg.get("env"), dict) else None
             if cfg_env is None:
                 cfg_env = {}
+            else:
+                cfg_env = {
+                    str(key): _resolve_env_reference(value)
+                    for key, value in cfg_env.items()
+                }
 
             # REM-04 (SEC-10): Only auto-inject host CONTEXT7_API_KEY for the exact
             # official mcp.context7.com host (or a user-global context7 stdio config),
@@ -395,11 +462,20 @@ class McpServerManager:
                 ws_url = str(url)
                 # Build headers from cfg or environment API key
                 headers: Dict[str, str] = {}
-                # Allow cfg to specify headers directly
+                # Header values may reference environment variables as `${NAME}`.
+                # Only names, never resolved values, appear in status output.
                 if isinstance(cfg.get("headers"), dict):
                     headers.update(
-                        {str(k): str(v) for k, v in (cfg.get("headers") or {}).items()}
+                        {
+                            str(k): _resolve_env_reference(v)
+                            for k, v in (cfg.get("headers") or {}).items()
+                        }
                     )
+                token_var = str(cfg.get("bearerTokenEnvVar") or "").strip()
+                if token_var and "Authorization" not in headers:
+                    bearer = os.environ.get(token_var, "")
+                    if bearer:
+                        headers["Authorization"] = f"Bearer {bearer}"
                 # If an API key is available in cfg_env, prefer it for Authorization
                 api_key = cfg_env.get("CONTEXT7_API_KEY")
                 if api_key:
@@ -458,9 +534,27 @@ class McpServerManager:
                 if should_register is None:
                     should_register = auto_register_default
                 if should_register:
-                    count = await client.register_tools(
-                        self._wrap_registry_for_loop(self._registry)
-                    )
+                    tool_policy = {
+                        "exposure": cfg.get("exposure") or "hidden",
+                        "tools": cfg.get("tools") or [],
+                        "toolsets": cfg.get("toolsets") or [],
+                        "readOnly": bool(cfg.get("readOnly", False)),
+                    }
+                    wrapped_registry = self._wrap_registry_for_loop(self._registry)
+                    try:
+                        signature = inspect.signature(client.register_tools)
+                        accepts_policy = "policy" in signature.parameters or any(
+                            param.kind == inspect.Parameter.VAR_KEYWORD
+                            for param in signature.parameters.values()
+                        )
+                    except (TypeError, ValueError):
+                        accepts_policy = False
+                    if accepts_policy:
+                        count = await client.register_tools(
+                            wrapped_registry, policy=tool_policy
+                        )
+                    else:
+                        count = await client.register_tools(wrapped_registry)
                     with self._lock:
                         st.tool_count = count
 

@@ -90,7 +90,7 @@ class AgentSessionManager:
     Manages active agent sessions and their subscriptions.
 
     CRITICAL: P2P messages are buffered, NOT applied directly to state.
-    State can only be mutated via LangGraph node return values.
+    State can only be mutated via AgentRunner node return values.
 
     GAP 1: State Hydration - Supports session.request_state / session.hydrated handshake.
     """

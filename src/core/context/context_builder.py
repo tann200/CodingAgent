@@ -563,6 +563,7 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
         model_tier: Optional[str] = None,
         model_name: Optional[str] = None,
         include_prior_context: bool = True,
+        quality_phase: str | None = None,
     ) -> List[Dict[str, str]]:
         # F10: Use dynamic token budget when max_tokens is not explicitly provided.
         if max_tokens is None:
@@ -638,6 +639,21 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
             full_system = static_prefix + "\n\n" + "\n\n".join(dynamic_parts)
         else:
             full_system = static_prefix
+
+        if quality_phase:
+            from src.core.context.quality_cards import quality_card
+
+            small = model_tier in {"nano", "small", "compact"}
+            # Keep the stable prefix cacheable, leave room for the task/history,
+            # and omit optional guidance rather than truncate a card mid-rule.
+            for brief in ((True,) if small else (False, True)):
+                card = quality_card(quality_phase, brief=brief)
+                if not card:
+                    break
+                if (self.token_estimator(card) <= (120 if brief else 240)
+                        and self.token_estimator(full_system + "\n\n" + card) <= max_tokens * 0.85):
+                    full_system += "\n\n" + card
+                    break
 
         # TASK-13: Compute actual system token cost after assembly so conversation_quota
         # reflects real assembled prompt size rather than a static _SYSTEM_OVERHEAD_TOKENS guess.

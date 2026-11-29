@@ -1,4 +1,4 @@
-"""Canonical routing for the unified 6-node 2026 LangGraph pipeline.
+"""Canonical routing for the unified 6-node 2026 AgentRunner state machine.
 
 Topology:
 - START -> initialize -> agent_loop

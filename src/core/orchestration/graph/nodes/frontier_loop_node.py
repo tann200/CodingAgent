@@ -1,6 +1,6 @@
 """frontier_loop_node.py — Unified canonical agent loop across all 2026 model tiers.
 
-Executes the tight LLM + tool-calling loop inside a single LangGraph node while
+Executes the tight LLM + tool-calling loop inside a single AgentRunner node while
 adapting tool schemas, turn budgets, read-only wave parallelism, and compaction
 triggers via ``ModelRuntimePolicy`` (``nano``, ``compact``, ``standard``, ``frontier``).
 """
@@ -62,6 +62,7 @@ from src.core.orchestration.graph.nodes.tool_output_truncation import (
 )
 from src.core.orchestration.graph.nodes.tool_result_safety import sanitize_tool_result
 from src.core.orchestration.graph.runtime_policy import resolve_effective_tool_schemas
+from src.core.orchestration.graph.quality_phase import entry_phase, ordinary_phase
 from src.core.orchestration.graph.state import StateLike
 from src.core.security.redaction import redact_secrets
 
@@ -108,33 +109,9 @@ def _sanitize_tool_output(res: dict) -> dict:
     return sanitize_tool_result(res, marker_label="frontier_loop", log=logger)
 
 
-async def _prepare_turn_messages(
-    orchestrator: Any,
-    task: str,
-    history: list,
-    model_tier: str,
-    turns_taken: int,
-    retrieved_snippets: "list | None" = None,
-    role: str = "operational",
-    runtime_policy: Any = None,
-    thinking_mode: "str | None" = None,
-    model_name: "str | None" = None,
-    tools_schema: "list | None" = None,
-) -> list:
-    """Build the messages list for one LLM turn while preserving the KV-cache prefix."""
-    return await prepare_turn_messages_impl(
-        orchestrator=orchestrator,
-        task=task,
-        history=history,
-        model_tier=model_tier,
-        turns_taken=turns_taken,
-        retrieved_snippets=retrieved_snippets,
-        role=role,
-        runtime_policy=runtime_policy,
-        thinking_mode=thinking_mode,
-        model_name=model_name,
-        tools_schema=tools_schema,
-    )
+# Module-level alias preserves the historical monkeypatch surface while keeping
+# the node file within its size budget.
+_prepare_turn_messages = prepare_turn_messages_impl
 
 
 async def _call_llm_for_turn(
@@ -292,6 +269,7 @@ async def frontier_loop_node(
 
     prev_run_turns = int((state.get("run") or {}).get("turns") or 0)
     remaining_turns = max(0, effective_max_turns - prev_run_turns)
+    next_phase: str | None = None
     cancel_event = state.get("cancel_event") or (
         getattr(orchestrator, "cancel_event", None) if orchestrator else None
     )
@@ -341,6 +319,9 @@ async def frontier_loop_node(
             orchestrator, runtime_policy, active_role=role
         )
         use_native_tools = bool(effective_tools and supports_native)
+        ordinary = ordinary_phase(role, raw_user_task)
+        if next_phase is None:
+            next_phase = entry_phase(state, ordinary)
 
         tool_calls: list = []
         content_text: str = ""
@@ -360,6 +341,7 @@ async def frontier_loop_node(
                     retrieved_snippets=retrieved_snippets, role=role,
                     runtime_policy=runtime_policy, thinking_mode=thinking_mode_str,
                     model_name=model_name, tools_schema=effective_tools,
+                    quality_phase=next_phase,
                 )
             except TypeError:
                 try:
@@ -377,6 +359,7 @@ async def frontier_loop_node(
             from src.core.orchestration.loop_guards import augment_turn_messages
 
             messages = augment_turn_messages(messages, state, turns_taken - 1)
+            next_phase = ordinary
 
             try:
                 try:
@@ -467,6 +450,7 @@ async def frontier_loop_node(
                     and turns_taken < effective_max_turns
                 ):
                     incomplete_nudges += 1
+                    next_phase = "acceptance"
                     if orchestrator is not None:
                         setattr(orchestrator, "_incomplete_nudge_retries", incomplete_nudges)
                     from src.core.orchestration.loop_guards import build_incomplete_turn_nudge
@@ -540,6 +524,10 @@ async def frontier_loop_node(
         if batch_tool:
             last_tool_name = batch_tool
         inline_verifications.extend(batch_iv)
+        if any(r.get("status") == "failed" for r in batch_iv):
+            next_phase = "repair"
+        elif next_phase != "approval" and batch_tool in _MODIFYING_TOOL_NAMES:
+            next_phase = "review"
 
         _iv_failures = [r for r in inline_verifications if r.get("status") == "failed"]
         if len(_iv_failures) >= _MAX_INLINE_VERIFICATION_FAILURES:

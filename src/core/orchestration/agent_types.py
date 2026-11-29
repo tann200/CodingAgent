@@ -4,10 +4,10 @@ agent_types.py — Typed agent definitions for CodingAgent.
 Provides the AgentDefinition dataclass and the built-in agent registry.
 This mirrors OpenCode's packages/opencode/src/agent/agent.ts and
 claw-code-main's SubagentToolExecutor allowlist pattern, adapted for the
-Python / LangGraph architecture.
+Python-native AgentRunner architecture.
 
 Design principles:
-- AgentDefinition is a plain dataclass — no LangGraph coupling.
+- AgentDefinition is a plain dataclass — no graph-engine or UI coupling.
     - Built-in agents are module-level singletons; custom agents can be loaded
     from the path returned by ``src.core.paths.get_agents_path()`` (user-level
     agents.json) or passed in at runtime.

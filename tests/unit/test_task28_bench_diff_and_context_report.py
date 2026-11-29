@@ -11,6 +11,7 @@ from typing import Any, Dict
 import pytest
 
 from src.cli.context_report_cmd import build_context_report, run_context_report
+from src.core.config_loader import get_workspace_config_path, write_workspace_config
 from src.core.evaluation import cli as eval_cli
 from src.core.evaluation import regression
 from src.main import main as cli_main
@@ -158,7 +159,7 @@ class TestBenchDiff:
 
 
 class TestContextReport:
-    @pytest.mark.parametrize("tier", ["compact-flat", "standard-flat", "frontier-flat"])
+    @pytest.mark.parametrize("tier", ["nano", "compact-flat", "standard-flat", "frontier-flat"])
     def test_build_context_report_all_tiers_offline(self, tmp_path: Path, tier: str) -> None:
         (tmp_path / "AGENTS.md").write_text("# Test Repo\nAlways run pytest.\n", encoding="utf-8")
         report = build_context_report(workdir=str(tmp_path), tier=tier)
@@ -168,6 +169,8 @@ class TestContextReport:
         assert sec["instruction_files"]["count"] >= 1
         assert sec["tool_schemas"]["count"] >= 10
         assert sec["tool_schemas"]["tokens"] > 0
+        assert sec["tool_schemas"]["budget_violations"] == []
+        assert sec["tool_schemas"]["budget_max_tools"] >= 10
         assert report["totals"]["upfront_tokens"] > 0
         assert report["totals"]["pct_of_32k"] > 0
 
@@ -177,6 +180,45 @@ class TestContextReport:
         payload = json.loads(capsys.readouterr().out)
         assert payload["tier"] == "compact-flat"
         assert "totals" in payload
+
+    def test_include_mcp_counts_exposed_tools_without_secrets(self, tmp_path: Path) -> None:
+        workspace_cfg = get_workspace_config_path(tmp_path)
+        write_workspace_config(
+            workspace_cfg,
+            {
+                "mcp": {
+                    "servers": [
+                        {
+                            "name": "demo",
+                            "cmd": ["npx", "-y", "demo-mcp"],
+                            "transport": "stdio",
+                            "scope": "workspace",
+                            "enabled": True,
+                            "exposure": "direct",
+                            "tools": ["read_file", "search_code"],
+                            "toolsets": ["repos"],
+                            "env": {"DEMO_TOKEN": "literal-secret-must-never-appear"},
+                        }
+                    ]
+                }
+            },
+        )
+
+        report = build_context_report(
+            workdir=str(tmp_path), tier="compact-flat", include_mcp=True
+        )
+        sec = report["sections"]
+        mcp = sec["mcp"]
+        assert mcp["included"] is True
+        assert mcp["enabled_servers"] == 1
+        assert "demo/read_file" in mcp["registered_tools"]
+        assert "demo/read_file" in mcp["visible_tools"]
+        assert "demo/search_code" in mcp["visible_tools"]
+        assert mcp["toolsets_by_server"]["demo"] == ["repos"]
+        assert mcp["env_var_names"] == ["DEMO_TOKEN"]
+        assert sec["tool_schemas"]["count"] <= sec["tool_schemas"]["budget_max_tools"]
+        assert sec["tool_schemas"]["budget_violations"] == []
+        assert "literal-secret-must-never-appear" not in json.dumps(report)
 
     def test_invalid_tier_returns_2(self) -> None:
         class _Args:

@@ -1,11 +1,11 @@
 """Model-aware runtime policy resolution and flat toolset schema filtering.
 
 Maps 2026 model capabilities across four operational profiles while sharing a
-single unified LangGraph topology:
-- ``nano``     (<8.5B local, e.g. Gemma 4 4B, Qwen 2.5 7B): 12 tools, 16 turns, verification optional
-- ``compact``  (8.5B–14.9B local, e.g. Qwen3.5-9B, Qwen3-14B, Gemma 4 12B, Phi-4): 12 tools, 24 turns, targeted verification
-- ``standard`` (15B–70B dense & MoE, e.g. Gemma 4 26B-A4B, Qwen3.5-27B/35B-A3B): 18 tools, 36 turns, targeted verification
-- ``frontier`` (>70B & 2026 cloud frontier, e.g. Claude 4.5/4.6, GPT-5/o3/o4, Gemini 2.5/3, DeepSeek R1/V3): 25 tools, 60 turns, full verification
+single unified AgentRunner state machine:
+- ``nano``     (<8.5B local, e.g. Gemma 4 4B, Qwen 2.5 7B): 10 tools, 16 turns, verification optional
+- ``compact``  (8.5B–14.9B local, e.g. Qwen3.5-9B, Qwen3-14B, Gemma 4 12B, Phi-4): 10 tools, 24 turns, targeted verification
+- ``standard`` (15B–70B dense & MoE, e.g. Gemma 4 26B-A4B, Qwen3.5-27B/35B-A3B): 14 tools, 36 turns, targeted verification
+- ``frontier`` (>70B & 2026 cloud frontier, e.g. Claude 4.5/4.6, GPT-5/o3/o4, Gemini 2.5/3, DeepSeek R1/V3): 18 tools, 60 turns, full verification
 """
 
 from __future__ import annotations
@@ -16,6 +16,12 @@ from pathlib import Path
 from typing import Any, Dict, List, Literal, Mapping, Optional
 
 from src.core.inference.model_tiers import ModelTier, classify_model, is_nano_model
+from src.core.orchestration.graph.tool_budget import (
+    effective_tool_limit,
+    is_model_visible_mcp,
+    mcp_tool_limit,
+    prioritize_tool_names,
+)
 from src.tools._tool import PermissionKind
 
 logger = logging.getLogger(__name__)
@@ -546,8 +552,9 @@ def resolve_effective_tool_schemas(
 
     Loads the tier's flat primitive toolset YAML (``compact-flat``,
     ``standard-flat``, or ``frontier-flat``), intersects with role/explore/agent
-    permissions, appends permitted MCP tools within ``tool_limit``, and degrades
-    gracefully on lightweight mock registries used in unit tests.
+    permissions, counts live-state extras and explicitly exposed MCP tools in
+    the same effective budget, and degrades gracefully on lightweight mock
+    registries used in unit tests.
     """
     if orchestrator is None:
         return []
@@ -579,7 +586,7 @@ def resolve_effective_tool_schemas(
 
             registered = set(reg.list())
             yaml_names = get_tools_for_toolset(toolset_name) or []
-            selected_names: List[str] = [
+            base_names: List[str] = [
                 n
                 for n in yaml_names
                 if n in registered
@@ -587,54 +594,77 @@ def resolve_effective_tool_schemas(
                 and _is_conditionally_active_tool(n, orchestrator)
             ]
 
+            # Explicitly unlocked tools take priority over displaceable baseline
+            # schemas, but they still count against the same effective limit.
             dynamic_extras: List[str] = []
-            # Dynamically expose check_background_task only after a background bash job starts
             if (
                 "check_background_task" in registered
-                and "check_background_task" not in selected_names
+                and "check_background_task" not in base_names
                 and _has_active_background_tasks(orchestrator)
                 and _is_tool_permitted_for_context(
                     "check_background_task", reg, orchestrator, active_role
                 )
             ):
-                selected_names.append("check_background_task")
                 dynamic_extras.append("check_background_task")
 
-            # Dynamically expose specialist tools from on-demand load_tool_group() calls
             loaded_groups = getattr(orchestrator, "_loaded_tool_groups", None)
             if isinstance(loaded_groups, (set, list, tuple)) and loaded_groups:
                 from src.core.context.tool_prompt_sections import is_private_mode_enabled
                 from src.tools.tool_group_tools import get_tools_for_group
 
-                for grp in sorted(str(g) for g in loaded_groups):
+                ordered_groups = sorted({str(g) for g in loaded_groups})
+                if len(ordered_groups) > 1:
+                    logger.info(
+                        "Multiple tool groups unlocked (%s); exposing only %s this turn",
+                        ", ".join(ordered_groups),
+                        ordered_groups[0],
+                    )
+                for grp in ordered_groups[:1]:
                     if grp == "memory" and is_private_mode_enabled():
                         continue
                     for g_tool in get_tools_for_group(grp):
                         if (
                             g_tool in registered
-                            and g_tool not in selected_names
+                            and g_tool not in base_names
+                            and g_tool not in dynamic_extras
                             and _is_tool_permitted_for_context(g_tool, reg, orchestrator, active_role)
                         ):
-                            selected_names.append(g_tool)
                             dynamic_extras.append(g_tool)
 
-            # Include permitted MCP tools if registered dynamically
+            mcp_names: List[str] = []
             if hasattr(reg, "get") and callable(reg.get):
                 for n in registered:
-                    if n in selected_names:
+                    if n in base_names or n in dynamic_extras:
                         continue
                     entry = reg.get(n) or {}
-                    if entry.get("origin") == "mcp" and _is_tool_permitted_for_context(
-                        n, reg, orchestrator, active_role
+                    if (
+                        entry.get("origin") == "mcp"
+                        and is_model_visible_mcp(entry)
+                        and _is_tool_permitted_for_context(n, reg, orchestrator, active_role)
                     ):
-                        selected_names.append(n)
+                        mcp_names.append(n)
 
-            if selected_names:
-                eff_limit = max(1, tool_limit)
-                bounded_names = selected_names[:eff_limit]
-                for extra in dynamic_extras:
-                    if extra not in bounded_names:
-                        bounded_names.append(extra)
+            mcp_cap = mcp_tool_limit(policy_tier_str)
+            if len(mcp_names) > mcp_cap:
+                logger.info(
+                    "Visible MCP tools capped at %d for %s (%d registered)",
+                    mcp_cap,
+                    policy_tier_str,
+                    len(mcp_names),
+                )
+                mcp_names = mcp_names[:mcp_cap]
+
+            candidate_names = prioritize_tool_names(
+                base_names, [*dynamic_extras, *mcp_names]
+            )
+            if candidate_names:
+                eff_limit = effective_tool_limit(policy_tier_str, tool_limit)
+                bounded_names: List[str] = []
+                for name in candidate_names:
+                    if name not in bounded_names:
+                        bounded_names.append(name)
+                    if len(bounded_names) >= eff_limit:
+                        break
                 from src.core.orchestration.pipeline.permissions import assert_lethal_trifecta_isolated
 
                 assert_lethal_trifecta_isolated(

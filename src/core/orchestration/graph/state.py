@@ -1,15 +1,15 @@
 from __future__ import annotations
 
-"""AgentState — shared state of the LangGraph cognitive pipeline.
+"""AgentState — shared state of the native AgentRunner cognitive pipeline.
 
 Overview
 --------
 ``AgentState`` (alias ``_AgentStateSpec``) is a flat ``TypedDict`` threaded
-through every node in the LangGraph graph. All fields are ``total=False``
+through every node in the AgentRunner state machine. All fields are ``total=False``
 (optional at the TypedDict level); runtime defaults are supplied by node
 initialisation code.
 
-Two fields use LangGraph *annotated reducers* so parallel branches can safely
+Two fields use annotated *state reducers* so parallel branches can safely
 append without clobbering each other:
 
 - ``history``       — ``merge_or_replace_list``  (append; use ``ReplaceList``
@@ -73,7 +73,7 @@ Reducer Semantics
 -----------------
 ``history`` and ``verified_reads`` both use ``merge_or_replace_list``:
 
-- Normal append: return a plain ``list`` — LangGraph merges it with the
+- Normal append: return a plain ``list`` — the runner merges it with the
   existing state by concatenation.
 - Full replacement (e.g. after compaction): return ``replace_state_list(items)``
   which wraps the list in ``ReplaceList``; the reducer then returns only those
@@ -124,7 +124,7 @@ _logger = logging.getLogger(__name__)
 
 
 class ReplaceList(list):
-    """Marker list for LangGraph reducers that should replace existing state."""
+    """Marker list for state reducers that should replace existing state."""
 
 
 def merge_or_replace_list(left: list[Any] | None, right: list[Any] | None) -> list[Any]:
@@ -139,7 +139,7 @@ def merge_or_replace_list(left: list[Any] | None, right: list[Any] | None) -> li
 
 
 def replace_state_list(items: list[Any] | None) -> ReplaceList:
-    """Wrap a list so LangGraph reducers replace instead of append."""
+    """Wrap a list so state reducers replace instead of append."""
     return ReplaceList(items or [])
 
 
@@ -223,6 +223,8 @@ class _AgentStateSpec(TypedDict, total=False):
 
     # ── Verification ───────────────────────────────────────────────────────
     verification_passed: bool | None
+    quality_handoff: str | None
+    quality_report: Dict[str, Any] | None
     verification_result: Dict[str, Any] | None
     inline_verification_failures: List[Dict[str, Any]] | None
     evaluation_result: str | None

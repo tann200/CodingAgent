@@ -68,11 +68,11 @@ class TestSchemaInventory:
         "node_name,expected_keys,expected_core",
         [
             ("initialize", 8, ("runtime", "run")),
-            ("agent_loop", 24, ()),
-            ("approval", 12, ()),
+            ("agent_loop", 25, ()),
+            ("approval", 13, ()),
             ("verify", 8, ()),
-            ("compact", 7, ()),
-            ("finalize", 7, ()),
+            ("compact", 8, ()),
+            ("finalize", 8, ()),
         ],
     )
     def test_known_node_has_schema(self, node_name, expected_keys, expected_core):

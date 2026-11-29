@@ -110,10 +110,13 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
                 await self._mount_chat_widget(w)
 
             elif subcmd == "add":
-                parts = rest.split()
+                tokens = rest.split()
+                skip_confirm = "--yes" in tokens
+                parts = [token for token in tokens if token != "--yes"]
                 if len(parts) < 2:
                     self.notify(
-                        "Usage: /mcp add <name> <cmd> [args…]", severity="warning"
+                        "Usage: /mcp add <name> <cmd> [args…] [--yes]",
+                        severity="warning",
                     )
                     return
                 new_name = parts[0]
@@ -131,39 +134,128 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
                         severity="warning",
                     )
                     return
-                config_path = _Services.add_mcp_server(new_name, new_cmd, _wdir)
-                logger.info("MCP config saved through bridge: %s", config_path)
-                text = (
-                    f"[bold]MCP server added:[/] {new_name}\n"
-                    f"  cmd: {' '.join(new_cmd)}\n"
-                    f"  Config saved to [dim]{config_path}[/]\n\n"
-                    f"Restart the agent session to connect to the new server."
-                )
-                w = Static(text, classes="system_msg", markup=True)
-                await self._mount_chat_widget(w)
-                self.notify(f"MCP server '{new_name}' added")
+
+                async def _write_server() -> None:
+                    config_path = _Services.add_mcp_server(new_name, new_cmd, _wdir)
+                    logger.info("MCP config saved through bridge: %s", config_path)
+                    text = (
+                        f"[bold]MCP server added:[/] {escape(new_name)}\n"
+                        f"  cmd: {escape(' '.join(new_cmd))}\n"
+                        f"  Config saved to [dim]{escape(str(config_path))}[/]\n\n"
+                        f"Restart the agent session to connect to the new server."
+                    )
+                    w = Static(text, classes="system_msg", markup=True)
+                    await self._mount_chat_widget(w)
+                    self.notify(f"MCP server '{new_name}' added")
+
+                if skip_confirm:
+                    await _write_server()
+                else:
+                    from textual.containers import Container
+                    from textual.screen import ModalScreen
+                    class _McpAddConfirmScreen(ModalScreen):
+                        DEFAULT_CSS = """
+                        _McpAddConfirmScreen { align: center middle; }
+                        #_mcp_add_dlg {
+                            background: $surface; border: tall $primary;
+                            padding: 1 2; width: 64; height: auto;
+                        }
+                        #_mcp_add_msg { margin-bottom: 1; }
+                        #_mcp_add_btns { align: right middle; height: auto; }
+                        Button { margin-left: 1; }
+                        """
+
+                        def __init__(self, name: str, cmd, workdir: str) -> None:
+                            super().__init__()
+                            self._message = (
+                                "Add and trust this MCP server for this workspace?\n\n"
+                                f"Server: {name}\n"
+                                f"Command: {' '.join(cmd)}\n"
+                                f"Workspace: {workdir}\n\n"
+                                "It will be eligible to start on the next session."
+                            )
+
+                        def compose(self):
+                            with Container(id="_mcp_add_dlg"):
+                                yield Static(
+                                    self._message, id="_mcp_add_msg", markup=False
+                                )
+                                with Horizontal(id="_mcp_add_btns"):
+                                    yield Button(
+                                        "Trust and add", id="btn_yes", variant="warning"
+                                    )
+                                    yield Button(
+                                        "Cancel", id="btn_no", variant="default"
+                                    )
+
+                        def on_button_pressed(self, event):
+                            self.dismiss(event.button.id == "btn_yes")
+
+                        def on_key(self, event):
+                            if event.key == "escape":
+                                self.dismiss(False)
+                                event.prevent_default()
+
+                    async def _after_confirm(confirmed):
+                        if confirmed:
+                            await _write_server()
+                        else:
+                            self.notify("MCP server add cancelled")
+
+                    self.push_screen(
+                        _McpAddConfirmScreen(new_name, new_cmd, _wdir), _after_confirm
+                    )
 
             elif subcmd == "status":
                 chip = self.query_one("#mcp_status_chip", Static)
                 chip_text = str(chip.render()) if chip else "(none)"
-                orch = getattr(self._bridge, "_orchestrator", None)
-                clients = getattr(orch, "_mcp_clients", {}) if orch else {}
-                if clients:
-                    lines = ["[bold]MCP server status:[/]"]
-                    for name, client in clients.items():
-                        connected = getattr(client, "_connected", False)
-                        state = (
-                            "[green]connected[/]"
-                            if connected
-                            else "[red]disconnected[/]"
-                        )
-                        lines.append(f"  • [bold]{name}[/] — {state}")
-                    text = "\n".join(lines)
+                want_live = "--live" in rest.split()
+                snapshot = self._bridge.mcp_manager_status()
+                if want_live or snapshot["available"]:
+                    lines = ["[bold]MCP server status (live):[/]"]
+                    live_servers = snapshot.get("servers") or []
+                    if not live_servers:
+                        lines.append("  [dim]No live MCP server state available.[/]")
+                    else:
+                        for srv in live_servers:
+                            name = escape(str(srv.get("name", "?")))
+                            status = str(srv.get("status") or "disconnected")
+                            if status == "connected":
+                                label = "[green]connected[/]"
+                            elif status == "needs_auth":
+                                label = "[yellow]needs_auth[/]"
+                            elif status == "failed":
+                                label = "[red]failed[/]"
+                            else:
+                                label = "[dim]disconnected[/]"
+                            line = (
+                                f"  • [bold]{name}[/] — {label}"
+                                f"  (tools: {srv.get('tool_count', 0)})"
+                            )
+                            err = srv.get("error")
+                            if err:
+                                line += f"\n      [dim]error: {escape(str(err))}[/]"
+                            lines.append(line)
                 else:
-                    text = (
-                        "[dim]No active MCP connections.[/]\n\nStatus chip: "
-                        + chip_text
-                    )
+                    configured = _Services.list_mcp_servers(_wdir)
+                    lines = [
+                        "[bold]MCP server status (configuration only — "
+                        "no live manager state):[/]"
+                    ]
+                    if not configured:
+                        lines.append("  [dim]No MCP servers configured.[/]")
+                    else:
+                        for s in configured:
+                            sname = escape(str(s.get("name", "?")))
+                            cmd = escape(" ".join(s.get("cmd", [])) or "(no cmd)")
+                            auto = (
+                                "auto"
+                                if s.get("auto_register_tools", True)
+                                else "manual"
+                            )
+                            lines.append(f"  • [bold]{sname}[/] — {cmd}  [{auto}]")
+                lines.append(f"\n  Status chip: {chip_text}")
+                text = "\n".join(lines)
                 w = Static(text, classes="system_msg", markup=True)
                 await self._mount_chat_widget(w)
 

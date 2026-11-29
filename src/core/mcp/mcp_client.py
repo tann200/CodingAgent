@@ -287,19 +287,21 @@ class McpStdioClient:
         except Exception as exc:
             return McpToolResult(ok=False, error=str(exc))
 
-    async def register_tools(self, registry) -> int:
+    async def register_tools(self, registry, policy=None) -> int:
         """Discover tools and register them in *registry*.
 
-        Tools are registered with ``origin="mcp"`` and a synthetic function
-        that calls ``call_tool()`` synchronously via a new event loop.
+        Tools use canonical ``mcp__<server>__<tool>`` names with a legacy
+        ``<server>/<tool>`` executable alias. Visibility and allowlist metadata
+        come from the resolved server policy.
 
         Returns:
             Number of tools registered.
         """
+        from src.core.mcp.tool_names import register_mcp_tool
+
         tools = await self.list_tools()
         count = 0
         for tool_def in tools:
-            tool_name = f"{self.name}/{tool_def.name}"
             client = self  # capture for closure
 
             async def _async_call(
@@ -311,28 +313,21 @@ class McpStdioClient:
                 return {"ok": False, "error": result.error}
 
             try:
-                try:
-                    # Preferred path for src.tools._registry.ToolRegistry
-                    registry.register(
-                        name=tool_name,
-                        fn=_async_call,
-                        description=tool_def.description,
-                        schema=tool_def.input_schema,
-                        origin="mcp",
-                    )
-                except TypeError:
-                    # Backward-compat path for orchestration ToolRegistry
-                    registry.register(
-                        name=tool_name,
-                        fn=_async_call,
-                        description=tool_def.description,
-                    )
+                register_mcp_tool(
+                    registry,
+                    server=self.name,
+                    tool=tool_def.name,
+                    fn=_async_call,
+                    description=tool_def.description,
+                    input_schema=tool_def.input_schema,
+                    policy=policy,
+                )
                 count += 1
             except Exception as exc:
                 logger.warning(
                     "mcp_client[%s]: failed to register %s: %s",
                     self.name,
-                    tool_name,
+                    tool_def.name,
                     exc,
                 )
 
@@ -490,8 +485,8 @@ def create_mcp_client(
     - If *cmd* is provided → stdio transport (``McpStdioClient``).
     - If *url* starts with ``ws://`` or ``wss://`` → WebSocket transport
       (``McpWsClient``).
-    - If *url* starts with ``http://`` or ``https://`` → SSE transport
-      (``McpSseClient``).
+    - If *url* starts with ``http://`` or ``https://`` → HTTP Streamable
+      transport (``McpHttpClient``).
 
     Parameters
     ----------
@@ -506,7 +501,7 @@ def create_mcp_client(
 
     Returns
     -------
-    McpStdioClient | McpSseClient | McpWsClient
+    McpStdioClient | McpHttpClient | McpWsClient
 
     Raises
     ------
@@ -521,8 +516,8 @@ def create_mcp_client(
         # stdio
         client = create_mcp_client("fs", cmd=["npx", "@mcp/server-filesystem", "/tmp"])
 
-        # SSE
-        client = create_mcp_client("remote", url="http://localhost:3000")
+        # HTTP Streamable
+        client = create_mcp_client("remote", url="http://localhost:3000/mcp")
 
         # WebSocket
         client = create_mcp_client("ws_server", url="ws://localhost:3000/ws")
@@ -537,9 +532,9 @@ def create_mcp_client(
 
             return McpWsClient(name=name, url=url, headers=headers)
         if scheme in ("http", "https"):
-            from src.core.mcp.mcp_sse_client import McpSseClient
+            from src.core.mcp.mcp_http_client import McpHttpClient
 
-            return McpSseClient(name=name, url=url, headers=headers)
+            return McpHttpClient(name=name, url=url, headers=headers)
         raise ValueError(
             f"create_mcp_client: unrecognised URL scheme {scheme!r} in {url!r}. "
             "Expected http://, https://, ws://, or wss://."

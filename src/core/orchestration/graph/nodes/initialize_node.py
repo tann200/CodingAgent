@@ -1,4 +1,4 @@
-"""Initialization Node for the unified 7-node LangGraph cognitive pipeline.
+"""Initialization Node for the unified 6-node AgentRunner cognitive pipeline.
 
 Performs deterministic initialization per Engineering Audit §Appendix:
 - Resolves provider, model, tier, capability set, and immutable policy.

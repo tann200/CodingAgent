@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
+from src.cli.context_report_cmd import estimate_tokens
 from src.cli._helpers import (
     cli_version,
     git_branch,
@@ -31,6 +32,10 @@ from src.core.inference.hardware_capability_profile import detect_hardware
 from src.core.orchestration.graph.runtime_policy import (
     ModelRuntimePolicy,
     resolve_runtime_policy,
+)
+from src.core.orchestration.graph.tool_budget import (
+    budget_violations,
+    get_tool_budget,
 )
 from src.config.toolsets.loader import get_tools_for_toolset
 from src.tools._registry import build_registry
@@ -140,6 +145,27 @@ def validate_tool_schemas(schemas: List[Dict[str, Any]]) -> Tuple[bool, List[str
                     errors.append(f"Tool '{name}' required field '{r}' not in properties")
 
     return len(errors) == 0, errors
+
+
+def validate_tool_budget(
+    policy: ModelRuntimePolicy,
+    schemas: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Report the deterministic tool-schema budget for a runtime policy."""
+    budget = get_tool_budget(policy.policy_tier)
+    estimated_tokens = estimate_tokens(json.dumps(schemas, ensure_ascii=False))
+    violations = budget_violations(
+        policy.policy_tier,
+        visible_tools=len(schemas),
+        schema_tokens=estimated_tokens,
+    )
+    return {
+        "max_tools": budget.max_visible_tools,
+        "max_schema_tokens": budget.max_schema_tokens,
+        "estimated_schema_tokens": estimated_tokens,
+        "violations": violations,
+        "within_budget": not violations,
+    }
 
 
 def test_server_native_tool_acceptance(
@@ -375,7 +401,13 @@ def diagnose_ollama_provider(
         "schema_errors": schema_errors,
         "server_acceptance_tested": False,
         "server_acceptance_ok": None,
+        "budget": validate_tool_budget(policy, schemas),
     }
+    if not diag["tool_validation"]["budget"]["within_budget"]:
+        diag["recommendations"].append(
+            "Tool schema budget exceeded: "
+            + "; ".join(diag["tool_validation"]["budget"]["violations"])
+        )
 
     if validate_tools and schemas_valid:
         acc_ok, acc_err = test_server_native_tool_acceptance(
@@ -410,7 +442,11 @@ def diagnose_ollama_provider(
     }
 
     # Final status determination
-    if not schemas_valid or (diag["tool_validation"]["server_acceptance_ok"] is False):
+    if (
+        not schemas_valid
+        or not diag["tool_validation"]["budget"]["within_budget"]
+        or (diag["tool_validation"]["server_acceptance_ok"] is False)
+    ):
         diag["status"] = "error"
     elif ctx_verdict == "warning" or not models_found:
         diag["status"] = "warning"
@@ -530,7 +566,13 @@ def diagnose_openai_compat_provider(
         "schema_errors": schema_errors,
         "server_acceptance_tested": False,
         "server_acceptance_ok": None,
+        "budget": validate_tool_budget(policy, schemas),
     }
+    if not diag["tool_validation"]["budget"]["within_budget"]:
+        diag["recommendations"].append(
+            "Tool schema budget exceeded: "
+            + "; ".join(diag["tool_validation"]["budget"]["violations"])
+        )
 
     if validate_tools and schemas_valid:
         acc_ok, acc_err = test_server_native_tool_acceptance(
@@ -564,7 +606,11 @@ def diagnose_openai_compat_provider(
         "verdict": ctx_verdict,
     }
 
-    if not schemas_valid or (diag["tool_validation"]["server_acceptance_ok"] is False):
+    if (
+        not schemas_valid
+        or not diag["tool_validation"]["budget"]["within_budget"]
+        or (diag["tool_validation"]["server_acceptance_ok"] is False)
+    ):
         diag["status"] = "error"
     elif ctx_verdict == "warning" or not models_found:
         diag["status"] = "warning"
@@ -633,7 +679,13 @@ def diagnose_cloud_provider(
             pass
 
     recommendations: List[str] = []
-    if not schemas_valid:
+    tool_budget_result = validate_tool_budget(policy, schemas)
+    if not tool_budget_result["within_budget"]:
+        recommendations.append(
+            "Tool schema budget exceeded: "
+            + "; ".join(tool_budget_result["violations"])
+        )
+    if not schemas_valid or not tool_budget_result["within_budget"]:
         status = "error"
     elif has_creds:
         status = "configured"
@@ -660,6 +712,7 @@ def diagnose_cloud_provider(
             "schemas_count": len(schemas),
             "schemas_valid": schemas_valid,
             "schema_errors": schema_errors,
+            "budget": tool_budget_result,
         },
         "status": status,
         "recommendations": recommendations,
@@ -860,6 +913,15 @@ def format_doctor_tui_markup(diag: Dict[str, Any]) -> str:
                 lines.append(f"    - Flat Schemas:   [green]✓ All {t_val.get('schemas_count', 0)} schemas valid[/]")
             elif t_val.get("schema_errors"):
                 lines.append(f"    - Flat Schemas:   [red]✗ Schema errors: {t_val.get('schema_errors')}[/]")
+            tb = t_val.get("budget") or {}
+            if tb:
+                badge = "[green]✓ Within budget[/]" if tb.get("within_budget") else "[red]✗ Over budget[/]"
+                lines.append(
+                    f"    - Tool Budget:    {badge} "
+                    f"({tb.get('schemas_count', t_val.get('schemas_count', 0))}/"
+                    f"{tb.get('max_tools', 0)} tools, "
+                    f"{tb.get('estimated_schema_tokens', 0)}/{tb.get('max_schema_tokens', 0)} tok)"
+                )
         if p.get("error"):
             lines.append(f"    - Probe Note:     [dim]{p['error']}[/]")
 

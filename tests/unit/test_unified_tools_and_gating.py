@@ -115,7 +115,7 @@ def test_conditional_tool_gating_git_lsp_and_background_task(tmp_path: Path, mon
     assert "lsp" in fr_full_names
     assert "check_background_task" in fr_full_names
     assert "load_tool_group" in fr_full_names
-    assert len(fr_full_names) == 19  # 18 frontier base + 1 dynamic check_background_task
+    assert len(fr_full_names) == 18  # dynamic extra displaces one low-priority baseline tool
 
     # Compact tier (idle) includes delete_file, excludes manage_todo/list_files/git_read/check_background_task
     comp_names = {

@@ -1,6 +1,6 @@
 """
 Preview Mode service for diff before executing file changes.
-Uses asyncio.Event for proper LangGraph suspension.
+Uses asyncio.Event for proper non-blocking asyncio suspension.
 """
 
 import asyncio
@@ -36,7 +36,7 @@ class PreviewService:
     """
     Generates and manages diff previews for Preview Mode.
 
-    CRITICAL: Uses asyncio.Event for proper LangGraph suspension.
+    CRITICAL: Uses asyncio.Event for proper non-blocking asyncio suspension.
     """
 
     _instance = None

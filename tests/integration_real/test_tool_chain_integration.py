@@ -43,7 +43,7 @@ _EDIT_PATCH_OLD_TO_NEW = (
 )
 
 
-def _make_scripted_loop(monkeypatch, tmp_path, scenario, scenario_name):
+def _make_scripted_loop(monkeypatch, tmp_path, scenario, scenario_name, *, prompts=None):
     """Wire a real Orchestrator whose LLM calls replay `scenario` steps."""
     from src.core.orchestration.orchestrator import Orchestrator
 
@@ -66,6 +66,8 @@ def _make_scripted_loop(monkeypatch, tmp_path, scenario, scenario_name):
     adapter.set_scenario(scenario_name)
 
     async def mock_call_model(messages, model=None, provider=None, *largs, **kwargs):
+        if prompts is not None:
+            prompts.append(messages[0]["content"])
         return adapter.generate(messages, model=model, provider=provider, **kwargs)
 
     for target in _CALL_MODEL_TARGETS:
@@ -75,6 +77,40 @@ def _make_scripted_loop(monkeypatch, tmp_path, scenario, scenario_name):
             pass
 
     return Orchestrator(adapter=adapter, working_dir=str(tmp_path))
+
+
+def test_behavioral_failure_drives_repair_and_evidence(tmp_path, monkeypatch):
+    """A syntactically valid but wrong change fails a real test before repair."""
+    import re
+
+    (tmp_path / "app.py").write_text("VALUE = 0\n")
+    (tmp_path / "test_app.py").write_text(
+        "import runpy\nfrom pathlib import Path\n"
+        "def test_requested_value():\n"
+        "    assert runpy.run_path(str(Path(__file__).with_name('app.py')))['VALUE'] == 2\n"
+    )
+    read = "```yaml\nname: read_file\narguments:\n  path: app.py\n```"
+
+    def edit(old, new):
+        return (
+            '```yaml\nname: edit_file\narguments:\n  path: app.py\n'
+            f'  patch: "@@ -1 +1 @@\\n-VALUE = {old}\\n+VALUE = {new}\\n"\n```'
+        )
+
+    prompts = []
+    orch = _make_scripted_loop(
+        monkeypatch, tmp_path, [read, edit(0, 1), "Done.", read, edit(1, 2), "Done."],
+        "repair", prompts=prompts,
+    )
+    try:
+        result = orch.run_agent_once(None, [{"role": "user", "content": "Set VALUE to 2 in app.py"}], {})
+    finally:
+        orch.close()
+    phases = [m.group(1) if (m := re.search(r'<engineering_phase name="(\w+)">', p)) else None for p in prompts]
+    assert phases == ["scope", "implement", "review", "repair", "implement", "review"]
+    assert result["status"] == "completed"
+    assert (tmp_path / "app.py").read_text().strip() == "VALUE = 2"
+    assert result["quality_report"]["checks"]["tests"] == "passed"
 
 
 def test_search_read_edit_full_loop_real(tmp_path, monkeypatch):

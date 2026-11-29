@@ -1,0 +1,121 @@
+{
+  "format_version": 1,
+  "presets": {
+    "filesystem": {
+      "description": "Workspace-confined filesystem inspection. Write tools are not exposed.",
+      "entry": {
+        "cmd": ["npx", "-y", "@modelcontextprotocol/server-filesystem", "${workspaceFolder}"],
+        "transport": "stdio",
+        "scope": "workspace",
+        "enabled": true,
+        "exposure": "deferred",
+        "readOnly": true,
+        "tools": ["list_allowed_directories", "list_directory", "get_file_info", "read_file", "search_files"]
+      }
+    },
+    "git": {
+      "description": "Local git history and diff inspection without write operations.",
+      "entry": {
+        "cmd": ["uvx", "mcp-server-git", "--repository", "${workspaceFolder}"],
+        "transport": "stdio",
+        "scope": "workspace",
+        "enabled": true,
+        "exposure": "deferred",
+        "readOnly": true,
+        "tools": ["git_status", "git_diff", "git_log", "git_show"]
+      }
+    },
+    "docs": {
+      "description": "Context7 documentation lookup. Content is untrusted; token is read from an environment variable.",
+      "entry": {
+        "cmd": ["npx", "-y", "@upstash/context7-mcp"],
+        "transport": "stdio",
+        "scope": "user",
+        "enabled": true,
+        "exposure": "codemode",
+        "readOnly": true,
+        "bearerTokenEnvVar": "CONTEXT7_API_KEY",
+        "toolsets": ["docs"]
+      }
+    },
+    "context7": {
+      "description": "Alias for the docs preset.",
+      "alias": "docs"
+    },
+    "github-read": {
+      "description": "Read-only GitHub access limited to repos, issues, and pull requests.",
+      "entry": {
+        "cmd": ["npx", "-y", "@modelcontextprotocol/server-github"],
+        "transport": "stdio",
+        "scope": "user",
+        "enabled": true,
+        "exposure": "deferred",
+        "readOnly": true,
+        "bearerTokenEnvVar": "GITHUB_PERSONAL_ACCESS_TOKEN",
+        "toolsets": ["repos", "issues", "pull_requests"]
+      }
+    },
+    "time": {
+      "description": "Small deterministic time and timezone lookup server.",
+      "entry": {
+        "cmd": ["npx", "-y", "@modelcontextprotocol/server-time"],
+        "transport": "stdio",
+        "scope": "user",
+        "enabled": true,
+        "exposure": "direct",
+        "readOnly": true
+      }
+    },
+    "fetch": {
+      "description": "Single read-only web fetch tool. Fetched content is untrusted.",
+      "entry": {
+        "cmd": ["uvx", "mcp-server-fetch"],
+        "transport": "stdio",
+        "scope": "user",
+        "enabled": true,
+        "exposure": "deferred",
+        "readOnly": true,
+        "tools": ["fetch"]
+      }
+    },
+    "sqlite": {
+      "description": "Workspace-confined SQLite query server. Writes are not enabled by this preset.",
+      "entry": {
+        "cmd": ["uvx", "mcp-server-sqlite", "--db-path", "${workspaceFolder}/data.sqlite"],
+        "transport": "stdio",
+        "scope": "workspace",
+        "enabled": true,
+        "exposure": "deferred",
+        "readOnly": true,
+        "tools": ["read_query", "list_tables"]
+      }
+    },
+    "browser": {
+      "description": "Opt-in browser automation. Heavy and never part of the common preset.",
+      "entry": {
+        "cmd": ["npx", "-y", "@playwright/mcp"],
+        "transport": "stdio",
+        "scope": "workspace",
+        "enabled": true,
+        "exposure": "hidden",
+        "readOnly": false,
+        "toolsets": ["browser"]
+      }
+    },
+    "memory": {
+      "description": "Opt-in persistent memory server. Memory content is untrusted.",
+      "entry": {
+        "cmd": ["npx", "-y", "@modelcontextprotocol/server-memory"],
+        "transport": "stdio",
+        "scope": "user",
+        "enabled": true,
+        "exposure": "hidden",
+        "readOnly": false
+      }
+    },
+    "common": {
+      "description": "Reviewed lightweight subset: filesystem, git, and docs.",
+      "includes": ["filesystem", "git", "docs"]
+    }
+  }
+}

@@ -476,14 +476,17 @@ def get_tools_for_role_impl(orch, role: str) -> List[Dict[str, Any]]:
             raise ValueError(
                 f"toolset {toolset_name!r} matched too few registered tools"
             )
-        # G9: Append any MCP tools (origin="mcp") not already in the list so
-        # dynamically-discovered MCP tools are always available to the LLM.
+        # MCP tools are appended only when explicitly exposed. Registered but
+        # hidden servers remain callable through the execution pipeline, but
+        # must not inflate the model-facing tool list.
         try:
+            from src.core.orchestration.graph.tool_budget import is_model_visible_mcp
+
             all_tools = orch.tool_registry.tools
             for n, entry in all_tools.items():
-                if entry.get("origin") == "mcp" and not any(
-                    x["name"] == n for x in filtered
-                ):
+                if entry.get("origin") == "mcp" and is_model_visible_mcp(
+                    entry
+                ) and not any(x["name"] == n for x in filtered):
                     filtered.append(
                         {"name": n, "description": entry.get("description", "")}
                     )
@@ -498,19 +501,21 @@ def get_tools_for_role_impl(orch, role: str) -> List[Dict[str, Any]]:
             f"get_tools_for_role({role!r}): toolset lookup failed ({_e}); "
             "falling back to full tool registry"
         )
-        full = [
-            {"name": n, "description": m.get("description", "")}
-            for n, m in orch.tool_registry.tools.items()
-        ]
-        # G9: also include MCP tools in the full fallback
+        # Include only non-MCP tools and explicitly exposed MCP tools in the
+        # full fallback. Hidden MCP tools remain executable but are not
+        # advertised to the model.
         try:
-            for n, entry in orch.tool_registry.tools.items():
-                if entry.get("origin") == "mcp" and not any(
-                    x["name"] == n for x in full
-                ):
-                    full.append(
-                        {"name": n, "description": entry.get("description", "")}
-                    )
+            from src.core.orchestration.graph.tool_budget import is_model_visible_mcp
+
+            full = [
+                {"name": n, "description": m.get("description", "")}
+                for n, m in orch.tool_registry.tools.items()
+                if m.get("origin") != "mcp" or is_model_visible_mcp(m)
+            ]
         except Exception:
-            pass
+            full = [
+                {"name": n, "description": m.get("description", "")}
+                for n, m in orch.tool_registry.tools.items()
+                if m.get("origin") != "mcp"
+            ]
         return full

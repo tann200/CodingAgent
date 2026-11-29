@@ -62,6 +62,7 @@ async def prepare_turn_messages_impl(
     thinking_mode: str | None = None,
     model_name: str | None = None,
     tools_schema: list | None = None,
+    quality_phase: str | None = None,
 ) -> list:
     """Build the messages list for one LLM turn while preserving the KV-cache prefix."""
     try:
@@ -92,6 +93,7 @@ async def prepare_turn_messages_impl(
             cb.build_prompt,
             role_name=role,
             active_skills=[],
+            quality_phase=quality_phase,
             task_description=task,
             tools=tools_schema or [],
             conversation=history,

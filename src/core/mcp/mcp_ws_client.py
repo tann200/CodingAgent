@@ -351,15 +351,13 @@ class McpWsClient:
         except Exception as exc:
             return McpToolResult(ok=False, error=str(exc))
 
-    async def register_tools(self, registry: Any) -> int:
-        """Discover tools from the server and register them in *registry*.
+    async def register_tools(self, registry: Any, policy=None) -> int:
+        """Discover tools from the server and register them in *registry*."""
+        from src.core.mcp.tool_names import register_mcp_tool
 
-        Returns the number of tools registered.
-        """
         tools = await self.list_tools()
         count = 0
         for tool_defn in tools:
-            _name = f"{self.name}/{tool_defn.name}"
             _client_ref = self
             _tool_name = tool_defn.name
 
@@ -375,19 +373,21 @@ class McpWsClient:
                 return _fn
 
             try:
-                registry.register(
-                    _name,
-                    _make_fn(_client_ref, _tool_name),
+                register_mcp_tool(
+                    registry,
+                    server=self.name,
+                    tool=_tool_name,
+                    fn=_make_fn(_client_ref, _tool_name),
                     description=tool_defn.description,
-                    schema=tool_defn.input_schema,
-                    origin="mcp",
+                    input_schema=tool_defn.input_schema,
+                    policy=policy,
                 )
                 count += 1
             except Exception as exc:
                 logger.warning(
                     "McpWsClient[%s]: failed to register tool %s: %s",
                     self.name,
-                    _name,
+                    _tool_name,
                     exc,
                 )
         return count

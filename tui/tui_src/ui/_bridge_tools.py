@@ -246,6 +246,7 @@ class BridgeToolsMixin(AgentBridgeProtocol):
                 count=payload.get("count", 0),
                 server_names=payload.get("server_names", []),
                 has_error=payload.get("has_error", False),
+                servers=payload.get("servers"),
             )
         )
 

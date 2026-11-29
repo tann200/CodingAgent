@@ -538,7 +538,7 @@ class Orchestrator:
         tools,
         cancel_event=None,
     ):
-        """Invokes the LangGraph cognitive pipeline — delegates to inference_loop.run_agent_once_impl."""
+        """Invokes the native async AgentRunner state machine — delegates to inference_loop.run_agent_once_impl."""
         from src.core.orchestration.inference_loop import run_agent_once_impl
 
         return run_agent_once_impl(

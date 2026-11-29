@@ -1,30 +1,47 @@
-"""``codingagent mcp`` — list, add, and status-check configured MCP servers.
+"""``codingagent mcp`` — setup, inspection, and health checks for MCP servers.
 
-Mirrors the TUI ``/mcp`` command for headless/scriptable use.
+Mirrors the TUI ``/mcp`` command for headless/scriptable use. Every output path
+is redacted: environment-variable *names* may be printed, values never are.
 """
 
 from __future__ import annotations
 
+import asyncio
+import os
 import re
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Dict, List, Tuple
 
 from src.cli._helpers import print_json, resolve_workdir
 
 _NAME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
 _UNSAFE_RE = re.compile(r"[;&$`\\|<>]")
+_ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def run_mcp(args: Any) -> int:
     sub = getattr(args, "mcp_action", "list") or "list"
     workdir = resolve_workdir(getattr(args, "workdir", None))
+    as_json = bool(getattr(args, "json", False))
+
     if sub == "list":
-        return _list_servers(workdir, getattr(args, "json", False))
+        return _list_servers(workdir, as_json)
     if sub == "status":
-        return _status_servers(workdir, getattr(args, "json", False))
+        return _status_servers(workdir, as_json, bool(getattr(args, "live", False)))
     if sub == "add":
-        return _add_server(workdir, args.name, args.cmd)
+        return _add_server(workdir, args)
+    if sub == "init":
+        return _init_servers(workdir, args)
+    if sub == "inspect":
+        return _inspect_server(workdir, args.name, as_json)
+    if sub == "doctor":
+        return _doctor(workdir, as_json)
+    if sub in ("enable", "disable"):
+        return _set_enabled(workdir, args.name, sub == "enable", args)
+    if sub == "remove":
+        return _remove_server(workdir, args.name, args)
+
     print(f"Error: unknown mcp action '{sub}'", file=sys.stderr)
     return 2
 
@@ -61,6 +78,49 @@ def _configured_servers(workdir: str) -> list:
     return out
 
 
+def _raw_servers(workdir: str) -> List[Dict[str, Any]]:
+    from src.core.config_loader import get_mcp_servers
+
+    servers = get_mcp_servers(working_dir=Path(workdir))
+    return [server for server in servers if isinstance(server, dict)]
+
+
+def _redacted(server: Dict[str, Any]) -> Dict[str, Any]:
+    from src.core.mcp.config import redact_mcp_entry
+
+    return redact_mcp_entry(server)
+
+
+def _find_server(workdir: str, name: str) -> Dict[str, Any] | None:
+    for server in _raw_servers(workdir):
+        if str(server.get("name")) == name:
+            return server
+    return None
+
+
+def _print_redacted(server: Dict[str, Any]) -> None:
+    view = _redacted(server)
+    print(f"MCP server: {view['name']}")
+    print(f"  scope/source : {view['scope']} / {view['source']}")
+    print(f"  transport    : {view['transport']}")
+    print(f"  enabled      : {view['enabled']}")
+    print(f"  exposure     : {view['exposure']}")
+    print(f"  readOnly     : {view['readOnly']}")
+    print(f"  command      : {view['command'] or '-'} ({view['arg_count']} args)")
+    if view["url"]:
+        print(f"  url          : {view['url']}")
+    if view["env_var_names"]:
+        print("  env names    : " + ", ".join(view["env_var_names"]))
+    if view["bearerTokenEnvVar"]:
+        print(f"  token env    : {view['bearerTokenEnvVar']}")
+    if view["tools"]:
+        print("  tools        : " + ", ".join(view["tools"]))
+    if view["toolsets"]:
+        print("  toolsets     : " + ", ".join(view["toolsets"]))
+    if view["config_error"]:
+        print(f"  config error : {view['config_error']}")
+
+
 def _list_servers(workdir: str, as_json: bool) -> int:
     servers = _configured_servers(workdir)
     if as_json:
@@ -76,40 +136,435 @@ def _list_servers(workdir: str, as_json: bool) -> int:
     return 0
 
 
-def _status_servers(workdir: str, as_json: bool) -> int:
-    servers = _configured_servers(workdir)
+def _status_servers(workdir: str, as_json: bool, live: bool) -> int:
+    servers = [_redacted(server) for server in _raw_servers(workdir)]
+    payload: Dict[str, Any] = {
+        "servers": servers,
+        "connected": [],
+        "note": "CLI does not hold live MCP connections",
+    }
+    if live:
+        payload["manager"] = {
+            "available": False,
+            "note": "No live orchestrator manager in CLI process; use TUI /mcp status --live",
+        }
     if as_json:
-        print_json({"servers": servers, "connected": [], "note": "CLI does not hold live MCP connections"})
+        print_json(payload)
         return 0
     if not servers:
         print("No MCP servers configured. Connection status is not tracked headlessly.")
         return 0
     print("MCP server status (configured; CLI holds no live connections):")
-    for s in servers:
-        print(f"  - {s['name']}")
+    for server in servers:
+        suffix = " [disabled]" if not server["enabled"] else ""
+        print(f"  - {server['name']} ({server['transport']}, {server['exposure']}){suffix}")
     return 0
 
 
-def _add_server(workdir: str, name: str, cmd: list) -> int:
+def _confirm(args: Any, *, legacy_allowed: bool = False) -> bool:
+    if bool(getattr(args, "dry_run", False)) or bool(getattr(args, "yes", False)):
+        return True
+    if legacy_allowed:
+        return True
+    if sys.stdin.isatty():
+        try:
+            answer = input("Apply MCP configuration change? [y/N] ").strip().lower()
+            return answer in {"y", "yes"}
+        except EOFError:
+            return False
+    print(
+        "Error: headless MCP setup requires explicit --yes (and --scope for workspace)",
+        file=sys.stderr,
+    )
+    return False
+
+
+def _parse_add_extras(tokens: List[str]) -> Tuple[Dict[str, Any], List[str]]:
+    extras: Dict[str, Any] = {"env_names": [], "read_only": False}
+    command: List[str] = []
+    index = 0
+    flag_fields = {
+        "--url": "url",
+        "--transport": "transport",
+        "--scope": "scope",
+        "--toolsets": "toolsets",
+        "--expose": "expose",
+        "--bearer-token-env-var": "bearer_token_env_var",
+        "--env-name": "env_names",
+    }
+    bool_fields = {
+        "--read-only": "read_only",
+        "--test": "test",
+        "--dry-run": "dry_run",
+        "--yes": "yes",
+        "--json": "json",
+    }
+
+    while index < len(tokens):
+        token = tokens[index]
+        if token == "--":
+            command.extend(tokens[index + 1 :])
+            break
+        matched = False
+        for flag, field in flag_fields.items():
+            if token == flag:
+                if index + 1 >= len(tokens):
+                    raise ValueError(f"missing value for {flag}")
+                value = tokens[index + 1]
+                if field == "env_names":
+                    extras[field].append(value)
+                else:
+                    extras[field] = value
+                index += 2
+                matched = True
+                break
+            if token.startswith(flag + "="):
+                value = token.split("=", 1)[1]
+                if field == "env_names":
+                    extras[field].append(value)
+                else:
+                    extras[field] = value
+                index += 1
+                matched = True
+                break
+        if matched:
+            continue
+        if token in bool_fields:
+            extras[bool_fields[token]] = True
+            index += 1
+            continue
+        command.append(token)
+        index += 1
+    return extras, command
+
+
+def _validate_add(
+    name: str,
+    command: List[str],
+    url: str | None,
+    env_names: List[str],
+    token_var: str | None,
+) -> str | None:
     if not name or not _NAME_RE.match(name):
-        print(
-            f"Error: invalid server name '{name}': use only letters, digits, - and _",
-            file=sys.stderr,
+        return f"invalid server name '{name}': use only letters, digits, - and _"
+    if bool(command) == bool(url):
+        return "provide either a command or --url, not both"
+    if command and _UNSAFE_RE.search(" ".join(command)):
+        return "command contains unsafe shell characters"
+    for env_name in [*env_names, *([token_var] if token_var else [])]:
+        if not _ENV_NAME_RE.match(str(env_name)):
+            return f"invalid environment variable name: {env_name}"
+    return None
+
+
+async def _probe_entry(name: str, entry: Dict[str, Any]) -> None:
+    from src.core.mcp.mcp_client import create_mcp_client
+
+    env_names = list((entry.get("env") or {}).keys())
+    env = {key: os.environ.get(key, "") for key in env_names}
+    headers: Dict[str, str] = {}
+    token_var = entry.get("bearerTokenEnvVar")
+    if token_var:
+        token = os.environ.get(str(token_var), "")
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+    client = create_mcp_client(
+        name,
+        cmd=list(entry.get("cmd") or []) or None,
+        url=entry.get("url"),
+        headers=headers,
+        env=env,
+    )
+    try:
+        await asyncio.wait_for(client.connect(), timeout=10)
+        await client.list_tools()
+    finally:
+        await client.disconnect()
+
+
+def _build_add_entry(
+    args: Any, extras: Dict[str, Any], command: List[str]
+) -> Tuple[Dict[str, Any], str, str, bool]:
+    url = extras.get("url") or getattr(args, "url", None)
+    transport = (
+        extras.get("transport")
+        or getattr(args, "transport", None)
+        or ("http" if url else "stdio")
+    )
+    scope = extras.get("scope") or getattr(args, "scope", None) or "user"
+    exposure = extras.get("expose") or getattr(args, "expose", None) or "hidden"
+    read_only = bool(extras.get("read_only") or getattr(args, "read_only", False))
+    token_var = extras.get("bearer_token_env_var") or getattr(args, "bearer_token_env_var", None)
+
+    raw_toolsets = extras.get("toolsets") or getattr(args, "toolsets", None)
+    toolsets = (
+        [item.strip() for item in str(raw_toolsets).split(",") if item.strip()]
+        if raw_toolsets
+        else []
+    )
+    env_names = list(getattr(args, "env_name", None) or []) + list(extras.get("env_names") or [])
+
+    entry: Dict[str, Any] = {
+        "transport": transport,
+        "scope": scope,
+        "enabled": True,
+        "exposure": exposure,
+        "readOnly": read_only,
+        "auto_register_tools": True,
+    }
+    if url:
+        entry["url"] = url
+    else:
+        entry["cmd"] = command
+    if toolsets:
+        entry["toolsets"] = toolsets
+    if token_var:
+        entry["bearerTokenEnvVar"] = token_var
+    if env_names:
+        entry["env"] = {str(key): f"${{{key}}}" for key in env_names}
+    return entry, scope, transport, bool(extras.get("test", False))
+
+
+def _add_server(workdir: str, args: Any) -> int:
+    from src.cli.mcp_presets import enforce_no_literal_secrets, format_redacted_plan
+    from src.core.config_loader import upsert_mcp_server
+
+    try:
+        extras, command = _parse_add_extras(list(getattr(args, "cmd", None) or []))
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    # argparse.REMAINDER captures policy flags placed after <name>, so mirror
+    # the parsed extras back onto args for shared helpers such as _confirm().
+    for flag in ("dry_run", "yes", "json", "test"):
+        if extras.get(flag):
+            setattr(args, flag, True)
+
+    entry, scope, _transport, should_test = _build_add_entry(args, extras, command)
+    explicit_scope = extras.get("scope") or getattr(args, "scope", None)
+    if (
+        not explicit_scope
+        and command
+        and not entry.get("url")
+        and not extras.get("test")
+        and not extras.get("dry_run")
+    ):
+        # Backward compatibility: the original `mcp add <name> <cmd...>` wrote
+        # workspace config. New policy-aware flows default to user scope.
+        entry["scope"] = "workspace"
+        scope = "workspace"
+    error = _validate_add(
+        args.name, command, entry.get("url"), list((entry.get("env") or {}).keys()),
+        entry.get("bearerTokenEnvVar"),
+    )
+    if error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+    secret_error = enforce_no_literal_secrets(entry)
+    if secret_error:
+        print(f"Error: {secret_error}", file=sys.stderr)
+        return 1
+
+    has_policy_flags = any(
+        extras.get(key)
+        for key in (
+            "url",
+            "transport",
+            "scope",
+            "toolsets",
+            "expose",
+            "bearer_token_env_var",
+            "env_names",
+            "test",
+            "dry_run",
+            "json",
         )
-        return 1
-    if not cmd:
-        print("Error: missing command. Usage: codingagent mcp add <name> <cmd> [args...]", file=sys.stderr)
-        return 1
-    if _UNSAFE_RE.search(" ".join(cmd)):
-        print("Error: command contains unsafe shell characters", file=sys.stderr)
+    ) or bool(
+        extras.get("read_only")
+        or getattr(args, "url", None)
+        or getattr(args, "transport", None)
+        or getattr(args, "scope", None)
+        or getattr(args, "toolsets", None)
+        or getattr(args, "expose", None)
+        or getattr(args, "read_only", False)
+        or getattr(args, "bearer_token_env_var", None)
+        or getattr(args, "env_name", None)
+    )
+    legacy_plain = bool(command) and not has_policy_flags
+    if not _confirm(args, legacy_allowed=legacy_plain):
+        return 2
+
+    if getattr(args, "dry_run", False) or extras.get("dry_run"):
+        print(format_redacted_plan([("add", entry)], as_json=bool(getattr(args, "json", False))))
+        return 0
+
+    if should_test:
+        try:
+            asyncio.run(_probe_entry(args.name, entry))
+        except Exception as exc:
+            print(f"Error: MCP connectivity test failed: {exc}", file=sys.stderr)
+            return 1
+        print(f"MCP connectivity test passed: {args.name}")
+
+    config_path = upsert_mcp_server(
+        args.name, entry, scope=scope, workdir=workdir
+    )
+    if getattr(args, "json", False) or extras.get("json"):
+        print_json(
+            {
+                "added": args.name,
+                "config_path": str(config_path),
+                "server": _redacted({**entry, "name": args.name}),
+            }
+        )
+    else:
+        print(f"MCP server added: {args.name}")
+        print(f"  Config saved to {config_path}")
+        print("Restart the agent session to connect to the new server.")
+    return 0
+
+
+def _init_servers(workdir: str, args: Any) -> int:
+    from src.cli.mcp_presets import (
+        enforce_no_literal_secrets,
+        format_redacted_plan,
+        resolve_preset,
+    )
+    from src.core.config_loader import upsert_mcp_server
+
+    resolved = resolve_preset(args.preset)
+    if not resolved:
+        print(f"Error: unknown or empty MCP preset '{args.preset}'", file=sys.stderr)
         return 1
 
-    from src.core.config_loader import add_workspace_mcp_server
+    entries: List[Tuple[str, Dict[str, Any]]] = []
+    for name, raw_entry in resolved:
+        entry = dict(raw_entry)
+        entry["scope"] = args.scope
+        error = enforce_no_literal_secrets(entry)
+        if error:
+            print(f"Error: preset {name}: {error}", file=sys.stderr)
+            return 1
+        entries.append((name, entry))
 
-    config_path = add_workspace_mcp_server(name, cmd, workdir)
+    if getattr(args, "dry_run", False):
+        print(format_redacted_plan(entries, as_json=bool(getattr(args, "json", False))))
+        return 0
+    if not _confirm(args):
+        return 2
 
-    print(f"MCP server added: {name}")
-    print(f"  cmd: {' '.join(cmd)}")
-    print(f"  Config saved to {config_path}")
-    print("Restart the agent session to connect to the new server.")
+    written: List[str] = []
+    for _name, entry in entries:
+        server_name = str(entry.get("name") or _name)
+        upsert_mcp_server(
+            server_name,
+            entry,
+            scope=args.scope,
+            workdir=workdir,
+        )
+        written.append(server_name)
+
+    if getattr(args, "json", False):
+        print_json({"initialized": written, "scope": args.scope, "preset": args.preset})
+    else:
+        print(f"Initialized MCP preset '{args.preset}' in {args.scope} scope:")
+        for name in written:
+            print(f"  - {name}")
+        print("Restart the agent session to connect to new servers.")
+    return 0
+
+
+def _inspect_server(workdir: str, name: str, as_json: bool) -> int:
+    server = _find_server(workdir, name)
+    if server is None:
+        print(f"Error: MCP server '{name}' is not configured", file=sys.stderr)
+        return 1
+    if as_json:
+        print_json(_redacted(server))
+    else:
+        _print_redacted(server)
+    return 0
+
+
+def _doctor(workdir: str, as_json: bool) -> int:
+    from src.core.orchestration.graph.tool_budget import get_tool_budget
+
+    reports: List[Dict[str, Any]] = []
+    for server in _raw_servers(workdir):
+        view = _redacted(server)
+        exposure = str(view["exposure"])
+        visible = exposure in {"direct", "deferred", "codemode"}
+        view["declared_tool_count"] = len(view["tools"])
+        view["visible_declared_tool_count"] = len(view["tools"]) if visible else 0
+        view["healthy"] = not bool(view["config_error"])
+        view["enabled"] = bool(view["enabled"])
+        reports.append(view)
+
+    budgets = {
+        tier: {
+            "max_tools": budget.max_visible_tools,
+            "max_schema_tokens": budget.max_schema_tokens,
+        }
+        for tier in ("nano", "compact", "standard", "frontier")
+        for budget in (get_tool_budget(tier),)
+    }
+    payload = {
+        "servers": reports,
+        "server_count": len(reports),
+        "unhealthy_count": sum(1 for item in reports if not item["healthy"]),
+        "tool_budgets": budgets,
+        "note": "Redacted offline diagnosis; no MCP server was started.",
+    }
+    if as_json:
+        print_json(payload)
+        return 0
+    if not reports:
+        print("No MCP servers configured.")
+        return 0
+    for item in reports:
+        state = "OK" if item["healthy"] else "ERROR"
+        print(
+            f"  - {item['name']}: {state} | {item['scope']} | {item['transport']} | "
+            f"enabled={item['enabled']} | exposure={item['exposure']} | "
+            f"visible declared tools={item['visible_declared_tool_count']}"
+        )
+        if item["config_error"]:
+            print(f"      error: {item['config_error']}")
+    return 0 if payload["unhealthy_count"] == 0 else 1
+
+
+def _set_enabled(workdir: str, name: str, enabled: bool, args: Any) -> int:
+    from src.core.config_loader import set_mcp_server_enabled
+
+    if not _confirm(args):
+        return 2
+    found = set_mcp_server_enabled(
+        name, enabled, workdir=workdir, scope=getattr(args, "scope", None)
+    )
+    if not found:
+        print(f"Error: MCP server '{name}' is not configured", file=sys.stderr)
+        return 1
+    if getattr(args, "json", False):
+        print_json({"name": name, "enabled": enabled})
+    else:
+        print(f"MCP server '{name}' {'enabled' if enabled else 'disabled'}")
+    return 0
+
+
+def _remove_server(workdir: str, name: str, args: Any) -> int:
+    from src.core.config_loader import remove_mcp_server
+
+    if not _confirm(args):
+        return 2
+    found = remove_mcp_server(
+        name, workdir=workdir, scope=getattr(args, "scope", None)
+    )
+    if not found:
+        print(f"Error: MCP server '{name}' is not configured", file=sys.stderr)
+        return 1
+    if getattr(args, "json", False):
+        print_json({"removed": name})
+    else:
+        print(f"MCP server removed: {name}")
     return 0

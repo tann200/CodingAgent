@@ -1,4 +1,4 @@
-"""Finalize Node for the unified 6-node 2026 LangGraph cognitive pipeline.
+"""Finalize Node for the unified 6-node 2026 AgentRunner cognitive pipeline.
 
 Completes agent run:
 - Enforces the fail-closed Transaction Settlement Guard on open step snapshots
@@ -20,6 +20,7 @@ from src.core.orchestration.graph.nodes.node_utils import (
     span_node as _span_node,
 )
 from src.core.orchestration.graph.state import RunnerConfig, StateLike, replace_state_list
+from src.core.orchestration.graph.quality_report import build_quality_report
 
 try:
     from src.core.memory.distiller import distill_context
@@ -162,6 +163,7 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
 
     # Transaction Settlement Guard: settle any open deferred-rollback snapshot
     snap_id = getattr(orchestrator, "_step_snapshot_id", None) if orchestrator else None
+    settlement = (state.get("verification") or {}).get("settlement", "no_open_snapshot")
     if isinstance(snap_id, str) and snap_id:
         is_cancelled_or_failed = (
             run_state.get("status") in ("failed", "cancelled")
@@ -178,17 +180,22 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
             or state.get("use_verification") is False
         )
         if can_commit:
+            settlement = "commit_unconfirmed"
             try:
                 if hasattr(orchestrator, "commit_step_transaction"):
                     orchestrator.commit_step_transaction()
+                    settlement = "commit_requested"
                     logger.info("finalize_node: committed open snapshot %s", snap_id)
             except Exception as exc:
                 logger.warning("finalize_node: commit_step_transaction error: %s", exc)
         else:
             # Fail closed: never leave unverified/failed/cancelled mutations on disk
+            settlement = "rollback_unconfirmed"
             try:
                 if hasattr(orchestrator, "rollback_step_transaction"):
                     rb = orchestrator.rollback_step_transaction()
+                    if isinstance(rb, dict) and rb.get("ok") is True:
+                        settlement = "rolled_back"
                     logger.info(
                         "finalize_node: settlement guard rolled back unverified snapshot %s (restored=%s)",
                         snap_id,
@@ -210,6 +217,7 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
 
     res = _finalize_memory_sync(mem_state)
     res["run"] = run_state
+    res["quality_report"] = build_quality_report(state, settlement)
     if not res.get("evaluation_result"):
         res["evaluation_result"] = eval_verdict
 

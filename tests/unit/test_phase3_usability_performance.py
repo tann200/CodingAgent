@@ -397,7 +397,7 @@ async def test_tui_role_forwarding_to_frontier_loop():
 
 @pytest.mark.asyncio
 async def test_tui_slash_mcp_writes_to_codingagent_config(tmp_path: Path):
-    """Verify TUI /mcp add writes to .codingAgent/config.json."""
+    """Verify explicit TUI /mcp add writes to .codingAgent/config.json."""
     from tui.tui_src.ui._app_slash_commands_mixin import AppSlashCommandsMixin
     from src.core.config_loader import get_mcp_servers
 
@@ -408,17 +408,68 @@ async def test_tui_slash_mcp_writes_to_codingagent_config(tmp_path: Path):
             self._bridge._orchestrator = MagicMock()
             self._bridge._orchestrator.working_dir = str(wdir)
             self.notifications = []
+            self.mounted = []
 
         def notify(self, msg, severity="info"):
             self.notifications.append((msg, severity))
 
+        async def _mount_chat_widget(self, widget):
+            self.mounted.append(widget)
+
     app = DummyApp(tmp_path)
-    await app._slash_mcp("add myserver npx -y @modelcontextprotocol/server-memory")
+    await app._slash_mcp(
+        "add myserver npx -y @modelcontextprotocol/server-memory --yes"
+    )
 
     config_file = tmp_path / ".codingAgent" / "config.json"
     assert config_file.exists(), "config.json was not written to .codingAgent/"
     servers = get_mcp_servers(tmp_path)
     assert any(s.get("name") == "myserver" for s in servers)
+
+
+@pytest.mark.asyncio
+async def test_tui_slash_mcp_add_requires_trust_confirmation(tmp_path: Path):
+    """Default TUI /mcp add must wait for explicit trust confirmation."""
+    from tui.tui_src.ui._app_slash_commands_mixin import AppSlashCommandsMixin
+    from src.core.config_loader import get_mcp_servers
+
+    class DummyApp(AppSlashCommandsMixin):
+        def __init__(self, wdir):
+            self._bridge = MagicMock()
+            self._bridge.working_dir = str(wdir)
+            self._bridge._orchestrator = MagicMock()
+            self._bridge._orchestrator.working_dir = str(wdir)
+            self.notifications = []
+            self.mounted = []
+            self.pending = []
+
+        def notify(self, msg, severity="info"):
+            self.notifications.append((msg, severity))
+
+        async def _mount_chat_widget(self, widget):
+            self.mounted.append(widget)
+
+        def push_screen(self, screen, callback=None):
+            self.pending.append((screen, callback))
+
+    app = DummyApp(tmp_path)
+    await app._slash_mcp("add trusted npx -y @modelcontextprotocol/server-git")
+
+    config_file = tmp_path / ".codingAgent" / "config.json"
+    assert not config_file.exists()
+    assert len(app.pending) == 1
+    screen, callback = app.pending[0]
+    assert callable(callback)
+    assert "Add and trust this MCP server" in screen._message
+
+    await callback(False)
+    assert not config_file.exists()
+    assert ("MCP server add cancelled", "info") in app.notifications
+
+    await callback(True)
+    assert config_file.exists()
+    servers = get_mcp_servers(tmp_path)
+    assert any(s.get("name") == "trusted" for s in servers)
 
 
 def test_session_screen_offset_fork_and_revert(tmp_path: Path):

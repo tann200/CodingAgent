@@ -258,6 +258,8 @@ def _build_success_response(orch: Any, final_state: Dict[str, Any]) -> Dict[str,
         "delegation_results": delegation_results or {},
         "dry_run_intercepted": list(getattr(orch, "_dry_run_log", [])),
     }
+    if final_state and final_state.get("quality_report"):
+        response["quality_report"] = final_state["quality_report"]
     try:
         totals = orch.cost_tracker.token_totals()
         response["usage"] = {

@@ -60,6 +60,27 @@ def _core_paths() -> Any:
     return _load_backend_module("src.core.paths", "src/core/paths.py")
 
 
+def _state_field(state: Any, name: str, default: Any) -> Any:
+    """Read a manager state field from either a typed object or a dict."""
+    if isinstance(state, dict):
+        return state.get(name, default)
+    return getattr(state, name, default)
+
+
+def _redact_status_error(text: Any) -> str:
+    """Return a redacted error string for status display (fail closed)."""
+    raw = str(text) if text else ""
+    if not raw:
+        return ""
+    try:
+        redaction = _load_backend_module(
+            "src.core.security.redaction", "src/core/security/redaction.py"
+        )
+        return str(redaction.redact_secrets(raw))
+    except Exception:
+        return "[redacted]"
+
+
 def _session_snapshot() -> Any:
     return _load_backend_module(
         "src.core.session_snapshot", "src/core/session_snapshot.py"
@@ -468,6 +489,128 @@ class BridgeUiServicesMixin(AgentBridgeProtocol):
         return Path(
             _config_loader().add_workspace_mcp_server(name, list(command), workdir)
         )
+
+    @staticmethod
+    def _mcp_status_server(
+        name: Any, item: Any, *, client_present: bool = False
+    ) -> dict[str, Any]:
+        """Normalize one manager server entry; never copy credential fields."""
+        connected = (
+            bool(_state_field(item, "connected", False))
+            if item is not None
+            else client_present
+        )
+        needs_auth = (
+            bool(_state_field(item, "needs_auth", False))
+            if item is not None
+            else False
+        )
+        raw_error = _state_field(item, "error", "") if item is not None else ""
+        if not raw_error:
+            raw_error = (
+                _state_field(item, "last_error", "") if item is not None else ""
+            )
+        error = _redact_status_error(raw_error)
+        tool_count = 0
+        if item is not None:
+            try:
+                tool_count = int(_state_field(item, "tool_count", 0) or 0)
+            except (TypeError, ValueError):
+                tool_count = 0
+        status = _state_field(item, "status", "") if item is not None else ""
+        if not isinstance(status, str) or not status:
+            if connected:
+                status = "connected"
+            elif needs_auth:
+                status = "needs_auth"
+            elif error:
+                status = "failed"
+            else:
+                status = "disconnected"
+        return {
+            "name": str(name),
+            "status": status,
+            "connected": connected,
+            "needs_auth": needs_auth,
+            "tool_count": tool_count,
+            "error": error,
+        }
+
+    @staticmethod
+    def _mcp_manager_status_snapshot(orchestrator: Any) -> dict[str, Any]:
+        """Build a normalized snapshot from an orchestrator's MCP manager.
+
+        Prefer the manager's public ``status_snapshot()`` when available. If it
+        is missing or fails, fall back to conservative ``getattr`` reads of
+        ``_states`` and ``_clients`` only. Credentials, headers, environment
+        values and raw tool output are never copied; error strings are passed
+        through the canonical redactor. ``available`` reflects whether a live
+        manager state view was obtained, so callers can fall back to
+        configuration when it is False.
+        """
+        empty: dict[str, Any] = {
+            "available": False,
+            "running": False,
+            "servers": [],
+        }
+        if orchestrator is None:
+            return empty
+
+        manager = getattr(orchestrator, "mcp_manager", None) or getattr(
+            orchestrator, "_mcp_manager", None
+        )
+        if manager is None:
+            return empty
+
+        snapshot_fn = getattr(manager, "status_snapshot", None)
+        if callable(snapshot_fn):
+            try:
+                raw_snapshot = snapshot_fn()
+            except Exception:
+                raw_snapshot = None
+            if isinstance(raw_snapshot, dict):
+                raw_servers = raw_snapshot.get("servers")
+                entries = raw_servers if isinstance(raw_servers, list) else []
+                return {
+                    "available": bool(raw_snapshot.get("available", True)),
+                    "running": bool(raw_snapshot.get("running", False)),
+                    "servers": [
+                        BridgeUiServicesMixin._mcp_status_server(
+                            _state_field(entry, "name", ""), entry
+                        )
+                        for entry in entries
+                    ],
+                }
+
+        raw_states = getattr(manager, "_states", None)
+        raw_clients = getattr(manager, "_clients", None)
+        states = raw_states if isinstance(raw_states, dict) else {}
+        clients = raw_clients if isinstance(raw_clients, dict) else {}
+        if not states and not clients:
+            return empty
+
+        servers: list[dict[str, Any]] = []
+        running = False
+        for name in sorted(set(states) | set(clients), key=str):
+            entry = BridgeUiServicesMixin._mcp_status_server(
+                name, states.get(name), client_present=name in clients
+            )
+            servers.append(entry)
+            running = running or entry["connected"]
+
+        return {"available": True, "running": running, "servers": servers}
+
+    def mcp_manager_status(self, orchestrator: Any = None) -> dict[str, Any]:
+        """Read-only bridge accessor for the live MCP manager status snapshot."""
+        if orchestrator is None:
+            orchestrator = getattr(self, "_orchestrator", None)
+            if orchestrator is None and (
+                hasattr(self, "mcp_manager") or hasattr(self, "_mcp_manager")
+            ):
+                # Tolerate a static-style unbound call with an orchestrator as
+                # ``self`` (e.g. ``BridgeUiServicesMixin.mcp_manager_status(orch)``).
+                orchestrator = self
+        return BridgeUiServicesMixin._mcp_manager_status_snapshot(orchestrator)
 
     @staticmethod
     def git_diff(workdir: Any) -> dict[str, Any]:

@@ -371,7 +371,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
     for key, val in results.items():
         if key == "step_rollback":
             continue
-        if isinstance(val, Mapping) and val.get("status") == "fail":
+        if isinstance(val, Mapping) and val.get("status") in ("error", "fail", "failed"):
             verification_passed = False
             break
 
@@ -397,6 +397,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                     ),
                 }
 
+    debt_status = "not_checked"
     if orch is not None:
         try:
             from src.core.orchestration.graph.validation_authority import get_or_create_debt_tracker
@@ -413,14 +414,19 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
             )
             if verification_passed and _verifier_suite_passed:
                 _debt.mark_debt_paid_by_verifier()
-            elif verification_passed and _debt.unpaid_debt():
+            outstanding = _debt.unpaid_debt()
+            debt_status = "outstanding" if outstanding else "clear"
+            if verification_passed and outstanding:
                 verification_passed = False
                 results["red_green_debt"] = {
                     "status": "fail",
-                    "error": "Unpaid red->green validation debt: " + ", ".join(_debt.unpaid_debt()),
+                    "error": "Unpaid red->green validation debt: " + ", ".join(outstanding),
                 }
         except Exception:
-            pass
+            debt_status = "unavailable"
+            if need_verify:
+                verification_passed = False
+                results["red_green_debt"] = {"status": "error", "error": "Validation debt unavailable"}
 
     run_state = dict(state.get("run") or {})
     prev_recoveries = int(run_state.get("recoveries") or 0)
@@ -433,6 +439,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
     )
 
     updated_history: list | None = None
+    settlement = "no_open_snapshot"
 
     if not verification_passed and need_verify:
         if can_defer_rollback:
@@ -470,6 +477,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                 if orchestrator and hasattr(orchestrator, "rollback_step_transaction"):
                     if getattr(orchestrator, "_step_snapshot_id", None):
                         rb = orchestrator.rollback_step_transaction()
+                        settlement = "rolled_back" if rb.get("ok") else "rollback_unconfirmed"
                         if rb.get("ok"):
                             logger.info(
                                 "verification_node: step rollback restored %d file(s)",
@@ -484,6 +492,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                                 "verification_node: step rollback failed: %s", rb.get("error")
                             )
             except Exception as rb_err:
+                settlement = "rollback_unconfirmed"
                 logger.warning("verification_node: step rollback error (non-fatal): %s", rb_err)
             run_state["status"] = "failed"
             run_state["outcome"] = "failed"
@@ -493,7 +502,9 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
             if orchestrator and hasattr(orchestrator, "commit_step_transaction"):
                 if getattr(orchestrator, "_step_snapshot_id", None):
                     orchestrator.commit_step_transaction()
+                    settlement = "commit_requested"
         except Exception as _commit_err:
+            settlement = "commit_unconfirmed"
             logger.debug("verification_node: step commit (non-fatal): %s", _commit_err)
 
     commands_executed: list[str] = []
@@ -515,6 +526,8 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
         "passed": bool(verification_passed),
         "commands": commands_executed,
         "evidence": evidence_items,
+        "validation_debt": debt_status,
+        "settlement": "deferred" if updated_history is not None else settlement,
     }
 
     if verification_passed:

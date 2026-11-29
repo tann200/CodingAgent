@@ -412,7 +412,7 @@ def build_deferred_rollback_feedback(
     if mods:
         lines.append(f"Modified files in open transaction: {', '.join(mods[:8])}")
     for check_name, payload in results.items():
-        if not isinstance(payload, Mapping) or payload.get("status") != "fail":
+        if not isinstance(payload, Mapping) or payload.get("status") not in ("error", "fail", "failed"):
             continue
         detail = (
             payload.get("error")
