@@ -140,9 +140,14 @@ def test_read_before_write_enforcement_integration(tmp_path):
     assert '"setting": "new_value"' in test_file.read_text()
 
 
-def test_bash_execution_contract_integration(tmp_path):
+def test_bash_execution_contract_integration(tmp_path, monkeypatch):
     """Benign bash runs; shell operators are refused by preflight by design."""
     from src.core.orchestration.orchestrator import Orchestrator
+
+    # Direct execute_tool() calls bypass the scripted loop helper's autonomy
+    # opt-in; bash is gated, so approve it explicitly for this contract test.
+    monkeypatch.setattr("src.tools.tools_config._AUTONOMOUS_MODE", True)
+    monkeypatch.setattr("src.tools.tools_config._AUTONOMOUS_APPROVE", frozenset({"*"}))
 
     orch = Orchestrator(working_dir=str(tmp_path))
 

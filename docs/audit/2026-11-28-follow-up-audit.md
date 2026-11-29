@@ -748,6 +748,7 @@ record their evidence.
 | 12 — broader live/provider proof | **PARTIAL** | exact Ollama, LM Studio Gemma, Gemini, doctor, single-run local wall-clock evidence, live provider token counts, and isolated offline retrieval/waste measurements above; general live token-waste ratios remain unverified |
 | 13 — duplicate session store | **DONE** | canonical SQLite facade plus redacted JSON projection |
 | CI `F821` / telemetry cleanup | **DONE** | isolated `F821` gate, idempotent `OtelExporter`, single tool-span owner |
+| CI real-Orchestrator integration coverage | **DONE** | `integration-real` CI job, registered `integration_real` marker, explicit bash approval, `6 passed / 3 skipped` |
 
 ### 12.7 Post-push implementation pass
 
@@ -1356,3 +1357,25 @@ offline gate: `5030 passed, 1 skipped, 18 deselected, 3 subtests passed in
 This is deterministic evidence for the local HTTPS loopback channel only;
 external web sites, configured reverse proxies, malicious remote servers, and
 broad model compliance remain **NO-GO**.
+
+### 12.27 CI coverage for real-Orchestrator integration
+
+`.github/workflows/ci.yml` now has an `integration-real` job that installs
+`.[dev,server]` and runs `tests/integration_real` plus
+`tests/test_session_store_close.py`. `pytest.ini` registers the
+`integration_real` marker, so the suite no longer emits an unknown-marker
+warning in CI.
+
+The direct `bash` execution contract in
+`tests/integration_real/test_tool_chain_integration.py` now opts into the same
+explicit autonomous-approval allowlist used by the scripted-loop helper before
+calling `execute_tool()`; this matches the current gated-tool policy instead of
+assuming an implicit approval bypass. The delegation cases remain intentionally
+skipped because the sub-orchestrator does not yet share the parent's scripted
+adapter.
+
+Focused suite: `6 passed, 3 skipped in 2.13s`. Latest full offline gate:
+`5030 passed, 1 skipped, 18 deselected, 3 subtests passed in 98.53s`. Ruff, the
+isolated `F821` check, `mypy`, and `git diff --check` passed. This closes the
+offline CI-coverage portion of roadmap item 2; delegation adapter wiring and
+live-provider checks remain separate.

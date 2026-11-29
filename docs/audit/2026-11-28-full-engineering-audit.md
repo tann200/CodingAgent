@@ -382,6 +382,14 @@ exact pytest node IDs, so substring matches such as `test_foobar` cannot satisfy
 and a substring-credit regression in `test_swebench_integration.py`. Broad live
 pass@1 claims and hardware-gated benchmark comparisons remain unverified.
 
+The CI portion of roadmap item 2 is also closed: `.github/workflows/ci.yml` now
+runs `tests/integration_real` and `tests/test_session_store_close.py` in an
+`integration-real` job, and `pytest.ini` registers the `integration_real`
+marker. The direct `bash` contract test now opts into the current explicit
+autonomous-approval allowlist. Verification: `6 passed, 3 skipped in 2.13s`;
+delegation cases remain intentionally skipped until the sub-orchestrator shares
+the parent's scripted adapter.
+
 ### Closed: one compaction protocol (roadmap item 5)
 
 All compaction producers and readers now share
@@ -495,9 +503,10 @@ passed (`4 passed in 62.33s`). The marked suite is excluded from offline gates;
 the final offline gate after subsequent token-accounting, relay-acceptance,
 measurement-script, offline transport-envelope, real macOS sandbox, real stdio,
 HTTP Streamable, SSE, and WebSocket MCP transport, evaluation anti-gaming, and
-real local HTTPS web-channel work reported `5030 passed, 1 skipped, 18
-deselected, 3 subtests passed in 91.05s`, with both ruff checks, `mypy`, and
-`git diff --check` passing.
+real local HTTPS web-channel, and CI real-Orchestrator integration work
+reported `5030 passed, 1 skipped, 18 deselected, 3 subtests passed in 98.53s`,
+with both ruff checks, `mypy`, and `git diff --check` passing. The separate
+`integration-real` CI selection reported `6 passed, 3 skipped in 2.13s`.
 
 Broad live unattended/adversarial certification remains **NO-GO**: task
 classification is heuristic, shared-server authentication/session isolation is
