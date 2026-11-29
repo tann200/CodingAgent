@@ -721,14 +721,13 @@ on `/tasks`. Reverse-proxy behavior and true external exposure remain unverified
 ### 12.5 Remaining documented-only work
 
 The following items remain open or unverified: real OS sandbox validation on
-Linux/Windows (macOS is now covered in §12.21), the Windows/TUI pilot, SSE/WS MCP
-transports and live web-channel adversarial certification (stdio and HTTP
-Streamable MCP are covered in §§12.22–12.23),
-reverse-proxy/deployment-exposure server acceptance, larger
+Linux/Windows (macOS is now covered in §12.21), the Windows/TUI pilot, live
+web-channel adversarial certification (all four local MCP transports are covered
+in §§12.22–12.24), reverse-proxy/deployment-exposure server acceptance, larger
 dead-code/boundary refactors, and full end-to-end performance measurement. LM
 Studio generation and tool-schema acceptance are evidenced with
 `gemma-4-e4b-it`, but full local `Orchestrator` task completion is not certified.
-Follow-up batches through `ad785d9` were pushed to `origin/main`; §§12.7–12.22
+Follow-up batches through `1dd38a3` were pushed to `origin/main`; §§12.7–12.23
 record their evidence.
 
 ### 12.6 Roadmap item disposition
@@ -742,9 +741,9 @@ record their evidence.
 | 5 — one compaction marker | **DONE** | `compaction_marker.py`, all producers/readers, compaction suites |
 | 6 — context budgeting parity | **DONE for local runtime paths** | live `n_ctx` resolver, adapter probes, quota threading, pressure-gated pruning, output clamping; parity suite |
 | 7 — live server acceptance | **PARTIAL** | in-process and loopback uvicorn HTTP coverage, real-socket multi-client WebSocket isolation, token/Origin guards, lifespan non-loopback bind checks, and a raw loopback TCP-relay proxy path; configured reverse proxy and external exposure blocked |
-| 8 — real provider evidence | **PARTIAL** | Ollama, LM Studio Gemma, and Gemini pytest calls passed; live Ollama unattended CLI completion and a four-case file-delivered injection corpus verified, plus offline envelope regressions and real stdio plus HTTP Streamable MCP transport probes, but SSE/WS MCP transports, live web channels, and general model accuracy remain unverified |
+| 8 — real provider evidence | **PARTIAL** | Ollama, LM Studio Gemma, and Gemini pytest calls passed; live Ollama unattended CLI completion and a four-case file-delivered injection corpus verified, plus offline envelope regressions and real stdio, HTTP Streamable, SSE, and WebSocket MCP transport probes, but live web channels and general model accuracy remain unverified |
 | 9 — Windows/TUI pilot | **BLOCKED** | no Windows host |
-| 10 — unattended exit/adversarial gate | **PARTIAL** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, cross-session and action-digest gate binding, fail-closed debt/preview/injection paths, four live file-delivered injection cases, offline envelope regressions, and real stdio plus HTTP Streamable MCP transport probes; SSE/WS MCP transports, live web channels, and shared-server authorization remain NO-GO |
+| 10 — unattended exit/adversarial gate | **PARTIAL** | all-format `main()` exit codes, real subprocess status, real `Orchestrator` provider failure, missing resume, failed `--parallel` finalize, pending-only approval gates, cross-session and action-digest gate binding, fail-closed debt/preview/injection paths, four live file-delivered injection cases, offline envelope regressions, and real stdio, HTTP Streamable, SSE, and WebSocket MCP transport probes; live web channels and shared-server authorization remain NO-GO |
 | 11 — LSP test gate | **DONE** | awaitable `wait()` doubles, targeted LSP suite |
 | 12 — broader live/provider proof | **PARTIAL** | exact Ollama, LM Studio Gemma, Gemini, doctor, single-run local wall-clock evidence, live provider token counts, and isolated offline retrieval/waste measurements above; general live token-waste ratios remain unverified |
 | 13 — duplicate session store | **DONE** | canonical SQLite facade plus redacted JSON projection |
@@ -1285,9 +1284,29 @@ Streamable endpoint, registers through
 closer and structural tags escaped. The fixture asserts loopback binding and
 thread shutdown; there are no external services or provider calls.
 
-Focused suite: `1 passed in 0.39s`. Full offline gate:
+Focused suite: `1 passed in 0.39s`. Full offline gate at that point:
 `5018 passed, 1 skipped, 18 deselected, 3 subtests passed in 91.68s`. Ruff and
 `mypy` passed. This is deterministic evidence for the local HTTP Streamable MCP
-channel only. SSE/WS MCP transports, live web channels, malicious remote servers,
-broad model compliance, and shared-server approval authorization remain
-**NO-GO**.
+channel only.
+
+### 12.24 Real SSE and WebSocket MCP transport probes
+
+`tests/acceptance/test_real_mcp_sse_ws_transport.py` starts loopback aiohttp
+servers with ephemeral ports for the two remaining MCP transports. The SSE server
+holds an event stream open on `/sse` and publishes JSON-RPC replies to `/message`;
+the WebSocket server answers JSON-RPC frames on `/ws`. Both advertise the same
+tool payload used in §§12.22–12.23. The production `McpSseClient` and
+`McpWsClient` connect, register through
+`McpServerManager._wrap_registry_for_loop()`, and invoke the tool through real
+`ToolRegistry` instances. The returned content lists contain nonce-fenced inert
+data with the forged closer and structural tags escaped. Fixtures assert
+loopback binding and thread shutdown; no external services or provider calls are
+made. `aiohttp` is now listed in the `dev` extra so these probes run in standard
+offline gates, while remaining optional for runtime consumers.
+
+Focused suite: `2 passed in 0.13s`. Full offline gate:
+`5020 passed, 1 skipped, 18 deselected, 3 subtests passed in 101.65s`. Ruff, the
+isolated `F821` check, `mypy`, and `git diff --check` passed. This is
+deterministic evidence for local SSE and WebSocket MCP channels only. Live web
+channels, malicious remote servers, broad model compliance, and shared-server
+approval authorization remain **NO-GO**.
