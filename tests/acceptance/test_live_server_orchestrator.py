@@ -929,7 +929,7 @@ def test_loopback_tls_termination_preserves_websocket_auth_and_origin_guards(
 
     with _connect_real_ws(uri, headers, ssl_context=ssl_context) as ws:
         bus.publish("agent.start", {"session_id": "proxy-tls-ws", "status": "running"})
-        event = _recv_ws_json(ws)
+        event = _recv_ws_json(ws, timeout=5.0)
         assert event["event"] == "agent.start"
         assert event["data"]["session_id"] == "proxy-tls-ws"
 
