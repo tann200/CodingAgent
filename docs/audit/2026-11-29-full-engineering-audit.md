@@ -597,7 +597,7 @@ A live provider, reverse proxy, hostile MCP server, or external exposure test is
 
 ## 21. Post-Audit Addendum — H-2/H-3/H-4 Remediation Verification
 
-> **Scope:** §0–§19 remain the frozen audit record; §20 remains the C-1/C-2 record. This addendum covers only the H-2, H-3, and H-4 worktree changes made on top of local `HEAD` `a1b872f3d091b19e52bb10924bc446b7abcb2ba0`. Those changes are **not committed and not pushed**. All evidence below is offline/scripted contract evidence only: no live provider, adversarial model, reverse proxy, external MCP server, external exposure, or deployment-trust certification is claimed. H-5+ and other findings are outside this addendum.
+> **Scope:** §0–§19 remain the frozen audit record; §20 remains the C-1/C-2 record. This addendum covers the H-2, H-3, and H-4 remediation made on top of local `HEAD` `a1b872f3d091b19e52bb10924bc446b7abcb2ba0`. The changes were committed as `d4ca23146f48116d9ac8b6e0254e4321bebada58`, pushed to `origin/main`, and verified by GitHub Actions CI run [46423745184](https://github.com/tann200/CodingAgent/actions/runs/46423745184) (success). Evidence below remains offline/scripted contract evidence except the hosted CI status explicitly noted: no live provider, adversarial model, reverse proxy, external MCP server, external exposure, or deployment-trust certification is claimed. H-5+ and other findings are outside this addendum.
 
 | Item | Baseline finding | Current implementation evidence | Verification | Addendum status |
 |---|---|---|---|---|
@@ -627,7 +627,7 @@ A live provider, reverse proxy, hostile MCP server, or external exposure test is
 
 4. `.venv/bin/python -m mypy src tui/tui_src --ignore-missing-imports --follow-imports=silent --disable-error-code=import-untyped --no-error-summary` → **exit 0, no errors**.
 
-5. `git diff --check` → **clean**. `git rev-parse HEAD` remains `a1b872f3d091b19e52bb10924bc446b7abcb2ba0`; the H-2/H-3/H-4 changes are uncommitted and unpushed.
+5. `git diff --check` → **clean** on the final remediation tree. The remediation is published as `d4ca23146f48116d9ac8b6e0254e4321bebada58` and hosted CI run [46423745184](https://github.com/tann200/CodingAgent/actions/runs/46423745184) completed successfully for that SHA.
 
 ---
 
@@ -641,4 +641,4 @@ A live provider, reverse proxy, hostile MCP server, or external exposure test is
 | H-6 · SWE-bench grading | `grade_runnable()` requires exact observed Pytest verbose node IDs for every declared test on both success and failure exits; a zero exit code alone credits nothing. | `tests/unit/test_swebench_integration.py` covers exit 0 and exit 1 with missing/passing node IDs; full final gate below. | **PASS — offline/scripted grader only.** |
 | CI and lockfile | Unit and acceptance jobs use the same provider-marker exclusion as the local gate. `pytest-timeout>=2.3.0` is declared in the dev extra and represented in `uv.lock` with a minimal 14-line addition. `uv lock --check` fails both on this tree and on unmodified `HEAD` because the committed lock already lags `pyproject.toml`; no full re-resolution was performed. | `.github/workflows/ci.yml`, `pyproject.toml`, `uv.lock`; `git diff --check` clean. Hosted CI has not run this SHA. | **PARTIAL — local gate aligned; hosted confirmation pending publication.** |
 
-Final gates for this addendum are the focused 133-test command and the full 5,105-test offline gate recorded in §15 of the 2026-11-30 delta audit, plus `ruff` clean, `mypy` exit 0 and `git diff --check` clean. The tree remains at local `HEAD` `a1b872f3d091b19e52bb10924bc446b7abcb2ba0`, uncommitted and unpushed.
+Final gates for this addendum are the focused 133-test command and the full 5,105-test offline gate recorded in §15 of the 2026-11-30 delta audit, plus `ruff` clean, `mypy` exit 0 and `git diff --check` clean. The remediation is published as `d4ca23146f48116d9ac8b6e0254e4321bebada58`; hosted CI run [46423745184](https://github.com/tann200/CodingAgent/actions/runs/46423745184) completed successfully for that SHA.
