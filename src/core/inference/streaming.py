@@ -2,6 +2,7 @@ from __future__ import annotations
 
 
 from src.core.messaging.event_types import LLMToken, ModelToken, ResponseStreamChunk, ResponseStreamEnd
+from src.core.security.redaction import redact_secrets
 import json
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -20,6 +21,7 @@ class StreamedTurnText(str):
     reasoning_content: str
     finish_reason: str
     usage: Dict[str, int]
+    error: Optional[str]
 
     def __new__(
         cls,
@@ -30,13 +32,15 @@ class StreamedTurnText(str):
         reasoning_content: str = "",
         finish_reason: str = "stop",
         usage: Optional[Dict[str, int]] = None,
+        error: Optional[str] = None,
     ) -> "StreamedTurnText":
         obj = super().__new__(cls, text)
         obj.tool_calls = list(tool_calls or [])
         obj.thinking_blocks = list(thinking_blocks or [])
         obj.reasoning_content = reasoning_content
-        obj.finish_reason = finish_reason or "stop"
+        obj.finish_reason = finish_reason or ""
         obj.usage = dict(usage or {})
+        obj.error = error
         return obj
 
 
@@ -47,7 +51,7 @@ class StreamedTurnAccumulator:
         self._openai_tool_calls: Dict[int, Dict[str, Any]] = {}
         self._anthropic_blocks: Dict[int, Dict[str, Any]] = {}
         self._reasoning_parts: List[str] = []
-        self.finish_reason: str = "stop"
+        self.finish_reason: Optional[str] = None
         self.usage: Dict[str, int] = {}
 
     def record_reasoning(self, text: str) -> None:
@@ -489,17 +493,29 @@ def consume_generator_stream(
     except Exception:
         bus = None
 
-    for chunk in gen:
+    native = str(provider or "").strip().lower() == "ollama"
+    saw_done = False
+
+    def interrupted(error: str) -> dict[str, Any]:
+        return {
+            "ok": False, "provider": provider, "model": model or "unknown",
+            "text": finalize_stream(bus=bus, accumulated=accumulated_content),
+            "error": error, "choices": [], "streamed": True, "finish_reason": "error",
+        }
+
+    def _guarded_chunks():
+        try:
+            for item in gen:
+                yield item
+        except Exception as exc:
+            yield {"error": f"{type(exc).__name__}: {exc}"}
+
+    for chunk in _guarded_chunks():
         if isinstance(chunk, dict):
-            if chunk.get("error"):
-                return {
-                    "ok": False,
-                    "provider": provider or "ollama",
-                    "model": model or "unknown",
-                    "error": str(chunk["error"]),
-                    "choices": [],
-                    "streamed": True,
-                }
+            if "error" in chunk:
+                return interrupted(redact_secrets(str(chunk["error"]))[:500] or "Provider stream error")
+            if native and ("raw" in chunk or "raw_bytes" in chunk):
+                return interrupted("Malformed Ollama stream frame")
             msg = chunk.get("message") or {}
             think_delta = msg.get("thinking") or chunk.get("thinking") or ""
             if think_delta:
@@ -519,11 +535,16 @@ def consume_generator_stream(
                 c_tokens = int(chunk["eval_count"])
             if chunk.get("done_reason"):
                 finish_reason = str(chunk["done_reason"])
+            if native and chunk.get("done") is True:
+                saw_done = True
+                break
         elif isinstance(chunk, str):
             if chunk:
                 accumulated_content.append(chunk)
                 publish_stream_chunk(bus=bus, chunk=chunk, is_reasoning=False)
 
+    if native and not saw_done:
+        return interrupted("Ollama stream ended before done:true")
     full_text = finalize_stream(bus=bus, accumulated=accumulated_content)
 
     normalized_tool_calls: List[dict[str, Any]] = []

@@ -85,14 +85,16 @@ class TestRunSandboxedRouting:
 
     def test_off_level_uses_subprocess_directly(self):
         with patch("src.tools.sandbox.subprocess.run", side_effect=_mock_success) as mock_run:
-            sbox.run_sandboxed(["echo", "hi"], cwd=Path("/tmp"), sandbox_level="off")
+            res = sbox.run_sandboxed(["echo", "hi"], cwd=Path("/tmp"), sandbox_level="off")
+            assert getattr(res, "sandbox_enforced", False) is not True
             mock_run.assert_called_once()
 
     def test_bwrap_used_when_available(self):
         with patch("src.tools.sandbox.subprocess.run", side_effect=_mock_success) as mock_run, \
              patch.object(sbox, "_bwrap_available", return_value=True), \
              patch.object(sbox, "_build_bwrap_args", return_value=["bwrap", "--version"]):
-            sbox.run_sandboxed(["echo", "hi"], cwd=Path("/tmp"))
+            res = sbox.run_sandboxed(["echo", "hi"], cwd=Path("/tmp"))
+            assert res.sandbox_enforced is True
             mock_run.assert_called_once()
             cmd_used = mock_run.call_args[0][0]
             assert any("bwrap" in str(part).lower() for part in cmd_used)
@@ -110,6 +112,7 @@ class TestRunSandboxedRouting:
             # Should not raise
             result = sbox.run_sandboxed(["echo", "hi"], cwd=Path("/tmp"))
             assert result.returncode == 0
+            assert result.sandbox_enforced is True
 
     def test_refuses_to_run_by_default_when_all_unavailable(self):
         with patch.object(sbox, "_bwrap_available", return_value=False), \

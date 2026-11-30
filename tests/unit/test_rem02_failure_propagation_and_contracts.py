@@ -194,20 +194,25 @@ class TestValidationAuthorityHardening:
 
         tracker.record_mutation()
         # Passing unrelated test file must NOT pay down test_auth.py debt
-        tracker.record_command("pytest tests/test_trivial.py", passed=True, exit_code=0)
+        tracker.record_command("pytest tests/test_trivial.py", passed=True, exit_code=0, sandbox_enforced=True)
         assert tracker.unpaid_debt() == ["pytest tests/test_auth.py"]
 
         # Wrapper-normalized matching command DOES pay down debt
         tracker.record_command(
             "env CI=1 .venv/bin/pytest tests/test_auth.py 2>&1",
             passed=True,
+            sandbox_enforced=True,
             exit_code=0,
         )
         assert tracker.unpaid_debt() == []
 
-    def test_broad_pytest_clears_narrow_python_debt(self) -> None:
+    def test_broad_pytest_does_not_clear_targeted_python_debt(self) -> None:
         tracker = ValidationDebtTracker()
         tracker.record_command("pytest tests/test_auth.py", passed=False, exit_code=1)
         tracker.record_mutation()
-        tracker.record_command("pytest tests/", passed=True, exit_code=0)
+        tracker.record_command("pytest tests/", passed=True, exit_code=0, sandbox_enforced=True)
+        assert tracker.unpaid_debt() == ["pytest tests/test_auth.py"]
+
+        # The named target must be observed passing before the debt is paid.
+        tracker.record_command("pytest tests/test_auth.py", passed=True, exit_code=0, sandbox_enforced=True)
         assert tracker.unpaid_debt() == []

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from src.core.config_loader import UNTRUSTED_WORKSPACE_KEYS
 from src.core.context.context_builder import SYSTEM_PROMPT_DYNAMIC_BOUNDARY, ContextBuilder
 from src.core.context.quality_cards import quality_card
@@ -97,9 +99,13 @@ def test_prompt_injects_selected_profile_after_dynamic_boundary(tmp_path):
     assert "Compare each requested deliverable with observed evidence" not in standard_suffix
 
 
-def test_profile_budget_fallback_is_deterministic():
-    # Use a short working_dir so token counts are deterministic.
-    cb = ContextBuilder(working_dir="")
+@pytest.mark.parametrize(("budget", "expected"), [(160, "strict"), (110, "standard"), (60, "minimal"), (20, None)])
+def test_profile_budget_fallback_is_deterministic(tmp_path, monkeypatch, budget, expected):
+    # Hold non-card context and tokenization constant across machines. Exercise
+    # the real installed cards and budget selection, including omission.
+    cb = ContextBuilder(working_dir=str(tmp_path), token_estimator=lambda text: len(text.split()))
+    monkeypatch.setattr(cb, "_build_static_system_prefix", lambda **kwargs: "Base prompt")
+    monkeypatch.setattr(cb, "_build_dynamic_prompt_parts", lambda **kwargs: [])
     prompt = cb.build_prompt(
         "operational",
         [],
@@ -109,10 +115,10 @@ def test_profile_budget_fallback_is_deterministic():
         model_tier="medium",
         quality_phase="review",
         quality_profile="strict",
-        max_tokens=4000,
+        max_tokens=budget,
     )[0]["content"]
-    assert quality_card("review", profile="minimal") in prompt
-    assert "Compare each requested deliverable with observed evidence" not in prompt
+    expected_card = "\n\n" + quality_card("review", profile=expected) if expected else ""
+    assert prompt == "Base prompt" + expected_card
 
 
 def test_runtime_policy_quality_profile_defaults_and_serialization():

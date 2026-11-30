@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import re
+import shlex
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
 _PIPEFAIL_SHELLS: frozenset[str] = frozenset({"bash", "zsh", "ksh", "/bin/bash", "/usr/bin/env bash", "/bin/zsh"})
 
@@ -190,18 +191,42 @@ def classify_shell_validation(command: str) -> Dict[str, Any]:
     }
 
 
+def _validation_key(command: str) -> str:
+    """Return a normalized comparison key, even if helper imports are unavailable."""
+    try:
+        from src.core.orchestration.graph.nodes.verification_helpers import (
+            normalize_validation_command_key,
+        )
+
+        key = normalize_validation_command_key(command)
+        argv = shlex.split(key)
+        if argv[:3] == ["python", "-m", "pytest"]:
+            argv = argv[2:]
+        if argv[:1] == ["pytest"]:
+            # Drop only presentation options before '--'. Preserve all collection
+            # options, directory targets, markers, node IDs and positional args.
+            end = argv.index("--") if "--" in argv else len(argv)
+            return shlex.join([a for a in argv[:end] if a not in ("-v", "-q", "--tb=short")] + argv[end:])
+        return key
+    except Exception:
+        return normalize_validation_command(command)
+
+
 @dataclass
 class ValidationDebtTracker:
     """Opportunistic red->green validation debt tracker for a single task."""
 
     red_debt: Set[str] = field(default_factory=set)
-    passed_after_mutation: Set[str] = field(default_factory=set)
-    has_mutated: bool = False
+    proven_at: dict[str, int] = field(default_factory=dict)
+    revision: int = 0
+
+    @property
+    def has_mutated(self) -> bool:
+        return self.revision > 0
 
     def record_mutation(self) -> None:
         """Mark that a workspace file was mutated, invalidating prior green passes."""
-        self.has_mutated = True
-        self.passed_after_mutation.clear()
+        self.revision += 1
 
     def record_command(
         self,
@@ -211,6 +236,8 @@ class ValidationDebtTracker:
         after_mutation: Optional[bool] = None,
         exit_code: Optional[int] = None,
         skipped: bool = False,
+        sandbox_enforced: bool = False,
+        started_at: int | None = None,
     ) -> Dict[str, Any]:
         """Record a shell validation command outcome and update red->green debt.
 
@@ -229,70 +256,79 @@ class ValidationDebtTracker:
             # Red baseline failure observed before first mutation -> create red->green debt
             for st in val_stages:
                 self.red_debt.add(st)
-        elif passed and is_after and info["authority"] == "confirmed":
-            # Confirmed green run after last mutation -> pay down matching debt
-            try:
-                from src.core.orchestration.graph.nodes.verification_helpers import (
-                    normalize_validation_command_key,
-                )
-            except Exception:
-                normalize_validation_command_key = normalize_validation_command  # type: ignore[assignment]
-
-            passed_keys: Set[str] = set()
-            for st in val_stages:
-                self.passed_after_mutation.add(st)
-                self.red_debt.discard(st)
-                k = normalize_validation_command_key(st)
-                if k:
-                    passed_keys.add(k)
-            norm_full = normalize_validation_command(command)
-            if norm_full:
-                self.passed_after_mutation.add(norm_full)
-                self.red_debt.discard(norm_full)
-                k_full = normalize_validation_command_key(norm_full)
-                if k_full:
-                    passed_keys.add(k_full)
-
-            # Match wrapper-normalized keys (e.g. `env CI=1 .venv/bin/pytest a.py` == `pytest a.py`)
-            # and allow a broad/untargeted pytest/unittest run (no specific .py target) to clear
-            # narrower Python test debt, without letting an unrelated single-file test clear it.
-            def _is_py_test(cmd_key: str) -> bool:
-                low = cmd_key.lower()
-                return any(tok in low for tok in ("pytest", "unittest"))
-
-            def _has_specific_target(cmd_key: str) -> bool:
-                low = cmd_key.lower()
-                return ".py" in low or "::" in low or " -k " in low or " -k=" in low
-
-            has_any_py = any(_is_py_test(k) for k in passed_keys)
-            has_broad_py = any(_is_py_test(k) and not _has_specific_target(k) for k in passed_keys)
-            for existing in list(self.red_debt):
-                ex_key = normalize_validation_command_key(existing)
-                if ex_key and ex_key in passed_keys:
-                    self.red_debt.discard(existing)
-                    continue
-                if _is_py_test(existing):
-                    if has_broad_py:
-                        self.red_debt.discard(existing)
-                    elif has_any_py and not _has_specific_target(ex_key or existing):
-                        # Generic untargeted "pytest" debt can be paid by a confirmed
-                        # Python test runner pass, while targeted "pytest test_a.py"
-                        # debt requires matching test_a.py or a broad suite run.
-                        self.red_debt.discard(existing)
+        elif (passed and is_after and sandbox_enforced is True and not skipped
+              and exit_code == 0 and info["authority"] == "confirmed"
+              and (started_at is None or self.revision == started_at)):
+            keys = {_validation_key(st) for st in val_stages}
+            for existing in self.red_debt:
+                if _validation_key(existing) in keys:
+                    self.proven_at[existing] = self.revision
+        elif not passed and not _is_non_failure_exit:
+            keys = {_validation_key(st) for st in val_stages}
+            for existing in self.red_debt:
+                if _validation_key(existing) in keys:
+                    self.proven_at.pop(existing, None)
 
         return {
             **info,
             "unpaid_debt": self.unpaid_debt(),
         }
 
-    def mark_debt_paid_by_verifier(self) -> None:
-        """Clear unpaid test debt when verification_node runs and passes all tests."""
-        if self.has_mutated:
-            self.passed_after_mutation |= set(self.red_debt)
-            self.red_debt.clear()
+    def mark_debt_paid_by_verifier(
+        self,
+        results: Mapping[str, Any],
+        *,
+        started_at: int | None = None,
+    ) -> List[str]:
+        """Use the execution receipt of each observed command, never host capability."""
+        if not self.has_mutated:
+            return []
+        before = set(self.unpaid_debt())
+        for name, raw in results.items():
+            if not isinstance(raw, Mapping):
+                continue
+            if (
+                name
+                not in (
+                    "tests",
+                    "js_tests",
+                    "cargo_test",
+                    "go_test",
+                    "linter",
+                    "lint",
+                    "ruff",
+                    "eslint",
+                    "ts_check",
+                    "cargo_clippy",
+                    "go_vet",
+                )
+                and not name.startswith("custom_cmd_")
+            ):
+                continue
+            if raw.get("status") != "ok" or raw.get("ok") is False or raw.get("error"):
+                continue
+            commands: list[tuple[str, Any, bool]] = []
+            command = raw.get("command")
+            if isinstance(command, str):
+                commands.append((command, raw.get("returncode"), raw.get("sandbox_enforced") is True))
+            for item in raw.get("commands") or []:
+                if not isinstance(item, Mapping):
+                    continue
+                cmd = item.get("command")
+                if isinstance(cmd, str):
+                    commands.append((cmd, item.get("returncode"), item.get("sandbox_enforced") is True))
+            for cmd, rc, sandbox in commands:
+                self.record_command(
+                    cmd,
+                    passed=True,
+                    exit_code=rc,
+                    sandbox_enforced=sandbox,
+                    started_at=started_at,
+                )
+        return sorted(before - set(self.unpaid_debt()))
 
     def unpaid_debt(self) -> List[str]:
-        return sorted(self.red_debt)
+        return sorted(key for key in self.red_debt if self.proven_at.get(key) != self.revision)
 
 
 def get_or_create_debt_tracker(orch: Any) -> ValidationDebtTracker:

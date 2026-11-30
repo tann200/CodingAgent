@@ -21,7 +21,8 @@ import time
 import tempfile
 import os
 import shutil
-from typing import Any, Dict, Optional
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 from src.core.logger import logger as guilogger
 from src.core.utils.strings import valid_str as _valid_str, extract_str as _extract_str
@@ -381,41 +382,77 @@ def rollback_step_transaction_impl(orch: Any) -> dict:
         return {"ok": True, "restored_files": [], "restored_count": 0}
 
     result = orch.rollback_manager.rollback(snap_id)
-    if result.get("ok"):
+    if result.get("ok") is True:
         guilogger.info(
             f"rollback_step_transaction: restored {result.get('restored_count', 0)} "
             f"file(s) from step {snap_id}"
         )
+        orch._step_snapshot_id = None
     else:
-        guilogger.warning(
-            f"rollback_step_transaction: rollback failed for {snap_id}: "
-            f"{result.get('error')}"
+        # Fail closed: a failed rollback must leave the transaction open so the
+        # residual files remain attributable and can be retried/quarantined.
+        guilogger.error(
+            "rollback_step_transaction: rollback failed for %s; keeping transaction open",
+            snap_id,
         )
-    orch._step_snapshot_id = None
     return result
 
 
-def commit_step_transaction_impl(orch: Any) -> None:
+def list_step_transaction_files_impl(orch: Any) -> List[str]:
+    """Return paths recorded in the active step snapshot, never file contents."""
+    snap_id = getattr(orch, "_step_snapshot_id", None)
+    if not isinstance(snap_id, str) or not snap_id:
+        return []
+    rb = getattr(orch, "rollback_manager", None)
+    if rb is None:
+        return []
+
+    snapshots = getattr(rb, "snapshots", None)
+    entries = snapshots.get(snap_id) if isinstance(snapshots, dict) else None
+    if not entries:
+        snapshot_dir = getattr(rb, "snapshot_dir", None)
+        if snapshot_dir is not None:
+            try:
+                path = Path(snapshot_dir) / f"{snap_id}.json"
+                if path.is_file():
+                    data = json.loads(path.read_text(encoding="utf-8"))
+                    entries = data.get("files") or []
+            except Exception:
+                return []
+    if not isinstance(entries, (list, tuple)):
+        return []
+
+    paths: set[str] = set()
+    for entry in entries:
+        value = entry.get("path") if isinstance(entry, dict) else getattr(entry, "path", None)
+        if isinstance(value, str) and value:
+            paths.add(value)
+    return sorted(paths)
+
+
+def commit_step_transaction_impl(orch: Any) -> bool:
     """Commit (clean up) the current step transaction.
 
     Called after verification passes.  Removes the snapshot data associated
     with the current step so it does not accumulate in memory and on disk.
+    Returns True only when the snapshot was cleared successfully.
     """
     snap_id = getattr(orch, "_step_snapshot_id", None)
     if not snap_id:
         guilogger.debug("commit_step_transaction: no active step transaction — nothing to commit")
-        return
+        return True
     try:
         if hasattr(orch, "rollback_manager") and orch.rollback_manager is not None:
             orch.rollback_manager.commit_step(snap_id)
             guilogger.debug("commit_step_transaction: committed snapshot %s", snap_id)
+        orch._step_snapshot_id = None
+        return True
     except Exception:
-        guilogger.debug(
-            "commit_step_transaction: commit failed for %s (non-fatal, snapshot may leak)",
+        guilogger.warning(
+            "commit_step_transaction: commit failed for %s; keeping transaction open",
             snap_id,
         )
-    finally:
-        orch._step_snapshot_id = None
+        return False
 
 
 # ---------------------------------------------------------------------------

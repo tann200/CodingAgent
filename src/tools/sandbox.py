@@ -724,7 +724,9 @@ def run_sandboxed(
                 except ValueError:
                     pass
             full_cmd = prefix + ["--"] + cmd
-            return _run_subprocess_proc_group(full_cmd, cwd=cwd, timeout=timeout, **kwargs)
+            result = _run_subprocess_proc_group(full_cmd, cwd=cwd, timeout=timeout, **kwargs)
+            setattr(result, "sandbox_enforced", True)
+            return result
         except FileNotFoundError:
             logger.warning(
                 "sandbox: bwrap exec failed — falling back to sandbox-exec/unsandboxed"
@@ -805,6 +807,7 @@ def run_sandboxed(
                                 "Enforcement is required (fail-closed)."
                             )
                     else:
+                        setattr(result, "sandbox_enforced", True)
                         return result
                 finally:
                     try:
@@ -929,4 +932,3 @@ def set_sandbox_level(level: str) -> None:
     if level not in ("off", "workspace", "full"):
         raise ValueError(f"Invalid sandbox level: {level!r}")
     _DEFAULT_LEVEL = level
-

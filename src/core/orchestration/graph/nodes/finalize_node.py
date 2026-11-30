@@ -13,14 +13,16 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from src.core.orchestration.graph.nodes.node_utils import (
     _resolve_orchestrator,
     span_node as _span_node,
 )
 from src.core.orchestration.graph.state import RunnerConfig, StateLike, replace_state_list
+from src.core.orchestration.orchestrator_helpers import list_step_transaction_files_impl
 from src.core.orchestration.graph.quality_report import build_quality_report
+from src.core.security.redaction import redact_secrets
 
 try:
     from src.core.memory.distiller import distill_context
@@ -137,6 +139,93 @@ async def finalize_node(state: StateLike, config: RunnerConfig) -> Dict[str, Any
         return await _finalize_node_impl(state, config)
 
 
+def list_step_transaction_paths(orchestrator: Any) -> List[str]:
+    """Return a bounded, redacted path manifest for the active step snapshot."""
+    if orchestrator is None:
+        return []
+    if hasattr(orchestrator, "list_step_transaction_files"):
+        try:
+            paths = orchestrator.list_step_transaction_files() or []
+        except Exception:
+            paths = []
+    else:
+        try:
+            paths = list_step_transaction_files_impl(orchestrator)
+        except Exception:
+            paths = []
+    return sorted({redact_secrets(str(p))[:300] for p in paths if isinstance(p, str) and p})
+
+
+def _redacted_residual_manifest(
+    *,
+    snapshot_paths: List[str],
+    rollback_result: Any,
+) -> List[str]:
+    """Return a bounded, secret-redacted list of paths that may remain on disk."""
+    candidates: List[str] = list(snapshot_paths)
+    if isinstance(rollback_result, dict):
+        for entry in rollback_result.get("failed_files") or []:
+            path = entry.get("path") if isinstance(entry, dict) else entry
+            if isinstance(path, str):
+                candidates.append(path)
+        restored = {
+            path
+            for path in (rollback_result.get("restored_files") or [])
+            if isinstance(path, str)
+        }
+        candidates = [path for path in candidates if path not in restored]
+
+    manifest: set[str] = set()
+    for path in candidates[:50]:
+        safe = redact_secrets(str(path))
+        if safe:
+            manifest.add(safe[:300])
+    return sorted(manifest)
+
+
+def _settlement_failure_errors(manifest: List[str]) -> List[str]:
+    errors = ["settlement_rollback_failed"]
+    if manifest:
+        suffix = "" if len(manifest) <= 20 else f" (+{len(manifest) - 20} more)"
+        errors.append("residual_files: " + ", ".join(manifest[:20]) + suffix)
+    else:
+        errors.append("residual_files: unknown")
+    return errors
+
+
+def _record_settlement_failure(
+    orchestrator: Any,
+    state: StateLike,
+    snapshot_id: str,
+    residual_files: List[str],
+) -> None:
+    """Persist the minimal recovery identity in the canonical session store."""
+    store = getattr(orchestrator, "session_store", None)
+    if store is None or not hasattr(store, "add_error"):
+        return
+    session_id = (
+        state.get("session_id")
+        or getattr(orchestrator, "session_id", None)
+        or getattr(orchestrator, "_current_task_id", None)
+        or "unknown"
+    )
+    context = {
+        "snapshot_id": redact_secrets(str(snapshot_id))[:200],
+        "residual_files": [redact_secrets(str(p))[:300] for p in residual_files[:20]],
+        "settlement": "rollback_failed",
+    }
+    try:
+        store.add_error(
+            str(session_id),
+            "settlement_rollback_failed",
+            "Rollback failed; manual recovery required",
+            context,
+        )
+    except Exception:
+        # Storage must never turn a settlement failure into a false success.
+        pass
+
+
 async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[str, Any]:
     """Terminal execution node with fail-closed Transaction Settlement Guard."""
     logger.info("=== finalize_node START ===")
@@ -164,6 +253,7 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
     # Transaction Settlement Guard: settle any open deferred-rollback snapshot
     snap_id = getattr(orchestrator, "_step_snapshot_id", None) if orchestrator else None
     settlement = (state.get("verification") or {}).get("settlement", "no_open_snapshot")
+    residual_files: List[str] = []
     if isinstance(snap_id, str) and snap_id:
         is_cancelled_or_failed = (
             run_state.get("status") in ("failed", "cancelled")
@@ -183,27 +273,51 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
             settlement = "commit_unconfirmed"
             try:
                 if hasattr(orchestrator, "commit_step_transaction"):
-                    orchestrator.commit_step_transaction()
-                    settlement = "commit_requested"
-                    logger.info("finalize_node: committed open snapshot %s", snap_id)
+                    committed = orchestrator.commit_step_transaction()
+                    settlement = "commit_requested" if committed is not False else "commit_unconfirmed"
+                    if settlement == "commit_requested":
+                        logger.info("finalize_node: committed open snapshot %s", snap_id)
+                    else:
+                        logger.warning("finalize_node: commit_step_transaction kept snapshot open: %s", snap_id)
             except Exception as exc:
-                logger.warning("finalize_node: commit_step_transaction error: %s", exc)
+                logger.warning(
+                    "finalize_node: commit_step_transaction error: %s",
+                    redact_secrets(str(exc))[:300],
+                )
         else:
-            # Fail closed: never leave unverified/failed/cancelled mutations on disk
+            # Fail closed: never report a clean settlement unless rollback is confirmed.
             settlement = "rollback_unconfirmed"
+            rollback_result: Any = None
             try:
                 if hasattr(orchestrator, "rollback_step_transaction"):
-                    rb = orchestrator.rollback_step_transaction()
-                    if isinstance(rb, dict) and rb.get("ok") is True:
+                    rollback_result = orchestrator.rollback_step_transaction()
+                    if isinstance(rollback_result, dict) and rollback_result.get("ok") is True:
                         settlement = "rolled_back"
-                    logger.info(
-                        "finalize_node: settlement guard rolled back unverified snapshot %s (restored=%s)",
-                        snap_id,
-                        rb.get("restored_count", 0) if isinstance(rb, dict) else "unknown",
-                    )
+                        orchestrator._step_snapshot_id = None
+                        logger.info(
+                            "finalize_node: settlement guard rolled back unverified snapshot %s (restored=%s)",
+                            snap_id,
+                            rollback_result.get("restored_count", 0),
+                        )
             except Exception as exc:
-                logger.warning("finalize_node: rollback_step_transaction error: %s", exc)
-            if run_state.get("status") != "cancelled":
+                logger.warning(
+                    "finalize_node: rollback_step_transaction error: %s",
+                    redact_secrets(str(exc))[:300],
+                )
+
+            if settlement != "rolled_back":
+                settlement = "rollback_failed"
+                residual_files = _redacted_residual_manifest(
+                    snapshot_paths=list_step_transaction_paths(orchestrator),
+                    rollback_result=rollback_result,
+                )
+                _record_settlement_failure(orchestrator, state, snap_id, residual_files)
+                logger.error(
+                    "finalize_node: rollback failed for %s; %d residual path(s) remain",
+                    snap_id,
+                    len(residual_files),
+                )
+            if settlement == "rollback_failed" or run_state.get("status") != "cancelled":
                 run_state["status"] = "failed"
                 run_state["outcome"] = "failed"
 
@@ -212,12 +326,18 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
     )
     mem_state = dict(state)
     mem_state["evaluation_result"] = eval_verdict
+    mem_state["settlement_residual_files"] = residual_files
+    if settlement == "rollback_failed":
+        mem_state["settlement_snapshot_id"] = redact_secrets(str(snap_id))[:200]
     if "_should_distill" not in state and not state.get("_force_compact"):
         mem_state["_should_distill"] = False
 
     res = _finalize_memory_sync(mem_state)
     res["run"] = run_state
-    res["quality_report"] = build_quality_report(state, settlement)
+    if settlement == "rollback_failed":
+        res["errors"] = list(res.get("errors") or []) + _settlement_failure_errors(residual_files)
+        res["settlement_residual_files"] = residual_files
+    res["quality_report"] = build_quality_report(mem_state, settlement)
     if not res.get("evaluation_result"):
         res["evaluation_result"] = eval_verdict
 

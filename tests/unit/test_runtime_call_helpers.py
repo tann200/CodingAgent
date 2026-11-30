@@ -99,7 +99,9 @@ def test_call_adapter_with_fallbacks_prefers_chat_and_consumes_stream():
             run_with_correlation=_run_with_correlation,
             consume_sse_stream=lambda _response, _model: "stream text",
         )
-        assert result == {"ok": True, "text": "stream text", "streamed": True}
+        assert result["ok"] is True
+        assert result["text"] == "stream text"
+        assert result["streamed"] is True
 
     asyncio.run(_run())
 

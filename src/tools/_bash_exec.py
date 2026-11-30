@@ -297,6 +297,7 @@ def bash(
             "stdout": stdout,
             "stderr": stderr,
             "returncode": result.returncode,
+            "sandbox_enforced": getattr(result, "sandbox_enforced", False) is True,
             "interrupted": False,
             "no_output_expected": not stdout.strip() and not stderr.strip(),
         }
@@ -507,6 +508,7 @@ def bash_readonly(
             "stdout": stdout,
             "stderr": stderr,
             "returncode": result.returncode,
+            "sandbox_enforced": getattr(result, "sandbox_enforced", False) is True,
             "interrupted": False,
             "no_output_expected": not stdout.strip() and not stderr.strip(),
         }
@@ -621,4 +623,3 @@ def check_background_task(
         return {"status": "ok", "pid": pid, "running": True, "exit_code": None}
     except OSError:
         return {"status": "ok", "pid": pid, "running": False, "exit_code": None}
-

@@ -35,7 +35,7 @@ async def test_finalize_node_rolls_back_when_cancelled_even_if_verify_was_skippe
 
     orch = MagicMock()
     orch._step_snapshot_id = "snap-test-123"
-    orch.rollback_step_transaction = MagicMock(return_value={"restored_count": 1})
+    orch.rollback_step_transaction = MagicMock(return_value={"ok": True, "restored_count": 1})
     orch.commit_step_transaction = MagicMock()
 
     state = {

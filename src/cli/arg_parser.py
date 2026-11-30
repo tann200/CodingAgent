@@ -79,6 +79,12 @@ def parse_args(argv: list) -> argparse.Namespace:
     session_export.add_argument("session_id")
     session_export.add_argument("--out", metavar="FILE", default=None)
     session_export.add_argument("--json", action="store_true")
+    session_errors = session_sub.add_parser(
+        "errors", help="Show recorded errors and recovery metadata for a session."
+    )
+    session_errors.add_argument("session_id")
+    session_errors.add_argument("--workdir", metavar="DIR", default=None)
+    session_errors.add_argument("--json", action="store_true")
 
     # Phase 3.7: `status` subcommand — agent/provider/model runtime info
     status_parser = subparsers.add_parser(

@@ -117,7 +117,9 @@ def run_targeted_ruff(unverified_paths: Iterable[str], workdir: Path) -> Dict[st
     )
     return {
         "status": "ok" if proc.returncode == 0 else "fail",
-        "command": " ".join(cmd),
+        "command": shlex.join(cmd),
+        "sandbox_enforced": getattr(proc, "sandbox_enforced", False) is True,
+        "returncode": proc.returncode,
         "checked_files": len(py_files),
         "stdout": (proc.stdout or "")[-1500:],
         "error": (proc.stderr or proc.stdout or "")[-1000:] if proc.returncode != 0 else "",
@@ -202,11 +204,7 @@ def has_go_project(workdir: Path) -> bool:
     return (workdir / "go.mod").is_file()
 
 
-def run_rust_verification(
-    workdir: Path,
-    run_full_suite: bool,
-    is_cancelled: Callable[[], bool],
-) -> Dict[str, Any]:
+def run_rust_verification(workdir: Path, run_full_suite: bool, is_cancelled: Callable[[], bool]) -> Dict[str, Any]:
     """Run cargo check (and cargo test when run_full_suite) inside sandbox."""
     out: Dict[str, Any] = {}
     if not shutil.which("cargo"):
@@ -230,6 +228,7 @@ def run_rust_verification(
         out["cargo_test"] = {
             "status": "ok" if tproc.returncode == 0 else "fail",
             "command": "cargo test --quiet",
+            "sandbox_enforced": getattr(tproc, "sandbox_enforced", False) is True,
             "returncode": tproc.returncode,
             "stdout": (tproc.stdout or "")[-1200:],
             "error": (tproc.stderr or tproc.stdout or "")[-1500:] if tproc.returncode != 0 else "",
@@ -237,11 +236,7 @@ def run_rust_verification(
     return out
 
 
-def run_go_verification(
-    workdir: Path,
-    run_full_suite: bool,
-    is_cancelled: Callable[[], bool],
-) -> Dict[str, Any]:
+def run_go_verification(workdir: Path, run_full_suite: bool, is_cancelled: Callable[[], bool]) -> Dict[str, Any]:
     """Run go vet (and go test when run_full_suite) inside sandbox."""
     out: Dict[str, Any] = {}
     if not shutil.which("go"):
@@ -265,6 +260,7 @@ def run_go_verification(
         out["go_test"] = {
             "status": "ok" if tproc.returncode == 0 else "fail",
             "command": "go test ./...",
+            "sandbox_enforced": getattr(tproc, "sandbox_enforced", False) is True,
             "returncode": tproc.returncode,
             "stdout": (tproc.stdout or "")[-1200:],
             "error": (tproc.stderr or tproc.stdout or "")[-1500:] if tproc.returncode != 0 else "",
@@ -387,7 +383,8 @@ def run_custom_verify_yaml(
         )
         results[key] = {
             "status": "ok" if proc.returncode == 0 else "fail",
-            "command": " ".join(argv),
+            "command": shlex.join(argv),
+            "sandbox_enforced": getattr(proc, "sandbox_enforced", False) is True,
             "returncode": proc.returncode,
             "stdout": (proc.stdout or "")[-1200:],
             "error": (proc.stderr or proc.stdout or "")[-1500:] if proc.returncode != 0 else "",
@@ -574,7 +571,7 @@ def normalize_validation_command_key(command: str) -> str:
         head = "python"
     tokens[0] = head
 
-    return " ".join(tokens)
+    return shlex.join(tokens)
 
 
 def extract_validation_command_keys(command: str) -> List[str]:

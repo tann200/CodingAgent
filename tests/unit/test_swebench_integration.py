@@ -67,7 +67,7 @@ def make_instance(
         repo=str(repo),
         base_commit=base_commit,
         problem_statement="Fix calc.add to return a + b so the test passes.",
-        fail_to_pass=fail_to_pass or ["test_calc.py::test_add"],
+        fail_to_pass=["test_calc.py::test_add"] if fail_to_pass is None else fail_to_pass,
         pass_to_pass=pass_to_pass or [],
         test_command=test_command,
         test_patch=test_patch,
@@ -198,7 +198,8 @@ class TestGrading:
         assert grade.status == "fail"
         assert grade.patch is not None
 
-    def test_substring_node_id_does_not_earn_credit(self, monkeypatch, tmp_path: Path) -> None:
+    @pytest.mark.parametrize("returncode", [0, 1])
+    def test_substring_node_id_does_not_earn_credit(self, monkeypatch, tmp_path: Path, returncode) -> None:
         inst = make_instance(
             tmp_path,
             "base",
@@ -211,7 +212,7 @@ class TestGrading:
             sw,
             "_run_tests",
             lambda *_args, **_kwargs: (
-                1,
+                returncode,
                 "tests/test_calc.py::test_foobar PASSED [100%]\n",
             ),
         )
@@ -240,6 +241,22 @@ class TestGrading:
         repo_dir = checkout_repo(inst, tmp_path / "dest")
         (repo_dir / "calc.py").write_text(CALC_FIXED, encoding="utf-8")
         assert grade_runnable(repo_dir, inst).status == "pass"
+
+    def test_quiet_pytest_command_is_made_verbose(self, monkeypatch, tmp_path: Path) -> None:
+        inst = make_instance(tmp_path, "base", fail_to_pass=["t::a"], pass_to_pass=[])
+        inst.test_command = "pytest -q t.py"
+        captured = {}
+
+        def _fake_run(command, **_kwargs):
+            captured["command"] = command
+            return types.SimpleNamespace(returncode=0, stdout="t::a PASSED [100%]\n", stderr="", error=None)
+
+        monkeypatch.setattr(sw, "_extract_patch", lambda _repo: ("diff --git a/x b/x", None))
+        monkeypatch.setattr(sw, "_apply_test_patch", lambda _repo, _patch: None)
+        monkeypatch.setattr(sw, "run_eval_command", _fake_run)
+        grade = grade_runnable(tmp_path, inst)
+        assert "-v" in captured["command"]
+        assert grade.status == "pass"
 
     def test_test_patch_apply_error(self, buggy_repo, tmp_path: Path) -> None:
         repo, commit = buggy_repo

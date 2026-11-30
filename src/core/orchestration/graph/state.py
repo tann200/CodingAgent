@@ -227,6 +227,7 @@ class _AgentStateSpec(TypedDict, total=False):
     quality_report: Dict[str, Any] | None
     verification_result: Dict[str, Any] | None
     inline_verification_failures: List[Dict[str, Any]] | None
+    settlement_residual_files: List[str] | None
     evaluation_result: str | None
 
     # ── Analysis & context ─────────────────────────────────────────────────

@@ -72,7 +72,7 @@ class TestSchemaInventory:
             ("approval", 13, ()),
             ("verify", 8, ()),
             ("compact", 8, ()),
-            ("finalize", 8, ()),
+            ("finalize", 10, ()),
         ],
     )
     def test_known_node_has_schema(self, node_name, expected_keys, expected_core):

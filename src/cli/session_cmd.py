@@ -1,7 +1,8 @@
-"""``codingagent session`` — list, show, and export persisted session snapshots.
+"""``codingagent session`` — list, show, export, and inspect session records.
 
 Mirrors the TUI ``/sessions`` list, ``/timeline`` view, and ``/share`` export
-as headless subcommands so sessions are browsable from scripts or CI.
+as headless subcommands so sessions are browsable from scripts or CI. ``errors``
+reads redacted recovery metadata from the canonical SQLite store.
 """
 
 from __future__ import annotations
@@ -20,6 +21,8 @@ def run_session(args: Any) -> int:
         return _show_session(args)
     if action == "export":
         return _export_session(args)
+    if action == "errors":
+        return _session_errors(args)
     print(f"Error: unknown session action '{action}'", file=__import__("sys").stderr)
     return 2
 
@@ -81,6 +84,58 @@ def _show_session(args: Any) -> int:
         content = render_content(msg.get("content", "") if isinstance(msg, dict) else msg)
         print("\n" + "-" * 60)
         print(f"**{role.upper()}**  {content}")
+    return 0
+
+
+def _session_errors(args: Any) -> int:
+    """Read redacted errors from the canonical SQLite session store."""
+    import json
+
+    from src.core.memory.session_store import get_session_store
+    from src.core.security.redaction import redact_secrets
+
+    store = get_session_store(workdir=getattr(args, "workdir", None))
+    try:
+        rows = list(store.get_errors(args.session_id) or [])
+    finally:
+        try:
+            store.close()
+        except Exception:
+            pass
+
+    safe_rows = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        redacted_context = redact_secrets(
+            json.dumps(row.get("context"), ensure_ascii=False, default=str)
+        )
+        try:
+            context: Any = json.loads(redacted_context)
+        except Exception:
+            context = redacted_context[:1000]
+        safe_rows.append(
+            {
+                "error_type": redact_secrets(str(row.get("error_type") or "")),
+                "error_message": redact_secrets(str(row.get("error_message") or "")),
+                "context": context,
+            }
+        )
+    if getattr(args, "json", False):
+        print_json({"session_id": args.session_id, "count": len(safe_rows), "errors": safe_rows})
+        return 0
+    if not safe_rows:
+        print(f"No recorded errors for session '{args.session_id}'.")
+        return 0
+    for row in safe_rows:
+        print(f"{row['error_type']}: {row['error_message']}")
+        if row["context"] and row["context"] != "null":
+            rendered = (
+                row["context"]
+                if isinstance(row["context"], str)
+                else json.dumps(row["context"], ensure_ascii=False, default=str)
+            )
+            print(f"  context: {rendered[:500]}")
     return 0
 
 

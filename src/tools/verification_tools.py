@@ -3,6 +3,7 @@ from pathlib import Path
 import logging
 import subprocess
 import shutil
+import shlex
 import os
 import re
 import sys
@@ -146,6 +147,7 @@ def run_tests(
                 cmd = [*base_pytest_cmd, "-v", "--tb=short", "--lf"]
             else:
                 use_last_failed = False
+                cmd = [*base_pytest_cmd, "-v", "--tb=short"]
 
         if changed_files:
             test_ids = _get_tests_for_files(workdir, changed_files)
@@ -164,7 +166,7 @@ def run_tests(
                     changed_ids = _extract_collected_test_ids(proc.stdout)
                     if changed_ids:
                         cmd = [*base_pytest_cmd, "-v", "--tb=short"]
-                        cmd.extend(["--collect-only"] + list(changed_ids))
+                        cmd.extend(changed_ids)
                     else:
                         cmd = [*base_pytest_cmd, "-v", "--tb=short", workdir]
                 else:
@@ -194,6 +196,8 @@ def run_tests(
         return {
             "status": status,
             "returncode": proc.returncode,
+            "command": shlex.join(cmd),
+            "sandbox_enforced": getattr(proc, "sandbox_enforced", False) is True,
             "passed": passed,
             "failed": failed,
             "failed_tests": failed_tests,
@@ -373,6 +377,7 @@ def run_linter(
 
         all_errors: List[Dict[str, Any]] = []
         languages_checked: List[str] = []
+        commands: List[Dict[str, Any]] = []
         py_files = file_exts.get(".py", [])
         js_files = (
             file_exts.get(".js", [])
@@ -387,6 +392,7 @@ def run_linter(
         if py_files:
             languages_checked.append("python")
             result = _run_ruff(workdir, fix)
+            commands.append({k: result[k] for k in ("command", "returncode", "sandbox_enforced") if k in result})
             for e in result.get("errors", []):
                 e["language"] = "python"
                 all_errors.append(e)
@@ -394,6 +400,7 @@ def run_linter(
         if js_files:
             languages_checked.append("javascript")
             result = _run_eslint_internal(workdir)
+            commands.append({k: result[k] for k in ("command", "returncode", "sandbox_enforced") if k in result})
             for e in result.get("errors", []):
                 e["language"] = "javascript"
                 all_errors.append(e)
@@ -401,6 +408,7 @@ def run_linter(
         if ts_files:
             languages_checked.append("typescript")
             result = _run_tsc_internal(workdir)
+            commands.append({k: result[k] for k in ("command", "returncode", "sandbox_enforced") if k in result})
             for e in result.get("errors", []):
                 e["language"] = "typescript"
                 all_errors.append(e)
@@ -408,6 +416,7 @@ def run_linter(
         if rs_files and shutil.which("cargo"):
             languages_checked.append("rust")
             result = _run_clippy(workdir)
+            commands.append({k: result[k] for k in ("command", "returncode", "sandbox_enforced") if k in result})
             for e in result.get("errors", []):
                 e["language"] = "rust"
                 all_errors.append(e)
@@ -415,20 +424,29 @@ def run_linter(
         if go_files and shutil.which("go"):
             languages_checked.append("go")
             result = _run_go_vet(workdir)
+            commands.append({k: result[k] for k in ("command", "returncode", "sandbox_enforced") if k in result})
             for e in result.get("errors", []):
                 e["language"] = "go"
                 all_errors.append(e)
 
         error_count = sum(1 for e in all_errors if e.get("severity") == "error")
         warning_count = sum(1 for e in all_errors if e.get("severity") == "warning")
-
-        return {
+        command = commands[0]["command"] if len(commands) == 1 and commands[0].get("command") else None
+        sandbox_enforced = (
+            all(bool(c.get("sandbox_enforced")) for c in commands) if commands else False
+        )
+        out: Dict[str, Any] = {
             "status": "ok" if error_count == 0 else "fail",
             "languages_checked": languages_checked,
             "total_errors": error_count,
             "total_warnings": warning_count,
             "errors": all_errors,
+            "commands": commands,
+            "sandbox_enforced": sandbox_enforced,
         }
+        if command:
+            out["command"] = command
+        return out
     except Exception as e:
         return {"status": "error", "error": str(e)}
 
@@ -444,7 +462,13 @@ def _run_ruff(workdir: str, fix: bool = False) -> Dict[str, Any]:
         cmd, cwd=workdir, capture_output=True, text=True, check=False, timeout=60
     )
     errors = _parse_ruff_output(proc.stdout)
-    return {"status": "ok" if proc.returncode == 0 else "fail", "errors": errors}
+    return {
+        "status": "ok" if proc.returncode == 0 else "fail",
+        "command": shlex.join(cmd),
+        "returncode": proc.returncode,
+        "sandbox_enforced": getattr(proc, "sandbox_enforced", False) is True,
+        "errors": errors,
+    }
 
 
 def _run_eslint_internal(workdir: str) -> Dict[str, Any]:
@@ -461,7 +485,13 @@ def _run_eslint_internal(workdir: str) -> Dict[str, Any]:
         cmd, cwd=workdir, capture_output=True, text=True, check=False, timeout=60
     )
     errors = _parse_eslint_compact(proc.stdout + proc.stderr)
-    return {"status": "ok" if proc.returncode == 0 else "fail", "errors": errors}
+    return {
+        "status": "ok" if proc.returncode == 0 else "fail",
+        "command": shlex.join(cmd),
+        "returncode": proc.returncode,
+        "sandbox_enforced": getattr(proc, "sandbox_enforced", False) is True,
+        "errors": errors,
+    }
 
 
 def _run_tsc_internal(workdir: str) -> Dict[str, Any]:
@@ -477,7 +507,13 @@ def _run_tsc_internal(workdir: str) -> Dict[str, Any]:
         cmd, cwd=workdir, capture_output=True, text=True, check=False, timeout=120
     )
     errors = _parse_tsc_output(proc.stdout + proc.stderr)
-    return {"status": "ok" if proc.returncode == 0 else "fail", "errors": errors}
+    return {
+        "status": "ok" if proc.returncode == 0 else "fail",
+        "command": shlex.join(cmd),
+        "returncode": proc.returncode,
+        "sandbox_enforced": getattr(proc, "sandbox_enforced", False) is True,
+        "errors": errors,
+    }
 
 
 def _run_clippy(workdir: str) -> Dict[str, Any]:
@@ -549,7 +585,13 @@ def _run_go_vet(workdir: str) -> Dict[str, Any]:
                         "message": line.strip(),
                     }
                 )
-    return {"status": "ok" if proc.returncode == 0 else "fail", "errors": errors}
+    return {
+        "status": "ok" if proc.returncode == 0 else "fail",
+        "command": shlex.join(["go", "vet", "./..."]),
+        "returncode": proc.returncode,
+        "sandbox_enforced": getattr(proc, "sandbox_enforced", False) is True,
+        "errors": errors,
+    }
 
 
 def _parse_ruff_output(output: str) -> List[Dict[str, Any]]:

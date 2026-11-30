@@ -235,6 +235,13 @@ def _derive_run_status(final_state: Any) -> tuple[str, str | None, list[str], bo
         else ""
     )
 
+    report = final_state.get("quality_report")
+    verification = final_state.get("verification")
+    settlement = report.get("settlement") if isinstance(report, dict) else None
+    if settlement != "rollback_failed" and isinstance(verification, dict):
+        settlement = verification.get("settlement")
+    if settlement == "rollback_failed":
+        return "failed", "settlement_rollback_failed", errors, False
     if status in _CANCEL_STATUSES or outcome in _CANCEL_STATUSES:
         return "cancelled", None, errors, True
 

@@ -370,12 +370,12 @@ class Orchestrator:
 
         return begin_step_transaction_impl(self)
 
-    def commit_step_transaction(self) -> None:
+    def commit_step_transaction(self) -> bool:
         from src.core.orchestration.orchestrator_helpers import (
             commit_step_transaction_impl,
         )
 
-        commit_step_transaction_impl(self)
+        return commit_step_transaction_impl(self)
 
     def rollback_step_transaction(self) -> dict:
         from src.core.orchestration.orchestrator_helpers import (
@@ -383,6 +383,13 @@ class Orchestrator:
         )
 
         return rollback_step_transaction_impl(self)
+
+    def list_step_transaction_files(self) -> list[str]:
+        from src.core.orchestration.orchestrator_helpers import (
+            list_step_transaction_files_impl,
+        )
+
+        return list_step_transaction_files_impl(self)
 
     def _get_tool_timeout(self, tool_name: str) -> int:
         """Get timeout in seconds for a tool. T9: Tool Timeout Protection."""

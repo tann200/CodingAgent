@@ -301,6 +301,7 @@ def detect_workspace_mutations(
     for path_str, meta in after.items():
         if before.get(path_str) != meta:
             changed.append(path_str)
+    changed.extend(before.keys() - after.keys())
     return changed
 
 
@@ -323,6 +324,7 @@ async def execute_raw_tool(
     t_args: Dict[str, Any] = raw_args if isinstance(raw_args, dict) else {}
     dedup = get_or_create_read_dedup_cache(orchestrator)
     debt = get_or_create_debt_tracker(orchestrator)
+    started_at = debt.revision
 
     if not dedup.is_invalidating(t_name):
         cached = dedup.get(t_name, t_args)
@@ -355,7 +357,7 @@ async def execute_raw_tool(
     if t_name in ("bash", "run_tests", "run_linter") and isinstance(res, dict):
         raw_inner = res.get("result")
         inner: Dict[str, Any] = raw_inner if isinstance(raw_inner, dict) else res
-        cmd_str = str(t_args.get("command") or inner.get("command") or ("pytest" if t_name == "run_tests" else ""))
+        cmd_str = str(inner.get("command") or (t_args.get("command") if t_name == "bash" else "") or "")
         if cmd_str:
             raw_rc = inner.get("returncode")
             if raw_rc is None:
@@ -375,6 +377,8 @@ async def execute_raw_tool(
                 passed=passed,
                 exit_code=exit_code,
                 skipped=is_skipped,
+                sandbox_enforced=inner.get("sandbox_enforced") is True and res.get("ok") is not False,
+                started_at=started_at,
             )
     return res
 

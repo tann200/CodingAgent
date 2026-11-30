@@ -560,7 +560,7 @@ A live provider, reverse proxy, hostile MCP server, or external exposure test is
 
 ## 20. Post-Audit Addendum — C-1/C-2 Remediation Verification
 
-> **Scope:** §0–§19 remain the frozen audit record. This addendum covers only the C-1 and C-2 implementation made afterward in the working tree. `HEAD` remains `450ab52bb91998fc58ac26428a5ca414e40dbed2`; the changes are **not committed and not pushed**. No live provider, adversarial-model, reverse-proxy, external MCP, external-exposure, or deployment-trust certification is claimed. H-1 and H-13 code paths are exercised by the same fixes, but their §15 verdicts are not re-adjudicated here.
+> **Scope:** §0–§19 remain the frozen audit record. This addendum covers only the C-1 and C-2 implementation made afterward. The changes were committed locally as `a1b872f3d091b19e52bb10924bc446b7abcb2ba0` and were **not pushed**. No live provider, adversarial-model, reverse-proxy, external MCP, external-exposure, or deployment-trust certification is claimed. H-1 and H-13 code paths are exercised by the same fixes, but their §15 verdicts are not re-adjudicated here.
 
 | Item | Baseline finding | Current implementation evidence | Verification | Addendum status |
 |---|---|---|---|---|
@@ -591,4 +591,54 @@ A live provider, reverse proxy, hostile MCP server, or external exposure test is
 
 5. `.venv/bin/python -m mypy src tui/tui_src --ignore-missing-imports --follow-imports=silent --disable-error-code=import-untyped --no-error-summary` → **exit 0, no errors**.
 
-6. `git diff --check` → **clean**. `git status --short --branch` shows `main...origin/main`, the twelve modified implementation/test files, the untracked audit report, and the new `tests/unit/test_run_envelope_contract.py`; no commit or push was made.
+6. `git diff --check` → **clean** before commit. The changes were committed locally as `a1b872f3d091b19e52bb10924bc446b7abcb2ba0`; no push was made.
+
+---
+
+## 21. Post-Audit Addendum — H-2/H-3/H-4 Remediation Verification
+
+> **Scope:** §0–§19 remain the frozen audit record; §20 remains the C-1/C-2 record. This addendum covers only the H-2, H-3, and H-4 worktree changes made on top of local `HEAD` `a1b872f3d091b19e52bb10924bc446b7abcb2ba0`. Those changes are **not committed and not pushed**. All evidence below is offline/scripted contract evidence only: no live provider, adversarial model, reverse proxy, external MCP server, external exposure, or deployment-trust certification is claimed. H-5+ and other findings are outside this addendum.
+
+| Item | Baseline finding | Current implementation evidence | Verification | Addendum status |
+|---|---|---|---|---|
+| H-2 | Any passing suite or `custom_cmd_*` success cleared all red→green debt through the no-argument `mark_debt_paid_by_verifier()`. | `src/core/orchestration/graph/validation_authority.py:219-303` keeps one obligation per normalized command target with `revision` and `proven_at`; a pass pays a debt only when it is sandbox-enforced, exit 0, confirmed, revision-matched and target-matched. `record_command()` consumes the observed command and `started_at`; `mark_debt_paid_by_verifier()` uses the actual verifier result mapping, and `frontier_dispatch.py` forwards each execution receipt. `run_tests`, `bash`, JS, Rust and Go results carry the command and per-invocation `sandbox_enforced`; `verification_node.py` no longer clears verification when debt is outstanding. | New red/green, revision and target-mismatch tests in `tests/unit/test_h2_h3_h4_remediations.py`; reconciled contract in `test_rem02_failure_propagation_and_contracts.py`; existing `test_task34_validation_authority_and_loop_guards.py`, `test_prompt_token_optimization.py`, `test_sandbox.py`, `test_quality_profiles.py`; full final gate below. | **PASS — offline, revision-bound validation-authority contract only.** |
+| H-3 | A rollback exception was logged and swallowed; settlement could remain `rollback_unconfirmed` while mutated files stayed on disk without an attributable manifest. | `orchestrator_helpers.py:382-422` clears `_step_snapshot_id` only when rollback returns `ok is True` and exposes a paths-only snapshot manifest. `finalize_node.py:142-209,236-329` reports `rollback_failed` for failed/raising/missing rollback, preserves failure over cancellation, attaches a bounded redacted manifest, and writes the snapshot identity plus residual paths to the canonical SQLite store. `quality_report.py` exposes `settlement`, `snapshot_id` and at most 20 redacted paths only for this failed settlement; `inference_loop_responses.py` maps it to `failed/settlement_rollback_failed`. `codingagent session errors <id>` reads the durable record. | `test_h2_h3_h4_remediations.py` rollback success/failure/exception cases plus reset/restart and on-disk residual checks; `test_settlement_guard_cancellation_rollback.py`, `test_rollback_manager.py`, `test_run_envelope_contract.py`, `test_quality_profiles.py`, `test_state_schemas.py`, `test_cli_subcommands.py`; full final gate below. | **PASS — offline, scripted transaction-settlement contract only.** |
+| H-4 | Mid-stream exceptions, malformed data lines, or truncation could return `{"ok": True, "text": ""}` or partial text as a clean turn. | `streaming.py` adds `StreamedTurnText.error`, redacts generator failures, rejects Ollama `raw` frames and requires native `done:true`; interrupted turns emit no tool calls. `sse_stream_consumer.py` returns a typed `StreamedTurnText`, records redacted provider errors, sets `finish_reason="error"`, rejects malformed data and truncation before `[DONE]`/`message_stop`. `runtime_call.py` maps every explicit error channel to `ok:false` with `finish_reason="error"` and a redacted message. | `test_h2_h3_h4_remediations.py` mid-stream, malformed, truncation, native premature-end, clean native/SSE, generator and runtime-boundary cases; `test_streaming_telemetry_and_sandbox_python.py`, `test_task09_streaming_adapters_stores.py`, `test_anthropic_adapter_messages.py`, `test_headless_streaming.py`, `test_runtime_call_helpers.py`, `test_llm_manager.py` with provider markers excluded; full final gate below. | **PASS — offline/scripted stream contract only.** |
+
+### 21.1 Executed gates for this addendum
+
+1. Red→green proof: the new H-2/H-3/H-4 tests were added first and failed against the pre-remediation code (**13 failures**). The original focused command was:
+
+   ```bash
+   .venv/bin/python -m pytest tests/unit/test_h2_h3_h4_remediations.py tests/unit/test_run_envelope_contract.py tests/unit/test_scoped_command_approval.py tests/unit/test_bash_security_bypass_vectors.py tests/unit/test_bash_security_file_tools_caching.py tests/unit/test_bash_fixes_regression.py tests/unit/test_rem02_failure_propagation_and_contracts.py tests/unit/test_server_app.py tests/unit/test_inference_loop.py tests/unit/test_anthropic_adapter_messages.py tests/unit/test_state_schemas.py -q -p no:logging -m 'not real_llm and not lmstudio and not ollama' --tb=short
+   ```
+
+   The final focused command in §15 of the 2026-11-30 delta audit is broader and reports **133 passed, no failures**, adding MCP, CLI, SWE-bench and module-size contracts.
+
+2. Full offline gate with the same known baseline-flaky provider-diagnosis test deselected:
+
+   ```bash
+   .venv/bin/python -m pytest tests/unit tests/integration tests/acceptance tests/e2e -p no:logging -m 'not real_llm and not lmstudio and not ollama' --timeout=60 -o addopts='' -q --tb=short --deselect tests/unit/test_cli_doctor.py::TestProviderDiagnosis::test_lm_studio_online_diagnosis
+   ```
+
+   Earlier interim result: **5086 passed, 1 skipped, 20 deselected, 3 subtests passed in 97.39s** with `test_lm_studio_online_diagnosis` explicitly deselected. The final tree has since passed the **un-deselected** marker-filtered gate: **5105 passed, 1 skipped, 19 deselected by marker, 3 subtests passed in 89.02s**. This is a local, marker-filtered result; it is not a hosted green run or a live-provider claim.
+
+3. `.venv/bin/python -m ruff check src tests tui --select=E,F,W --ignore=E501` → **All checks passed**.
+
+4. `.venv/bin/python -m mypy src tui/tui_src --ignore-missing-imports --follow-imports=silent --disable-error-code=import-untyped --no-error-summary` → **exit 0, no errors**.
+
+5. `git diff --check` → **clean**. `git rev-parse HEAD` remains `a1b872f3d091b19e52bb10924bc446b7abcb2ba0`; the H-2/H-3/H-4 changes are uncommitted and unpushed.
+
+---
+
+## 22. Post-Audit Addendum — H-5/H-6 and Gate Alignment
+
+> **Scope:** §0–§19 remain the frozen audit record; §20 and §21 record earlier addenda. This addendum covers H-5, H-6 and CI/dependency alignment on the same uncommitted tree. No live provider, external MCP server, hosted run, peer-agent comparison or deployment certification is claimed.
+
+| Item | Implementation evidence | Verification | Status |
+|---|---|---|---|
+| H-5 · MCP resource reads | `src/core/orchestration/mcp_workspace_resources.py` applies one bounded admission policy to stdio `resources/list` and `resources/read`: secret-path exclusion, anchored `O_NOFOLLOW` reads, regular-file/nlink/size limits, no symlink following, redacted path and content output, and JSON-RPC `-32602` for denied reads. | New `tests/unit/test_mcp_resource_policy.py` covers secret filenames, traversal, symlinks, in-content secret redaction and the protocol boundary; full final gate below. | **PASS — offline synthetic fixtures only.** |
+| H-6 · SWE-bench grading | `grade_runnable()` requires exact observed Pytest verbose node IDs for every declared test on both success and failure exits; a zero exit code alone credits nothing. | `tests/unit/test_swebench_integration.py` covers exit 0 and exit 1 with missing/passing node IDs; full final gate below. | **PASS — offline/scripted grader only.** |
+| CI and lockfile | Unit and acceptance jobs use the same provider-marker exclusion as the local gate. `pytest-timeout>=2.3.0` is declared in the dev extra and represented in `uv.lock` with a minimal 14-line addition. `uv lock --check` fails both on this tree and on unmodified `HEAD` because the committed lock already lags `pyproject.toml`; no full re-resolution was performed. | `.github/workflows/ci.yml`, `pyproject.toml`, `uv.lock`; `git diff --check` clean. Hosted CI has not run this SHA. | **PARTIAL — local gate aligned; hosted confirmation pending publication.** |
+
+Final gates for this addendum are the focused 133-test command and the full 5,105-test offline gate recorded in §15 of the 2026-11-30 delta audit, plus `ruff` clean, `mypy` exit 0 and `git diff --check` clean. The tree remains at local `HEAD` `a1b872f3d091b19e52bb10924bc446b7abcb2ba0`, uncommitted and unpushed.

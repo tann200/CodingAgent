@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -298,11 +300,19 @@ def _run_tests(
     """Run the instance tests in the shared sandbox; returns ``(returncode, output)``."""
     if instance.test_command:
         command = instance.test_command
+        stripped = command.lstrip()
+        if stripped.startswith("pytest ") or stripped == "pytest":
+            tokens = shlex.split(command)
+            if "-v" not in tokens and "--verbose" not in tokens:
+                tokens.insert(1, "-v")
+            if not any(t == "-rA" or t.startswith("-r") for t in tokens):
+                tokens.insert(2, "-rA")
+            command = shlex.join(tokens)
     else:
         test_ids = list(dict.fromkeys(instance.fail_to_pass + instance.pass_to_pass))
         command = "pytest -v -rA --no-header --tb=short"
         if test_ids:
-            command += " " + " ".join(test_ids)
+            command += " " + " ".join(shlex.quote(t) for t in test_ids)
     result = run_eval_command(
         command,
         cwd=repo_dir,
@@ -349,25 +359,18 @@ def grade_runnable(
     if returncode == -1:
         return GradeResult(status="error", patch=patch, output=output, error=output)
 
-    passed = returncode == 0
-    if passed:
-        f2p_ok, p2p_ok = len(instance.fail_to_pass), len(instance.pass_to_pass)
-    else:
-        output_lines = output.splitlines()
-        passed_tests = {
-            line.split(" ", 1)[0].strip() for line in output_lines
-            if "PASSED" in line
-        }
-        fail_tests = {
-            line.split(" ", 1)[0].strip() for line in output_lines
-            if "FAILED" in line or "ERROR" in line
-        }
-        # Only exact pytest node IDs from PASSED/FAILED lines count. Substring
-        # matching would let `test_foo` be credited by an unrelated `test_foobar`.
-        f2p_ok = sum(1 for t in instance.fail_to_pass if t in passed_tests)
-        p2p_ok = sum(
-            1 for t in instance.pass_to_pass if t not in fail_tests and t in passed_tests
-        )
+    # Pytest verbose rows, including parametrized node IDs containing spaces.
+    # A conflicting non-pass row beats a pass, even when the exit code is zero.
+    green: set[str] = set()
+    non_green: set[str] = set()
+    for line in output.splitlines():
+        row = re.fullmatch(r"(.+?) (PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)(?:\s+\[\s*\d+%\])?", line.strip())
+        if row:
+            (green if row[2] == "PASSED" else non_green).add(row[1])
+    green -= non_green
+    f2p_ok = sum(t in green for t in instance.fail_to_pass)
+    p2p_ok = sum(t in green for t in instance.pass_to_pass)
+    passed = returncode == 0 and f2p_ok == len(instance.fail_to_pass) and p2p_ok == len(instance.pass_to_pass)
     return GradeResult(
         status="pass" if passed else "fail",
         patch=patch,

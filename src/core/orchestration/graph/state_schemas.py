@@ -125,6 +125,9 @@ _NODE_OUTPUT_SCHEMAS: dict[str, NodeOutputSchema] = {
                 "verification_passed",
                 "verification",
                 "run",
+                "errors",
+                "settlement_residual_files",
+                "settlement_snapshot_id",
             }
         ),
         core_keys=("verification_result",),
@@ -154,6 +157,8 @@ _NODE_OUTPUT_SCHEMAS: dict[str, NodeOutputSchema] = {
                 "_force_compact",
                 "analysis_summary",
                 "evaluation_result",
+                "settlement_residual_files",
+                "settlement_snapshot_id",
                 "session_cost_usd",
             }
         ),

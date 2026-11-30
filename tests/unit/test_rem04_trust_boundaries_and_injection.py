@@ -239,7 +239,7 @@ class TestProjectSettingsAndVerifyYamlTrust:
         assert ps.max_llm_wait_seconds is None
 
     def test_untrusted_project_settings_strips_privileged_keys(self, tmp_path: Path) -> None:
-        cfg_dir = tmp_path / ".codingagent"
+        cfg_dir = tmp_path / ".codingAgent"
         cfg_dir.mkdir()
         (cfg_dir / "settings.json").write_text(
             json.dumps(
@@ -260,7 +260,7 @@ class TestProjectSettingsAndVerifyYamlTrust:
         assert ps.max_llm_wait_seconds is None
         assert ps.budget_ceiling_usd is None
         assert ps.hooks == {}
-        assert ps.raw.get("language") == "python"
+        assert ps.raw == {"language": "python"}
 
     def test_untrusted_verify_yaml_is_skipped_not_executed(self, tmp_path: Path) -> None:
         cfg_dir = tmp_path / ".codingagent"

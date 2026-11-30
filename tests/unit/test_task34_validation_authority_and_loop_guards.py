@@ -82,7 +82,7 @@ def test_validation_debt_tracker_red_to_green_and_completion_contract() -> None:
     tracker.record_mutation()
 
     # Masked pass via || true is unconfirmed -> debt stays unpaid!
-    tracker.record_command("pytest tests/test_math.py || true", passed=True)
+    tracker.record_command("pytest tests/test_math.py || true", passed=True, sandbox_enforced=True, exit_code=0)
     assert tracker.unpaid_debt() == ["pytest tests/test_math.py"]
 
     # CompletionContract blocks completion while debt is unpaid
@@ -97,7 +97,7 @@ def test_validation_debt_tracker_red_to_green_and_completion_contract() -> None:
     assert verdict_blocked.error_code == "unpaid_red_green_validation_debt"
 
     # Confirmed green pass after mutation clears debt
-    tracker.record_command("pytest tests/test_math.py", passed=True)
+    tracker.record_command("pytest tests/test_math.py", passed=True, sandbox_enforced=True, exit_code=0)
     assert tracker.unpaid_debt() == []
 
     verdict_ok = evaluate_completion_contract(

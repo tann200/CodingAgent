@@ -186,6 +186,40 @@ def _attach_streamed_turn_metadata(
     return target
 
 
+def _stream_turn_result(
+    target: Dict[str, Any],
+    stream_text: Any,
+    *,
+    always_populate_choices: bool,
+) -> Dict[str, Any]:
+    """Apply the stream error channel before attaching streamed turn metadata."""
+    error = getattr(stream_text, "error", None)
+    if error:
+        result = dict(target)
+        result.update(
+            {
+                "ok": False,
+                "error": str(error),
+                "streamed": True,
+                "text": str(stream_text),
+                "finish_reason": "error",
+                "choices": [],
+            }
+        )
+        usage = getattr(stream_text, "usage", None)
+        if isinstance(usage, dict) and usage:
+            result["usage"] = dict(usage)
+            for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                if key in usage:
+                    result[key] = usage[key]
+        return result
+    return _attach_streamed_turn_metadata(
+        target,
+        stream_text,
+        always_populate_choices=always_populate_choices,
+    )
+
+
 async def call_adapter_with_fallbacks(
     *,
     adapter: Any,
@@ -218,7 +252,7 @@ async def call_adapter_with_fallbacks(
                         None,
                         functools.partial(consume_sse_stream, result, model),
                     )
-                    return _attach_streamed_turn_metadata(
+                    return _stream_turn_result(
                         {"ok": True},
                         text,
                         always_populate_choices=False,
@@ -237,7 +271,7 @@ async def call_adapter_with_fallbacks(
                                 consume_sse_stream, raw, model or result.get("model")
                             ),
                         )
-                        return _attach_streamed_turn_metadata(
+                        return _stream_turn_result(
                             result,
                             text,
                             always_populate_choices=True,
@@ -247,7 +281,7 @@ async def call_adapter_with_fallbacks(
                     ):
                         from src.core.inference.streaming import consume_generator_stream
 
-                        _prov_name = str(getattr(adapter, "name", None) or result.get("provider") or "ollama")
+                        _prov_name = str(getattr(adapter, "name", None) or result.get("provider") or "").strip().lower()
                         return await run_with_correlation(
                             loop,
                             None,
@@ -263,7 +297,7 @@ async def call_adapter_with_fallbacks(
                 ):
                     from src.core.inference.streaming import consume_generator_stream
 
-                    _prov_name = str(getattr(adapter, "name", None) or "ollama")
+                    _prov_name = str(getattr(adapter, "name", None) or "").strip().lower()
                     return await run_with_correlation(
                         loop,
                         None,
@@ -292,7 +326,7 @@ async def call_adapter_with_fallbacks(
                         None,
                         functools.partial(consume_sse_stream, result, model),
                     )
-                    return _attach_streamed_turn_metadata(
+                    return _stream_turn_result(
                         {"ok": True},
                         text,
                         always_populate_choices=False,
@@ -311,7 +345,7 @@ async def call_adapter_with_fallbacks(
                                 consume_sse_stream, raw, model or result.get("model")
                             ),
                         )
-                        return _attach_streamed_turn_metadata(
+                        return _stream_turn_result(
                             result,
                             text,
                             always_populate_choices=True,
@@ -321,7 +355,7 @@ async def call_adapter_with_fallbacks(
                     ):
                         from src.core.inference.streaming import consume_generator_stream
 
-                        _prov_name = str(getattr(adapter, "name", None) or result.get("provider") or "ollama")
+                        _prov_name = str(getattr(adapter, "name", None) or result.get("provider") or "").strip().lower()
                         return await run_with_correlation(
                             loop,
                             None,
@@ -337,7 +371,7 @@ async def call_adapter_with_fallbacks(
                 ):
                     from src.core.inference.streaming import consume_generator_stream
 
-                    _prov_name = str(getattr(adapter, "name", None) or "ollama")
+                    _prov_name = str(getattr(adapter, "name", None) or "").strip().lower()
                     return await run_with_correlation(
                         loop,
                         None,

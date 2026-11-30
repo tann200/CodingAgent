@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -79,6 +80,8 @@ def run_js_tests(
             return {
                 "status": "ok" if proc.returncode == 0 else "fail",
                 "runner": runner_cmd,
+                "command": shlex.join(cmd),
+                "sandbox_enforced": getattr(proc, "sandbox_enforced", False) is True,
                 "returncode": proc.returncode,
                 "passed": int(passed_m.group(1)) if passed_m else None,
                 "failed": int(failed_m.group(1)) if failed_m else None,

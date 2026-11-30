@@ -219,11 +219,13 @@ def test_validation_debt_ignores_rc5_rc127_skipped_and_accepts_python_test_runne
     t.record_command("pytest", passed=False, skipped=True)
     assert t.unpaid_debt() == []
 
-    # Real failure (rc=1) creates debt; post-mutation unittest/pytest pays it down
+    # A different runner is not evidence that the failing pytest suite recovered.
     t.record_command("pytest", passed=False, exit_code=1)
     assert t.unpaid_debt() == ["pytest"]
     t.record_mutation()
-    t.record_command("python3 -m unittest test_merge.py", passed=True, exit_code=0)
+    t.record_command("python3 -m unittest test_merge.py", passed=True, exit_code=0, sandbox_enforced=True)
+    assert t.unpaid_debt() == ["pytest"]
+    t.record_command("pytest", passed=True, exit_code=0, sandbox_enforced=True)
     assert t.unpaid_debt() == []
 
 

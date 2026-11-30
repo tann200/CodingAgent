@@ -1,6 +1,14 @@
-"""Produce a bounded public projection. No diagnostic text, paths or command arguments."""
+"""Produce a bounded public projection.
+
+Successful runs never expose diagnostic text, paths, or command arguments. The
+only path-bearing field is the bounded, redacted ``residual_files`` manifest on
+a failed ``rollback_failed`` settlement, which exists to make an unsafe disk
+state visible rather than silently reporting success.
+"""
 
 from typing import Any, Mapping
+
+from src.core.security.redaction import redact_secrets
 
 _CHECKS = (
     "tests", "syntax", "linter", "js_tests", "ts_check", "eslint", "cargo",
@@ -8,7 +16,14 @@ _CHECKS = (
     "custom_verify", "command", "mutation", "red_green_debt",
     *(f"custom_cmd_{i}" for i in range(1, 6)),
 )
-SETTLEMENTS = ("deferred", "rolled_back", "rollback_unconfirmed", "commit_requested", "commit_unconfirmed")
+SETTLEMENTS = (
+    "deferred",
+    "rolled_back",
+    "rollback_unconfirmed",
+    "rollback_failed",
+    "commit_requested",
+    "commit_unconfirmed",
+)
 
 
 def build_quality_report(state: Mapping[str, Any], settlement: str) -> dict[str, Any]:
@@ -46,10 +61,18 @@ def build_quality_report(state: Mapping[str, Any], settlement: str) -> dict[str,
     else:
         coverage = "partial"
     debt = verification.get("validation_debt")
-    return {
+    report: dict[str, Any] = {
         "verification": coverage,
         "checks": checks,
         "modified_file_count": len(state.get("modified_files") or []),
         "validation_debt": debt if debt in ("clear", "outstanding", "unavailable") else "not_checked",
         "settlement": settlement if settlement in SETTLEMENTS else "no_open_snapshot",
     }
+    if settlement == "rollback_failed":
+        residual = state.get("settlement_residual_files") or []
+        paths = [redact_secrets(str(p))[:300] for p in residual if isinstance(p, str)][:20]
+        report["residual_files"] = {"count": len(residual), "paths": paths}
+        snapshot_id = state.get("settlement_snapshot_id")
+        if snapshot_id:
+            report["snapshot_id"] = redact_secrets(str(snapshot_id))[:200]
+    return report

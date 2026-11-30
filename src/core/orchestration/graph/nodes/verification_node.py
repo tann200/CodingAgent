@@ -23,6 +23,7 @@ from src.core.orchestration.graph.nodes.verification_helpers import (
     run_targeted_ruff,
 )
 from src.core.orchestration.graph.state import RunnerConfig, StateLike, replace_state_list
+from src.core.security.redaction import redact_secrets
 from src.tools import verification_tools
 
 logger = logging.getLogger(__name__)
@@ -79,6 +80,10 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
 
     session_modified: set[str] = set()
     orch = _resolve_orchestrator(state, config)
+    from src.core.orchestration.graph.validation_authority import get_or_create_debt_tracker
+
+    debt = get_or_create_debt_tracker(orch)
+    started_at = debt.revision
     cancel_event = state.get("cancel_event") or (
         getattr(orch, "cancel_event", None) if orch is not None else None
     )
@@ -132,6 +137,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
         not session_modified
         and not action_side_effects
         and _tier == "small"
+        and not debt.unpaid_debt()
         and _last_tool not in _WRITE_TOOLS_ALWAYS_VERIFY
     ):
         logger.info(
@@ -149,11 +155,11 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
         }
 
     last_result = state.get("last_result") or {}
-    need_verify = False
+    need_verify = bool(debt.unpaid_debt())
     results: Dict[str, Any] = {}
 
     deletion = verify_deletion(state, last_result, session_modified, results)
-    if deletion is not None:
+    if deletion is not None and (not need_verify or not deletion.get("verification_passed")):
         return deletion
 
     last_tool_name: str = state.get("last_tool_name") or ""
@@ -400,21 +406,9 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
     debt_status = "not_checked"
     if orch is not None:
         try:
-            from src.core.orchestration.graph.validation_authority import get_or_create_debt_tracker
-
-            _debt = get_or_create_debt_tracker(orch)
-            _verifier_suite_passed = any(
-                isinstance(results.get(k), Mapping) and results[k].get("status") == "ok"
-                for k in ("tests", "js_tests", "cargo_test", "go_test")
-            ) or any(
-                k.startswith("custom_cmd_")
-                and isinstance(v, Mapping)
-                and v.get("status") == "ok"
-                for k, v in results.items()
-            )
-            if verification_passed and _verifier_suite_passed:
-                _debt.mark_debt_paid_by_verifier()
-            outstanding = _debt.unpaid_debt()
+            if verification_passed:
+                debt.mark_debt_paid_by_verifier(results, started_at=started_at)
+            outstanding = debt.unpaid_debt()
             debt_status = "outstanding" if outstanding else "clear"
             if verification_passed and outstanding:
                 verification_passed = False
@@ -440,6 +434,9 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
 
     updated_history: list | None = None
     settlement = "no_open_snapshot"
+    settlement_error: str | None = None
+    settlement_manifest: list[str] = []
+    settlement_snapshot_id: str | None = None
 
     if not verification_passed and need_verify:
         if can_defer_rollback:
@@ -465,6 +462,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
             updated_history = replace_state_list(
                 list(state.get("history") or []) + [{"role": "user", "content": feedback}]
             )
+            settlement = "deferred"
             logger.info(
                 "verification_node: deferring rollback for recovery attempt %d/%d",
                 attempt,
@@ -475,25 +473,39 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
             try:
                 orchestrator = _resolve_orchestrator(state, config)
                 if orchestrator and hasattr(orchestrator, "rollback_step_transaction"):
-                    if getattr(orchestrator, "_step_snapshot_id", None):
+                    snap_id = getattr(orchestrator, "_step_snapshot_id", None)
+                    if isinstance(snap_id, str) and snap_id:
+                        from src.core.orchestration.graph.nodes.finalize_node import (
+                            _record_settlement_failure,
+                            _redacted_residual_manifest,
+                            list_step_transaction_paths,
+                        )
+
+                        settlement_snapshot_id = snap_id
                         rb = orchestrator.rollback_step_transaction()
-                        settlement = "rolled_back" if rb.get("ok") else "rollback_unconfirmed"
-                        if rb.get("ok"):
+                        if isinstance(rb, dict) and rb.get("ok") is True:
+                            settlement = "rolled_back"
                             logger.info(
                                 "verification_node: step rollback restored %d file(s)",
-                                rb.get("restored_count", 0),
+                                int(rb.get("restored_count", 0) or 0),
                             )
                             results["step_rollback"] = {
                                 "triggered": True,
                                 "restored_files": rb.get("restored_files", []),
                             }
                         else:
-                            logger.warning(
-                                "verification_node: step rollback failed: %s", rb.get("error")
+                            settlement = "rollback_failed"
+                            settlement_manifest = _redacted_residual_manifest(
+                                snapshot_paths=list_step_transaction_paths(orchestrator),
+                                rollback_result=rb if isinstance(rb, dict) else None,
                             )
-            except Exception as rb_err:
-                settlement = "rollback_unconfirmed"
-                logger.warning("verification_node: step rollback error (non-fatal): %s", rb_err)
+                            _record_settlement_failure(orchestrator, state, snap_id, settlement_manifest)
+                            settlement_error = "settlement_rollback_failed"
+                            logger.warning("verification_node: step rollback failed (redacted)")
+            except Exception:
+                settlement = "rollback_failed"
+                settlement_error = "settlement_rollback_failed"
+                logger.warning("verification_node: step rollback error (redacted)")
             run_state["status"] = "failed"
             run_state["outcome"] = "failed"
     elif verification_passed and need_verify:
@@ -501,11 +513,11 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
             orchestrator = _resolve_orchestrator(state, config)
             if orchestrator and hasattr(orchestrator, "commit_step_transaction"):
                 if getattr(orchestrator, "_step_snapshot_id", None):
-                    orchestrator.commit_step_transaction()
-                    settlement = "commit_requested"
-        except Exception as _commit_err:
+                    committed = orchestrator.commit_step_transaction()
+                    settlement = "commit_requested" if committed is not False else "commit_unconfirmed"
+        except Exception:
             settlement = "commit_unconfirmed"
-            logger.debug("verification_node: step commit (non-fatal): %s", _commit_err)
+            logger.debug("verification_node: step commit (non-fatal, redacted)")
 
     commands_executed: list[str] = []
     evidence_items: list[dict[str, Any]] = []
@@ -527,10 +539,13 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
         "commands": commands_executed,
         "evidence": evidence_items,
         "validation_debt": debt_status,
-        "settlement": "deferred" if updated_history is not None else settlement,
+        "settlement": settlement,
     }
 
-    if verification_passed:
+    if settlement == "rollback_failed":
+        run_state["status"] = "failed"
+        run_state["outcome"] = "failed"
+    elif verification_passed:
         run_state["status"] = "completed"
         run_state["outcome"] = "complete"
     elif not need_verify:
@@ -547,6 +562,11 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
         "verification": verification_state,
         "run": run_state,
     }
+    if settlement == "rollback_failed":
+        out["settlement_residual_files"] = settlement_manifest
+        if settlement_snapshot_id:
+            out["settlement_snapshot_id"] = redact_secrets(str(settlement_snapshot_id))[:200]
+        out["errors"] = list(state.get("errors") or []) + ([settlement_error] if settlement_error else [])
     if is_canonical_run:
         if updated_history is not None:
             out["history"] = updated_history

@@ -250,55 +250,17 @@ class MCPStdioServer:
 
         resources: list = []
         try:
-            _workdir = None
-            if self._orchestrator is not None:
-                _workdir = getattr(self._orchestrator, "working_dir", None)
-            if _workdir:
-                _base = _Path(_workdir).resolve()
-                # MED-10 fix: validate that _base is a non-root directory to
-                # prevent accidentally enumerating the whole filesystem.
-                if _base == _base.anchor or not _base.is_dir():
-                    logger.warning(
-                        "MCPStdioServer: refusing resources/list for root/invalid path %s",
-                        _base,
-                    )
-                else:
-                    _SKIP = {
-                        ".git",
-                        "__pycache__",
-                        ".venv",
-                        "node_modules",
-                        ".codingAgent",
-                        ".agent-context",
-                    }
-                    _MAX_DEPTH = 8
-                    _MAX_RESULTS = 200
-                    for p in sorted(_base.rglob("*")):
-                        try:
-                            _rel_parts = p.relative_to(_base).parts
-                            if len(_rel_parts) > _MAX_DEPTH:
-                                continue
-                        except ValueError:
-                            continue
-                        if any(part in _SKIP for part in p.parts):
-                            continue
-                        if p.is_file() and len(resources) < _MAX_RESULTS:
-                            rel = str(p.relative_to(_base))
-                            resources.append(
-                                {
-                                    "uri": f"file://{rel}",
-                                    "name": rel,
-                                    "mimeType": "text/plain",
-                                }
-                            )
-        except Exception as _re:
-            logger.debug(f"MCPStdioServer: resources/list error: {_re}")
+            from src.core.orchestration.mcp_workspace_resources import list_resources
+            workdir = getattr(self._orchestrator, "working_dir", None)
+            if workdir:
+                resources = list_resources(_Path(workdir).resolve())
+        except Exception:
+            logger.debug("MCP resource enumeration unavailable")
         return self._build_response(request, {"resources": resources})
 
     def _handle_resources_read(self, request: JsonRpcRequest) -> str:
         """Handle 'resources/read' — read file by URI."""
         from pathlib import Path as _Path
-        import os as _os
 
         uri = request.params.get("uri", "")
         contents: list = []
@@ -307,20 +269,11 @@ class MCPStdioServer:
             if self._orchestrator is not None:
                 _workdir = getattr(self._orchestrator, "working_dir", None)
             if _workdir and uri.startswith("file://"):
-                rel_path = uri[len("file://"):]
-                target = (_Path(_workdir) / rel_path).resolve()
-                base = _Path(_workdir).resolve()
-                # Security: reject path traversal outside working dir.
-                _base_prefix = str(base) + _os.sep
-                if (
-                    str(target) == str(base) or str(target).startswith(_base_prefix)
-                ) and target.is_file():
-                    text = target.read_text(encoding="utf-8", errors="replace")
-                    contents = [{"uri": uri, "mimeType": "text/plain", "text": text}]
-                else:
-                    return self._build_error_response(request, -32602, "Resource not found")
-        except Exception as _re:
-            return self._build_error_response(request, -32603, str(_re))
+                from src.core.orchestration.mcp_workspace_resources import read_resource
+                text = read_resource(_Path(_workdir).resolve(), _Path(uri[len("file://"):]))
+                contents = [{"uri": uri, "mimeType": "text/plain", "text": text}]
+        except Exception:
+            return self._build_error_response(request, -32602, "Resource not available")
         return self._build_response(request, {"contents": contents})
 
     def _handle_prompts_list(self, request: JsonRpcRequest) -> str:

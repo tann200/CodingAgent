@@ -1,7 +1,7 @@
 """
 Tests for Phase 3.7 CLI feature parity subcommands:
 
-- ``codingagent session list|show|export``
+- ``codingagent session list|show|export|errors``
 - ``codingagent status``
 - ``codingagent mcp list|status|add``
 - ``codingagent diff``
@@ -70,6 +70,14 @@ class TestParser:
         args = _parse_args(["session", "list", "--limit", "5", "--json"])
         assert args.subcommand == "session"
         assert args.session_action == "list"
+        assert args.json is True
+
+    def test_session_errors_subcommand(self):
+        args = _parse_args(["session", "errors", "sess-1", "--workdir", ".", "--json"])
+        assert args.subcommand == "session"
+        assert args.session_action == "errors"
+        assert args.session_id == "sess-1"
+        assert args.workdir == "."
         assert args.json is True
 
     def test_mcp_add_subcommand(self):
@@ -146,6 +154,28 @@ class TestSessionSubcommand:
         assert out_file.exists()
         assert "hello world" in out_file.read_text()
         assert "My Task" in out_file.read_text() or "abc123" in out_file.read_text()
+
+    def test_errors_shows_settlement_record(self, tmp_path, capsys):
+        from src.core.memory.session_store import get_session_store
+
+        store = get_session_store(workdir=str(tmp_path))
+        store.add_error(
+            "abc123",
+            "settlement_rollback_failed",
+            "Rollback failed; manual recovery required",
+            {"snapshot_id": "snap-1", "residual_files": ["demo.py"]},
+        )
+        store.close()
+
+        args = _parse_args(
+            ["session", "errors", "abc123", "--workdir", str(tmp_path), "--json"]
+        )
+        assert session_cmd.run_session(args) == 0
+        payload = json.loads(capsys.readouterr().out)
+        assert payload["count"] == 1
+        assert payload["errors"][0]["error_type"] == "settlement_rollback_failed"
+        assert payload["errors"][0]["context"]["snapshot_id"] == "snap-1"
+        assert payload["errors"][0]["context"]["residual_files"] == ["demo.py"]
 
 
 # --------------------------------------------------------------------------

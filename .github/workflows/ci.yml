@@ -95,7 +95,7 @@ jobs:
           set -o pipefail
           # NB: pytest.ini already sets addopts=-q; avoid a second -q so the final
           # summary line ("N xfailed"/"N xpassed") stays visible for the xfail gate.
-          python -m pytest tests/unit --no-header -p no:logging --cov=src --cov-report=term-missing --cov-report=xml | tee unit_pytest_output.txt
+          python -m pytest tests/unit -m "not real_llm and not lmstudio and not ollama" --no-header -p no:logging --cov=src --cov-report=term-missing --cov-report=xml | tee unit_pytest_output.txt
       - name: Check xfail count (IMPL-Q2)
         # Fail the build if the number of xfail/xpass results exceeds the
         # allowed threshold.  This prevents xfail from becoming a permanent
@@ -242,7 +242,7 @@ jobs:
           pip install -e .[dev,server]
       - name: Run system acceptance tests
         run: |
-          python -m pytest tests/acceptance -q -p no:logging
+          python -m pytest tests/acceptance -q -p no:logging -m "not real_llm and not lmstudio and not ollama"
 
   live-provider-checks:
     runs-on: ubuntu-latest
