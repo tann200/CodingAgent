@@ -6,6 +6,7 @@ Usage::
     python -m src.core.evaluation run --agent pkg.mod:factory [--samples 3]
     python -m src.core.evaluation run --baseline baseline.json --output report.json
     python -m src.core.evaluation baseline-save --output baseline.json
+    python -m src.core.evaluation protocol-check --manifest protocol.json --results trials.json
 
 ``--agent`` is a dotted ``module:attribute`` path to a callable returning a
 fresh agent-like object for each scenario attempt.  Supported agent surfaces
@@ -297,6 +298,14 @@ def _build_parser() -> argparse.ArgumentParser:
     cp.add_argument("--output", default=None, help="Write JSON comparison report here")
     _add_eval_flags(cp)
 
+    pc = sub.add_parser(
+        "protocol-check",
+        help="Check a SWE-bench comparison manifest, false-success gate and speed eligibility",
+    )
+    pc.add_argument("--manifest", required=True, help="Frozen protocol manifest JSON")
+    pc.add_argument("--results", required=True, help="Redacted trial report JSON")
+    pc.add_argument("--json", action="store_true", help="Print verdict as JSON")
+
     bd = sub.add_parser(
         "bench-diff",
         help="Compare a baseline and candidate run (exit 0 improved, 1 regressed, 2 noise, 3 error)",
@@ -516,6 +525,43 @@ def _cmd_compare(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_protocol_check(args: argparse.Namespace) -> int:
+    from src.core.evaluation.comparison_protocol import validate_protocol_report
+
+    def _load(path: str, label: str) -> Dict[str, Any] | None:
+        try:
+            doc = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"Cannot read {label} {path}: {exc}", file=sys.stderr)
+            return None
+        if not isinstance(doc, dict):
+            print(f"{label} must contain a JSON object: {path}", file=sys.stderr)
+            return None
+        return doc
+
+    manifest = _load(args.manifest, "protocol manifest")
+    report = _load(args.results, "trial report")
+    if manifest is None or report is None:
+        return 2
+
+    verdict = validate_protocol_report(manifest, report)
+    if getattr(args, "json", False):
+        print(json.dumps(verdict.to_dict(), indent=2, ensure_ascii=False))
+    else:
+        state = "ELIGIBLE" if verdict.speed_eligible else "BLOCKED"
+        print(f"Comparison protocol gate: {state}")
+        for name, passed in sorted(verdict.checks.items()):
+            print(f"  {name}: {'ok' if passed else 'FAIL'}")
+        print(
+            f"  false_successes={verdict.false_successes} "
+            f"unbacked_successes={verdict.unbacked_successes} "
+            f"fault_trials={verdict.fault_trials} model_trials={verdict.model_trials}"
+        )
+        for issue in verdict.issues[:5]:
+            print(f"  issue: {issue}")
+    return 0 if verdict.speed_eligible else 1
+
+
 def _cmd_bench_diff(args: argparse.Namespace) -> int:
     base_doc = regression.load_run_doc(args.baseline)
     if base_doc is None:
@@ -574,6 +620,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return _cmd_swebench(args)
     if args.command == "compare":
         return _cmd_compare(args)
+    if args.command == "protocol-check":
+        return _cmd_protocol_check(args)
     if args.command == "bench-diff":
         return _cmd_bench_diff(args)
     parser.error(f"unknown command {args.command!r}")

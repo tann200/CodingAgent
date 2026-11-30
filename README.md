@@ -54,7 +54,15 @@ codingagent local-launch /path/to/model.gguf --json --memory-gb 16
 codingagent context-report --tier nano
 codingagent context-report --tier frontier-flat --json
 codingagent bench-diff baseline.json candidate.json --threshold 0.02
+python -m src.core.evaluation protocol-check --manifest protocol.json --results trials.json --json
 ```
+
+`protocol-check` is the offline SWE-bench comparison gate: it rejects a report
+unless frozen fixtures, identical runtime settings, a complete deterministic
+fault lane, exact observed pytest node IDs, and zero false success are present.
+Speed/latency claims are not eligible until it exits `0`; see
+[the comparison protocol](docs/measurements/2026-11-30-swebench-comparison-protocol.md).
+No benchmark run or peer comparison is implied by this check.
 
 `context-report` estimates token cost with the same deterministic ~4 chars/token rule used by the prompt builder, not a provider tokenizer. Effective tool-schema ceilings are 10/10/14/18 visible tools for `nano`/`compact`/`standard`/`frontier`; dynamic extras and explicitly exposed MCP tools count toward the same ceiling, while unknown MCP tools stay hidden. Within that ceiling, visible MCP tools are further capped at 2/3/6/10 per tier. Add `--include-mcp` to register config-declared MCP tool names offline and include them in that budget. `doctor` reports the same budget without contacting a provider. See [ARCHITECTURE.md](ARCHITECTURE.md) for the language decision and [docs/plan/2026-11-29-python-viability-tools-mcp-plan.md](docs/plan/2026-11-29-python-viability-tools-mcp-plan.md) for the staged MCP work.
 
