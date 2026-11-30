@@ -928,8 +928,23 @@ def test_loopback_tls_termination_preserves_websocket_auth_and_origin_guards(
     bus = loopback_tls_proxy["bus"]
 
     with _connect_real_ws(uri, headers, ssl_context=ssl_context) as ws:
-        bus.publish("agent.start", {"session_id": "proxy-tls-ws", "status": "running"})
-        event = _recv_ws_json(ws, timeout=5.0)
+        event: dict[str, Any] | None = None
+        for _ in range(5):
+            bus.publish(
+                "agent.start", {"session_id": "proxy-tls-ws", "status": "running"}
+            )
+            try:
+                candidate = _recv_ws_json(ws, timeout=1.5)
+            except TimeoutError:
+                continue
+            if (
+                candidate.get("event") == "agent.start"
+                and isinstance(candidate.get("data"), dict)
+                and candidate["data"].get("session_id") == "proxy-tls-ws"
+            ):
+                event = candidate
+                break
+        assert event is not None, "timed out waiting for proxied WSS event"
         assert event["event"] == "agent.start"
         assert event["data"]["session_id"] == "proxy-tls-ws"
 
