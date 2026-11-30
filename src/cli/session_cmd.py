@@ -129,11 +129,32 @@ def _session_errors(args: Any) -> int:
         return 0
     for row in safe_rows:
         print(f"{row['error_type']}: {row['error_message']}")
-        if row["context"] and row["context"] != "null":
+        ctx = row.get("context")
+        if isinstance(ctx, dict):
+            snapshot_id = ctx.get("snapshot_id")
+            residual_files = ctx.get("residual_files")
+            settlement = ctx.get("settlement")
+            if settlement:
+                print(f"  settlement: {redact_secrets(str(settlement))[:120]}")
+            if snapshot_id:
+                print(f"  snapshot_id: {redact_secrets(str(snapshot_id))[:200]}")
+            if isinstance(residual_files, list) and residual_files:
+                shown = [redact_secrets(str(p))[:300] for p in residual_files[:20]]
+                suffix = "" if len(residual_files) <= 20 else f" (+{len(residual_files) - 20} more)"
+                print(f"  residual_files: {', '.join(shown)}{suffix}")
+            extra = {
+                k: v
+                for k, v in ctx.items()
+                if k not in {"snapshot_id", "residual_files", "settlement"}
+            }
+            if extra:
+                rendered = json.dumps(extra, ensure_ascii=False, default=str)
+                print(f"  context: {rendered[:500]}")
+        elif ctx and ctx != "null":
             rendered = (
-                row["context"]
-                if isinstance(row["context"], str)
-                else json.dumps(row["context"], ensure_ascii=False, default=str)
+                ctx
+                if isinstance(ctx, str)
+                else json.dumps(ctx, ensure_ascii=False, default=str)
             )
             print(f"  context: {rendered[:500]}")
     return 0

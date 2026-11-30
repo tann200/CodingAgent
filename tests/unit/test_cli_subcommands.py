@@ -177,6 +177,30 @@ class TestSessionSubcommand:
         assert payload["errors"][0]["context"]["snapshot_id"] == "snap-1"
         assert payload["errors"][0]["context"]["residual_files"] == ["demo.py"]
 
+    def test_errors_human_readable_settlement(self, tmp_path, capsys):
+        from src.core.memory.session_store import get_session_store
+
+        store = get_session_store(workdir=str(tmp_path))
+        store.add_error(
+            "abc123",
+            "settlement_rollback_failed",
+            "Rollback failed; manual recovery required",
+            {
+                "snapshot_id": "snap-1",
+                "residual_files": ["demo.py", "pkg/a.py"],
+                "settlement": "rollback_failed",
+            },
+        )
+        store.close()
+
+        args = _parse_args(["session", "errors", "abc123", "--workdir", str(tmp_path)])
+        assert session_cmd.run_session(args) == 0
+        out = capsys.readouterr().out
+        assert "settlement_rollback_failed" in out
+        assert "snapshot_id: snap-1" in out
+        assert "residual_files: demo.py, pkg/a.py" in out
+        assert "settlement: rollback_failed" in out
+
 
 # --------------------------------------------------------------------------
 # status subcommand
