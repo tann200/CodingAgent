@@ -707,6 +707,16 @@ def _recv_ws_json(ws: Any, timeout: float = 2.0) -> dict[str, Any]:
     return payload
 
 
+def _wait_for_ws_subscriptions(ws: Any, *events: str) -> None:
+    # accept() completes the handshake before the server registers its handlers.
+    # The control receiver, however, starts only after registration.
+    ws.send(json.dumps({"type": "list"}))
+    reply = _recv_ws_json(ws)
+    assert reply["event"] == "_control"
+    assert reply["data"]["type"] == "subscriptions"
+    assert set(reply["data"]["events"]) == set(events)
+
+
 def test_uvicorn_loopback_real_websocket_multi_client_isolation_and_auth(
     live_loopback_server: dict[str, Any],
 ) -> None:
@@ -733,6 +743,8 @@ def test_uvicorn_loopback_real_websocket_multi_client_isolation_and_auth(
         _connect_real_ws(_uri("ws-real-b"), auth_headers) as ws_b,
         _connect_real_ws(_uri("all"), auth_headers) as ws_all,
     ):
+        for ws in (ws_a, ws_b, ws_all):
+            _wait_for_ws_subscriptions(ws, "agent.start", "agent.end")
         bus.publish("agent.start", {"session_id": "ws-real-a", "status": "running"})
         bus.publish("agent.start", {"session_id": "ws-real-b", "status": "running"})
 
@@ -858,6 +870,7 @@ def test_loopback_tcp_proxy_preserves_websocket_auth_and_origin_guards(
     bus = loopback_tcp_proxy["bus"]
 
     with _connect_real_ws(uri, headers) as ws:
+        _wait_for_ws_subscriptions(ws, "agent.start")
         bus.publish("agent.start", {"session_id": "proxy-ws", "status": "running"})
         event = _recv_ws_json(ws)
         assert event["event"] == "agent.start"
@@ -928,23 +941,9 @@ def test_loopback_tls_termination_preserves_websocket_auth_and_origin_guards(
     bus = loopback_tls_proxy["bus"]
 
     with _connect_real_ws(uri, headers, ssl_context=ssl_context) as ws:
-        event: dict[str, Any] | None = None
-        for _ in range(5):
-            bus.publish(
-                "agent.start", {"session_id": "proxy-tls-ws", "status": "running"}
-            )
-            try:
-                candidate = _recv_ws_json(ws, timeout=1.5)
-            except TimeoutError:
-                continue
-            if (
-                candidate.get("event") == "agent.start"
-                and isinstance(candidate.get("data"), dict)
-                and candidate["data"].get("session_id") == "proxy-tls-ws"
-            ):
-                event = candidate
-                break
-        assert event is not None, "timed out waiting for proxied WSS event"
+        _wait_for_ws_subscriptions(ws, "agent.start")
+        bus.publish("agent.start", {"session_id": "proxy-tls-ws", "status": "running"})
+        event = _recv_ws_json(ws)
         assert event["event"] == "agent.start"
         assert event["data"]["session_id"] == "proxy-tls-ws"
 

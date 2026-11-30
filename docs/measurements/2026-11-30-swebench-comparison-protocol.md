@@ -2,6 +2,8 @@
 
 ## Evidence status
 
+Subsequent execution: [paired pre-fix vs. post-fix grader results](2026-11-30-grader-comparison.md).
+
 This document is a **protocol preparation artifact**, not a benchmark result. No
 SWE-bench instance, live provider, local agent, peer harness, external MCP
 server, or hosted comparison was executed for it. No speed, quality, VRAM, or
