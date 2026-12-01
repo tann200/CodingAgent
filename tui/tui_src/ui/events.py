@@ -1,5 +1,5 @@
 from textual.message import Message
-from typing import Dict, Any, Optional
+from typing import Callable, Dict, Any, Optional
 
 
 class PaletteCommand(Message):
@@ -50,11 +50,17 @@ class SaveProviderCredentials(Message):
     """UI tells the backend to save an API key for a provider."""
 
     def __init__(
-        self, provider_id: str, api_key: str, base_url: Optional[str] = None
+        self,
+        provider_id: str,
+        api_key: str,
+        base_url: Optional[str] = None,
+        *,
+        on_saved: Optional[Callable[[bool], None]] = None,
     ) -> None:
         self.provider_id = provider_id
         self.api_key = api_key
         self.base_url = base_url
+        self.on_saved = on_saved
         super().__init__()
 
 

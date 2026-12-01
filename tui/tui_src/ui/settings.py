@@ -106,15 +106,16 @@ class SettingsStore:
             except OSError as e:
                 logger.warning("settings.json: read error — ignoring: %s", e)
 
-    def save(self) -> None:
+    def save(self) -> bool:
+        """Persist display settings, returning False instead of claiming success."""
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             with open(self._path, "w", encoding="utf-8") as f:
                 json.dump(self._data, f, indent=2)
-        except OSError as e:
-            logger.error("Failed to save settings to %s: %s", self._path, e)
-        except TypeError as e:
-            logger.error("Failed to serialize settings (invalid type): %s", e)
+            return True
+        except (OSError, TypeError) as exc:
+            logger.error("Failed to save settings: %s", type(exc).__name__)
+            return False
 
     def apply_system_settings(
         self, settings_dict: Dict[str, Any], providers: List[Dict[str, Any]]

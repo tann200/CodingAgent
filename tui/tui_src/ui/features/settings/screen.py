@@ -288,7 +288,7 @@ class SettingsScreen(ModalScreen):
                                     classes="apikey_input",
                                 )
                                 yield Button(
-                                    "Test",
+                                    "Save key",
                                     id=f"test_{dom_id}",
                                     classes="apikey_test_btn",
                                 )
@@ -393,11 +393,11 @@ class SettingsScreen(ModalScreen):
         if btn_id.startswith("test_"):
             dom_id = btn_id[len("test_") :]
             pid = self._dom_to_pid.get(dom_id, dom_id)
-            self._do_test(pid)
+            self._save_key(pid)
             return
 
-    def _do_test(self, provider_id: str) -> None:
-        """Quick connectivity test — saves the key first, then pings."""
+    def _save_key(self, provider_id: str) -> None:
+        """Store the entered key without switching providers or claiming a probe."""
         dom_id = self._pid_to_dom.get(provider_id, _safe_dom_id(provider_id))
         try:
             inp = self.query_one(f"#apikey_{dom_id}", Input)
@@ -406,23 +406,14 @@ class SettingsScreen(ModalScreen):
             key = ""
 
         if key:
-            self.post_message(
-                SaveProviderCredentials(
-                    provider_id=provider_id,
-                    api_key=key,
-                )
-            )
-            # Update the dot to connected
             try:
-                dot = self.query_one(f"#dot_{dom_id}", Static)
-                dot.update(_dot(True))
+                BridgeUiServicesMixin.save_provider_credentials(provider_id, key)
             except Exception:
-                pass
-            self.app.notify(
-                f"{provider_id}: key saved — connection test queued",
-                severity="information",
-                timeout=4,
-            )
+                self.app.notify("Could not save provider settings. Check the user preferences file and retry.", severity="error")
+                return
+            inp.value = ""
+            self.query_one(f"#dot_{dom_id}", Static).update(_dot(True))
+            self.app.notify(f"Key saved for {provider_id}.")
         else:
             self.app.notify(
                 f"{provider_id}: enter a key first",
@@ -455,6 +446,7 @@ class SettingsScreen(ModalScreen):
 
     def _do_save(self) -> None:
         updates: dict = {}
+        role_changes: list[UpdateRoleModel] = []
 
         # Theme
         try:
@@ -480,7 +472,7 @@ class SettingsScreen(ModalScreen):
                 if ms.value and ms.value != Select.BLANK and str(ms.value) != _NO_PROVIDER:
                     mv = str(ms.value)
                     updates[f"{aid}_model"] = mv
-                    self.post_message(
+                    role_changes.append(
                         UpdateRoleModel(
                             role=aid,
                             model_id=mv,
@@ -524,6 +516,7 @@ class SettingsScreen(ModalScreen):
             pass
 
         # API keys for cloud providers + base URLs for local providers
+        edits: list[tuple[str, str, str | None]] = []
         for p in self._providers:
             pid = SettingsStore._normalize_provider_id(p)
             dom_id = self._pid_to_dom.get(pid, _safe_dom_id(pid))
@@ -533,13 +526,7 @@ class SettingsScreen(ModalScreen):
                     inp = self.query_one(f"#baseurl_{dom_id}", Input)
                     url = inp.value.strip()
                     if url and url != p.get("base_url", ""):
-                        self.post_message(
-                            SaveProviderCredentials(
-                                provider_id=pid,
-                                api_key="",
-                                base_url=url,
-                            )
-                        )
+                        edits.append((pid, "", url))
                 except Exception:
                     pass
             else:
@@ -552,23 +539,24 @@ class SettingsScreen(ModalScreen):
                     inp = self.query_one(f"#apikey_{dom_id}", Input)
                     key = inp.value.strip()
                     if key:
-                        self.post_message(
-                            SaveProviderCredentials(
-                                provider_id=pid,
-                                api_key=key,
-                            )
-                        )
-                        try:
-                            self.query_one(f"#dot_{dom_id}", Static).update(_dot(True))
-                        except Exception:
-                            pass
+                        edits.append((pid, key, None))
                 except Exception:
                     pass
 
+        if edits:
+            try:
+                BridgeUiServicesMixin.save_provider_edits(edits)
+            except Exception:
+                self.app.notify("Could not save provider settings. Check the user preferences file and retry.", severity="error")
+                return
         try:
             self.settings.update(updates)
-            self.settings.save()
+            if not self.settings.save():
+                self.app.notify("Could not save display settings. Check the settings directory and retry.", severity="error")
+                return
             logger.info(f"Settings saved: {len(updates)} fields")
+            for change in role_changes:
+                self.post_message(change)
             self.post_message(UpdateSettings(updates=updates))
             self.dismiss()
         except Exception as exc:
@@ -643,23 +631,14 @@ class ProviderConfigScreen(ModalScreen):
 
     @on(Button.Pressed, "#save_btn")
     def save_config(self) -> None:
+        base_url = None
+        key = ""
         if self._is_local:
             base_url = self.query_one("#base_url_input", Input).value.strip()
             # Fall back to provider-specific default when left blank.
             if not base_url:
                 norm = self.provider_id.lower().replace("-", "_")
                 base_url = self._DEFAULT_URLS.get(norm, "http://localhost:1234/v1")
-            self.post_message(
-                SaveProviderCredentials(
-                    provider_id=self.provider_id,
-                    api_key="",  # no key needed
-                    base_url=base_url,
-                )
-            )
-            logger.info(
-                f"Local provider base URL submitted for {self.provider_id}: {base_url}"
-            )
-            self.app.notify(f"{self.provider_name} connected at {base_url}")
         else:
             key = self.query_one("#api_key_input", Input).value.strip()
             if not key:
@@ -667,15 +646,17 @@ class ProviderConfigScreen(ModalScreen):
                     "[red]API key cannot be empty[/red]"
                 )
                 return
-            self.post_message(
-                SaveProviderCredentials(
-                    provider_id=self.provider_id,
-                    api_key=key,
-                )
-            )
-            logger.info(f"Provider credentials submitted for {self.provider_id}")
-            self.app.notify(f"{self.provider_name} API key saved")
-        self.dismiss()
+        self.query_one("#save_btn", Button).disabled = True
+        self.post_message(SaveProviderCredentials(
+            self.provider_id, key, base_url, on_saved=self._save_finished,
+        ))
+
+    def _save_finished(self, saved: bool) -> None:
+        if self.is_current:
+            if saved:
+                self.dismiss()
+            else:
+                self.query_one("#save_btn", Button).disabled = False
 
     @on(Button.Pressed, "#cancel_btn")
     def action_cancel(self) -> None:

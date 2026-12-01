@@ -44,13 +44,14 @@ def activate_provider_impl(bridge: Any, provider_id: str) -> bool:
 
         norm_id = canonical_provider(provider_id)
         pm = get_provider_manager()
+        adapter = pm.get_provider(norm_id)
+        orch = getattr(bridge, "_orchestrator", None)
+        if adapter is None or orch is None:
+            return False
         cfg_path = resolve_config_path(None)
-        try:
-            from src.core.inference.provider_config import is_bundled_providers_config
+        from src.core.inference.provider_config import is_bundled_providers_config
 
-            is_bundled = is_bundled_providers_config(cfg_path)
-        except Exception:
-            is_bundled = False
+        is_bundled = is_bundled_providers_config(cfg_path)
 
         if not is_bundled and cfg_path.exists():
             with _providers_json_lock:
@@ -73,27 +74,28 @@ def activate_provider_impl(bridge: Any, provider_id: str) -> bool:
                         pass
                     raise
 
-        try:
-            from src.core.user_prefs import UserPrefs
+        from src.core.user_prefs import UserPrefs
 
-            prefs = UserPrefs.load()
+        try:
+            prefs = UserPrefs.load(strict=True)
             prefs.selected_model_provider = norm_id
             prefs.save()
-        except Exception:
-            pass
+        except OSError:
+            if is_bundled:
+                raise
+            logger.warning(
+                "Provider saved to providers.json; user preferences unavailable"
+            )
 
-        adapter = pm.get_provider(norm_id)
-        orch = getattr(bridge, "_orchestrator", None)
-        if orch is not None:
-            orch.adapter = adapter
-            normalize_orchestrator_history_on_switch(orch)
+        orch.adapter = adapter
+        normalize_orchestrator_history_on_switch(orch)
         try:
             bridge._publish_active_provider_status()
         except Exception:
             pass
         return True
-    except Exception as exc:
-        logger.error("activate_provider(%s) failed: %s", provider_id, exc)
+    except Exception:
+        logger.error("Provider activation failed")
         return False
 
 

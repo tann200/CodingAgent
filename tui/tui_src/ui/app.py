@@ -417,11 +417,10 @@ class AgentApp(
             return
 
         if self._bridge.is_provider_configured(event.provider_id):
-            self._activate_provider(event.provider_id)
-            self.notify(
-                f"Switched to {event.provider_id.replace('_', ' ').title()}",
-                severity="information",
-            )
+            if self._activate_provider(event.provider_id):
+                self.notify(f"Switched to {event.provider_id.replace('_', ' ').title()}")
+            else:
+                self.notify("Could not switch provider.", severity="error")
             return
 
         from .features.settings.screen import ProviderConfigScreen
@@ -442,13 +441,18 @@ class AgentApp(
                 api_key=event.api_key,
                 base_url=getattr(event, "base_url", None),
             )
-            self.notify(f"Credentials for {event.provider_id} saved", severity="information")
-        except Exception as exc:
-            logger.error(f"Failed to persist credentials: {exc}")
-            self.notify(f"Error saving credentials: {exc}", severity="error")
+        except Exception:
+            self.notify("Could not save provider settings. Check the user preferences file and retry.", severity="error")
+            if event.on_saved:
+                event.on_saved(False)
             return
 
-        self._activate_provider(event.provider_id)
+        if self._activate_provider(event.provider_id):
+            self.notify(f"Provider settings saved for {event.provider_id}.")
+        else:
+            self.notify("Provider settings saved; live switch did not succeed.", severity="warning")
+        if event.on_saved:
+            event.on_saved(True)
 
     @on(UpdateRoleModel)
     def handle_update_role_model(self, event: UpdateRoleModel) -> None:

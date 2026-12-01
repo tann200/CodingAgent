@@ -223,26 +223,23 @@ class BridgeUiServicesMixin(AgentBridgeProtocol):
         api_key: str,
         base_url: Optional[str] = None,
     ) -> None:
-        try:
-            user_prefs = _load_backend_module(
-                "src.core.user_prefs", "src/core/user_prefs.py"
-            )
-            prefs = user_prefs.UserPrefs.load()
-            kwargs: dict[str, Any] = {}
+        BridgeUiServicesMixin.save_provider_edits([(provider_id, api_key, base_url)])
+
+    @staticmethod
+    def save_provider_edits(edits: list[tuple[str, str, Optional[str]]]) -> None:
+        """Publish all provider edits from one Settings submission in one write."""
+        user_prefs = _load_backend_module("src.core.user_prefs", "src/core/user_prefs.py")
+        prefs = user_prefs.UserPrefs.load(strict=True)
+        providers = prefs.data.setdefault("providers", {})
+        for provider_id, api_key, base_url in edits:
+            entry = providers.setdefault(provider_id.lower(), {})
             if api_key:
-                kwargs["api_key"] = api_key
+                entry["api_key"] = api_key
             else:
-                providers = prefs.data.get("providers", {})
-                entry = providers.get(provider_id.lower(), {})
-                if "api_key" in entry:
-                    del entry["api_key"]
-                    prefs.save()
+                entry.pop("api_key", None)
             if base_url:
-                kwargs["base_url"] = base_url
-            if kwargs:
-                prefs.update_provider_config(provider_id.lower(), **kwargs)
-        except Exception:
-            pass
+                entry["base_url"] = base_url
+        prefs.save()
 
     @staticmethod
     def load_provider_credentials(

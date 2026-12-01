@@ -1,0 +1,144 @@
+"""Provider settings must survive failed writes, and must not imply connectivity."""
+
+import json
+import os
+from pathlib import Path
+import stat
+from unittest.mock import Mock
+
+import pytest
+from textual.widgets import Button, Input
+
+from src.core.user_prefs import UserPrefs
+from tui.tui_src.ui.app import AgentApp
+from tui.tui_src.ui.features.settings.screen import ProviderConfigScreen
+from tui.tui_src.ui._bridge_ui_services import BridgeUiServicesMixin
+
+
+def test_private_replace_failure_preserves_old_settings(tmp_path, monkeypatch):
+    p = tmp_path / "prefs.json"
+    prefs = UserPrefs({"selected_model_provider": "previous"}, path=p)
+    prefs.save()
+    before = p.read_bytes()
+
+    def deny_replace(src, dest):
+        assert Path(dest) == p
+        if os.name == "posix":
+            assert stat.S_IMODE(Path(src).stat().st_mode) == 0o600
+        raise OSError("synthetic filesystem error")
+
+    monkeypatch.setattr(os, "replace", deny_replace)
+    prefs.selected_model_provider = "new"
+    with pytest.raises(OSError, match="^preferences_write_failed$"):
+        prefs.save()
+    assert p.read_bytes() == before
+    assert list(tmp_path.iterdir()) == [p]
+
+
+def test_provider_edit_preserves_unreadable_preferences(tmp_path, monkeypatch):
+    p = tmp_path / "prefs.json"
+    p.write_text("{truncated")
+    monkeypatch.setenv("CODINGAGENT_PREFS", str(p))
+    with pytest.raises(OSError, match="^preferences_read_failed$"):
+        BridgeUiServicesMixin.save_provider_credentials("ollama", "", "http://localhost:11434")
+    assert p.read_text() == "{truncated"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("adapter_available", [True, False])
+async def test_connect_dialog_keeps_draft_until_saved(tmp_path, monkeypatch, adapter_available):
+    from src.core.inference import llm_manager
+
+    dest = tmp_path / "prefs.json"
+    monkeypatch.setenv("CODINGAGENT_PREFS", str(dest))
+    app = AgentApp(working_dir=tmp_path)
+    url = "http://127.0.0.1:19000"
+    async with app.run_test(size=(80, 24)) as pilot:
+        prefs = UserPrefs({"selected_model_provider": "previous"}, path=dest)
+        prefs.save()
+        original = dest.read_bytes()
+        seen = Mock()
+        monkeypatch.setattr(app, "notify", seen)
+        # Use the real activation path, but do not discover or contact a provider.
+        original_adapter = app._bridge._orchestrator.adapter
+        candidate = Mock() if adapter_available else None
+        lookup = Mock(return_value=candidate)
+        monkeypatch.setattr(llm_manager.get_provider_manager(), "get_provider", lookup)
+        modal = ProviderConfigScreen("ollama", "Ollama", url)
+        await app.push_screen(modal)
+        save = modal.query_one("#save_btn", Button)
+        with monkeypatch.context() as m:
+            m.setattr(os, "replace", Mock(side_effect=PermissionError("synthetic failure")))
+            save.press()
+            await pilot.pause()
+        assert not save.disabled
+        assert app.screen is modal and modal.query_one("#base_url_input", Input).value == url
+        assert any(c.kwargs.get("severity") == "error" for c in seen.call_args_list)
+        assert not any("saved" in str(c).lower() for c in seen.call_args_list)
+        lookup.assert_not_called()
+        assert dest.read_bytes() == original
+        assert app._bridge._orchestrator.adapter is original_adapter
+
+        seen.reset_mock()
+        save.press()
+        await pilot.pause()
+        assert app.screen is not modal
+        stored = json.loads(dest.read_bytes())
+        assert stored["providers"]["ollama"]["base_url"] == url
+        assert stored["selected_model_provider"] == ("ollama" if adapter_available else "previous")
+        assert app._bridge._orchestrator.adapter is (candidate if adapter_available else original_adapter)
+        assert any("saved" in str(c).lower() for c in seen.call_args_list)
+        assert not any("connected" in str(c).lower() for c in seen.call_args_list)
+        if not adapter_available:
+            assert any(c.kwargs.get("severity") == "warning" for c in seen.call_args_list)
+
+
+def test_configured_endpoint_is_not_reported_connected():
+    from tui.tui_src.ui._bridge_provider import startup_provider_status
+
+    local = {"ollama", "lm_studio"}
+    assert startup_provider_status(
+        provider_type="ollama", has_credential=False,
+        local_types=local, has_base_url=True,
+    ) == "initializing"
+    assert startup_provider_status(
+        provider_type="openai", has_credential=True,
+        local_types=local, has_base_url=True,
+    ) == "initializing"
+    assert startup_provider_status(
+        provider_type="openai", has_credential=False,
+        local_types=local, has_base_url=False,
+    ) == "disconnected"
+
+
+@pytest.mark.asyncio
+async def test_display_settings_failure_keeps_dialog_open(tmp_path):
+    from textual.app import App
+    from tui.tui_src.ui.events import UpdateSettings
+    from tui.tui_src.ui.features.settings.screen import SettingsScreen
+    from tui.tui_src.ui.settings import SettingsStore
+
+    blocked = tmp_path / "file"
+    blocked.touch()
+    store = SettingsStore(path=blocked / "settings.json")
+    assert store.save() is False
+
+    posted: list[object] = []
+    seen: list[object] = []
+
+    class _Host(App):
+        def on_update_settings(self, event) -> None:
+            posted.append(event)
+
+        def notify(self, *args, **kwargs):
+            seen.append((args, kwargs))
+
+    app = _Host()
+    async with app.run_test() as pilot:
+        screen = SettingsScreen(store)
+        await app.push_screen(screen)
+        screen.query_one("#save_btn", Button).press()
+        await pilot.pause()
+        assert app.screen is screen
+        assert not posted
+        assert any("Could not save" in str(args) for args, _ in seen)

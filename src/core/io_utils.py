@@ -91,7 +91,8 @@ def atomic_write_json(
 
     When *mode* is provided (e.g. ``0o600``), ``os.chmod`` is applied to the
     temp file BEFORE ``os.replace`` to eliminate the post-rename TOCTOU window.
-    Returns True on success, False on failure. Best-effort fsync is attempted.
+    Returns True on success, False on failure. Private (mode-specified)
+    writes never fall back to truncating the destination in place.
     """
     if logger is None:
         logger = _logging.getLogger(__name__)
@@ -105,14 +106,11 @@ def atomic_write_json(
                 _f.flush()
                 try:
                     _os.fsync(_f.fileno())
-                except Exception:
-                    # Non-fatal: best-effort fsync
-                    pass
-            if mode is not None:
-                try:
-                    _os.chmod(_tmp, mode)
                 except OSError:
-                    pass
+                    if mode is not None:
+                        raise
+            if mode is not None:
+                _os.chmod(_tmp, mode)
             _os.replace(_tmp, str(target))
         except Exception:
             try:
@@ -127,6 +125,9 @@ def atomic_write_json(
             logger.info("atomic_write_json: written %s", target)
         return True
     except Exception as _aw:
+        if mode is not None:
+            logger.warning("atomic_write_json: private atomic write failed")
+            return False
         logger.warning("atomic_write_json: atomic write failed: %s", _aw)
         # Fallback: try the simple write_text path
         try:

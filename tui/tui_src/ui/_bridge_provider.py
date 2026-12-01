@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from ._bridge_protocol import AgentBridgeProtocol
+from .provider_status import startup_provider_status
 from .logging import get_logger
 
 logger = get_logger("bridge")
@@ -176,15 +177,9 @@ class BridgeProviderMixin(AgentBridgeProtocol):
                     )
                 except Exception:
                     initial_status = "initializing"
-            elif provider_type in _LOCAL_PROVIDER_TYPES or active.get("base_url"):
-                # Local / self-hosted providers don't need an API key.
-                # Report "connected" immediately; ProviderManager will overwrite
-                # with "disconnected" if the endpoint is actually unreachable.
-                initial_status = "connected"
             else:
-                # Cloud providers with API keys: check both providers.json and UserPrefs.
                 api_key = active.get("api_key") or ""
-                if not api_key:
+                if not api_key and provider_type not in _LOCAL_PROVIDER_TYPES:
                     try:
                         from tui.tui_src.ui.config_writer import load_provider_credentials
 
@@ -194,7 +189,12 @@ class BridgeProviderMixin(AgentBridgeProtocol):
                         )
                     except Exception:
                         pass
-                initial_status = "connected" if api_key else "initializing"
+                initial_status = startup_provider_status(
+                    provider_type=provider_type,
+                    has_credential=bool(api_key),
+                    local_types=_LOCAL_PROVIDER_TYPES,
+                    has_base_url=bool(active.get("base_url")),
+                )
 
             self._post(
                 ProviderStatusChangeEvent(
@@ -208,21 +208,20 @@ class BridgeProviderMixin(AgentBridgeProtocol):
             # the sidebar shows the model name on startup without waiting for an
             # agent run.  The real orchestrator will overwrite this with the
             # live-selected model once it initialises.
-            if initial_status == "connected":
-                try:
-                    from tui.tui_src.ui.bus import ModelRoutingEvent
+            try:
+                from tui.tui_src.ui.bus import ModelRoutingEvent
 
-                    models = active.get("models") or []
-                    startup_model = models[0] if models else ""
-                    if startup_model:
-                        self._post(
-                            ModelRoutingEvent(
-                                provider=provider_name,
-                                model=startup_model,
-                            )
+                models = active.get("models") or []
+                startup_model = active.get("default_model") or (models[0] if models else "")
+                if startup_model:
+                    self._post(
+                        ModelRoutingEvent(
+                            provider=provider_name,
+                            model=startup_model,
                         )
-                except Exception:
-                    pass
+                    )
+            except Exception:
+                pass
         except Exception as exc:
             logger.debug(f"_publish_active_provider_status: {exc}")
 

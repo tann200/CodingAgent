@@ -3,7 +3,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, Optional
 import os
-import shutil
+from src.core.io_utils import atomic_write_json
 from src.core.paths import get_prefs_path
 
 DEFAULT_FILENAME = os.getenv("CODINGAGENT_PREFS") or str(get_prefs_path())
@@ -36,116 +36,23 @@ class UserPrefs:
         # getters (which return self.data.get(..., default)).
 
     @classmethod
-    def load(cls, path: Optional[str] = None) -> "UserPrefs":
+    def load(cls, path: Optional[str] = None, *, strict: bool = False) -> "UserPrefs":
         p = Path(path) if path else _default_prefs_path()
-        if p.exists():
-            try:
-                d = json.loads(p.read_text(encoding="utf-8"))
-            except Exception:
-                d = {}
-        else:
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+            if not isinstance(d, dict):
+                raise ValueError
+        except FileNotFoundError:
+            d = {}
+        except (OSError, ValueError):
+            if strict:
+                raise OSError("preferences_read_failed") from None
             d = {}
         return cls(data=d, path=p)
 
     def save(self) -> None:
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                from src.core.io_utils import atomic_write_json
-
-                logger.debug(
-                    "user_prefs: attempting atomic_write_json for %s", self.path
-                )
-                ok = atomic_write_json(self.path, self.data, logger=logger, mode=0o600)
-                if ok:
-                    logger.debug(
-                        "user_prefs: atomic_write_json succeeded for %s", self.path
-                    )
-                    return
-            except Exception:
-                # Fall back to original write_text behaviour
-                import traceback
-
-                logger.debug(
-                    "user_prefs: atomic_write_json unavailable or error for %s; falling back\n%s",
-                    self.path,
-                    traceback.format_exc(),
-                )
-                pass
-            # mkstemp -> os.replace fallback (preferred over direct write_text)
-            try:
-                import tempfile
-
-                _fd = None
-                _tmp = None
-                try:
-                    _fd, _tmp = tempfile.mkstemp(
-                        dir=str(self.path.parent), suffix=".tmp"
-                    )
-                    try:
-                        with os.fdopen(_fd, "w", encoding="utf-8") as _f:
-                            _fd = None
-                            json.dump(self.data, _f, indent=2)
-                            try:
-                                _f.flush()
-                                os.fsync(_f.fileno())
-                            except Exception:
-                                pass
-                        try:
-                            os.chmod(_tmp, 0o600)
-                        except OSError:
-                            pass
-                        try:
-                            os.replace(_tmp, str(self.path))
-                        except Exception:
-                            try:
-                                shutil.move(_tmp, str(self.path))
-                            except Exception:
-                                # Final fallback to write_text
-                                self.path.write_text(
-                                    json.dumps(self.data, indent=2), encoding="utf-8"
-                                )
-                    except Exception:
-                        if _fd is not None:
-                            try:
-                                os.close(_fd)
-                            except Exception:
-                                pass
-                        raise
-                except Exception:
-                    try:
-                        if _tmp and os.path.exists(_tmp):
-                            os.unlink(_tmp)
-                    except Exception:
-                        pass
-                    raise
-            except Exception:
-                # Last-resort: attempt a direct write and log
-                try:
-                    self.path.write_text(
-                        json.dumps(self.data, indent=2), encoding="utf-8"
-                    )
-                except Exception:
-                    import traceback
-
-                    logger.debug(
-                        "user_prefs: failed final fallback write for %s\n%s",
-                        self.path,
-                        traceback.format_exc(),
-                    )
-            try:
-                os.chmod(self.path, 0o600)
-            except Exception:
-                # Best-effort
-                pass
-        except Exception:
-            import traceback
-
-            logger.debug(
-                "user_prefs: failed to save prefs to %s\n%s",
-                self.path,
-                traceback.format_exc(),
-            )
+        if not atomic_write_json(self.path, self.data, logger=logger, mode=0o600):
+            raise OSError("preferences_write_failed")
 
     def get_provider_setting(self, provider_name: str, key: str) -> Optional[Any]:
         providers = self.data.get("providers", {})
