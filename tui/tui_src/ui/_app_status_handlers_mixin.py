@@ -202,7 +202,7 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         try:
             banner = self.query_one("#provider_banner", Static)
             banner.remove_class("connected", "error")
-            if event.new_status == "connected":
+            if event.new_status in ("connected", "model_ready"):
                 banner.add_class("connected")
             elif event.new_status in ("error", "failed"):
                 banner.add_class("error")

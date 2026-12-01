@@ -158,6 +158,8 @@ class StatusBarMixin(AgentAppProtocol):
         """
         _status_labels = {
             "connected": "connected",
+            "reachable": "reachable",
+            "model_ready": "model ready",
             "disconnected": "not connected",
             "configured": "configured",
             "checking": "checking…",

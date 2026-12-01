@@ -284,6 +284,14 @@ class TestUpdateProviderStatusWidgets:
         self.app._update_provider_status_widgets("openai", "configured")
         assert "configured" in self.app._widgets["sb_provider"]._content
 
+    def test_status_label_reachable(self):
+        self.app._update_provider_status_widgets("ollama", "reachable")
+        assert "reachable" in self.app._widgets["sb_provider"]._content
+
+    def test_status_label_model_ready(self):
+        self.app._update_provider_status_widgets("ollama", "model_ready")
+        assert "model ready" in self.app._widgets["sb_provider"]._content
+
     def test_model_updates_sb_model_info(self):
         self.app._update_provider_status_widgets("openai", "connected", model="gpt-4o")
         assert "gpt-4o" in self.app._widgets["sb_model_info"]._content

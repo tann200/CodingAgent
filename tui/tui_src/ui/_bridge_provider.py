@@ -336,9 +336,36 @@ class BridgeProviderMixin(AgentBridgeProtocol):
         )
 
     def _on_models_list(self, payload: dict) -> None:
-        logger.debug(
-            f"Models: {payload.get('provider')} — {len(payload.get('models', []))} models"
-        )
+        provider = str(payload.get("provider") or "")
+        models = payload.get("models") or []
+        logger.debug(f"Models: {provider} — {len(models)} models")
+        if not provider or not isinstance(models, list):
+            return
+        try:
+            from src.core.inference.effective_route import build_effective_route
+            from src.core.inference.provider_config import canonical_provider_name
+            from tui.tui_src.ui.bus import ProviderStatusChangeEvent
+            from tui.tui_src.ui.provider_status import classify_probed_provider_status
+
+            route = build_effective_route(self._working_dir)
+            if canonical_provider_name(provider) != canonical_provider_name(
+                route.provider.value
+            ):
+                return
+            next_status = classify_probed_provider_status(
+                reachable=True,
+                models=[str(m) for m in models],
+                selected_model=route.model.value,
+            )
+            self._post(
+                ProviderStatusChangeEvent(
+                    provider=route.provider.value or provider,
+                    new_status=next_status,
+                    old_status="checking",
+                )
+            )
+        except Exception:
+            pass
 
     def _on_model_routing(self, payload: dict) -> None:
         from tui.tui_src.ui.bus import ModelRoutingEvent

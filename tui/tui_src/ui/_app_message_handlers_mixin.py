@@ -96,12 +96,13 @@ class AppMessageHandlersMixin(AgentAppProtocol):
     def handle_model_routing(self: AgentAppProtocol, event) -> None:
         logger.info(f"Model routing: {event.provider} / {event.model}")
         try:
-            self.query_one("#sb_provider", Static).update(event.provider)
+            sb_prov = self.query_one("#sb_provider", Static)
+            existing = str(sb_prov.render())
+            if not existing.startswith(f"{event.provider}:"):
+                sb_prov.update(f"{event.provider}: configured")
             self.query_one("#sb_model_info", Static).update(event.model)
             banner = self.query_one("#provider_banner", Static)
             banner.update(f"  {event.provider}  ·  {event.model}")
-            banner.remove_class("connected", "error")
-            banner.add_class("connected")
         except Exception:
             pass
 

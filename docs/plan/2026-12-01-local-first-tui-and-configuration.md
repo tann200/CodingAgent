@@ -52,8 +52,7 @@ writing traces. Update README/architecture when behavior ships.
 
 ## Status
 
-**2026-12-01, deliverable 1 — partially shipped.** Offline behaviour now
-matches the first half of the gate:
+**2026-12-01, deliverable 1 — shipped.** All items in the gate are now closed:
 
 * `UserPrefs.save()` raises `OSError("preferences_write_failed")`; private
   atomic writes never fall back to truncating the destination. Strict loads
@@ -78,9 +77,11 @@ matches the first half of the gate:
   preservation, corrupt-read preservation, Textual retry with and without an
   adapter, status helper, display-settings failure).
 
-Still open for deliverable 1: a distinct `configured` state before any
-probe starts and an explicit `model ready` signal (restart parity across CLI
-`status` and the TUI now ships via the shared effective-route projection).
+* Provider status now supports the full truthful progression: `configured`
+  (before any probe starts, via `startup_provider_status(..., probe_scheduled=False)`),
+  `checking`, `reachable` (server up, selected model missing), and
+  `model_ready` (`model ready` once the live model probe confirms the selected
+  model is available), alongside CLI/TUI restart parity via `effective_route.py`.
 
 **2026-12-01, deliverable 2 — shipped.**
 
@@ -155,7 +156,17 @@ probe starts and an explicit `model ready` signal (restart parity across CLI
   without a summary-only model turn in <2 s; stale `run_seq` late-event guard
   and expandable evidence in Textual Pilot).
 
-Deliverable 5 (validation with five first-time users) remains open.
+**2026-12-02, deliverable 5 — automated matrix & study protocol ready; human sessions pending.**
+
+* Automated regression coverage in `tests/unit/test_tui_usability_matrix.py`
+  verifies the `configured → checking → reachable → model ready` progression,
+  keyboard-only operation at `80×24` and `120×40` without relying on color,
+  live terminal resize across `80×24 ↔ 120×40`, and streaming + lifecycle +
+  receipt delivery while a modal (`SettingsScreen`) holds focus.
+* Published the 5-user validation facilitation script, per-step failure log,
+  and `time-to-first-verified-edit` score sheet in
+  `docs/measurements/2026-12-02-local-usability-study-protocol.md`.
+* Still open: running the 5 live participant sessions and recording their results.
 
 ## How to decide whether local CodingAgent improved
 
