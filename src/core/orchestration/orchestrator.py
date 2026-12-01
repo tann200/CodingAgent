@@ -107,6 +107,7 @@ class Orchestrator:
     plugin_dir: Optional[Path]
     _deferred_init_done: bool
     _deferred_init_result: Any
+    model: Optional[str]
 
     def __init__(
         self,
@@ -136,6 +137,7 @@ class Orchestrator:
         self._adapter = adapter
         self.workflow_config = workflow_config
         self._provider_name = ""  # set during provider resolution
+        self.model = None  # optional explicit run-scoped model override
         self.deterministic = bool(deterministic)
         self.seed = seed
         self.active_role = "operational"
