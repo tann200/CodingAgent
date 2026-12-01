@@ -78,9 +78,32 @@ matches the first half of the gate:
   preservation, corrupt-read preservation, Textual retry with and without an
   adapter, status helper, display-settings failure).
 
-Still open for this deliverable: a distinct `configured` state before any
-probe starts, an explicit `model ready` signal, and the end-to-end restart
-parity check across CLI `status` and the TUI. Deliverables 2–5 are unchanged.
+Still open for deliverable 1: a distinct `configured` state before any
+probe starts and an explicit `model ready` signal (restart parity across CLI
+`status` and the TUI now ships via the shared effective-route projection).
+
+**2026-12-01, deliverable 2 — shipped.**
+
+* Added the shared read-only projection in `src/core/inference/effective_route.py`
+  (`build_effective_route`) covering provider, model, endpoint, `local`/`remote`
+  destination (host-first), requested vs. served context, runtime policy budget,
+  trust and permission mode, credential presence/source (never raw secret values),
+  ignored overrides with reasons, `applies` timing, and non-destructive config
+  error reporting.
+* Wired `codingagent status`, `codingagent doctor` (CLI + TUI markup), TUI
+  startup banner (`_publish_active_provider_status`), TUI `/status`, and
+  `SettingsScreen` (`#active_route_summary`) to the same projection and layered
+  `UserPrefs` view.
+* Made headless `--provider` / `--model` invocation overrides run-scoped via
+  `ModelRouting(..., persist=False)` and restored in-process `ProviderManager`
+  state on exit so one-run overrides never mutate saved user defaults.
+* Regression coverage: `tests/unit/test_effective_route.py` (conflicting user,
+  workspace, and invocation settings; untrusted vs. trusted workspace overrides;
+  one-run non-persistence; corrupt prefs/workspace preservation; credential
+  non-leakage and host-based destination; CLI/TUI restart parity and Textual
+  `SettingsScreen` summary).
+
+Deliverables 3–5 are unchanged.
 
 ## How to decide whether local CodingAgent improved
 

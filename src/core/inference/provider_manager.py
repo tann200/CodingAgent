@@ -150,6 +150,7 @@ class ProviderManager(ProviderManagerProtocol):
         self._models_cache: Dict[str, List[str]] = {}
         self._event_bus = None
         self.providers_config_path = providers_config_path
+        self._session_provider_override: Optional[str] = None
         # Conservative proxy identifiers — kept small. Callers should prefer
         # explicit adapter/provider flags (requires_functions, is_proxy) when
         # available. Use add_proxy_identifier() to add custom ids at runtime.
@@ -222,7 +223,8 @@ class ProviderManager(ProviderManagerProtocol):
                 return
             selected_model: Optional[str] = payload.get("selected") or payload.get("model")
             provider_key: Optional[str] = payload.get("provider")
-            if not selected_model:
+            persist: bool = bool(payload.get("persist", True))
+            if not selected_model and not provider_key:
                 return
 
             switched_provider: Optional[str] = None
@@ -233,8 +235,13 @@ class ProviderManager(ProviderManagerProtocol):
                 current = self.get_active_provider_name()
 
                 if pkey and pkey != current:
-                    # Step 1: Persist the active flag change to providers.json
-                    _persisted = self._persist_active_provider(pkey)
+                    # Step 1: Persist active provider only for persistent switches;
+                    # invocation-scoped overrides stay in memory for this run only.
+                    if persist:
+                        self._session_provider_override = None
+                        _persisted = self._persist_active_provider(pkey)
+                    else:
+                        self._session_provider_override = pkey
 
                     # Step 2: Re-instantiate the adapter if we have a registered entry
                     existing_adapter = self._providers.get(pkey)
@@ -256,35 +263,40 @@ class ProviderManager(ProviderManagerProtocol):
             adapter = self._providers.get(target_pkey) if target_pkey else None
             if adapter is None:
                 adapter = self.get_active_adapter()
-            if adapter is not None and hasattr(adapter, "default_model"):
+            if selected_model and adapter is not None and hasattr(adapter, "default_model"):
                 try:
                     adapter.default_model = selected_model
                 except Exception:
                     pass
 
             # TASK-21: Persist selected model override to UserPrefs when using bundled defaults
-            try:
-                cfg_path = _resolve_config_path_dynamic(self.providers_config_path)
-                if _is_bundled_providers_config(cfg_path):
-                    prefs = _load_user_prefs_dynamic()
-                    prefs.selected_model_name = selected_model
-                    if target_pkey:
-                        prefs.selected_model_provider = target_pkey
-                    prefs.save()
-            except Exception:
-                pass
+            if persist and selected_model:
+                try:
+                    cfg_path = _resolve_config_path_dynamic(self.providers_config_path)
+                    if _is_bundled_providers_config(cfg_path):
+                        prefs = _load_user_prefs_dynamic()
+                        prefs.selected_model_name = selected_model
+                        if target_pkey:
+                            prefs.selected_model_provider = target_pkey
+                        prefs.save()
+                except Exception:
+                    pass
 
+            effective_model = selected_model or (
+                str(getattr(adapter, "default_model", "") or "") if adapter is not None else ""
+            )
             _log.info(
-                "model.routing: live-switched to model=%r provider=%r (persisted=%s)",
-                selected_model,
+                "model.routing: live-switched to model=%r provider=%r (persist=%s, switched=%s)",
+                effective_model,
                 provider_key,
+                persist,
                 switched_provider is not None,
             )
 
             # --- Publish completion event -------------------------------------
             if self._event_bus:
                 try:
-                    self._event_bus.publish_typed(ModelRoutingComplete(model=selected_model, provider=provider_key, switched_provider=switched_provider))
+                    self._event_bus.publish_typed(ModelRoutingComplete(model=effective_model, provider=provider_key, switched_provider=switched_provider))
                 except Exception:
                     pass
         except Exception:
@@ -350,6 +362,8 @@ class ProviderManager(ProviderManagerProtocol):
             with _providers_json_lock:
                 raw = json.loads(cfg_path.read_text(encoding="utf-8"))
             providers = raw if isinstance(raw, list) else ([raw] if isinstance(raw, dict) else [])
+            if _is_bundled_providers_config(cfg_path):
+                providers = _apply_user_prefs_to_providers(providers, canonical_provider)
             for p in providers:
                 if not isinstance(p, dict):
                     continue
@@ -634,11 +648,14 @@ class ProviderManager(ProviderManagerProtocol):
         return _get_active_models_helper(manager=self)
 
     def get_active_provider_name(self) -> Optional[str]:
-        """Return the canonical key of the first provider marked active:true in providers.json.
+        """Return the canonical key of the active provider.
 
+        Honors an in-memory run-scoped override before reading persisted config.
         Returns None if no provider is explicitly active (so callers can fall back).
         Thread-safe: reads providers.json under _providers_json_lock.
         """
+        if self._session_provider_override:
+            return self._session_provider_override
         return _get_active_provider_name_helper(
             providers_config_path=self.providers_config_path,
             resolve_config_path=resolve_config_path,
@@ -655,6 +672,7 @@ class ProviderManager(ProviderManagerProtocol):
             if force:
                 self._providers.clear()
                 self._models_cache.clear()
+                self._session_provider_override = None
             guilogger.info("ProviderManager.initialize: loading providers.json")
             cfg = _resolve_config_path_dynamic(self.providers_config_path)
             try:

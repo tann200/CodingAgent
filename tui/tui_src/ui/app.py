@@ -694,7 +694,8 @@ class AgentApp(
         try:
             from .features.settings.screen import SettingsScreen
 
-            self.push_screen(SettingsScreen(self._settings))
+            wdir = getattr(getattr(self, "_bridge", None), "working_dir", None)
+            self.push_screen(SettingsScreen(self._settings, working_dir=wdir))
         except Exception as exc:
             logger.exception(f"action_open_settings failed: {exc}")
             self.notify(f"Could not open settings: {exc}", severity="error")

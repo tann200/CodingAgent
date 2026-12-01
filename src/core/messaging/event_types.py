@@ -499,6 +499,7 @@ class ModelRouting(Event):
     selected: str
     provider: str
     available_models: List[str]
+    persist: bool = True
 
 
 @dataclass

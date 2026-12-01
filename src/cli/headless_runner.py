@@ -235,22 +235,47 @@ def run_headless(
                 f"[src.main] model escalation failed closed: {_esc_err}"
             )
 
-        # Phase 3.7: apply --provider/--model overrides via a live model.routing
-        # switch (same mechanism the TUI uses for /provider + /model). Publish
-        # after Orchestrator construction so ProviderManager is wired to the bus.
+        # Phase 3.7: apply --provider/--model overrides for THIS RUN ONLY
+        # (persist=False so the user's saved default is untouched for the next run).
+        _run_override_restore: Optional[tuple[Any, Any, Any, Optional[str]]] = None
         if provider or model:
             try:
+                from src.core.inference.llm_manager import get_provider_manager
                 from src.core.messaging.event_types import ModelRouting
 
+                _pm = get_provider_manager()
+                _prev_override = getattr(_pm, "_session_provider_override", None)
+                _target_before = None
+                if provider and hasattr(_pm, "get_provider"):
+                    from src.core.inference.provider_config import canonical_provider_name
+
+                    _target_before = _pm.get_provider(canonical_provider_name(provider))
+                elif hasattr(_pm, "get_active_adapter"):
+                    _target_before = _pm.get_active_adapter()
+                _prev_model = (
+                    getattr(_target_before, "default_model", None)
+                    if _target_before is not None
+                    else None
+                )
                 orch.event_bus.publish_typed(
                     ModelRouting(
                         provider=provider or "",
                         selected=model or "",
                         available_models=[],
+                        persist=False,
                     )
                 )
+                _active_after = _pm.get_active_adapter() if hasattr(_pm, "get_active_adapter") else None
+                if _active_after is not None:
+                    orch.adapter = _active_after
+                if provider:
+                    orch._provider_name = provider
+                if model:
+                    orch.model = model
+                _restore_adapter = _target_before if _target_before is _active_after else None
+                _run_override_restore = (_pm, _prev_override, _restore_adapter, _prev_model)
                 (dbg_fn or (lambda _m: None))(
-                    f"[src.main] model.routing applied: "
+                    f"[src.main] model.routing applied (this run only): "
                     f"provider={provider or ''} model={model or ''}"
                 )
             except Exception as _mr_err:
@@ -305,6 +330,14 @@ def run_headless(
                 tools={},
             )
         finally:
+            if _run_override_restore is not None:
+                _pm_r, _prev_ov, _mut_adapter, _prev_m = _run_override_restore
+                try:
+                    _pm_r._session_provider_override = _prev_ov
+                    if _mut_adapter is not None and _prev_m is not None and hasattr(_mut_adapter, "default_model"):
+                        _mut_adapter.default_model = _prev_m
+                except Exception:
+                    pass
             if _ndjson_emitter is not None:
                 _ndjson_emitter.detach()
             try:

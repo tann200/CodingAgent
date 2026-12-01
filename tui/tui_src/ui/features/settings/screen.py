@@ -61,9 +61,10 @@ def _safe_dom_id(raw: str) -> str:
 class SettingsScreen(ModalScreen):
     BINDINGS = [("escape", "cancel", "Close")]
 
-    def __init__(self, settings_store) -> None:
+    def __init__(self, settings_store, working_dir=None) -> None:
         super().__init__()
         self.settings = settings_store
+        self._working_dir = working_dir
         # Build providers lookup: {provider_id: {name, models, ...}}
         # Filter out any entries with empty/missing names to avoid silent key errors.
         raw_providers = settings_store.available_providers or []
@@ -103,6 +104,10 @@ class SettingsScreen(ModalScreen):
 
             yield _Label(f"[bold red]Settings error:[/] {exc}", markup=True)
 
+    def _format_active_route_summary(self) -> str:
+        """Build a read-only summary via the UI bridge service boundary."""
+        return BridgeUiServicesMixin.format_active_route_summary(self._working_dir)
+
     def _compose_inner(self):
         prov_options = [(_NO_PROVIDER, _NO_PROVIDER)]
         for p in self._providers:
@@ -114,6 +119,19 @@ class SettingsScreen(ModalScreen):
         with Vertical(id="settings_box"):
             yield Label("Settings", classes="settings_title")
             with VerticalScroll(id="settings_scroll"):
+                # ── Active Route (read-only shared projection) ────────────
+                yield Label("Active Route", classes="section_title")
+                try:
+                    route_summary = self._format_active_route_summary()
+                except Exception as exc:
+                    route_summary = f"Active route unavailable: {exc}"
+                yield Static(
+                    route_summary,
+                    id="active_route_summary",
+                    classes="route_summary",
+                    markup=False,
+                )
+
                 # ── General ───────────────────────────────────────────────
                 yield Label("General", classes="section_title")
                 yield Label("Theme", classes="field_label")

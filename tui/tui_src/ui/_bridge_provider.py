@@ -58,6 +58,19 @@ class BridgeProviderMixin(AgentBridgeProtocol):
             if _cfg_path.exists():
                 raw = json.loads(_cfg_path.read_text(encoding="utf-8"))
                 entries = raw if isinstance(raw, list) else (raw.get("providers") or [])
+                try:
+                    from src.core.inference.provider_config import (
+                        apply_user_prefs_to_providers,
+                        canonical_provider_name,
+                        is_bundled_providers_config,
+                    )
+
+                    if is_bundled_providers_config(_cfg_path):
+                        entries = apply_user_prefs_to_providers(
+                            entries, canonical_provider_name
+                        )
+                except Exception:
+                    pass
                 providers = [
                     {
                         "name": p.get("name") or p.get("type") or "",
@@ -69,6 +82,19 @@ class BridgeProviderMixin(AgentBridgeProtocol):
                     for p in entries
                     if isinstance(p, dict)
                 ]
+        except Exception:
+            pass
+
+        _route_provider = cfg.get("default_provider", "none")
+        _route_model = cfg.get("default_model", "none")
+        try:
+            from src.core.inference.effective_route import build_effective_route
+
+            _eff_route = build_effective_route(self._working_dir)
+            if _eff_route.provider.value:
+                _route_provider = _eff_route.provider.value
+            if _eff_route.model.value:
+                _route_model = _eff_route.model.value
         except Exception:
             pass
 
@@ -92,7 +118,7 @@ class BridgeProviderMixin(AgentBridgeProtocol):
         cls_sys = _import_event("SystemSettings")
         if cls_sys is not None:
             try:
-                self._bus.publish_typed(cls_sys(active_mode=cfg.get("active_mode", "lead_architect"), theme=cfg.get("theme", "textual-dark"), context_window=_context_window, default_provider=cfg.get("default_provider", "none"), default_model=cfg.get("default_model", "none"), providers=providers, autonomous_mode=cfg.get("autonomous_mode", False), max_turns=cfg.get("max_turns", 50)))
+                self._bus.publish_typed(cls_sys(active_mode=cfg.get("active_mode", "lead_architect"), theme=cfg.get("theme", "textual-dark"), context_window=_context_window, default_provider=_route_provider, default_model=_route_model, providers=providers, autonomous_mode=cfg.get("autonomous_mode", False), max_turns=cfg.get("max_turns", 50)))
             except Exception as exc:
                 logger.debug(f"_publish_system_settings: {exc}")
 
@@ -118,61 +144,33 @@ class BridgeProviderMixin(AgentBridgeProtocol):
             pass
 
     def _publish_active_provider_status(self) -> None:
-        """Read providers.json and immediately fire a provider status event for
-        the active provider so the banner shows the real name on startup.
+        """Project the active route and immediately fire startup status events
+        so the banner shows the same provider/model as ``codingagent status``.
 
         For GitHub Copilot (which uses OAuth device flow, not a network probe),
-        we call validate_connection() / is_authenticated() synchronously so the
-        banner immediately reflects real auth state instead of staying at
-        "checking…" until ProviderManager.initialize() completes. All other
-        routes stay at "checking…" until the background probe publishes a
-        reachable/disconnected result.
+        we check stored OAuth state synchronously. All other configured routes
+        stay at ``checking`` until the background probe publishes a reachable or
+        disconnected result, and cloud providers without credentials immediately
+        report ``disconnected``.
         """
         try:
-            from tui.tui_src.ui.bus import ProviderStatusChangeEvent
-            import json
-            import pathlib
-
-            providers_path = (
-                pathlib.Path(__file__).parents[3] / "src" / "config" / "providers.json"
+            from src.core.inference.effective_route import (
+                LOCAL_PROVIDER_TYPES,
+                build_effective_route,
             )
-            if not providers_path.exists():
-                # Try relative fallback
-                providers_path = pathlib.Path("src/config/providers.json")
-            if not providers_path.exists():
-                return
-            raw = json.loads(providers_path.read_text(encoding="utf-8"))
-            providers = raw if isinstance(raw, list) else (raw.get("providers") or [])
-            active = next(
-                (p for p in providers if isinstance(p, dict) and p.get("active")),
-                None,
-            )
-            if active is None:
-                return
-            provider_name = active.get("name") or active.get("type") or "unknown"
-            provider_type = (active.get("type") or "").lower().strip().replace("-", "_")
+            from src.core.inference.provider_config import canonical_provider_name
+            from tui.tui_src.ui.bus import ModelRoutingEvent, ProviderStatusChangeEvent
 
-            # Providers that authenticate via stored token (OAuth / API key):
-            # check offline and report immediately.
-            # Local providers (lm_studio, ollama, openai_compat) don't require
-            # auth credentials — treat them as "connected" on startup so the
-            # banner doesn't stay at "connecting…" indefinitely.
-            _LOCAL_PROVIDER_TYPES = {
-                "lm_studio",
-                "ollama",
-                "openai_compat",
-                "local",
-                "mlx",
-                "llama_server",
-                "vllm",
-                "litellm",
-            }
+            route = build_effective_route(self._working_dir)
+            provider_name = route.provider.value
+            if not provider_name:
+                return
+            provider_type = canonical_provider_name(provider_name)
 
             if provider_type == "github_copilot":
-                # Determine status from stored OAuth token (no network call).
-                # Mirrors OpenCode's copilot.ts loader() which returns {} when no token.
                 try:
                     from tui.tui_src.ui.core_bridge import _load_copilot_auth_module
+
                     mod = _load_copilot_auth_module()
                     initial_status = (
                         "connected" if mod.is_authenticated() else "disconnected"
@@ -180,22 +178,15 @@ class BridgeProviderMixin(AgentBridgeProtocol):
                 except Exception:
                     initial_status = "initializing"
             else:
-                api_key = active.get("api_key") or ""
-                if not api_key and provider_type not in _LOCAL_PROVIDER_TYPES:
-                    try:
-                        from tui.tui_src.ui.config_writer import load_provider_credentials
-
-                        api_key = (
-                            load_provider_credentials(provider_type or provider_name).get("api_key")
-                            or ""
-                        )
-                    except Exception:
-                        pass
+                has_credential = route.credential.value == "present"
+                has_local_or_usable_endpoint = bool(route.endpoint.value) and (
+                    route.credential.value != "missing"
+                )
                 initial_status = startup_provider_status(
                     provider_type=provider_type,
-                    has_credential=bool(api_key),
-                    local_types=_LOCAL_PROVIDER_TYPES,
-                    has_base_url=bool(active.get("base_url")),
+                    has_credential=has_credential,
+                    local_types=set(LOCAL_PROVIDER_TYPES),
+                    has_base_url=has_local_or_usable_endpoint,
                 )
 
             self._post(
@@ -206,24 +197,14 @@ class BridgeProviderMixin(AgentBridgeProtocol):
                 )
             )
 
-            # Also fire a ModelRoutingEvent with the first configured model so
-            # the sidebar shows the model name on startup without waiting for an
-            # agent run.  The real orchestrator will overwrite this with the
-            # live-selected model once it initialises.
-            try:
-                from tui.tui_src.ui.bus import ModelRoutingEvent
-
-                models = active.get("models") or []
-                startup_model = active.get("default_model") or (models[0] if models else "")
-                if startup_model:
-                    self._post(
-                        ModelRoutingEvent(
-                            provider=provider_name,
-                            model=startup_model,
-                        )
+            startup_model = route.model.value
+            if startup_model:
+                self._post(
+                    ModelRoutingEvent(
+                        provider=provider_name,
+                        model=startup_model,
                     )
-            except Exception:
-                pass
+                )
         except Exception as exc:
             logger.debug(f"_publish_active_provider_status: {exc}")
 

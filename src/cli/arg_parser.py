@@ -92,6 +92,17 @@ def parse_args(argv: list) -> argparse.Namespace:
         help="Print agent/provider/model/runtime status (headless /status).",
     )
     status_parser.add_argument("--workdir", metavar="DIR", default=None)
+    status_parser.add_argument("--provider", metavar="NAME", default=None)
+    status_parser.add_argument("--model", metavar="MODEL_ID", default=None)
+    status_parser.add_argument("--endpoint", metavar="URL", default=None)
+    status_parser.add_argument(
+        "--permission-mode",
+        metavar="MODE",
+        default=None,
+        choices=["read_only", "workspace_write", "danger", "prompt", "allow"],
+    )
+    status_parser.add_argument("--trusted", action="store_true", default=None)
+    status_parser.add_argument("--untrusted", action="store_false", dest="trusted")
     status_parser.add_argument("--json", action="store_true")
 
     # Phase 3.7: `mcp` subcommand — list / status / add MCP servers

@@ -241,6 +241,52 @@ class BridgeUiServicesMixin(AgentBridgeProtocol):
                 entry["base_url"] = base_url
         prefs.save()
 
+    @staticmethod
+    def format_active_route_summary(working_dir: Any = None) -> str:
+        """Build a read-only summary from the shared effective-route projection."""
+        eff = _load_backend_module(
+            "src.core.inference.effective_route",
+            "src/core/inference/effective_route.py",
+        )
+        route = eff.build_effective_route(working_dir)
+        lines = [
+            f"Provider:    {route.provider.value or '(none)'} (from {route.provider.source}, applies: {route.applies.get('provider', 'next run')})",
+            f"Model:       {route.model.value or '(default)'} (from {route.model.source}, applies: {route.applies.get('model', 'next run')})",
+            f"Destination: {route.destination.value}"
+            + (
+                f" @ {route.endpoint.value} ({route.endpoint.source})"
+                if route.endpoint.value
+                else ""
+            ),
+        ]
+        ctx_parts: list[str] = []
+        if route.requested_context.value:
+            ctx_parts.append(
+                f"requested {route.requested_context.value} ({route.requested_context.source}, applies: {route.applies.get('requested_context', 'restart')})"
+            )
+        if route.served_context:
+            ctx_parts.append(f"served {route.served_context}")
+        if ctx_parts:
+            lines.append(f"Context:     {', '.join(ctx_parts)} tokens")
+        if route.policy:
+            lines.append(
+                f"Policy:      {route.policy.get('tier', '—')} / {route.policy.get('toolset', '—')} "
+                f"({route.policy.get('tool_limit', '—')} tools, verify: {route.policy.get('verification_mode', '—')})"
+            )
+        cred_detail = f": {route.credential.detail}" if route.credential.detail else ""
+        lines.append(
+            f"Credential:  {route.credential.value} ({route.credential.source}{cred_detail})"
+        )
+        lines.append(
+            f"Permission:  {route.permission_mode.value} ({route.permission_mode.source}) | "
+            f"Workspace: {'trusted' if route.trusted else 'untrusted'}"
+        )
+        if route.error:
+            lines.append(f"Config Err:  {route.error}")
+        for ig in route.ignored:
+            lines.append(f"Ignored:     {ig.key} from {ig.source} ({ig.reason})")
+        return "\n".join(lines)
+
     def apply_provider_runtime_settings(
         self, edits: list[tuple[str, str, Optional[str]]]
     ) -> bool:

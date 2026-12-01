@@ -5,7 +5,6 @@ Mirrors the TUI ``/status`` panel as a headless, scriptable output.
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from src.cli._helpers import (
@@ -18,87 +17,54 @@ from src.cli._helpers import (
 )
 
 
+def _route(
+    workdir: str | None = None,
+    *,
+    trusted: bool | None = None,
+    provider: str | None = None,
+    model: str | None = None,
+    endpoint: str | None = None,
+    permission_mode: str | None = None,
+):
+    """Return the shared read-only route projection for *workdir*."""
+    from src.core.inference.effective_route import build_effective_route
+
+    return build_effective_route(
+        workdir,
+        trusted=trusted,
+        provider=provider,
+        model=model,
+        endpoint=endpoint,
+        permission_mode=permission_mode,
+    )
+
+
 def _active_provider(workdir: str | None = None) -> dict:
-    """Return ``{provider, model}`` for the active provider (UserPrefs + workspace settings)."""
-    provider_name = ""
-    model_name = ""
-    try:
-        import src.core.inference.provider_config as _pc
-
-        cfg_path = _pc.resolve_providers_config_path(None, _pc.__file__)
-        raw = json.loads(cfg_path.read_text(encoding="utf-8"))
-        providers = raw if isinstance(raw, list) else [raw]
-        if _pc.is_bundled_providers_config(cfg_path):
-            providers = _pc.apply_user_prefs_to_providers(
-                providers, _pc.canonical_provider_name
-            )
-        for p in providers:
-            if not isinstance(p, dict):
-                continue
-            if p.get("active") is True:
-                provider_name = str(p.get("name") or p.get("type") or "")
-                model = p.get("default_model")
-                if not model:
-                    models = p.get("models") or []
-                    if models:
-                        first = models[0]
-                        model = first if isinstance(first, str) else (
-                            first.get("id") or first.get("name") if isinstance(first, dict) else None
-                        )
-                model_name = str(model) if model else ""
-                break
-    except Exception:
-        pass
-
-    # Fallback / explicit overrides from UserPrefs
-    try:
-        from src.core.user_prefs import UserPrefs
-
-        prefs = UserPrefs.load()
-        if not provider_name and prefs.selected_model_provider:
-            provider_name = str(prefs.selected_model_provider)
-        if not model_name and prefs.selected_model_name:
-            model_name = str(prefs.selected_model_name)
-    except Exception:
-        pass
-
-    return {"provider": provider_name, "model": model_name}
+    """Return ``{provider, model}`` from the shared route projection."""
+    route = _route(workdir)
+    return {"provider": route.provider.value, "model": route.model.value}
 
 
-def _apply_workspace_provider_overrides(active: dict, workdir: str) -> dict:
-    """Layer workspace-scoped config/settings provider & model overrides if present."""
-    result = dict(active)
-    try:
-        from src.core.config_loader import resolve_project_config_paths
-
-        for p in resolve_project_config_paths(
-            workdir,
-            include_bundled=False,
-            include_user=False,
-            include_legacy=True,
-        ):
-            if not p.is_file():
-                continue
-            try:
-                data = json.loads(p.read_text(encoding="utf-8"))
-            except Exception:
-                continue
-            if not isinstance(data, dict):
-                continue
-            ws_prov = data.get("default_provider") or data.get("provider")
-            ws_model = data.get("default_model") or data.get("model")
-            if isinstance(ws_prov, str) and ws_prov.strip():
-                result["provider"] = ws_prov.strip()
-            if isinstance(ws_model, str) and ws_model.strip():
-                result["model"] = ws_model.strip()
-    except Exception:
-        pass
-    return result
+_DEFAULT_ACTIVE_PROVIDER = _active_provider
 
 
 def run_status(args: Any) -> int:
     workdir = resolve_workdir(getattr(args, "workdir", None))
-    active = _apply_workspace_provider_overrides(_active_provider(), workdir)
+    route = _route(
+        workdir,
+        trusted=getattr(args, "trusted", None),
+        provider=getattr(args, "provider", None),
+        model=getattr(args, "model", None),
+        endpoint=getattr(args, "endpoint", None),
+        permission_mode=getattr(args, "permission_mode", None),
+    )
+    if _active_provider is _DEFAULT_ACTIVE_PROVIDER:
+        provider_val = route.provider.value
+        model_val = route.model.value
+    else:
+        overridden = _active_provider()
+        provider_val = str(overridden.get("provider") or "")
+        model_val = str(overridden.get("model") or "")
 
     payload: dict = {
         "version": cli_version(),
@@ -106,10 +72,11 @@ def run_status(args: Any) -> int:
             "python": python_version(),
             "os": runtime_os(),
         },
-        "provider": active["provider"],
-        "model": active["model"],
+        "provider": provider_val,
+        "model": model_val,
         "workdir": workdir,
         "git_branch": git_branch(workdir),
+        "route": route.to_dict(),
     }
 
     try:
@@ -123,22 +90,15 @@ def run_status(args: Any) -> int:
     except Exception:
         payload["sessions_available"] = 0
 
-    # Phase 3.8: resolve ModelRuntimePolicy for active provider/model
-    try:
-        from src.core.orchestration.graph.runtime_policy import resolve_runtime_policy
-
-        if active["model"]:
-            pol = resolve_runtime_policy(model=active["model"], provider=active["provider"])
-            payload["policy"] = {
-                "tier": pol.policy_tier,
-                "toolset": pol.toolset_name,
-                "tool_limit": pol.tool_limit,
-                "verification_mode": pol.verification_mode,
-                "parallel_reads": pol.max_parallel_reads,
-                "turn_limit": pol.turn_limit,
-            }
-    except Exception:
-        pass
+    if route.policy:
+        payload["policy"] = {
+            "tier": route.policy.get("tier"),
+            "toolset": route.policy.get("toolset"),
+            "tool_limit": route.policy.get("tool_limit"),
+            "verification_mode": route.policy.get("verification_mode"),
+            "parallel_reads": route.policy.get("parallel_reads"),
+            "turn_limit": route.policy.get("turn_limit"),
+        }
 
     if getattr(args, "json", False):
         print_json(payload)
@@ -146,11 +106,47 @@ def run_status(args: Any) -> int:
 
     print(f"CodingAgent {payload['version']}")
     print(f"  Runtime:     {payload['runtime']['python']} ({payload['runtime']['os']})")
-    print(f"  Provider:    {payload['provider'] or '(none configured)'}")
-    print(f"  Model:       {payload['model'] or '(default)'}")
+    prov_meta = f" (from {route.provider.source}, applies: {route.applies.get('provider', 'next run')})" if route.provider.value else ""
+    model_meta = f" (from {route.model.source}, applies: {route.applies.get('model', 'next run')})" if route.model.value else ""
+    print(f"  Provider:    {payload['provider'] or '(none configured)'}{prov_meta}")
+    print(f"  Model:       {payload['model'] or '(default)'}{model_meta}")
+    if route.endpoint.value:
+        print(
+            f"  Endpoint:    {route.endpoint.value} "
+            f"({route.destination.value}, from {route.endpoint.source})"
+        )
+    else:
+        print(f"  Destination: {route.destination.value} ({route.destination.source})")
+    if route.requested_context.value or route.served_context:
+        ctx_parts: list[str] = []
+        if route.requested_context.value:
+            ctx_parts.append(
+                f"requested {route.requested_context.value} ({route.requested_context.source})"
+            )
+        if route.served_context:
+            ctx_parts.append(f"served {route.served_context}")
+        print(f"  Context:     {', '.join(ctx_parts)} tokens")
+    cred_meta = (
+        f"{route.credential.value} ({route.credential.source}"
+        + (f": {route.credential.detail}" if route.credential.detail else "")
+        + ")"
+    )
+    print(f"  Credential:  {cred_meta}")
+    print(
+        f"  Permission:  {route.permission_mode.value} "
+        f"({route.permission_mode.source}, applies: {route.applies.get('permission_mode', 'next run')})"
+    )
+    print(f"  Workspace:   {'trusted' if route.trusted else 'untrusted'}")
     if "policy" in payload:
         p_info = payload["policy"]
-        print(f"  Policy Tier: {p_info['tier']} (toolset: {p_info['toolset']} [{p_info['tool_limit']} tools], verify: {p_info['verification_mode']})")
+        print(
+            f"  Policy Tier: {p_info['tier']} (toolset: {p_info['toolset']} "
+            f"[{p_info['tool_limit']} tools], verify: {p_info['verification_mode']})"
+        )
+    if route.error:
+        print(f"  Config Err:  {route.error}")
+    for ignored in route.ignored:
+        print(f"  Ignored:     {ignored.key} from {ignored.source} ({ignored.reason})")
     print(f"  WorkDir:     {payload['workdir']}")
     if payload["git_branch"]:
         print(f"  Git branch:  {payload['git_branch']}")

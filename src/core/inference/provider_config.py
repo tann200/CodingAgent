@@ -50,17 +50,21 @@ def resolve_providers_config_path(path: Optional[str], module_file: str) -> Path
 def apply_user_prefs_to_providers(
     providers: list[dict],
     canonical_provider: Callable[[Optional[str]], str],
+    prefs: Any = None,
 ) -> list[dict]:
     """Layer user-scoped ``UserPrefs`` overrides over bundled provider defaults in memory.
 
-    Never mutates ``src/config/providers.json`` on disk.
+    Never mutates ``src/config/providers.json`` on disk. Callers that already
+    loaded preferences (for example the read-only route projection) can pass
+    them in so both views resolve the same saved selection.
     """
-    try:
-        from src.core.user_prefs import UserPrefs
+    if prefs is None:
+        try:
+            from src.core.user_prefs import UserPrefs
 
-        prefs = UserPrefs.load()
-    except Exception:
-        return providers
+            prefs = UserPrefs.load()
+        except Exception:
+            return providers
 
     selected_provider = canonical_provider(prefs.selected_model_provider)
     selected_model = prefs.selected_model_name

@@ -281,8 +281,10 @@ def test_app_session_snapshot_records_git_sha_and_revert_uses_thread(tmp_path: P
 
 def test_bridge_provider_local_types_include_mlx_llama_server_litellm():
     import inspect
+    from src.core.inference.effective_route import LOCAL_PROVIDER_TYPES
     from tui.tui_src.ui._bridge_provider import BridgeProviderMixin
 
     src_text = inspect.getsource(BridgeProviderMixin._publish_active_provider_status)
+    assert "LOCAL_PROVIDER_TYPES" in src_text
     for key in ("mlx", "llama_server", "vllm", "litellm"):
-        assert key in src_text
+        assert key in LOCAL_PROVIDER_TYPES

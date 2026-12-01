@@ -372,6 +372,15 @@ class AgentBridge(
         provider = ""
         model = ""
         policy_dict: dict = {}
+        route_dict: dict = {}
+
+        try:
+            from src.core.inference.effective_route import build_effective_route
+
+            route_obj = build_effective_route(self._working_dir)
+            route_dict = route_obj.to_dict()
+        except Exception:
+            route_obj = None
 
         if orch:
             try:
@@ -388,6 +397,10 @@ class AgentBridge(
                 provider = getattr(orch, "_provider_name", "") or ""
             if not model:
                 model = getattr(orch, "_model", "") or ""
+            if not provider and route_obj is not None:
+                provider = route_obj.provider.value
+            if not model and route_obj is not None:
+                model = route_obj.model.value
             try:
                 from src.core.orchestration.graph.runtime_policy import resolve_runtime_policy
 
@@ -396,18 +409,17 @@ class AgentBridge(
             except Exception:
                 pass
         else:
-            try:
-                from src.cli.status_cmd import _active_provider
-                from src.core.orchestration.graph.runtime_policy import resolve_runtime_policy
-
-                active = _active_provider()
-                provider = str(active.get("provider") or "")
-                model = str(active.get("model") or "")
+            if route_obj is not None:
+                provider = route_obj.provider.value
+                model = route_obj.model.value
                 if model:
-                    pol = resolve_runtime_policy(model=model, provider=provider)
-                    policy_dict = pol.to_policy_dict()
-            except Exception:
-                pass
+                    try:
+                        from src.core.orchestration.graph.runtime_policy import resolve_runtime_policy
+
+                        pol = resolve_runtime_policy(model=model, provider=provider)
+                        policy_dict = pol.to_policy_dict()
+                    except Exception:
+                        pass
 
         return {
             "running": self.is_running(),
@@ -417,6 +429,7 @@ class AgentBridge(
             "provider": provider,
             "model": model,
             "policy": policy_dict,
+            "route": route_dict,
         }
 
     def is_running(self) -> bool:

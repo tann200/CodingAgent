@@ -27,14 +27,28 @@ def test_dead_subsystems_and_tui_stubs_removed() -> None:
         assert not (REPO_ROOT / rel).exists(), f"Expected retired module to be deleted: {rel}"
 
 
-def test_status_cmd_reads_workspace_settings_and_sqlite_sessions(tmp_path: Path, capsys) -> None:
+def test_status_cmd_reads_workspace_settings_and_sqlite_sessions(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
     from src.cli.status_cmd import run_status
     from src.core.memory.session_store import SessionStore
+    from src.core.user_prefs import UserPrefs
+
+    prefs_path = tmp_path / "prefs.json"
+    monkeypatch.setenv("CODINGAGENT_PREFS", str(prefs_path))
+    prefs = UserPrefs(
+        {
+            "selected_model_provider": "ollama",
+            "selected_model_name": "qwen3.5:9b",
+        },
+        path=prefs_path,
+    )
+    prefs.save()
 
     cfg_dir = tmp_path / ".codingAgent"
     cfg_dir.mkdir(parents=True)
     (cfg_dir / "settings.json").write_text(
-        json.dumps({"default_provider": "ollama", "default_model": "qwen3.5:9b"}),
+        json.dumps({"default_provider": "ignored-ws", "default_model": "ignored-m"}),
         encoding="utf-8",
     )
     store = SessionStore(workdir=str(tmp_path))
@@ -49,6 +63,8 @@ def test_status_cmd_reads_workspace_settings_and_sqlite_sessions(tmp_path: Path,
     assert out["provider"] == "ollama"
     assert out["model"] == "qwen3.5:9b"
     assert out["sessions_available"] == 1
+    ignored_keys = {item["key"] for item in out["route"]["ignored"]}
+    assert {"default_provider", "default_model"} <= ignored_keys
 
 
 def test_mcp_cmd_preserves_command_and_url_fallbacks(tmp_path: Path) -> None:

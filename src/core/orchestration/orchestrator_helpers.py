@@ -225,7 +225,14 @@ def _publish_active_config_impl(orch: Any) -> None:
                 available_models = getattr(adapter, "models", []) or []
 
         try:
-            orch.event_bus.publish_typed(ModelRouting(selected=model or "", provider=provider or "", available_models=available_models))
+            orch.event_bus.publish_typed(
+                ModelRouting(
+                    selected=model or "",
+                    provider=provider or "",
+                    available_models=available_models,
+                    persist=False,
+                )
+            )
         except Exception:
             pass
 

@@ -160,20 +160,61 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
             prov_str = ""
             if st.get("provider") or st.get("model"):
                 prov_str = (
-                    f"  Provider:    [bold]{st.get('provider') or '—'}[/]\n"
-                    f"  Model:       [cyan]{st.get('model') or '—'}[/]\n"
+                    f"  Provider:    [bold]{escape(str(st.get('provider') or '—'))}[/]\n"
+                    f"  Model:       [cyan]{escape(str(st.get('model') or '—'))}[/]\n"
                 )
+
+            route_str = ""
+            r = st.get("route")
+            if isinstance(r, dict) and r:
+                ep = r.get("endpoint") or {}
+                dest = r.get("destination") or {}
+                cred = r.get("credential") or {}
+                perm = r.get("permission_mode") or {}
+                req_ctx = r.get("requested_context") or {}
+                if ep.get("value"):
+                    route_str += (
+                        f"  Endpoint:    {escape(str(ep['value']))} "
+                        f"({escape(str(dest.get('value', 'unknown')))}, from {escape(str(ep.get('source', 'none')))})\n"
+                    )
+                else:
+                    route_str += f"  Destination: {escape(str(dest.get('value', 'unknown')))}\n"
+                if req_ctx.get("value") or r.get("served_context"):
+                    c_parts = []
+                    if req_ctx.get("value"):
+                        c_parts.append(f"requested {req_ctx['value']} ({req_ctx.get('source', 'unknown')})")
+                    if r.get("served_context"):
+                        c_parts.append(f"served {r['served_context']}")
+                    route_str += f"  Context:     {escape(', '.join(c_parts))} tokens\n"
+                route_str += (
+                    f"  Credential:  {escape(str(cred.get('value', 'unknown')))} "
+                    f"({escape(str(cred.get('source', 'none')))})\n"
+                )
+                route_str += (
+                    f"  Permission:  {escape(str(perm.get('value', 'workspace_write')))} "
+                    f"({escape(str(perm.get('source', 'default')))}) | "
+                    f"Workspace: {'trusted' if r.get('trusted') else 'untrusted'}\n"
+                )
+                if r.get("error"):
+                    route_str += f"  [bold red]Config Err:  {escape(str(r['error']))}[/]\n"
+                for ig in r.get("ignored") or []:
+                    route_str += (
+                        f"  [yellow]Ignored:[/]     {escape(str(ig.get('key', '')))} "
+                        f"from {escape(str(ig.get('source', '')))} "
+                        f"({escape(str(ig.get('reason', '')))})\n"
+                    )
 
             w = Static(
                 f"[bold]CodingAgent Status[/]\n"
                 f"  Running:     {'yes' if self.agent_running else 'no'}\n"
-                f"  Task ID:     {st['task_id']}\n"
+                f"  Task ID:     {escape(str(st['task_id']))}\n"
                 f"{prov_str}"
+                f"{route_str}"
                 f"{pol_info}"
-                f"  Role:        {self.active_role}\n"
+                f"  Role:        {escape(str(self.active_role))}\n"
                 f"  Tokens:      {self.total_tokens:,} / {self.context_window:,}\n"
                 f"  History:     {st['history_len']} messages\n"
-                f"  WorkDir:     {st['working_dir']}",
+                f"  WorkDir:     {escape(str(st['working_dir']))}",
                 classes="system_msg",
                 markup=True,
             )

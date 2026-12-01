@@ -89,21 +89,26 @@ def test_reloader_watches_settings_from_canonical_chain(tmp_path: Path) -> None:
 
 
 def test_cli_status_uses_canonical_chain(
-    tmp_path: Path, custom_context: None
+    tmp_path: Path, custom_context: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from src.cli.status_cmd import _apply_workspace_provider_overrides
+    from src.cli.status_cmd import _route
 
+    monkeypatch.setenv("CODINGAGENT_PREFS", str(tmp_path / "prefs.json"))
     context_dir = tmp_path / ".agent-test"
     context_dir.mkdir()
-    (context_dir / "settings.json").write_text(
+    settings_path = context_dir / "settings.json"
+    settings_path.write_text(
         json.dumps({"default_provider": "custom", "model": "status-model"}),
         encoding="utf-8",
     )
 
-    result = _apply_workspace_provider_overrides({}, str(tmp_path))
+    route = _route(str(tmp_path), trusted=True)
+    ignored_by_key = {item.key: item for item in route.ignored}
 
-    assert result["provider"] == "custom"
-    assert result["model"] == "status-model"
+    assert "default_provider" in ignored_by_key
+    assert "model" in ignored_by_key
+    assert ignored_by_key["default_provider"].source == str(settings_path)
+    assert ignored_by_key["model"].source == str(settings_path)
 
 
 def test_workspace_writer_and_mcp_reader_share_resolver(

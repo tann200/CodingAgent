@@ -720,17 +720,19 @@ def diagnose_cloud_provider(
 
 
 def load_providers_config() -> List[Dict[str, Any]]:
-    """Load the declared provider configurations."""
+    """Load the declared provider configurations with UserPrefs layered in memory."""
     try:
         import src.core.inference.provider_config as _pc
 
         cfg_path = _pc.resolve_providers_config_path(None, _pc.__file__)
         if cfg_path and cfg_path.exists():
             raw = json.loads(cfg_path.read_text(encoding="utf-8"))
-            if isinstance(raw, list):
-                return raw
-            if isinstance(raw, dict):
-                return [raw]
+            entries = raw if isinstance(raw, list) else ([raw] if isinstance(raw, dict) else [])
+            if _pc.is_bundled_providers_config(cfg_path):
+                entries = _pc.apply_user_prefs_to_providers(
+                    entries, _pc.canonical_provider_name
+                )
+            return entries
     except Exception as exc:
         logger.debug("Failed to load providers config: %s", exc)
     return []
@@ -743,6 +745,16 @@ def build_doctor_diagnosis(args: Any = None) -> Dict[str, Any]:
     model_filter = getattr(args, "model", None) if args else None
     endpoint_override = getattr(args, "endpoint", None) if args else None
     validate_tools = getattr(args, "validate_tools", False) if args else False
+
+    from src.core.inference.effective_route import build_effective_route
+
+    effective_route = build_effective_route(
+        workdir,
+        trusted=getattr(args, "trusted", None) if args else None,
+        provider=provider_filter if (provider_filter and provider_filter.lower() != "all") else None,
+        model=model_filter,
+        endpoint=endpoint_override,
+    ).to_dict()
 
     # 1. System & Hardware Diagnosis
     sys_diag = {
@@ -835,6 +847,7 @@ def build_doctor_diagnosis(args: Any = None) -> Dict[str, Any]:
     return {
         "status": overall_status,
         "system": sys_diag,
+        "effective_route": effective_route,
         "hardware": hw_diag,
         "sandbox": sb_diag,
         "providers": provider_results,
@@ -860,8 +873,43 @@ def format_doctor_tui_markup(diag: Dict[str, Any]) -> str:
         f"[bold cyan]CodingAgent Doctor — Diagnostic Health Audit[/] ([{status_color}]{status.upper()}[/])",
         f"[dim]Version {sys_d.get('version', '—')} | Python {sys_d.get('python', '—')} | {sys_d.get('os', '—')} ({hw.get('machine', '—')})[/]",
         "",
-        "[bold]Hardware & Memory Capacity[/]",
     ]
+    route = diag.get("effective_route") or {}
+    if isinstance(route, dict) and route:
+        r_prov = route.get("provider") or {}
+        r_model = route.get("model") or {}
+        r_ep = route.get("endpoint") or {}
+        r_dest = route.get("destination") or {}
+        r_cred = route.get("credential") or {}
+        r_perm = route.get("permission_mode") or {}
+        r_ctx = route.get("requested_context") or {}
+        lines.append("[bold]Active Route[/]")
+        lines.append(
+            f"  • Route:       [bold]{r_prov.get('value') or '(none)'}[/] ({r_prov.get('source', 'none')}) / "
+            f"[cyan]{r_model.get('value') or '(default)'}[/] ({r_model.get('source', 'none')})"
+        )
+        ep_val = r_ep.get("value") or "(none)"
+        lines.append(
+            f"  • Destination: {r_dest.get('value', 'unknown')} @ {ep_val} ({r_ep.get('source', 'none')})"
+        )
+        ctx_text = f"requested {r_ctx.get('value') or '—'} ({r_ctx.get('source', 'unknown')})"
+        if route.get("served_context"):
+            ctx_text += f", served {route['served_context']}"
+        lines.append(f"  • Context:     {ctx_text}")
+        lines.append(
+            f"  • Security:    credential {r_cred.get('value', 'unknown')} ({r_cred.get('source', 'none')}) | "
+            f"permission {r_perm.get('value', 'workspace_write')} ({r_perm.get('source', 'default')}) | "
+            f"workspace {'trusted' if route.get('trusted') else 'untrusted'}"
+        )
+        if route.get("error"):
+            lines.append(f"  • [red]Config Err:  {route['error']}[/]")
+        for ig in route.get("ignored") or []:
+            lines.append(
+                f"  • [yellow]Ignored:[/]     {ig.get('key')} from {ig.get('source')} ({ig.get('reason')})"
+            )
+        lines.append("")
+
+    lines.append("[bold]Hardware & Memory Capacity[/]")
     mem_str = f"RAM: {hw.get('ram_gb', 0)} GB"
     if hw.get("vram_gb", 0) > 0:
         mem_str += f" | VRAM: {hw.get('vram_gb')} GB"
@@ -957,6 +1005,41 @@ def run_doctor(args: Any) -> int:
     all_recommendations = payload["recommendations"]
     print(f"\n{_C_BOLD}{_C_CYAN}CodingAgent Doctor — Local Model & Capability Health Audit{_C_RESET}")
     print(f"{_C_DIM}Version {sys_diag['version']} | Python {sys_diag['python']} | {sys_diag['os']} ({hw_diag['machine']}){_C_RESET}\n")
+
+    route = payload.get("effective_route") or {}
+    if isinstance(route, dict) and route:
+        r_prov = route.get("provider") or {}
+        r_model = route.get("model") or {}
+        r_ep = route.get("endpoint") or {}
+        r_dest = route.get("destination") or {}
+        r_cred = route.get("credential") or {}
+        r_perm = route.get("permission_mode") or {}
+        r_ctx = route.get("requested_context") or {}
+        print(f"{_C_BOLD}[0] Active Configuration & Route{_C_RESET}")
+        print(
+            f"  • Route:        {r_prov.get('value') or '(none)'} ({r_prov.get('source', 'none')}) / "
+            f"{r_model.get('value') or '(default)'} ({r_model.get('source', 'none')})"
+        )
+        print(
+            f"  • Destination:  {r_dest.get('value', 'unknown')} @ {r_ep.get('value') or '(none)'} "
+            f"({r_ep.get('source', 'none')})"
+        )
+        ctx_desc = f"requested {r_ctx.get('value') or '—'} ({r_ctx.get('source', 'unknown')})"
+        if route.get("served_context"):
+            ctx_desc += f", served {route['served_context']}"
+        print(f"  • Context:      {ctx_desc}")
+        print(
+            f"  • Security:     credential {r_cred.get('value', 'unknown')} ({r_cred.get('source', 'none')}) | "
+            f"permission {r_perm.get('value', 'workspace_write')} ({r_perm.get('source', 'default')}) | "
+            f"workspace {'trusted' if route.get('trusted') else 'untrusted'}"
+        )
+        if route.get("error"):
+            print(f"  • Config Err:   {_C_RED}{route['error']}{_C_RESET}")
+        for ig in route.get("ignored") or []:
+            print(
+                f"  • Ignored:      {_C_YELLOW}{ig.get('key')}{_C_RESET} from {ig.get('source')} ({ig.get('reason')})"
+            )
+        print()
 
     # Section 1: Hardware & Context Capacity
     print(f"{_C_BOLD}[1] System Hardware & Memory Capacity{_C_RESET}")
