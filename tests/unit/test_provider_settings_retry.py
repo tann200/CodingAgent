@@ -40,13 +40,17 @@ def test_provider_edit_preserves_unreadable_preferences(tmp_path, monkeypatch):
     p.write_text("{truncated")
     monkeypatch.setenv("CODINGAGENT_PREFS", str(p))
     with pytest.raises(OSError, match="^preferences_read_failed$"):
-        BridgeUiServicesMixin.save_provider_credentials("ollama", "", "http://localhost:11434")
+        BridgeUiServicesMixin.save_provider_credentials(
+            "ollama", "", "http://localhost:11434"
+        )
     assert p.read_text() == "{truncated"
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("adapter_available", [True, False])
-async def test_connect_dialog_keeps_draft_until_saved(tmp_path, monkeypatch, adapter_available):
+async def test_connect_dialog_keeps_draft_until_saved(
+    tmp_path, monkeypatch, adapter_available
+):
     from src.core.inference import llm_manager
 
     dest = tmp_path / "prefs.json"
@@ -58,7 +62,9 @@ async def test_connect_dialog_keeps_draft_until_saved(tmp_path, monkeypatch, ada
         prefs.save()
         original = dest.read_bytes()
         seen = Mock()
+        probe = Mock()
         monkeypatch.setattr(app, "notify", seen)
+        monkeypatch.setattr(app._bridge, "schedule_provider_probe", probe)
         # Use the real activation path, but do not discover or contact a provider.
         original_adapter = app._bridge._orchestrator.adapter
         candidate = Mock() if adapter_available else None
@@ -68,14 +74,20 @@ async def test_connect_dialog_keeps_draft_until_saved(tmp_path, monkeypatch, ada
         await app.push_screen(modal)
         save = modal.query_one("#save_btn", Button)
         with monkeypatch.context() as m:
-            m.setattr(os, "replace", Mock(side_effect=PermissionError("synthetic failure")))
+            m.setattr(
+                os, "replace", Mock(side_effect=PermissionError("synthetic failure"))
+            )
             save.press()
             await pilot.pause()
         assert not save.disabled
-        assert app.screen is modal and modal.query_one("#base_url_input", Input).value == url
+        assert (
+            app.screen is modal
+            and modal.query_one("#base_url_input", Input).value == url
+        )
         assert any(c.kwargs.get("severity") == "error" for c in seen.call_args_list)
         assert not any("saved" in str(c).lower() for c in seen.call_args_list)
         lookup.assert_not_called()
+        probe.assert_not_called()
         assert dest.read_bytes() == original
         assert app._bridge._orchestrator.adapter is original_adapter
 
@@ -85,30 +97,114 @@ async def test_connect_dialog_keeps_draft_until_saved(tmp_path, monkeypatch, ada
         assert app.screen is not modal
         stored = json.loads(dest.read_bytes())
         assert stored["providers"]["ollama"]["base_url"] == url
-        assert stored["selected_model_provider"] == ("ollama" if adapter_available else "previous")
-        assert app._bridge._orchestrator.adapter is (candidate if adapter_available else original_adapter)
+        assert stored["selected_model_provider"] == (
+            "ollama" if adapter_available else "previous"
+        )
+        assert app._bridge._orchestrator.adapter is (
+            candidate if adapter_available else original_adapter
+        )
         assert any("saved" in str(c).lower() for c in seen.call_args_list)
         assert not any("connected" in str(c).lower() for c in seen.call_args_list)
+        assert probe.called is adapter_available
         if not adapter_available:
-            assert any(c.kwargs.get("severity") == "warning" for c in seen.call_args_list)
+            assert any(
+                c.kwargs.get("severity") == "warning" for c in seen.call_args_list
+            )
 
 
 def test_configured_endpoint_is_not_reported_connected():
     from tui.tui_src.ui._bridge_provider import startup_provider_status
 
     local = {"ollama", "lm_studio"}
-    assert startup_provider_status(
-        provider_type="ollama", has_credential=False,
-        local_types=local, has_base_url=True,
-    ) == "initializing"
-    assert startup_provider_status(
-        provider_type="openai", has_credential=True,
-        local_types=local, has_base_url=True,
-    ) == "initializing"
-    assert startup_provider_status(
-        provider_type="openai", has_credential=False,
-        local_types=local, has_base_url=False,
-    ) == "disconnected"
+    assert (
+        startup_provider_status(
+            provider_type="ollama",
+            has_credential=False,
+            local_types=local,
+            has_base_url=True,
+        )
+        == "checking"
+    )
+    assert (
+        startup_provider_status(
+            provider_type="openai",
+            has_credential=True,
+            local_types=local,
+            has_base_url=True,
+        )
+        == "checking"
+    )
+    assert (
+        startup_provider_status(
+            provider_type="openai",
+            has_credential=False,
+            local_types=local,
+            has_base_url=False,
+        )
+        == "disconnected"
+    )
+
+
+def test_saved_credentials_refresh_loaded_adapter_and_schedule_probe(monkeypatch):
+    from src.core.inference import llm_manager
+
+    class _Pool:
+        def __init__(self):
+            self.calls = []
+
+        def submit(self, fn):
+            self.calls.append(fn)
+
+    class _Bridge(BridgeUiServicesMixin):
+        def __init__(self):
+            self._thread_pool = _Pool()
+            self._provider_probe_pending = False
+
+    adapter = Mock()
+    adapter.provider = {}
+    pm = Mock()
+    pm.get_provider.return_value = adapter
+    pm.probe_providers = Mock()
+    monkeypatch.setattr(llm_manager, "get_provider_manager", lambda: pm)
+
+    bridge = _Bridge()
+    assert (
+        bridge.apply_provider_runtime_settings(
+            [("ollama", "secret", "http://127.0.0.1:12345")]
+        )
+        is True
+    )
+    assert adapter.api_key == "secret"
+    assert adapter.base_url == "http://127.0.0.1:12345"
+    assert bridge.schedule_provider_probe() is False  # one probe already pending
+    assert len(bridge._thread_pool.calls) == 1
+    bridge._thread_pool.calls[0]()
+    assert pm.probe_providers.call_count == 1
+    assert bridge._provider_probe_pending is False
+
+
+def test_runtime_refresh_skips_unknown_adapter(monkeypatch):
+    from src.core.inference import llm_manager
+
+    class _Pool:
+        def submit(self, fn):
+            raise AssertionError("should not probe without a loaded adapter")
+
+    class _Bridge(BridgeUiServicesMixin):
+        def __init__(self):
+            self._thread_pool = _Pool()
+            self._provider_probe_pending = False
+
+    pm = Mock()
+    pm.get_provider.return_value = None
+    monkeypatch.setattr(llm_manager, "get_provider_manager", lambda: pm)
+
+    assert (
+        BridgeUiServicesMixin.apply_provider_runtime_settings(
+            _Bridge(), [("gemini", "secret", None)]
+        )
+        is False
+    )
 
 
 @pytest.mark.asyncio

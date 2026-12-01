@@ -241,6 +241,98 @@ class BridgeUiServicesMixin(AgentBridgeProtocol):
                 entry["base_url"] = base_url
         prefs.save()
 
+    def apply_provider_runtime_settings(
+        self, edits: list[tuple[str, str, Optional[str]]]
+    ) -> bool:
+        """Refresh loaded adapters from a successful save, then probe in the background.
+
+        Persistence stays authoritative. This only copies the saved key/endpoint
+        into adapters that are already loaded so the change applies without a
+        restart; it never reports a connection by itself.
+        """
+        try:
+            llm_manager = _load_backend_module(
+                "src.core.inference.llm_manager", "src/core/inference/llm_manager.py"
+            )
+            pm = llm_manager.get_provider_manager()
+            canonical = llm_manager.canonical_provider
+        except Exception:
+            return False
+
+        changed = False
+        for provider_id, api_key, base_url in edits:
+            try:
+                adapter = pm.get_provider(canonical(provider_id))
+            except Exception:
+                adapter = None
+            if adapter is None:
+                continue
+            try:
+                if api_key:
+                    adapter.api_key = api_key
+                if base_url:
+                    adapter.base_url = base_url
+                provider = getattr(adapter, "provider", None)
+                if isinstance(provider, dict) and base_url:
+                    # Keep metadata in sync without copying secrets into it.
+                    provider["base_url"] = base_url
+                changed = True
+            except Exception:
+                continue
+
+        if changed:
+            self.schedule_provider_probe()
+        return changed
+
+    def schedule_provider_probe(self) -> bool:
+        """Probe configured providers off the UI thread so status can resolve.
+
+        Returns whether a probe was scheduled. Concurrent saves coalesce into a
+        single pending probe; nothing here blocks or asserts reachability.
+        """
+        if getattr(self, "_provider_probe_pending", False):
+            return False
+        pool = getattr(self, "_thread_pool", None)
+        if pool is None:
+            return False
+        self._provider_probe_pending = True
+
+        def _run_probe() -> None:
+            try:
+                llm_manager = _load_backend_module(
+                    "src.core.inference.llm_manager",
+                    "src/core/inference/llm_manager.py",
+                )
+                provider_loading = _load_backend_module(
+                    "src.core.inference.provider_loading",
+                    "src/core/inference/provider_loading.py",
+                )
+                provider_config = _load_backend_module(
+                    "src.core.inference.provider_config",
+                    "src/core/inference/provider_config.py",
+                )
+                pm = llm_manager.get_provider_manager()
+                cfg_path = llm_manager.resolve_config_path(None)
+                raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+                entries = provider_loading.load_provider_entries(raw)
+                # Layer the just-saved prefs so active/local probe decisions and
+                # endpoint metadata match what the adapters will use.
+                entries = provider_config.apply_user_prefs_to_providers(
+                    entries, llm_manager.canonical_provider
+                )
+                pm.probe_providers(entries)
+            except Exception:
+                pass
+            finally:
+                self._provider_probe_pending = False
+
+        try:
+            pool.submit(_run_probe)
+        except Exception:
+            self._provider_probe_pending = False
+            return False
+        return True
+
     @staticmethod
     def load_provider_credentials(
         provider_id: str, config_path: Optional[Path] = None

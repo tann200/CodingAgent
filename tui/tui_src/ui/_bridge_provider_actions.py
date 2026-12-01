@@ -93,6 +93,12 @@ def activate_provider_impl(bridge: Any, provider_id: str) -> bool:
             bridge._publish_active_provider_status()
         except Exception:
             pass
+        try:
+            schedule_probe = getattr(bridge, "schedule_provider_probe", None)
+            if callable(schedule_probe):
+                schedule_probe()
+        except Exception:
+            pass
         return True
     except Exception:
         logger.error("Provider activation failed")

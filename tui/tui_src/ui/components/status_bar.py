@@ -159,6 +159,9 @@ class StatusBarMixin(AgentAppProtocol):
         _status_labels = {
             "connected": "connected",
             "disconnected": "not connected",
+            "configured": "configured",
+            "checking": "checking…",
+            # Legacy startup event; treat it as an in-progress probe.
             "initializing": "initializing…",
             "unknown": "unknown",
             "error": "error",

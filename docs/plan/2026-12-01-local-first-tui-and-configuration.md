@@ -65,19 +65,22 @@ matches the first half of the gate:
   Activation requires a live adapter and orchestrator; a failed switch leaves
   the previous selection and adapter active and warns that the live switch did
   not succeed.
-* Startup publishes `initializing` for a configured-but-unprobed route (and
+* Startup publishes `checking` for a configured-but-unprobed route (and
   `disconnected` when a cloud credential is missing), so a saved URL is not
   reported as reachable. The display-settings store also returns failure
   instead of silently dropping the save.
+* A successful save copies the stored key/endpoint into any already-loaded
+  adapter and schedules one coalesced background probe over freshly merged
+  preferences. The new settings apply without a restart, and `checking…`
+  resolves to connected or not connected instead of waiting for the next
+  launch.
 * Regression coverage: `tests/unit/test_provider_settings_retry.py` (write
   preservation, corrupt-read preservation, Textual retry with and without an
   adapter, status helper, display-settings failure).
 
-Still open for this deliverable: the explicit `configured / checking /
-reachable / model ready` labels, a post-save provider probe so an in-session
-`initializing` status resolves instead of waiting for restart, and the
-end-to-end restart parity check across CLI `status` and the TUI. Deliverables
-2–5 are unchanged.
+Still open for this deliverable: a distinct `configured` state before any
+probe starts, an explicit `model ready` signal, and the end-to-end restart
+parity check across CLI `status` and the TUI. Deliverables 2–5 are unchanged.
 
 ## How to decide whether local CodingAgent improved
 

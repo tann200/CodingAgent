@@ -17,5 +17,5 @@ def startup_provider_status(
     credential is definitely unavailable.
     """
     if has_credential or provider_type in local_types or has_base_url:
-        return "initializing"
+        return "checking"
     return "disconnected"

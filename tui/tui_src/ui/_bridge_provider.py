@@ -124,7 +124,9 @@ class BridgeProviderMixin(AgentBridgeProtocol):
         For GitHub Copilot (which uses OAuth device flow, not a network probe),
         we call validate_connection() / is_authenticated() synchronously so the
         banner immediately reflects real auth state instead of staying at
-        "initializing…" until ProviderManager.initialize() completes.
+        "checking…" until ProviderManager.initialize() completes. All other
+        routes stay at "checking…" until the background probe publishes a
+        reachable/disconnected result.
         """
         try:
             from tui.tui_src.ui.bus import ProviderStatusChangeEvent

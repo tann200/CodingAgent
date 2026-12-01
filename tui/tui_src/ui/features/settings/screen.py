@@ -396,6 +396,18 @@ class SettingsScreen(ModalScreen):
             self._save_key(pid)
             return
 
+    def _apply_runtime_edits(
+        self, edits: list[tuple[str, str, str | None]]
+    ) -> None:
+        """Best-effort refresh of loaded adapters; persistence already succeeded."""
+        bridge = getattr(self.app, "_bridge", None)
+        apply_edits = getattr(bridge, "apply_provider_runtime_settings", None)
+        if callable(apply_edits):
+            try:
+                apply_edits(edits)
+            except Exception:
+                pass
+
     def _save_key(self, provider_id: str) -> None:
         """Store the entered key without switching providers or claiming a probe."""
         dom_id = self._pid_to_dom.get(provider_id, _safe_dom_id(provider_id))
@@ -411,6 +423,7 @@ class SettingsScreen(ModalScreen):
             except Exception:
                 self.app.notify("Could not save provider settings. Check the user preferences file and retry.", severity="error")
                 return
+            self._apply_runtime_edits([(provider_id, key, None)])
             inp.value = ""
             self.query_one(f"#dot_{dom_id}", Static).update(_dot(True))
             self.app.notify(f"Key saved for {provider_id}.")
@@ -549,6 +562,7 @@ class SettingsScreen(ModalScreen):
             except Exception:
                 self.app.notify("Could not save provider settings. Check the user preferences file and retry.", severity="error")
                 return
+            self._apply_runtime_edits(edits)
         try:
             self.settings.update(updates)
             if not self.settings.save():

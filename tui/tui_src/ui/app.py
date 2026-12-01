@@ -447,6 +447,13 @@ class AgentApp(
                 event.on_saved(False)
             return
 
+        # Apply the persisted key/endpoint to an already-loaded adapter so the
+        # change does not silently wait for a restart. Activation below also
+        # schedules one coalesced probe, which resolves the status label.
+        self._bridge.apply_provider_runtime_settings(
+            [(event.provider_id, event.api_key or "", getattr(event, "base_url", None))]
+        )
+
         if self._activate_provider(event.provider_id):
             self.notify(f"Provider settings saved for {event.provider_id}.")
         else:
