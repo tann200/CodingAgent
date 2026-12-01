@@ -90,6 +90,12 @@ def attach_provider_metadata(adapter: Any, provider: dict) -> None:
         setattr(adapter, "missing_provider", False)
     except Exception:
         pass
+    try:
+        default_model = provider.get("default_model") if isinstance(provider, dict) else None
+        if isinstance(default_model, str) and default_model.strip():
+            setattr(adapter, "default_model", default_model.strip())
+    except Exception:
+        pass
 
 
 def cache_static_provider_models(

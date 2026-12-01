@@ -174,6 +174,7 @@ def test_server_native_tool_acceptance(
     model: str,
     schemas: List[Dict[str, Any]],
     timeout: float = 30.0,
+    num_ctx: Optional[int] = None,
 ) -> Tuple[bool, Optional[str]]:
     """Send a minimal test payload with tool schemas to verify native tool compatibility."""
     clean_url = (url or "").rstrip("/")
@@ -182,12 +183,15 @@ def test_server_native_tool_acceptance(
     try:
         if p_type == "ollama":
             endpoint = f"{clean_url}/api/chat" if not clean_url.endswith("/api") else f"{clean_url}/chat"
+            ollama_options: Dict[str, Any] = {"num_predict": 8}
+            if isinstance(num_ctx, int) and num_ctx > 0:
+                ollama_options["num_ctx"] = num_ctx
             payload: Dict[str, Any] = {
                 "model": model,
                 "messages": [{"role": "user", "content": "Respond with 'READY'"}],
                 "tools": schemas,
                 "stream": False,
-                "options": {"num_predict": 8},
+                "options": ollama_options,
             }
             resp = requests.post(endpoint, json=payload, timeout=timeout)
             if resp.status_code == 200:

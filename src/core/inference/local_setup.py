@@ -461,7 +461,8 @@ def test_minimal_tool_exchange(
     provider: str,
     model: str,
     endpoint: str,
-    timeout: float = 15.0,
+    timeout: float = 30.0,
+    num_ctx: Optional[int] = None,
     exchange_fn: Optional[Callable[[str, str, str, list[dict[str, Any]], float], tuple[bool, Optional[str]]]] = None,
 ) -> SetupStepResult:
     """Step 4: verify the local runtime accepts a minimal tool-enabled exchange."""
@@ -486,6 +487,7 @@ def test_minimal_tool_exchange(
             model=model,
             schemas=_MINIMAL_PING_TOOL_SCHEMAS,
             timeout=timeout,
+            num_ctx=num_ctx,
         )
 
     if ok:
@@ -715,10 +717,20 @@ def run_local_setup_pipeline(
             "route": build_effective_route().to_dict(),
         }
 
+    _warm_num_ctx: Optional[int] = None
+    if chosen_runtime.provider == "ollama":
+        _rec_ctx = cap_step.data.get("recommended_context")
+        try:
+            _rec_int = int(_rec_ctx) if _rec_ctx is not None else min_context
+        except (TypeError, ValueError):
+            _rec_int = min_context
+        _warm_num_ctx = min(max(min_context, _rec_int), 16384)
+
     exch_step = test_minimal_tool_exchange(
         provider=chosen_runtime.provider,
         model=chosen_model,
         endpoint=chosen_runtime.endpoint,
+        num_ctx=_warm_num_ctx,
         exchange_fn=exchange_fn,
     )
     steps.append(exch_step)

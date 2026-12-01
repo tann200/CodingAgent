@@ -82,6 +82,25 @@ def test_stale_tests_missing_checks_and_rollback_failure_never_show_success() ->
         == "success"
     )
 
+    # 6. Partial verification where tests passed and optional checks were skipped -> success
+    assert (
+        classify_terminal_outcome(
+            {"ok": True, "status": "completed"},
+            quality_report={"verification": "partial", "checks": {"tests": "passed", "syntax": "skipped"}, "modified_file_count": 1, "validation_debt": "clear", "settlement": "commit_requested"},
+            final_state={"edit_revision": 1, "verified_revision": 1},
+        )
+        == "success"
+    )
+
+    # 7. Partial verification with no passing check or unknown check -> blocked
+    assert (
+        classify_terminal_outcome(
+            {"ok": True, "status": "completed"},
+            quality_report={"verification": "partial", "checks": {"tests": "unknown", "syntax": "skipped"}, "modified_file_count": 1, "validation_debt": "clear", "settlement": "commit_requested"},
+        )
+        == "blocked"
+    )
+
 
 @pytest.mark.asyncio
 async def test_cli_and_textual_agree_on_all_four_terminal_outcomes(

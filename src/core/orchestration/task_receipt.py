@@ -411,8 +411,15 @@ def classify_terminal_outcome(
     # Missing checks on modified files when verification is enabled
     use_verification = state.get("use_verification", True)
     if mod_count > 0 and use_verification is not False:
-        if ver_cov in ("not_run", "partial"):
+        if ver_cov == "not_run":
             return "blocked"
+        if ver_cov == "partial":
+            check_vals = [str(v).lower() for v in checks_map.values()]
+            if not (
+                any(v == "passed" for v in check_vals)
+                and all(v in ("passed", "skipped") for v in check_vals)
+            ):
+                return "blocked"
         if qr and not checks_map and ver_cov not in ("skipped", "disabled", "passed"):
             return "blocked"
 

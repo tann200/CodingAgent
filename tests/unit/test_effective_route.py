@@ -377,3 +377,28 @@ async def test_cli_and_tui_restart_parity_and_settings_active_route(
         assert "local" in summary
         assert "permissionMode" in summary
         assert secret_key not in summary
+
+
+def test_ollama_adapter_and_metadata_propagate_default_model():
+    """OllamaAdapter exposes name/default_model and attach_provider_metadata applies UserPrefs model."""
+    from src.core.inference.adapters.ollama_adapter import OllamaAdapter
+    from src.core.inference.provider_loading import attach_provider_metadata
+
+    adapter = OllamaAdapter(
+        name="ollama",
+        base_url="http://127.0.0.1:11434",
+        models=["qwen3.5:latest", "qwen3.5:9b"],
+    )
+    assert adapter.name == "ollama"
+    assert adapter.default_model == "qwen3.5:latest"
+
+    attach_provider_metadata(
+        adapter,
+        {
+            "name": "ollama",
+            "type": "ollama",
+            "default_model": "qwen3.5:9b",
+            "active": True,
+        },
+    )
+    assert adapter.default_model == "qwen3.5:9b"

@@ -407,3 +407,35 @@ async def test_tui_setup_screen_keyboard_retry_and_start_sample(
         assert saved["selected_model_name"] == "qwen3.5:9b"
         assert len(sample_started) == 1
         assert Path(sample_started[0]["workdir"]).is_dir()
+
+
+def test_ollama_tool_exchange_passes_num_ctx_to_avoid_4096_warm_load(monkeypatch):
+    """Setup's Ollama tool-exchange probe passes num_ctx so Ollama does not load at 4096."""
+    from src.cli import doctor_cmd
+    from src.core.inference import local_setup
+
+    captured: list[dict] = []
+
+    class _FakeResp:
+        status_code = 200
+        text = "{}"
+
+        def json(self):
+            return {"message": {"content": "READY"}}
+
+    def _fake_post(url, json=None, timeout=None, **kwargs):
+        captured.append({"url": url, "json": json, "timeout": timeout})
+        return _FakeResp()
+
+    monkeypatch.setattr(doctor_cmd.requests, "post", _fake_post)
+
+    res = local_setup.test_minimal_tool_exchange(
+        provider="ollama",
+        model="qwen3.5:9b",
+        endpoint="http://127.0.0.1:11434",
+        num_ctx=16384,
+    )
+    assert res.ok is True
+    assert len(captured) == 1
+    assert captured[0]["url"].endswith("/api/chat")
+    assert captured[0]["json"]["options"]["num_ctx"] == 16384

@@ -222,8 +222,23 @@ class OllamaAdapter(LLMClient):
             self.models = out
         else:
             self.models = []
+        self.name: str = str(
+            name
+            or (self.provider.get("name") if isinstance(self.provider, dict) else None)
+            or "ollama"
+        )
         # missing_provider: False if either provider config exists or a base_url was explicitly provided
         self.missing_provider = False if (self.provider or base_url) else True
+        _cfg_default = (
+            self.provider.get("default_model")
+            if isinstance(self.provider, dict)
+            else None
+        )
+        self.default_model: Optional[str] = (
+            str(_cfg_default).strip()
+            if isinstance(_cfg_default, str) and _cfg_default.strip()
+            else (self.models[0] if self.models else None)
+        )
 
     def _save_provider(self):
         if self.provider is None:
