@@ -64,6 +64,10 @@ from src.core.orchestration.graph.nodes.tool_result_safety import sanitize_tool_
 from src.core.orchestration.graph.runtime_policy import resolve_effective_tool_schemas
 from src.core.orchestration.graph.quality_phase import entry_phase, ordinary_phase
 from src.core.orchestration.graph.state import StateLike
+from src.core.orchestration.task_receipt import (
+    TaskCancelledError,
+    can_fast_exit_after_verified_pass,
+)
 from src.core.security.redaction import redact_secrets
 
 # Re-exported for backwards compatibility with the legacy test surface
@@ -273,6 +277,9 @@ async def frontier_loop_node(
     cancel_event = state.get("cancel_event") or (
         getattr(orchestrator, "cancel_event", None) if orchestrator else None
     )
+    if orchestrator is not None and cancel_event is not None and getattr(orchestrator, "cancel_event", None) is None:
+        orchestrator.cancel_event = cancel_event
+    lifecycle_clock = getattr(orchestrator, "_lifecycle_clock", None) if orchestrator else None
 
     def _loop_cancelled() -> bool:
         try:
@@ -364,18 +371,21 @@ async def frontier_loop_node(
             try:
                 try:
                     response, content_text, tool_calls = await _call_llm_for_turn(
-                        messages=messages, provider_name=provider_name, model_name=model_name,
-                        orchestrator=orchestrator, turns_taken=turns_taken, model_tier=model_tier,
-                        role=role, runtime_policy=runtime_policy, thinking_mode=thinking_mode_str,
-                        tools_schema=effective_tools,
+                        messages=messages, provider_name=provider_name, model_name=model_name, orchestrator=orchestrator,
+                        turns_taken=turns_taken, model_tier=model_tier, role=role, runtime_policy=runtime_policy,
+                        thinking_mode=thinking_mode_str, tools_schema=effective_tools,
                     )
                 except TypeError:
                     response, content_text, tool_calls = await _call_llm_for_turn(
-                        messages=messages, provider_name=provider_name, model_name=model_name,
-                        orchestrator=orchestrator, turns_taken=turns_taken,
-                        model_tier=model_tier, role=role,
+                        messages=messages, provider_name=provider_name, model_name=model_name, orchestrator=orchestrator,
+                        turns_taken=turns_taken, model_tier=model_tier, role=role,
                     )
-            except Exception as exc:
+            except BaseException as exc:
+                if isinstance(exc, TaskCancelledError) or _loop_cancelled():
+                    cancelled = True
+                    break
+                if not isinstance(exc, Exception):
+                    raise
                 error_str = str(exc)
                 logger.warning("frontier_loop_node: LLM call failed: %s", error_str)
                 _notify_provider_limit(error_str)
@@ -478,31 +488,15 @@ async def frontier_loop_node(
 
                 history = list(history)
                 for _cid, _tn, _ta, _otc in normalized_calls:
-                    history.append(
-                        {
-                            "role": "tool",
-                            "tool_call_id": _cid,
-                            "name": _tn,
-                            "content": _json.dumps(
-                                {"ok": False, "error": "Tool call cancelled before execution."}
-                            ),
-                        }
-                    )
+                    history.append({"role": "tool", "tool_call_id": _cid, "name": _tn, "content": _json.dumps({"ok": False, "error": "Tool call cancelled before execution."})})
             cancelled = True
             break
 
         # ---- Execute tool calls ------------------------------------------
         dispatch_kwargs: Dict[str, Any] = dict(
-            tool_calls=tool_calls,
-            history=history,
-            state=state,
-            orchestrator=orchestrator,
-            model_tier=model_tier,
-            bus=bus,
-            turns_taken=turns_taken,
-            tool_call_count=tool_call_count,
-            max_tool_calls=max_tool_calls,
-            iv_baselines=iv_baselines,
+            tool_calls=tool_calls, history=history, state=state, orchestrator=orchestrator,
+            model_tier=model_tier, bus=bus, turns_taken=turns_taken, tool_call_count=tool_call_count,
+            max_tool_calls=max_tool_calls, iv_baselines=iv_baselines,
         )
         try:
             history, tool_call_count, batch_result, batch_tool, batch_iv = await _dispatch_tool_calls(
@@ -523,6 +517,8 @@ async def frontier_loop_node(
             last_result = batch_result
         if batch_tool:
             last_tool_name = batch_tool
+            if lifecycle_clock is not None and batch_tool in _MODIFYING_TOOL_NAMES and isinstance(batch_result, dict) and batch_result.get("ok") is not False:
+                lifecycle_clock.mark_edit(str(last_tool_args.get("path") or last_tool_args.get("file_path") or ""))
         inline_verifications.extend(batch_iv)
         if any(r.get("status") == "failed" for r in batch_iv):
             next_phase = "repair"
@@ -559,6 +555,14 @@ async def frontier_loop_node(
 
         if tool_call_count >= max_tool_calls:
             budget_exhausted = True
+            break
+
+        if can_fast_exit_after_verified_pass(
+            task=raw_user_task, orchestrator=orchestrator, state=state, batch_tool=batch_tool,
+            batch_result=batch_result, mutating_tool_calls_count=mutating_tool_calls_count,
+            inline_verifications=inline_verifications, errors=errors,
+        ):
+            last_result = {**(batch_result or {}), "_completion_detected": True, "completed_without_tool": True, "fast_verified_exit": True}
             break
 
     try:

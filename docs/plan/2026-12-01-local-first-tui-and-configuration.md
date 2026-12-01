@@ -127,7 +127,35 @@ probe starts and an explicit `model ready` signal (restart parity across CLI
   check, optionality for existing users, and Textual Pilot flows at 80×24 and
   120×40).
 
-Deliverables 4–5 are unchanged.
+**2026-12-02, deliverable 4 — shipped.**
+
+* Added in-memory monotonic phase clocks (`TaskLifecycleClock`) and the shared
+  fail-closed terminal receipt engine (`classify_terminal_outcome`,
+  `build_task_receipt`, `format_lifecycle_status_line`) in
+  `src/core/orchestration/task_receipt.py`. Clocks instrument model calls,
+  last edit, verification, settlement, result flush, and shutdown without
+  writing trace files (safe for `--private` runs).
+* Eliminated the two dominant measured waits:
+  - `run_timed_model_call` / `await_with_cancel` races in-flight LLM calls
+    against `cancel_event`, so a stalled provider is immediately cancellable
+    from keyboard interrupt instead of waiting out the local timeout.
+  - `can_fast_exit_after_verified_pass` exits `frontier_loop_node` immediately
+    after a passing final-revision verification tool call when the completion
+    contract is satisfied and validation debt is clear, avoiding an extra
+    summary-only model turn.
+* Unified CLI (`headless_runner.py` / `headless_stream.py`) and TUI
+  (`_bridge_agent.py` / `_app_status_handlers_mixin.py` / `TaskReceiptCard`)
+  on the same 4-state outcome (`success`, `blocked`, `cancelled`,
+  `recovery-required`), single plain-text lifecycle status line, expandable
+  `Collapsible` evidence & timings view, and monotonic `run_seq` guard so late
+  events from a previous task cannot overwrite the current receipt.
+* Regression coverage: `tests/unit/test_task_lifecycle_receipt.py` (CLI/TUI
+  4-outcome parity; stale tests, missing checks, and rollback failure never
+  reporting success; stalled provider cancellation in <1 s; verified fast exit
+  without a summary-only model turn in <2 s; stale `run_seq` late-event guard
+  and expandable evidence in Textual Pilot).
+
+Deliverable 5 (validation with five first-time users) remains open.
 
 ## How to decide whether local CodingAgent improved
 

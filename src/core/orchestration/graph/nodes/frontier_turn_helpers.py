@@ -190,7 +190,14 @@ async def call_llm_for_turn_impl(
         if _ver_retries > 0:
             _call_kwargs["verification_retries"] = _ver_retries
         _call_kwargs["temperature"] = compute_retry_temperature(0.2, _retry_idx)
-    response = await asyncio.wait_for(call_model_fn(**_call_kwargs), timeout=_llm_timeout)
+    from src.core.orchestration.task_receipt import run_timed_model_call
+
+    response = await run_timed_model_call(
+        call_model_fn(**_call_kwargs),
+        orchestrator=orchestrator,
+        turn=turns_taken,
+        timeout=_llm_timeout,
+    )
 
     record_turn_token_usage(orchestrator, response, model_name or provider_name)
 

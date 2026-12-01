@@ -340,8 +340,19 @@ def _build_success_response(orch: Any, final_state: Dict[str, Any]) -> Dict[str,
             f"run_agent_once: delegation_results keys={list(delegation_results.keys())}"
         )
 
+    from src.core.orchestration.task_receipt import (
+        TaskLifecycleClock,
+        build_task_receipt,
+    )
+
+    _raw_clock = getattr(orch, "_lifecycle_clock", None)
+    _clock = _raw_clock if isinstance(_raw_clock, TaskLifecycleClock) else None
+    if _clock is not None:
+        _clock.mark_result_flush_start()
     orch.cost_tracker.flush(task_id=getattr(orch, "_current_task_id", ""))
     orch.flush_execution_trace()
+    if _clock is not None:
+        _clock.mark_result_flush_end()
 
     if assistant_message:
         try:
@@ -383,7 +394,17 @@ def _build_success_response(orch: Any, final_state: Dict[str, Any]) -> Dict[str,
 
     # REM-02 / C-1: every envelope carries an explicit, fail-closed status.
     # Non-terminal or missing authoritative state is a failure, not success.
-    return _apply_run_status(response, final_state)
+    envelope = _apply_run_status(response, final_state)
+    if _clock is not None:
+        envelope["timings"] = _clock.to_timings_dict()
+    raw_tid = getattr(orch, "_current_task_id", "")
+    envelope["receipt"] = build_task_receipt(
+        result=envelope,
+        final_state=final_state,
+        clock=_clock,
+        task_id=raw_tid if isinstance(raw_tid, str) else "",
+    )
+    return envelope
 
 
 def _call_model_fallback_sync(

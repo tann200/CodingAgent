@@ -48,6 +48,8 @@ class BridgeAgentMixin(AgentBridgeProtocol):
                 return False
             self._cancel_event.clear()  # clear inside lock to avoid race with interrupt()
             self._agent_running = True
+            next_seq = int(getattr(self, "_run_seq", 0) or 0) + 1
+            self._run_seq = next_seq
         # MID-INJ: clear any stale injections from a previous run
         with self._agent_lock:
             self._pending_injections.clear()
@@ -57,16 +59,34 @@ class BridgeAgentMixin(AgentBridgeProtocol):
         if pool is None or pool._shutdown:
             pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="bridge")
             self._thread_pool = pool
-        pool.submit(self._run_agent, text)
+        pool.submit(self._run_agent, text, next_seq)
         return True
 
-    def _run_agent(self, text: str) -> None:
+    def _run_agent(self, text: str, run_seq: int = 0) -> None:
         """Run the agent on a background thread (§7.1)."""
-        from tui.tui_src.ui.bus import AgentFinalResponse, WorkerError, AgentRunningEvent
+        from tui.tui_src.ui.bus import (
+            AgentFinalResponse,
+            AgentRunningEvent,
+            TaskLifecycleEvent,
+            TaskReceiptEvent,
+            WorkerError,
+        )
 
         _logger = logger
+        if run_seq <= 0:
+            run_seq = int(getattr(self, "_run_seq", 0) or 0) + 1
+            self._run_seq = run_seq
         try:
             self._post(AgentRunningEvent(running=True))
+            self._post(
+                TaskLifecycleEvent(
+                    phase="starting",
+                    elapsed_ms=0.0,
+                    last_progress="running task",
+                    action="Esc to cancel",
+                    run_seq=run_seq,
+                )
+            )
             if self._orchestrator:
                 self._ensure_deferred_init()
                 # NOTE: start_new_task() is intentionally NOT called here — it
@@ -148,7 +168,39 @@ class BridgeAgentMixin(AgentBridgeProtocol):
                     with self._history_lock:
                         self.history.append(("assistant", content))
                     self._save_history()
-                    self._post(AgentFinalResponse(content=content))
+                    self._post(AgentFinalResponse(content=content, run_seq=run_seq))
+                try:
+                    from src.core.orchestration.task_receipt import (
+                        action_hint_for_phase,
+                        build_task_receipt,
+                    )
+
+                    receipt = (
+                        dict(result["receipt"])
+                        if isinstance(result, dict) and isinstance(result.get("receipt"), dict)
+                        else build_task_receipt(
+                            result=result if isinstance(result, dict) else {},
+                            clock=getattr(self._orchestrator, "_lifecycle_clock", None),
+                            task_id=str(getattr(self._orchestrator, "_current_task_id", "") or ""),
+                            run_seq=run_seq,
+                        )
+                    )
+                    receipt["run_seq"] = run_seq
+                    timings = receipt.get("timings") or {}
+                    outcome = str(receipt.get("outcome") or "blocked")
+                    self._post(
+                        TaskLifecycleEvent(
+                            phase=outcome,
+                            elapsed_ms=float(timings.get("total_ms") or 0.0),
+                            last_progress=str(receipt.get("summary_line") or outcome),
+                            action=action_hint_for_phase(outcome, outcome),
+                            run_seq=run_seq,
+                            task_id=str(receipt.get("task_id") or ""),
+                        )
+                    )
+                    self._post(TaskReceiptEvent(receipt=receipt, run_seq=run_seq))
+                except Exception as _rcpt_err:
+                    _logger.debug(f"Task receipt emit skipped: {_rcpt_err}")
                 # §10.4 — capture state for /continue.  Write via
                 # call_from_thread so the Textual event-loop thread owns the
                 # assignment and there is no data race.

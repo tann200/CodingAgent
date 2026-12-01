@@ -464,6 +464,22 @@ def _run_agent_once_with_runtime(
     cid = new_correlation_id()
     guilogger.info(f"run_agent_once: starting with task: {prompt[:80]} [cid={cid}]")
 
+    # Deliverable 4: attach an in-memory monotonic lifecycle clock (zero disk I/O).
+    from src.core.orchestration.task_receipt import (
+        TaskLifecycleClock,
+        build_task_receipt,
+    )
+
+    _raw_seq = getattr(orch, "_lifecycle_run_seq", 0)
+    _run_seq = (int(_raw_seq) if isinstance(_raw_seq, int) else 0) + 1
+    setattr(orch, "_lifecycle_run_seq", _run_seq)
+    _raw_tid = getattr(orch, "_current_task_id", "")
+    _lifecycle_clock = TaskLifecycleClock(
+        task_id=(_raw_tid if isinstance(_raw_tid, str) and _raw_tid else cid),
+        run_seq=_run_seq,
+    )
+    setattr(orch, "_lifecycle_clock", _lifecycle_clock)
+
     # Initialize final_state before try to satisfy LSP
     final_state: dict = {}
 
@@ -501,6 +517,14 @@ def _run_agent_once_with_runtime(
                 purge_thread_checkpoint(orch)
             except Exception:
                 pass
+            _lifecycle_clock.mark_result_flush_start()
+            _lifecycle_clock.mark_result_flush_end()
+            loop_exit_response["timings"] = _lifecycle_clock.to_timings_dict()
+            loop_exit_response["receipt"] = build_task_receipt(
+                result=loop_exit_response,
+                final_state=final_state,
+                clock=_lifecycle_clock,
+            )
             return loop_exit_response
 
         # CP-3.4: task completed cleanly — the durable checkpoint is no longer

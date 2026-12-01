@@ -80,6 +80,9 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
 
     session_modified: set[str] = set()
     orch = _resolve_orchestrator(state, config)
+    _clock = getattr(orch, "_lifecycle_clock", None) if orch is not None else None
+    if _clock is not None:
+        _clock.mark_verification_start()
     from src.core.orchestration.graph.validation_authority import get_or_create_debt_tracker
 
     debt = get_or_create_debt_tracker(orch)
@@ -572,4 +575,6 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
             out["history"] = updated_history
         if verification_passed and current_hashes:
             out["_verified_file_hashes"] = {**verified_hashes, **current_hashes}
+    if _clock is not None:
+        _clock.mark_verification_end(passed=verification_passed)
     return out

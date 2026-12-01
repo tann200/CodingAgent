@@ -26,7 +26,9 @@ from .bus import (
     SessionHealthEvent,
     StatusUpdate,
     TaskEscalatedEvent,
+    TaskLifecycleEvent,
     TaskQueueUpdatedEvent,
+    TaskReceiptEvent,
     TokenBudgetEvent,
     TokenUsageEvent,
 )
@@ -217,6 +219,45 @@ class AppStatusHandlersMixin(AgentAppProtocol):
             )
         except Exception:
             pass
+
+    @on(TaskLifecycleEvent)
+    def handle_task_lifecycle(self: AgentAppProtocol, event) -> None:
+        """Update the single live lifecycle status line, dropping stale events."""
+        seq = int(getattr(event, "run_seq", 0) or 0)
+        latest = int(getattr(self, "_latest_lifecycle_seq", 0) or 0)
+        if seq > 0 and seq < latest:
+            return
+        if seq > latest:
+            setattr(self, "_latest_lifecycle_seq", seq)
+        secs = max(0.0, float(getattr(event, "elapsed_ms", 0.0) or 0.0) / 1000.0)
+        phase = str(getattr(event, "phase", "") or "idle")
+        prog = str(getattr(event, "last_progress", "") or "—")[:80]
+        act = str(getattr(event, "action", "") or "Ready")
+        line = f"Phase: {phase} | {secs:.1f}s | Last: {prog} | Action: {act}"
+        setattr(self, "_latest_status_line", line)
+        try:
+            self.query_one("#sb_task_status", Static).update(line)
+        except Exception:
+            pass
+
+    @on(TaskReceiptEvent)
+    async def handle_task_receipt(self: AgentAppProtocol, event) -> None:
+        """Render the terminal receipt while rejecting stale events from prior tasks."""
+        seq = int(getattr(event, "run_seq", 0) or 0)
+        latest = int(getattr(self, "_latest_receipt_seq", 0) or 0)
+        if seq > 0 and seq < latest:
+            logger.debug(
+                f"Ignoring stale TaskReceiptEvent (run_seq={seq} < latest={latest})"
+            )
+            return
+        if seq >= latest:
+            setattr(self, "_latest_receipt_seq", seq)
+        receipt = dict(getattr(event, "receipt", {}) or {})
+        setattr(self, "_latest_receipt", receipt)
+        from .components.task_receipt import TaskReceiptCard
+
+        card = TaskReceiptCard(receipt)
+        await self._mount_chat_widget(card)
 
     # ── File modification ─────────────────────────────────────────────────
 

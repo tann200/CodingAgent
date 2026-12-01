@@ -340,12 +340,42 @@ def run_headless(
                     pass
             if _ndjson_emitter is not None:
                 _ndjson_emitter.detach()
+            from src.core.orchestration.task_receipt import (
+                TaskLifecycleClock,
+                build_task_receipt,
+            )
+
+            _raw_clock_sd = getattr(orch, "_lifecycle_clock", None)
+            _clock_sd = _raw_clock_sd if isinstance(_raw_clock_sd, TaskLifecycleClock) else None
+            if _clock_sd is not None:
+                _clock_sd.mark_shutdown_start()
             try:
                 if hasattr(orch, "close"):
                     orch.close()
             except Exception:
                 pass
+            if _clock_sd is not None:
+                _clock_sd.mark_shutdown_end()
 
+        _raw_clock_end = getattr(orch, "_lifecycle_clock", None)
+        _clock_end = _raw_clock_end if isinstance(_raw_clock_end, TaskLifecycleClock) else None
+        if isinstance(result, dict):
+            if _clock_end is not None:
+                result["timings"] = _clock_end.to_timings_dict()
+            if not isinstance(result.get("receipt"), dict):
+                raw_tid = getattr(orch, "_current_task_id", "")
+                tid_str = raw_tid if isinstance(raw_tid, str) else ""
+                result["receipt"] = build_task_receipt(
+                    result=result,
+                    clock=_clock_end,
+                    task_id=tid_str,
+                )
+            elif _clock_end is not None:
+                result["receipt"]["timings"] = _clock_end.to_timings_dict()
+        _receipt = result.get("receipt") if isinstance(result, dict) else None
+        _terminal_outcome = (
+            str(_receipt.get("outcome") or "") if isinstance(_receipt, dict) else ""
+        )
         _headless_status = classify_headless_status(result)
         _result_usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
         _input_tokens = int(_result_usage.get("input_tokens", 0) or 0)
@@ -383,6 +413,8 @@ def run_headless(
                 result_text=str(result.get("assistant_message", "") or ""),
                 usage=_usage_summary,
                 error=str(result.get("error") or "") or None,
+                outcome=_terminal_outcome or None,
+                receipt=_receipt if isinstance(_receipt, dict) else None,
             )
             return exit_code_for_status(_headless_status)
         if output_format == "json":
@@ -391,6 +423,10 @@ def run_headless(
             out_payload = dict(result)
             out_payload.setdefault("type", "result")
             out_payload.setdefault("status", _headless_status)
+            if _terminal_outcome:
+                out_payload.setdefault("outcome", _terminal_outcome)
+            if isinstance(_receipt, dict):
+                out_payload["receipt"] = _receipt
             out_payload.setdefault("result", result.get("assistant_message", ""))
             out_payload.setdefault("usage", _usage_summary)
             print(_json.dumps(redact_data(out_payload), ensure_ascii=False, default=str))
@@ -414,6 +450,8 @@ def run_headless(
             if summary:
                 print("\n---")
                 print(summary)
+            if isinstance(_receipt, dict) and _receipt.get("summary_line"):
+                print(f"\n[{_receipt['summary_line']}]")
         return exit_code_for_status(_headless_status)
     except Exception as exc:
         (dbg_fn or (lambda _m: None))(f"[src.main] headless run failed: {exc}")

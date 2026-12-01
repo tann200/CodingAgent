@@ -148,3 +148,6 @@ ProviderConfigScreen { align: center middle; }
 /* ── Agent artifact ────────────────────────────────────────────────────── */
 AgentArtifact { margin: 1 0; height: auto; }
 StreamView    { height: auto; }
+TaskReceiptCard { margin: 1 0; padding: 0 1; height: auto; border: solid $panel; background: $surface; }
+.task_receipt_summary { height: auto; }
+.task_receipt_evidence { height: auto; margin-top: 0; }

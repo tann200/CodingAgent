@@ -251,6 +251,9 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
             run_state["outcome"] = "complete"
 
     # Transaction Settlement Guard: settle any open deferred-rollback snapshot
+    _clock = getattr(orchestrator, "_lifecycle_clock", None) if orchestrator else None
+    if _clock is not None:
+        _clock.mark_settlement_start()
     snap_id = getattr(orchestrator, "_step_snapshot_id", None) if orchestrator else None
     settlement = (state.get("verification") or {}).get("settlement", "no_open_snapshot")
     residual_files: List[str] = []
@@ -320,6 +323,9 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
             if settlement == "rollback_failed" or run_state.get("status") != "cancelled":
                 run_state["status"] = "failed"
                 run_state["outcome"] = "failed"
+
+    if _clock is not None:
+        _clock.mark_settlement_end(settlement)
 
     eval_verdict = state.get("evaluation_result") or (
         "complete" if run_state.get("status") == "completed" else "failed"

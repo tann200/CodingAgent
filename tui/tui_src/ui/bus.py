@@ -53,8 +53,40 @@ class UpdateSidebarData(Message):
 
 
 class AgentFinalResponse(Message):
-    def __init__(self, content: str) -> None:
+    def __init__(self, content: str, run_seq: int = 0) -> None:
         self.content = content
+        self.run_seq = run_seq
+        super().__init__()
+
+
+class TaskLifecycleEvent(Message):
+    """Single-line live lifecycle status update (phase, elapsed, last progress, action)."""
+
+    def __init__(
+        self,
+        *,
+        phase: str,
+        elapsed_ms: float = 0.0,
+        last_progress: str = "",
+        action: str = "",
+        run_seq: int = 0,
+        task_id: str = "",
+    ) -> None:
+        self.phase = phase
+        self.elapsed_ms = elapsed_ms
+        self.last_progress = last_progress
+        self.action = action
+        self.run_seq = run_seq
+        self.task_id = task_id
+        super().__init__()
+
+
+class TaskReceiptEvent(Message):
+    """Authoritative terminal receipt guarded by monotonic ``run_seq``."""
+
+    def __init__(self, receipt: Dict[str, Any], run_seq: int = 0) -> None:
+        self.receipt = dict(receipt)
+        self.run_seq = run_seq or int(receipt.get("run_seq") or 0)
         super().__init__()
 
 

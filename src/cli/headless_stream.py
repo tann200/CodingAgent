@@ -50,23 +50,18 @@ _COMPLETE_STATUSES = frozenset({"complete", "completed", "ok", "success"})
 def classify_headless_status(result: Dict[str, Any]) -> str:
     """Classify an orchestrator result dict into ``complete|failed|aborted``.
 
-    Explicit non-terminal or unknown statuses fail closed. A result with no
-    status at all keeps the legacy permissive mapping for older callers.
+    Delegates to the shared fail-closed terminal outcome classifier so CLI
+    and Textual runs agree on ``success``, ``blocked``, ``cancelled``, and
+    ``recovery-required``.
     """
-    if not isinstance(result, dict):
-        return "failed"
-    if any(result.get(flag) for flag in _CANCEL_FLAGS):
-        return "aborted"
-    status = str(result.get("status") or "").strip().lower()
-    if status in _CANCEL_STATUSES:
-        return "aborted"
-    if result.get("error") or status in _FAILED_STATUSES or result.get("ok") is False:
-        return "failed"
-    if status in _COMPLETE_STATUSES:
+    from src.core.orchestration.task_receipt import classify_terminal_outcome
+
+    outcome = classify_terminal_outcome(result)
+    if outcome == "success":
         return "complete"
-    if status:
-        return "failed"
-    return "complete"
+    if outcome == "cancelled":
+        return "aborted"
+    return "failed"
 
 
 def exit_code_for_status(status: str) -> int:
@@ -173,12 +168,18 @@ class StreamJsonEmitter:
         result_text: str,
         usage: Optional[Dict[str, Any]] = None,
         error: Optional[str] = None,
+        outcome: Optional[str] = None,
+        receipt: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         payload: Dict[str, Any] = {
             "status": status,
             "result": redact_secrets(str(result_text or "")),
             "usage": dict(usage or {}),
         }
+        if outcome:
+            payload["outcome"] = outcome
+        if receipt is not None:
+            payload["receipt"] = receipt
         if error:
             payload["error"] = redact_secrets(str(error))
         return self.emit("result", **payload)
