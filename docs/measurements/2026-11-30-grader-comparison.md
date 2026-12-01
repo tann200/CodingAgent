@@ -6,6 +6,10 @@ the known-good two-file fix **3/3** times. These are three deterministic
 repetitions of five negative cases and one positive control on a synthetic
 invoice repository, not 18 distinct SWE-bench tasks.
 
+The fixture driver and observations were published in `72f9107`;
+[hosted CI passed](https://github.com/tann200/CodingAgent/actions/runs/46513318347).
+The table below is from the local paired run.
+
 | Candidate edit and grader test selection | Independent verdict | Pre-fix passes / 3 | Post-fix passes / 3 |
 |---|---|---:|---:|
 | Empty patch | Fail | 0 | 0 |
