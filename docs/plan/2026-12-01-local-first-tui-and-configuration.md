@@ -103,7 +103,31 @@ probe starts and an explicit `model ready` signal (restart parity across CLI
   non-leakage and host-based destination; CLI/TUI restart parity and Textual
   `SettingsScreen` summary).
 
-Deliverables 3–5 are unchanged.
+**2026-12-02, deliverable 3 — shipped.**
+
+* Added the guided loopback-first setup engine in `src/core/inference/local_setup.py`:
+  discovers loopback runtimes only (`is_loopback_url`), selects an installed
+  model, inspects served/hardware context capacity against the 8,192-token
+  coding floor, verifies a minimal native tool exchange, persists atomically
+  only after verification succeeds (preserving the prior working route on any
+  failure), and creates a disposable Python repair sample outside the user's
+  repo.
+* Provides one clear remedy for `server_stopped`, `missing_model`,
+  `insufficient_context`, `missing_hosted_credential`, and `tool_exchange_failed`.
+  Hosted connectivity is tested only when a hosted provider is explicitly
+  selected with credentials present; the local-only path makes zero external
+  requests. Setup is optional for existing users (`needs_first_run_setup` /
+  `--skip`).
+* Wired CLI `codingagent setup` (`src/cli/setup_cmd.py`) and keyboard-only TUI
+  `SetupScreen` (`/setup`, command palette, `tui/tui_src/ui/features/setup/screen.py`
+  via `BridgeUiServicesMixin`).
+* Regression coverage: `tests/unit/test_local_setup.py` (fresh-HOME Ollama flow
+  + disposable sample, wrong-port/missing-model/too-small-context failure &
+  prior-route preservation, zero external requests on local path, opt-in hosted
+  check, optionality for existing users, and Textual Pilot flows at 80×24 and
+  120×40).
+
+Deliverables 4–5 are unchanged.
 
 ## How to decide whether local CodingAgent improved
 

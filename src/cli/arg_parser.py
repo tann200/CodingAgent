@@ -105,6 +105,43 @@ def parse_args(argv: list) -> argparse.Namespace:
     status_parser.add_argument("--untrusted", action="store_false", dest="trusted")
     status_parser.add_argument("--json", action="store_true")
 
+    # Deliverable 3: `setup` subcommand — guided first-run local setup
+    setup_parser = subparsers.add_parser(
+        "setup",
+        help="Guided loopback-first local setup (discover runtime, select model, verify capacity & tools, create sample).",
+    )
+    setup_parser.add_argument("--provider", metavar="NAME", default=None)
+    setup_parser.add_argument("--model", metavar="MODEL_ID", default=None)
+    setup_parser.add_argument("--endpoint", metavar="URL", default=None)
+    setup_parser.add_argument("--min-context", type=int, default=8192)
+    setup_parser.add_argument("--no-save", action="store_true", default=False)
+    setup_parser.add_argument(
+        "--sample",
+        action="store_true",
+        default=False,
+        help="Create a disposable sample repair workspace after setup succeeds.",
+    )
+    setup_parser.add_argument(
+        "--skip",
+        action="store_true",
+        default=False,
+        help="Dismiss first-run setup without changing your current route.",
+    )
+    setup_parser.add_argument(
+        "--hosted",
+        metavar="NAME",
+        default=None,
+        help="Explicitly inspect a hosted provider (never called during local-only setup).",
+    )
+    setup_parser.add_argument(
+        "--test-hosted",
+        action="store_true",
+        default=False,
+        help="Opt in to testing external connectivity for --hosted when credentials are present.",
+    )
+    setup_parser.add_argument("--workdir", metavar="DIR", default=None)
+    setup_parser.add_argument("--json", action="store_true", default=False)
+
     # Phase 3.7: `mcp` subcommand — list / status / add MCP servers
     mcp_parser = subparsers.add_parser(
         "mcp",

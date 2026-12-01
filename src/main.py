@@ -206,6 +206,12 @@ def main(argv: Optional[list] = None) -> int:
 
         return run_status(args)
 
+    # Deliverable 3: Dispatch `setup` subcommand
+    if getattr(args, "subcommand", None) == "setup":
+        from src.cli.setup_cmd import run_setup
+
+        return run_setup(args)
+
     # Phase 3.7: Dispatch `mcp` subcommand
     if getattr(args, "subcommand", None) == "mcp":
         from src.cli.mcp_cmd import run_mcp

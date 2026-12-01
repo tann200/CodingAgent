@@ -40,6 +40,7 @@ STATIC_PALETTE_COMMANDS: Tuple[Tuple[str, str, str], ...] = (
     ("Export Conversation (/export)", "slash:export", "Export conversation to Markdown"),
     ("Sessions Browser", "action_open_sessions", "Browse and restore saved sessions (Ctrl+R)"),
     ("Settings", "action_open_settings", "Open provider and TUI settings (Ctrl+S)"),
+    ("Local Setup (/setup)", "action_open_setup", "Guided first-run loopback runtime setup"),
     ("Toggle Sidebar", "action_toggle_sidebar", "Show or hide right status sidebar (Ctrl+B)"),
     ("Toggle Console", "action_toggle_console", "Show or hide debug console panel (Ctrl+L)"),
     ("External Editor", "action_open_editor", "Show configured $EDITOR / $VISUAL"),

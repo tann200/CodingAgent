@@ -125,10 +125,15 @@ SideBySideDiff .sbs_prompt { color: $text-muted; width: auto; content-align: lef
 
 /* ── Screens ───────────────────────────────────────────────────────────── */
 SettingsScreen       { align: center middle; }
+SetupScreen          { align: center middle; }
 ProviderConfigScreen { align: center middle; }
 
 #settings_box     { width: 72; height: auto; max-height: 85vh; background: $surface; border: round $primary; padding: 1 2; }
 #settings_scroll  { height: auto; max-height: 65vh; scrollbar-size: 1 1; padding: 0 1; }
+#setup_box        { width: 76; height: auto; max-height: 88vh; background: $surface; border: round $primary; padding: 1 2; }
+#setup_scroll     { height: auto; max-height: 68vh; scrollbar-size: 1 1; padding: 0 1; }
+#setup_actions    { height: auto; margin-top: 1; padding: 0 1; align: center middle; }
+#setup_actions Button { margin: 0 1; min-width: 12; }
 .settings_title   { text-style: bold; color: $text; margin-bottom: 1; text-align: center; }
 .section_title    { text-style: bold; color: $accent; margin-top: 1; margin-bottom: 0; }
 .field_label      { color: $text-muted; margin-top: 0; margin-bottom: 0; }

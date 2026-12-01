@@ -287,6 +287,118 @@ class BridgeUiServicesMixin(AgentBridgeProtocol):
             lines.append(f"Ignored:     {ig.key} from {ig.source} ({ig.reason})")
         return "\n".join(lines)
 
+    @staticmethod
+    def needs_first_run_setup() -> bool:
+        """Return True only when no saved provider/key exists and setup was not skipped."""
+        mod = _load_backend_module(
+            "src.core.inference.local_setup",
+            "src/core/inference/local_setup.py",
+        )
+        return bool(mod.needs_first_run_setup())
+
+    @staticmethod
+    def dismiss_first_run_setup() -> None:
+        """Record that the user dismissed optional first-run setup."""
+        mod = _load_backend_module(
+            "src.core.inference.local_setup",
+            "src/core/inference/local_setup.py",
+        )
+        mod.dismiss_first_run_setup()
+
+    @staticmethod
+    def discover_local_setup_runtimes(
+        endpoint: Optional[str] = None,
+        provider: Optional[str] = None,
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        """Discover reachable local loopback runtimes (never contacts external hosts)."""
+        mod = _load_backend_module(
+            "src.core.inference.local_setup",
+            "src/core/inference/local_setup.py",
+        )
+        endpoints = None
+        if endpoint and endpoint.strip():
+            endpoints = [(provider or "ollama", endpoint.strip())]
+        runtimes, step = mod.discover_loopback_runtimes(endpoints=endpoints)
+        return [r.to_dict() for r in runtimes], step.to_dict()
+
+    @staticmethod
+    def verify_local_setup_route(
+        *,
+        provider: str,
+        model: str,
+        endpoint: str,
+        served_context: Optional[int] = None,
+        min_context: int = 8192,
+    ) -> dict[str, Any]:
+        """Verify capacity and minimal native tool exchange without mutating UserPrefs."""
+        mod = _load_backend_module(
+            "src.core.inference.local_setup",
+            "src/core/inference/local_setup.py",
+        )
+        cap = mod.inspect_capacity(
+            provider=provider,
+            model=model,
+            endpoint=endpoint,
+            served_context=served_context,
+            min_context=min_context,
+        )
+        if not cap.ok:
+            return {
+                "ok": False,
+                "failed_step": cap.step,
+                "code": cap.code,
+                "detail": cap.detail,
+                "remedy": cap.remedy,
+                "steps": [cap.to_dict()],
+            }
+        exch = mod.test_minimal_tool_exchange(
+            provider=provider,
+            model=model,
+            endpoint=endpoint,
+        )
+        if not exch.ok:
+            return {
+                "ok": False,
+                "failed_step": exch.step,
+                "code": exch.code,
+                "detail": exch.detail,
+                "remedy": exch.remedy,
+                "steps": [cap.to_dict(), exch.to_dict()],
+            }
+        return {
+            "ok": True,
+            "failed_step": "",
+            "code": "",
+            "detail": f"{cap.detail} {exch.detail}",
+            "remedy": "",
+            "steps": [cap.to_dict(), exch.to_dict()],
+        }
+
+    @staticmethod
+    def commit_local_setup_route(
+        *,
+        provider: str,
+        model: str,
+        endpoint: str,
+    ) -> dict[str, Any]:
+        """Atomically persist a verified local setup route into UserPrefs."""
+        mod = _load_backend_module(
+            "src.core.inference.local_setup",
+            "src/core/inference/local_setup.py",
+        )
+        return mod.commit_setup_selection(
+            provider=provider, model=model, endpoint=endpoint
+        ).to_dict()
+
+    @staticmethod
+    def create_disposable_setup_sample() -> dict[str, Any]:
+        """Create a disposable sample repair workspace in a temporary directory."""
+        mod = _load_backend_module(
+            "src.core.inference.local_setup",
+            "src/core/inference/local_setup.py",
+        )
+        return mod.create_disposable_sample().to_dict()
+
     def apply_provider_runtime_settings(
         self, edits: list[tuple[str, str, Optional[str]]]
     ) -> bool:

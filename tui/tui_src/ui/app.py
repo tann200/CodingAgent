@@ -388,6 +388,7 @@ class AgentApp(
         dispatch = {
             "action_toggle_console": self.action_toggle_console,
             "action_open_settings": self.action_open_settings,
+            "action_open_setup": self.action_open_setup,
             "action_toggle_sidebar": self.action_toggle_sidebar,
             "action_quit": self.action_quit_app,
             "action_new_session": lambda: self.post_message(SlashCommand("new")),
@@ -699,6 +700,34 @@ class AgentApp(
         except Exception as exc:
             logger.exception(f"action_open_settings failed: {exc}")
             self.notify(f"Could not open settings: {exc}", severity="error")
+
+    def action_open_setup(self) -> None:
+        try:
+            from .features.setup.screen import SetupScreen
+
+            wdir = getattr(getattr(self, "_bridge", None), "working_dir", None)
+
+            def _start_sample(sample: dict) -> None:
+                prompt = str(sample.get("prompt") or "")
+                sample_dir = str(sample.get("workdir") or "")
+                if sample_dir and hasattr(self, "_bridge"):
+                    self._bridge.working_dir = sample_dir
+                if prompt:
+                    try:
+                        from .components.chat_input import ChatTextArea
+
+                        inp = self.query_one("#chat_input", ChatTextArea)
+                        inp.load_text(prompt)
+                        inp.focus()
+                    except Exception:
+                        pass
+
+            self.push_screen(
+                SetupScreen(working_dir=wdir, on_start_sample=_start_sample)
+            )
+        except Exception as exc:
+            logger.exception(f"action_open_setup failed: {exc}")
+            self.notify(f"Could not open setup: {exc}", severity="error")
 
     def action_open_sessions(self) -> None:
         from .screens.session_screen import SessionScreen

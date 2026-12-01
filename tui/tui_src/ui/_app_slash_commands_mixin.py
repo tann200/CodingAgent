@@ -39,6 +39,7 @@ Available commands:
   /provider [n]  — list or switch provider by index/name
   /model [n]     — list or switch model for active provider
   /settings      — open settings screen
+  /setup         — guided first-run local runtime setup
   /sessions      — browse saved sessions
   /timeline      — view session message timeline
   /diff          — show working-directory diff since last snapshot
@@ -252,6 +253,9 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
 
         elif cmd == "settings":
             self.action_open_settings()
+
+        elif cmd == "setup":
+            self.action_open_setup()
 
         elif cmd == "sessions":
             self.action_open_sessions()
