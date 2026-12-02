@@ -291,6 +291,7 @@ def run_trial(
     *,
     opencode_bin: str,
     deadline: int = 180,
+    outer_sandbox: bool = False,
 ) -> Dict[str, Any]:
     with tempfile.TemporaryDirectory(dir=parent) as tmp:
         tree = Path(tmp)
@@ -326,11 +327,9 @@ def run_trial(
 
         if harness == "codingagent":
             env["PYTHONPATH"] = str(runtime)
-            # Outer macOS sandbox-exec already enforces write + loopback-only
-            # isolation across the entire process tree; macOS rejects nested
-            # sandbox_apply (exit 71), so tell CodingAgent's inner probe not
-            # to fail closed on nested sandbox-exec.
-            env["CODINGAGENT_SANDBOX_ALLOW_UNENFORCED"] = "1"
+            if outer_sandbox:
+                # Outer macOS sandbox-exec forbids nested sandbox_apply (exit 71).
+                env["CODINGAGENT_SANDBOX_ALLOW_UNENFORCED"] = "1"
             prefs = home / "prefs.json"
             prefs.write_text(
                 json.dumps(
@@ -342,7 +341,8 @@ def run_trial(
                 )
             )
             env["CODINGAGENT_PREFS"] = str(prefs)
-            cmd = sandbox_cmd(tree, [runtime], loopback_port=11434) + [
+            prefix = sandbox_cmd(tree, [runtime], loopback_port=11434) if outer_sandbox else []
+            cmd = prefix + [
                 sys.executable,
                 "-m",
                 "src.main",
@@ -376,7 +376,8 @@ def run_trial(
             (home / ".local/share").mkdir(parents=True, exist_ok=True)
             (home / ".cache").mkdir(parents=True, exist_ok=True)
             extra_reads = [Path("/opt/homebrew")]
-            cmd = sandbox_cmd(tree, extra_reads, allow_local_bind=True) + [
+            prefix = sandbox_cmd(tree, extra_reads, allow_local_bind=True) if outer_sandbox else []
+            cmd = prefix + [
                 opencode_bin,
                 "run",
                 "--standalone",
@@ -440,6 +441,7 @@ def main() -> int:
         default=list(HARNESSES),
     )
     parser.add_argument("--out", type=Path, default=None)
+    parser.add_argument("--outer-sandbox", action="store_true", default=False)
     args = parser.parse_args()
 
     if not shutil.which("sandbox-exec"):
@@ -464,6 +466,7 @@ def main() -> int:
         "model_digest": digest,
         "fixture_commit": BASE,
         "deadline_seconds": args.deadline,
+        "outer_sandbox": bool(args.outer_sandbox),
     }
     lines: List[str] = [json.dumps(meta, separators=(",", ":"))]
     print(lines[-1], flush=True)
@@ -493,6 +496,7 @@ def main() -> int:
                     r + 1,
                     opencode_bin=opencode_bin,
                     deadline=args.deadline,
+                    outer_sandbox=bool(args.outer_sandbox),
                 )
                 line = json.dumps(row, separators=(",", ":"))
                 lines.append(line)

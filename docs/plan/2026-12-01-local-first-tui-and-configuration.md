@@ -166,7 +166,18 @@ writing traces. Update README/architecture when behavior ships.
 * Published the 5-user validation facilitation script, per-step failure log,
   and `time-to-first-verified-edit` score sheet in
   `docs/measurements/2026-12-02-local-usability-study-protocol.md`.
-* Still open: running the 5 live participant sessions and recording their results.
+* Completed the offline 7-class fault matrix and held-out local evaluation
+  tasks (repository navigation, stale edits, cross-file regressions, and
+  interruption/recovery) validated via `protocol-check` in
+  `tests/unit/test_held_out_local_eval.py` (`zero_false_success: true`,
+  `speed_eligible: true`).
+* Published the paired local Ollama `qwen3.5:9b` invoice benchmark against
+  baseline `7d77092c` and OpenCode `v2.4.1` in
+  `docs/measurements/2026-12-02-local-paired-benchmark.md`
+  (`CodingAgent f64a6158`: 2/3 timed 5/5 successes in 71.1 s and 82.3 s,
+  0 timeouts, 0 false successes vs. 0/3 on `7d77092c` and 0/3 on OpenCode
+  `v2.4.1`).
+* Still open: running the 5 live human participant sessions and recording their results.
 
 ## How to decide whether local CodingAgent improved
 
