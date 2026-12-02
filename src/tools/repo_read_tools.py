@@ -555,21 +555,8 @@ def find_files(pattern: str, workdir: str) -> Dict[str, Any]:
 
 @tool(tags=["coding"], permission_kind=PermissionKind.READ_FILE)
 def search_code(query: str, workdir: str) -> Dict[str, Any]:
-    """
-    Performs a semantic search over the codebase.
-    """
-    try:
-        from src.core.indexing.vector_store import VectorStore
-    except ImportError:
-        return {"status": "error", "error": "src.core.indexing not available"}
-    if VectorStore is None:
-        return {"status": "error", "error": "src.core.indexing not available"}
-    try:
-        vs = VectorStore(workdir)
-        results = vs.search(query)
-        return {"status": "ok", "results": results}
-    except Exception as e:
-        return {"status": "error", "error": str(e)}
+    """Search repository code via symbol/text search."""
+    return {"status": "error", "error": "Semantic vector search is disabled; use grep or find_symbol."}
 
 
 @tool(tags=["coding"], permission_kind=PermissionKind.LSP_READ)

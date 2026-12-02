@@ -75,10 +75,6 @@ except Exception:
     _get_context_budget = None  # type: ignore[assignment]
 
 _VectorStore: Any = None
-try:
-    from src.core.indexing.vector_store import VectorStore as _VectorStore  # type: ignore[assignment]  # noqa: F401
-except Exception:
-    pass
 
 try:
     from src.core.inference.thinking_utils import (

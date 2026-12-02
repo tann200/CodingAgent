@@ -549,15 +549,6 @@ class TestRetiredGgufGovernorFactory:
         assert not hasattr(inference_pkg, "create_governor_from_gguf")
 
 
-class TestRetiredSchedulerStateHelper:
-    """Factory registration is the single scheduler restore path."""
-
-    def test_load_persisted_state_is_absent(self) -> None:
-        import src.core.scheduler.worker as worker_module
-
-        assert not hasattr(worker_module, "load_persisted_state")
-
-
 class TestRetiredDuplicateAuditLogger:
     """Permission/plan auditing is canonical; the unconfigured logger is gone."""
 

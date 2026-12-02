@@ -139,28 +139,6 @@ class AgentBrainManager:
                     self._skill_meta_cache[skill_name] = {"name": skill_name}
                 logger.info(f"Loaded skill: {skill_name}")
 
-        # RS-1: Load remote skills from configured URLs (additive, local wins)
-        try:
-            from src.core.orchestration.remote_skills import load_all_remote_skills
-
-            remote = load_all_remote_skills()
-            for skill_name, content in remote.items():
-                if skill_name in self._skill_cache:
-                    logger.debug(
-                        "remote_skills: skipping %s — shadowed by local skill",
-                        skill_name,
-                    )
-                    continue
-                self._skill_cache[skill_name] = _extract_body(content)
-                fm = _parse_front_matter(content)
-                if fm is not None:
-                    self._skill_meta_cache[skill_name] = fm
-                else:
-                    self._skill_meta_cache[skill_name] = {"name": skill_name}
-                logger.info("remote_skills: loaded remote skill %s", skill_name)
-        except Exception as exc:
-            logger.warning("remote_skills: failed to load remote skills: %s", exc)
-
         logger.info(
             f"AgentBrainManager loaded: {len(self._identity_cache)} identities, "
             f"{len(self._role_cache)} roles, {len(self._skill_cache)} skills"

@@ -97,12 +97,10 @@ class Orchestrator:
     plan_mode: Any
     _plan_mode_approved: Any
     mcp_manager: Any
-    _http_server_thread: Any
     lifecycle_manager: Any
     token_monitor: Any
     context_controller: Any
     cost_tracker: Any
-    _mcp_server: Any
     trusted: Optional[bool]
     plugin_dir: Optional[Path]
     _deferred_init_done: bool
@@ -164,17 +162,6 @@ class Orchestrator:
         # P2-T5: register stderr fallback for safety events so they are always
         # visible in headless/CLI mode (sandbox degradation, doom-loop detection).
         subscribe_stderr_fallback(self.event_bus)
-        # P3-3: Wire OtelExporter to the EventBus when OTEL_EXPORTER_OTLP_ENDPOINT
-        # is set.  This is a no-op when the env var is absent or when the optional
-        # opentelemetry packages are not installed.
-        self._otel_exporter: Any = None
-        try:
-            from src.core.observability.otel_exporter import OtelExporter as _OtelExporter
-            _otel = _OtelExporter()
-            _otel.subscribe(self.event_bus)
-            self._otel_exporter = _otel
-        except Exception:
-            pass
         # Set working_dir and _allow_external now so bootstrap can use them
         self.working_dir = Path(working_dir) if working_dir else None
         self._allow_external = allow_external_working_dir  # boolified in bootstrap
@@ -186,12 +173,6 @@ class Orchestrator:
         from src.core.orchestration.orchestrator_bootstrap import bootstrap_orchestrator
 
         bootstrap_orchestrator(self, message_max_tokens)
-
-    async def start_mcp_server(self) -> None:
-        """Start the MCP STDIO server for IDE integration."""
-        from src.core.orchestration.orchestrator_helpers import start_mcp_server_impl
-
-        await start_mcp_server_impl(self)
 
     def _ensure_deferred_loop(self) -> Any:
         """Lazily create a persistent daemon event loop when mcp_manager has none."""
@@ -581,15 +562,8 @@ class Orchestrator:
         return get_provider_capabilities_impl(self)
 
     def close(self) -> None:
-        """Release long-lived resources (subscriptions, scheduler, executor pools, MCP)."""
+        """Release long-lived resources (subscriptions, executor pools, MCP)."""
         _eb = getattr(self, "event_bus", None)
-        try:
-            _otel = getattr(self, "_otel_exporter", None)
-            if _eb is not None and _otel is not None:
-                _otel.unsubscribe(_eb)
-            self._otel_exporter = None
-        except Exception:
-            pass
         try:
             _subs = getattr(self, "_event_bus_subscriptions", None)
             if _eb is not None and isinstance(_subs, list) and _subs:
@@ -599,13 +573,6 @@ class Orchestrator:
                     except Exception:
                         pass
                 _subs.clear()
-        except Exception:
-            pass
-        try:
-            _sched = getattr(self, "_scheduler", None)
-            if _sched is not None and hasattr(_sched, "stop_scheduler"):
-                setattr(self, "_scheduler", None)
-                _sched.stop_scheduler()
         except Exception:
             pass
         try:

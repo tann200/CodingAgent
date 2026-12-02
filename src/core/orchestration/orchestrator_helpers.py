@@ -9,7 +9,7 @@ All functions take ``orch`` as the first argument (the Orchestrator instance).
 from __future__ import annotations
 
 
-from src.core.messaging.event_types import ContextCompactFailed, GitBranch, McpServerStatus, ModelRouting, ProviderModelsCached, WorkingDirUnavailable
+from src.core.messaging.event_types import ContextCompactFailed, GitBranch, ModelRouting, ProviderModelsCached, WorkingDirUnavailable
 import datetime
 import json
 import logging
@@ -776,33 +776,6 @@ def _publish_git_status_impl(orch: Any) -> None:
         orch.event_bus.publish_typed(GitBranch(branch=branch, dirty=dirty, ahead=ahead, behind=behind))
     except Exception:
         pass
-
-
-# ---------------------------------------------------------------------------
-# MCP server
-# ---------------------------------------------------------------------------
-
-
-async def start_mcp_server_impl(orch: Any) -> None:
-    """Start the MCP STDIO server for IDE integration (JSON-RPC over stdin/stdout)."""
-    try:
-        from src.core.orchestration.mcp_stdio_server import MCPStdioServer
-
-        orch._mcp_server = MCPStdioServer(orchestrator=orch)
-        logger.info("Orchestrator: starting MCP STDIO server")
-        try:
-            orch.event_bus.publish_typed(McpServerStatus(running=True, count=1))
-        except Exception:
-            pass
-        await orch._mcp_server.run_async()
-    except Exception as e:
-        logger.error(f"Orchestrator: MCP STDIO server error: {e}")
-    finally:
-        orch._mcp_server = None
-        try:
-            orch.event_bus.publish_typed(McpServerStatus(running=False, count=0))
-        except Exception:
-            pass
 
 
 # ---------------------------------------------------------------------------

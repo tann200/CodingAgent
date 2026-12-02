@@ -1,6 +1,5 @@
 import pytest
 from src.core.indexing.repo_indexer import index_repository
-from src.core.indexing.vector_store import VectorStore
 from src.core.indexing.symbol_graph import SymbolGraph
 
 
@@ -23,35 +22,6 @@ def test_repo_indexer(test_repo):
 
     # Check if index file is created
     assert (test_repo / ".codingAgent" / "repo_index.json").exists()
-
-
-def test_vector_store_indexing_and_search(test_repo):
-    # 1. Index
-    index = index_repository(str(test_repo))
-    vs = VectorStore(str(test_repo))
-    vs.index_code(index)
-
-    # Check if db is created
-    assert (test_repo / ".codingAgent" / "vectorstore").exists()
-
-    # 2. Search
-    results = vs.search("main entry point")
-    assert len(results) > 0
-    symbol_names = [r["symbol_name"] for r in results]
-    assert any(s in ["main", "App", "helper"] for s in symbol_names)
-
-    # 3. Test incremental indexing
-    # Add a new file
-    (test_repo / "src" / "new.py").write_text("def new_func():\n    pass")
-    new_index = index_repository(str(test_repo))
-
-    # This should only index the new function
-    vs.index_code(new_index)
-
-    results = vs.search("a new function")
-    assert len(results) > 0
-    symbol_names = [r["symbol_name"] for r in results]
-    assert "new_func" in symbol_names
 
 
 class TestSymbolGraphHashBug:

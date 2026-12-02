@@ -9,7 +9,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.core.orchestration.remote_skills import _fetch_text, fetch_remote_skills
 from src.core.orchestration.rollback_manager import RollbackManager
 from src.core.orchestration.tool_execution_pipeline import (
     _check_explore_mode_guard,
@@ -190,40 +189,6 @@ class TestTask07SubagentsAndSsrfAndBinaryRollback:
         ):
             with pytest.raises(PermissionError):
                 web_tools._is_ssrf_blocked("https://evil.com/")
-
-    def test_remote_skills_validates_redirects_and_sanitizes_skill_names(
-        self, tmp_path, monkeypatch
-    ):
-        # Redirect to loopback must be blocked cleanly
-        monkeypatch.setattr(
-            web_tools.socket,
-            "getaddrinfo",
-            lambda host, *a, **k: [
-                (0, 0, 0, "", ("127.0.0.1" if "127.0.0.1" in host else "93.184.216.34", 0))
-            ],
-        )
-        redir_resp = MagicMock()
-        redir_resp.status_code = 302
-        redir_resp.headers = {"Location": "http://127.0.0.1/secret"}
-        redir_resp.raw = None
-
-        with patch("requests.get", return_value=redir_resp) as mock_get:
-            assert _fetch_text("https://example.com/index.json") is None
-            assert mock_get.call_args.kwargs.get("allow_redirects") is False
-
-        # Traversal skill name must stay inside cache_dir
-        monkeypatch.setattr(
-            "src.core.orchestration.remote_skills._cache_dir_for_url",
-            lambda u: tmp_path / "cache",
-        )
-        index_json = json.dumps([{"name": "../../escape", "file": "a.md"}])
-        with patch(
-            "src.core.orchestration.remote_skills._fetch_text",
-            side_effect=[index_json, "# Skill body"],
-        ):
-            skills = fetch_remote_skills("https://example.com/skills/")
-        assert skills
-        assert not (tmp_path / "escape.md").exists()
 
     def test_rollback_manager_preserves_binary_bytes(self, tmp_path):
         bin_path = tmp_path / "asset.bin"

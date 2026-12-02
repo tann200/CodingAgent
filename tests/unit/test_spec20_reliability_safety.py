@@ -291,25 +291,6 @@ def test_session_export_fsync_order(tmp_path):
         assert mock_fsync.called
 
 
-def test_tracer_secret_redaction():
-    """Tracer sanitizes secrets in span attributes and bridge events."""
-    from src.core.telemetry.tracer import _bridge_event, span_node
-
-    mock_tracer = MagicMock()
-    mock_span = MagicMock()
-    mock_tracer.start_as_current_span.return_value.__enter__.return_value = mock_span
-
-    secret_key = "sk-ant-api03-abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890aa"
-
-    with patch("src.core.telemetry.tracer.get_tracer", return_value=mock_tracer):
-        with span_node("test", attributes={"key": secret_key}):
-            pass
-
-        attrs = mock_tracer.start_as_current_span.call_args[1]["attributes"]
-        assert secret_key not in attrs["key"]
-        assert "[REDACTED" in attrs["key"]
-
-
 def test_work_summary_tool_call_history():
     """_generate_work_summary parses tool executions from tool_call_history and tool_execution_result."""
     from src.core.orchestration.work_summary import _generate_work_summary

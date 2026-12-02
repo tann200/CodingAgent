@@ -22,26 +22,13 @@ try:
 except ImportError:
     pass
 
-_VectorStore: Any = None
-try:
-    from src.core.indexing.vector_store import VectorStore as _VectorStore  # type: ignore[assignment]
-except ImportError:
-    pass
-
-
 @tool(side_effects=["write"], tags=["coding"], permission_kind=PermissionKind.WRITE_FILE)
 def initialize_repo_intelligence(workdir: str) -> Dict[str, Any]:
-    """
-    Initializes or updates the repository index and vector store.
-    """
-    if _index_repository is None or _VectorStore is None:
+    """Initializes or updates the repository symbol index."""
+    if _index_repository is None:
         return {"status": "error", "error": "src.core.indexing not available"}
     try:
         repo_index = _index_repository(workdir)
-
-        vs = _VectorStore(workdir)
-        vs.index_code(repo_index)
-
         return {
             "status": "ok",
             "indexed_files": len(repo_index.get("files", [])),

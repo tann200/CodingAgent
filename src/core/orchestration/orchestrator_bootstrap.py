@@ -40,7 +40,6 @@ from src.core.orchestration.orchestrator_event_subscriptions import (
     _init_event_subscriptions,
 )
 from src.core.orchestration.orchestrator_provider_init import _init_providers
-from src.core.orchestration.orchestrator_scheduler import _init_scheduler
 from src.core.orchestration.orchestrator_services_init import _init_services
 from src.core.orchestration.message_manager import MessageManager
 
@@ -264,17 +263,3 @@ def bootstrap_orchestrator(orch: Any, message_max_tokens: Optional[int]) -> None
         register_config_reload_handlers(orch)
     except Exception:
         guilogger.debug("Failed to register config reload handlers at bootstrap")
-
-    # Gap 8: Bridge EventBus topics to OTel span events (no-op when OTel is disabled).
-    try:
-        from src.core.telemetry.tracer import wire_event_bus as _wire_otel
-
-        _wire_otel(orch.event_bus)
-    except Exception:
-        pass
-
-    # Start the scheduler via a small helper so bootstrap_orchestrator remains thin
-    try:
-        _init_scheduler(orch)
-    except Exception:
-        pass

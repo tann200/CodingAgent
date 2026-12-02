@@ -139,19 +139,6 @@ def test_compaction_engine_on_demand_and_turn_group_atomic(tmp_path: Path) -> No
     assert svc_res.success is True
 
 
-def test_vector_store_is_strictly_opt_in(tmp_path: Path, monkeypatch) -> None:
-    from src.core.indexing.vector_store import is_vector_store_enabled
-
-    monkeypatch.delenv("CODINGAGENT_ENABLE_VECTOR_STORE", raising=False)
-    assert is_vector_store_enabled(tmp_path) is False
-
-    monkeypatch.setenv("CODINGAGENT_ENABLE_VECTOR_STORE", "1")
-    assert is_vector_store_enabled(tmp_path) is True
-
-    monkeypatch.setenv("CODINGAGENT_ENABLE_VECTOR_STORE", "0")
-    assert is_vector_store_enabled(tmp_path) is False
-
-
 def test_short_task_makes_zero_background_llm_calls_and_no_vectorstore_stubs(
     tmp_path: Path, monkeypatch
 ) -> None:

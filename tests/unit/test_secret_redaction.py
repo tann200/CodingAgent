@@ -533,47 +533,4 @@ class TestSessionStoreSanitization:
 # ==============================================================================
 
 
-class TestServerDeliverySanitization:
-    """Tests that SSE and WebSocket streams redact payloads."""
-
-    @pytest.mark.asyncio
-    async def test_sse_adapter_redacts_events(self):
-        import json
-        from unittest.mock import MagicMock
-        from src.server.sse_adapter import ServerEventBusAdapter
-
-        mock_bus = MagicMock()
-        subscribed_handlers = {}
-
-        def fake_sub(event_name, handler):
-            subscribed_handlers[event_name] = handler
-
-        mock_bus.subscribe = fake_sub
-        mock_bus.unsubscribe = MagicMock()
-
-        adapter = ServerEventBusAdapter(event_bus=mock_bus, keepalive_interval=999)
-        generator = adapter.event_generator("session-123")
-
-        # Start generator
-        gen_task = asyncio.create_task(generator.__anext__())
-        await asyncio.sleep(0.01)
-
-        # Trigger event with secret payload
-        handler = subscribed_handlers.get("tool.end")
-        if handler:
-            handler({
-                "session_id": "session-123",
-                "tool": "read_file",
-                "result": {
-                    "content": "Secret sk-proj-12345678901234567890123456789012",
-                    "api_key": "some_secret_key",
-                },
-            })
-
-        sse_line = await asyncio.wait_for(gen_task, timeout=2.0)
-        await generator.aclose()
-
-        assert "sk-proj-" not in sse_line
-        assert "some_secret_key" not in sse_line
-        assert REDACTED_PLACEHOLDER in sse_line
 

@@ -8,7 +8,6 @@ import weakref
 
 from src.core.logger import logger as guilogger
 from src.core.messaging.event_types import ConfigReloaded
-from src.core.orchestration.orchestrator_scheduler import _init_scheduler
 
 
 def register_config_reload_handlers(orch: Any) -> None:
@@ -179,30 +178,3 @@ def _on_config_reloaded(orch: Any, changed_paths: Optional[set]) -> None:
         guilogger.debug(
             "Failed to publish orchestrator-level config.reloaded event"
         )
-
-    # 6) Restart scheduler to pick up config changes safely
-    try:
-        # Stop existing scheduler (best-effort) then re-initialize.
-        try:
-            _sched = getattr(orch, "_scheduler", None)
-            if _sched is not None:
-                try:
-                    _sched.stop_scheduler()
-                except Exception:
-                    pass
-                try:
-                    if hasattr(_sched, "clear_jobs"):
-                        _sched.clear_jobs()
-                except Exception:
-                    pass
-        except Exception:
-            pass
-        try:
-            try:
-                _init_scheduler(orch)
-            except Exception:
-                pass
-        except Exception:
-            pass
-    except Exception:
-        pass

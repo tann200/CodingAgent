@@ -5,8 +5,6 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
-
-from src.server.sse_adapter import ServerEventBusAdapter
 from tui.tui_src.ui.core_bridge import AgentBridge
 from tui.tui_src.ui.screens.session_list import SessionListScreen
 
@@ -76,111 +74,6 @@ def test_session_list_offset_accounting_when_show_new_session_is_true(tmp_path: 
         assert screen._filtered[0][1]["session_id"] == "s2"
     finally:
         active_app.reset(token)
-
-
-def test_sse_adapter_parameter_clamping_and_thread_safe_delivery():
-    mock_bus = MagicMock()
-
-    # Extreme parameters should be clamped
-    adapter = ServerEventBusAdapter(
-        event_bus=mock_bus,
-        queue_max_size=100_000,
-        keepalive_interval=0,
-        drop_policy="invalid_policy",
-    )
-    assert adapter.queue_max_size == 1000
-    assert adapter.keepalive_interval == 1
-    assert adapter.drop_policy == "drop_oldest"
-
-    adapter2 = ServerEventBusAdapter(
-        event_bus=mock_bus,
-        queue_max_size=-5,
-        keepalive_interval=1000,
-        drop_policy="drop_new",
-    )
-    assert adapter2.queue_max_size == 1
-    assert adapter2.keepalive_interval == 300
-    assert adapter2.drop_policy == "drop_new"
-
-
-@pytest.mark.asyncio
-async def test_sse_adapter_thread_safe_handler_dispatch():
-    handlers = {}
-    mock_bus = MagicMock()
-
-    def fake_subscribe(event_name, handler):
-        handlers[event_name] = handler
-
-    mock_bus.subscribe = fake_subscribe
-
-    adapter = ServerEventBusAdapter(event_bus=mock_bus, queue_max_size=10)
-    gen = adapter.event_generator("session-123")
-
-    # Start generator task
-    async def run_gen():
-        events_received = []
-        async for item in gen:
-            events_received.append(item)
-            if len(events_received) >= 1:
-                break
-        return events_received
-
-    task = asyncio.create_task(run_gen())
-    await asyncio.sleep(0.05)
-
-    # Invoke handler from a separate thread simulating worker thread EventBus emit
-    import threading
-
-    def emit_from_thread():
-        h = handlers.get("agent.start")
-        if h:
-            h({"session_id": "session-123", "status": "running"})
-
-    t = threading.Thread(target=emit_from_thread)
-    t.start()
-    t.join()
-
-    res = await asyncio.wait_for(task, timeout=2.0)
-    assert len(res) == 1
-    assert "session-123" in res[0]
-
-
-@pytest.mark.asyncio
-async def test_websocket_parameters_clamping():
-    from unittest.mock import AsyncMock, patch
-    from starlette.websockets import WebSocketDisconnect
-    from src.server.websocket_handler import websocket_session_handler
-
-    mock_ws = MagicMock()
-    mock_ws.query_params = {
-        "queue_max_size": "999999",
-        "keepalive": "0",
-        "drop_policy": "unknown_policy",
-    }
-    mock_ws.headers = {}
-    mock_ws.accept = AsyncMock()
-    mock_ws.close = AsyncMock()
-    mock_ws.receive_text = AsyncMock(side_effect=WebSocketDisconnect)
-
-    mock_bus = MagicMock()
-
-    created_queues = []
-    real_queue_init = asyncio.Queue.__init__
-
-    def intercept_queue_init(self, *args, **kwargs):
-        ms = kwargs.get("maxsize", args[0] if args else 0)
-        created_queues.append(ms)
-        real_queue_init(self, *args, **kwargs)
-
-    with patch.object(asyncio.Queue, "__init__", intercept_queue_init):
-        try:
-            await websocket_session_handler("sess-1", mock_ws, event_bus=mock_bus)
-        except WebSocketDisconnect:
-            pass
-
-    assert len(created_queues) >= 1
-    # maxsize must be clamped to 1000, not 999999
-    assert created_queues[0] == 1000
 
 
 def test_hardware_detection_cpu_only_preserves_zero_vram():

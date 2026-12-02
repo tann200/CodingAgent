@@ -6,19 +6,8 @@ from src.core.messaging.event_types import ProviderLimit
 
 logger = logging.getLogger(__name__)
 
-# OTel tracing — shared no-op wrapper so each node file doesn't duplicate this.
-try:
-    from src.core.telemetry.tracer import span_node as _otel_span_node
-    _HAS_TRACER = True
-except Exception:
-    _otel_span_node = None  # type: ignore[assignment]
-    _HAS_TRACER = False
-
-
 def span_node(name: str, attributes: "dict | None" = None):
-    """Thin wrapper: delegates to OTel span_node or returns a no-op context."""
-    if _HAS_TRACER and _otel_span_node is not None:
-        return _otel_span_node(name, attributes)
+    """No-op node span context manager."""
     return contextlib.nullcontext()
 
 

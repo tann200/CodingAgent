@@ -53,39 +53,6 @@ def test_lsp_client_cross_loop_lock_restart_and_did_change(tmp_path):
     assert client._open_documents == set()
 
 
-def test_vector_store_tags_dimensions_and_never_mixes_stub_and_st(monkeypatch, tmp_path):
-    from src.core.indexing import vector_store as vs_mod
-    from src.core.indexing.vector_store import (
-        VectorStore,
-        clear_embedding_cache,
-        get_embedding_cache_size,
-    )
-
-    store = VectorStore(workdir=str(tmp_path))
-    store.index_code({"symbols": [{"name": "alpha", "file_path": "a.py"}]})
-    sym_file = tmp_path / ".codingAgent" / "vectorstore" / "symbols.json"
-    saved = json.loads(sym_file.read_text(encoding="utf-8"))
-    assert saved[0]["embed_model"] == "stub-sha256-8d"
-    assert saved[0]["embed_dim"] == 8
-    assert len(saved[0]["vector"]) == 8
-
-    # Fake 384-dim sentence-transformers model loaded later
-    class FakeST:
-        model_name = "all-MiniLM-L6-v2"
-
-        def encode(self, texts):
-            return [[0.5] * 384 for _ in texts]
-
-    monkeypatch.setattr(vs_mod, "_get_st_model_ready", lambda: FakeST())
-    # Must re-encode stale 8-dim stub symbol with 384-dim FakeST cleanly instead of dot-producting 8 vs 384
-    hits = store.search("alpha", limit=3)
-    assert len(hits) == 1
-    assert hits[0]["name"] == "alpha"
-
-    clear_embedding_cache()
-    assert get_embedding_cache_size() == 0
-
-
 def test_symbol_graph_batch_rebuild_walk_and_pagerank(monkeypatch, tmp_path):
     from src.core.indexing.symbol_graph import SymbolGraph
     from src.core.indexing import repo_indexer

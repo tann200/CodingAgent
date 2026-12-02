@@ -117,52 +117,29 @@ def _check_explore_mode_guard(orch: Any, name: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _check_permission_mode_guard(
-    orch: Any, name: str, args: Optional[dict] = None
-) -> Optional[Dict[str, Any]]:
+def _check_permission_mode_guard(orch: Any, name: str, args: Optional[dict] = None) -> Optional[Dict[str, Any]]:
     """Block tools that exceed the active permission mode."""
     try:
         from src.tools.tools_config import (
-            autonomous_command_allowed,
-            get_active_permission_mode,
-            get_tool_permission,
-            is_autonomous,
+            autonomous_command_allowed, get_active_permission_mode, get_tool_permission, is_autonomous,
         )
-
         active_mode = get_active_permission_mode()
         if active_mode is not None:
             tool_perm = get_tool_permission(name)
             active_val = getattr(active_mode, "value", str(active_mode))
             tool_val = getattr(tool_perm, "value", str(tool_perm))
             if _PERM_ORDER.get(tool_val, 4) > _PERM_ORDER.get(active_val, 4):
-                # An explicit workdir-bound --autonomous-approve-bash command is
-                # permitted under workspace_write (never under read_only) so
-                # verification commands approved verbatim by the operator can run
-                # without unlocking unrestricted danger/bash access.
+                # Allow verbatim workdir-bound --autonomous-approve-bash in workspace_write (never read_only).
                 if (
-                    name == "bash"
-                    and active_val == "workspace_write"
-                    and is_autonomous()
+                    name == "bash" and active_val == "workspace_write" and is_autonomous()
                     and isinstance(args, dict)
-                    and autonomous_command_allowed(
-                        args.get("command", ""),
-                        workdir=getattr(orch, "working_dir", None),
-                    )
+                    and autonomous_command_allowed(args.get("command", ""), workdir=getattr(orch, "working_dir", None))
                 ):
                     return None
-                return {
-                    "ok": False,
-                    "error": (
-                        f"Tool '{name}' requires '{tool_val}' permission "
-                        f"but active permission mode is '{active_val}'."
-                    ),
-                }
+                return {"ok": False, "error": f"Tool '{name}' requires '{tool_val}' permission but active permission mode is '{active_val}'."}
     except Exception as exc:
         logger.error("permission mode security check failed for %r: %s", name, exc)
-        return {
-            "ok": False,
-            "error": f"Security check (permission-mode) failed closed: {exc}",
-        }
+        return {"ok": False, "error": f"Security check (permission-mode) failed closed: {exc}"}
     return None
 
 

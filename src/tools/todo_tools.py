@@ -20,10 +20,6 @@ from src.tools.file_lock import FileLock as _FileLock
 from src.tools.tools_config import agent_context_path
 
 _metrics: Any = None
-try:
-    from src.core.observability.metrics import metrics as _metrics  # type: ignore[assignment]
-except Exception:
-    pass
 
 logger = logging.getLogger(__name__)
 

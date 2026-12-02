@@ -143,47 +143,25 @@ class _ContextMemoryMixin:
         """
         lines: List[str] = []
 
-        # 1. VectorStore — strictly opt-in episodic memories from prior sessions (TASK-24)
+        # Optional test-injected VectorStore shim (production uses frozen memory snapshot)
         _vs_cls = _cb_attr('_VectorStore', None)
-        try:
-            from src.core.indexing.vector_store import is_vector_store_enabled
-
-            _ws_root = self._agent_context_dir.parent
-            _is_patched_vs = _vs_cls is not None and not (
-                isinstance(_vs_cls, type)
-                and _vs_cls.__module__ == "src.core.indexing.vector_store"
-            )
-            if _vs_cls is not None and (
-                is_vector_store_enabled(_ws_root) or _is_patched_vs
-            ):
+        if _vs_cls is not None:
+            try:
+                _ws_root = self._agent_context_dir.parent
                 _vs = _vs_cls(workdir=str(_ws_root))
-                results = _vs.search_memories(query=task, limit=limit)
-            else:
-                results = []
-            for r in results:
-                text = r.get("text") or r.get("content") or str(r)
-                text_str = str(text)[:250]
-                # Audit §4 High: scan prior-session memory with security scanner
-                try:
+                for r in _vs.search_memories(query=task, limit=limit) or []:
+                    text_str = str(r.get("text") or r.get("content") or r)[:250]
                     from src.core.memory.security import scan_memory_content
 
                     if scan_memory_content(text_str) is not None:
-                        logger.warning(
-                            "context_builder: omitted untrusted/malicious memory from prior context"
-                        )
                         continue
-                except Exception:
-                    logger.warning(
-                        "context_builder: omitted memory from prior context due to scan error"
+                    safe_entry = (
+                        text_str.replace("</prior_context>", "&lt;/prior_context&gt;")
+                        .replace("</frozen_memory>", "&lt;/frozen_memory&gt;")
                     )
-                    continue
-                safe_entry = (
-                    text_str.replace("</prior_context>", "&lt;/prior_context&gt;")
-                    .replace("</frozen_memory>", "&lt;/frozen_memory&gt;")
-                )
-                lines.append(f"- {redact_secrets(safe_entry)}")
-        except Exception as exc:
-            logger.debug("context_builder: VectorStore memory retrieval failed: %s", exc)
+                    lines.append(f"- {redact_secrets(safe_entry)}")
+            except Exception as exc:
+                logger.debug("context_builder: prior memory retrieval failed: %s", exc)
         # Use frozen snapshot for system prompt stability (prompt caching)
         _get_mem_fn = _cb_attr('get_memory_for_prompt', _default_get_memory_for_prompt)
         _mem_snapshot = _get_mem_fn()
