@@ -123,3 +123,40 @@ def test_cli_parses_exact_bash_approvals():
 def test_cli_rejects_wildcard_bash_approval():
     with pytest.raises(SystemExit):
         parse_args(["--autonomous", "--autonomous-approve-bash", "*"])
+
+
+def test_workspace_write_allows_exact_autonomous_bash_and_blocks_others(tmp_path):
+    """Exact --autonomous-approve-bash passes workspace_write guard; unapproved or read_only stay blocked."""
+    from types import SimpleNamespace
+    from src.core.orchestration.pipeline.permissions import _check_permission_mode_guard
+    from src.tools import tools_config
+
+    orch = SimpleNamespace(working_dir=tmp_path)
+    prev_mode = tools_config.get_active_permission_mode()
+    prev_auto = tools_config.is_autonomous()
+    try:
+        tools_config.set_autonomous(True)
+        command_approval.set_autonomous_approve_commands({"pytest -q test_invoice.py"})
+
+        # 1. workspace_write + exact approved command -> allowed through mode guard
+        tools_config.set_active_permission_mode(tools_config.PermissionLevel.WORKSPACE_WRITE)
+        assert _check_permission_mode_guard(orch, "bash", {"command": "pytest -q test_invoice.py"}) is None
+
+        # 2. workspace_write + unapproved bash command -> blocked
+        denied = _check_permission_mode_guard(orch, "bash", {"command": "pytest -q"})
+        assert denied is not None and denied["ok"] is False
+
+        # 3. read_only + even exact approved command -> still blocked
+        tools_config.set_active_permission_mode(tools_config.PermissionLevel.READ_ONLY)
+        denied_ro = _check_permission_mode_guard(orch, "bash", {"command": "pytest -q test_invoice.py"})
+        assert denied_ro is not None and denied_ro["ok"] is False
+
+        # 4. non-autonomous workspace_write -> still blocked
+        tools_config.set_active_permission_mode(tools_config.PermissionLevel.WORKSPACE_WRITE)
+        tools_config.set_autonomous(False)
+        denied_nonauto = _check_permission_mode_guard(orch, "bash", {"command": "pytest -q test_invoice.py"})
+        assert denied_nonauto is not None and denied_nonauto["ok"] is False
+    finally:
+        tools_config.set_autonomous(prev_auto)
+        command_approval.reset_to_defaults()
+        tools_config.set_active_permission_mode(prev_mode)

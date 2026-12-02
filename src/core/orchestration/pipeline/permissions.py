@@ -117,12 +117,16 @@ def _check_explore_mode_guard(orch: Any, name: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _check_permission_mode_guard(orch: Any, name: str) -> Optional[Dict[str, Any]]:
+def _check_permission_mode_guard(
+    orch: Any, name: str, args: Optional[dict] = None
+) -> Optional[Dict[str, Any]]:
     """Block tools that exceed the active permission mode."""
     try:
         from src.tools.tools_config import (
+            autonomous_command_allowed,
             get_active_permission_mode,
             get_tool_permission,
+            is_autonomous,
         )
 
         active_mode = get_active_permission_mode()
@@ -131,6 +135,21 @@ def _check_permission_mode_guard(orch: Any, name: str) -> Optional[Dict[str, Any
             active_val = getattr(active_mode, "value", str(active_mode))
             tool_val = getattr(tool_perm, "value", str(tool_perm))
             if _PERM_ORDER.get(tool_val, 4) > _PERM_ORDER.get(active_val, 4):
+                # An explicit workdir-bound --autonomous-approve-bash command is
+                # permitted under workspace_write (never under read_only) so
+                # verification commands approved verbatim by the operator can run
+                # without unlocking unrestricted danger/bash access.
+                if (
+                    name == "bash"
+                    and active_val == "workspace_write"
+                    and is_autonomous()
+                    and isinstance(args, dict)
+                    and autonomous_command_allowed(
+                        args.get("command", ""),
+                        workdir=getattr(orch, "working_dir", None),
+                    )
+                ):
+                    return None
                 return {
                     "ok": False,
                     "error": (
