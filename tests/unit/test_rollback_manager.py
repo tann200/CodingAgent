@@ -366,22 +366,22 @@ class TestRollbackTools:
         """revert_last_tool returns error when no snapshot is set on orchestrator."""
         from unittest.mock import MagicMock
         from src.tools.rollback_tools import revert_last_tool
-        from src.tools.subagent_tools import _PARENT_ORCHESTRATOR_VAR
+        from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
 
         mock_orch = MagicMock()
         mock_orch._current_snapshot_id = None
-        token = _PARENT_ORCHESTRATOR_VAR.set(mock_orch)
+        token = _ACTIVE_ORCHESTRATOR_VAR.set(mock_orch)
         try:
             result = revert_last_tool()
             assert result["ok"] is False
             assert "snapshot" in result["error"].lower()
         finally:
-            _PARENT_ORCHESTRATOR_VAR.reset(token)
+            _ACTIVE_ORCHESTRATOR_VAR.reset(token)
 
     def test_revert_last_tool_restores_file(self, tmp_path):
         """revert_last_tool actually restores a file via RollbackManager."""
         from src.tools.rollback_tools import revert_last_tool
-        from src.tools.subagent_tools import _PARENT_ORCHESTRATOR_VAR
+        from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
         from src.core.orchestration.rollback_manager import RollbackManager
 
         # Create a file and take a snapshot of its original content
@@ -399,7 +399,7 @@ class TestRollbackTools:
         mock_orch = MagicMock()
         mock_orch.rollback_manager = mgr
         mock_orch._current_snapshot_id = snap_id
-        token = _PARENT_ORCHESTRATOR_VAR.set(mock_orch)
+        token = _ACTIVE_ORCHESTRATOR_VAR.set(mock_orch)
         try:
             result = revert_last_tool()
             assert result["ok"] is True
@@ -408,12 +408,12 @@ class TestRollbackTools:
             # Snapshot ID cleared after successful revert
             assert mock_orch._current_snapshot_id is None
         finally:
-            _PARENT_ORCHESTRATOR_VAR.reset(token)
+            _ACTIVE_ORCHESTRATOR_VAR.reset(token)
 
     def test_list_snapshots_with_orchestrator(self, tmp_path):
         """list_snapshots returns snapshot list from RollbackManager."""
         from src.tools.rollback_tools import list_snapshots
-        from src.tools.subagent_tools import _PARENT_ORCHESTRATOR_VAR
+        from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
         from src.core.orchestration.rollback_manager import RollbackManager
 
         test_file = tmp_path / "file.py"
@@ -426,7 +426,7 @@ class TestRollbackTools:
         mock_orch = MagicMock()
         mock_orch.rollback_manager = mgr
         mock_orch._current_snapshot_id = snap_id
-        token = _PARENT_ORCHESTRATOR_VAR.set(mock_orch)
+        token = _ACTIVE_ORCHESTRATOR_VAR.set(mock_orch)
         try:
             result = list_snapshots()
             assert result["ok"] is True
@@ -435,7 +435,7 @@ class TestRollbackTools:
             assert result["current_snapshot_id"] == snap_id
             assert result["revertable"] is True
         finally:
-            _PARENT_ORCHESTRATOR_VAR.reset(token)
+            _ACTIVE_ORCHESTRATOR_VAR.reset(token)
 
 
 def test_snapshot_directory_skips_internal_dirs_and_oversized_files(tmp_path):

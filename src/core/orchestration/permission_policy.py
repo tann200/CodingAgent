@@ -498,7 +498,6 @@ def make_readonly_policy() -> PermissionPolicy:
         PermissionRule(pattern="generate_patch", behavior=Behavior.DENY),
         PermissionRule(pattern="bash", behavior=Behavior.DENY),
         PermissionRule(pattern="git_commit", behavior=Behavior.DENY),
-        PermissionRule(pattern="delegate_task", behavior=Behavior.DENY),
         PermissionRule(pattern=DOOM_LOOP_TOKEN, behavior=Behavior.DENY),
     ]
     return PermissionPolicy(rules=rules, default_behavior=Behavior.ALLOW)

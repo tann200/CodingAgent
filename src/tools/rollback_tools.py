@@ -13,7 +13,7 @@ Design notes
   last write tool call (``orchestrator._current_snapshot_id``).
 * ``list_snapshots``    — shows all available snapshots with metadata.
 
-Both tools access the active orchestrator via the ``_PARENT_ORCHESTRATOR_VAR``
+Both tools access the active orchestrator via the ``_ACTIVE_ORCHESTRATOR_VAR``
 ContextVar (set by ``Orchestrator.execute_tool`` before every dispatch).  If no
 orchestrator is available the tools return a descriptive error rather than
 crashing, so they degrade gracefully in unit-test contexts.
@@ -51,9 +51,9 @@ WRITE_TOOL_NAMES = frozenset(
 def _get_orchestrator() -> Optional[Any]:
     """Return the active orchestrator from the ContextVar, or None."""
     try:
-        from src.tools.subagent_tools import _PARENT_ORCHESTRATOR_VAR
+        from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
 
-        return _PARENT_ORCHESTRATOR_VAR.get(None)
+        return _ACTIVE_ORCHESTRATOR_VAR.get(None)
     except Exception:
         return None
 

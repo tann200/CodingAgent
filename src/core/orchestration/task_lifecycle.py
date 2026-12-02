@@ -104,11 +104,6 @@ def start_new_task_impl(orch) -> str:
     orch._plan_approved = False
     orch._plan_mode_approved = False
 
-    # HR-9 fix: clear stale delegations from the previous task so that
-    # memory_sync does not spuriously route to delegation_node on the next run.
-    if hasattr(orch, "_pending_delegations"):
-        orch._pending_delegations = []
-
     # MM-1 fix: Invalidate compaction checkpoint from previous task to
     # prevent cross-task memory contamination.
     try:

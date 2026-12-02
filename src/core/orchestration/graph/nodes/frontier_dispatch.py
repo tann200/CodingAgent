@@ -49,7 +49,6 @@ _NEVER_PARALLEL_TOOLS: frozenset[str] = frozenset(
     set(_MODIFYING_TOOL_NAMES)
     | {
         "ask_user",
-        "delegate_task",
         "manage_todo",
         "load_skill",
         "run_tests",

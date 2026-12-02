@@ -19,8 +19,6 @@ import pytest
 
 from src.core.messaging.bus import MessageBus
 from src.core.messaging.event_types import (
-    DelegationFinish,
-    DelegationStart,
     StepFinish,
     StepStart,
     ToolExecuteError,
@@ -72,11 +70,6 @@ _STEP_START = StepStart(step=1, total=3, tool="test", description="step 1",
                         session_id="s1")
 _STEP_FINISH = StepFinish(step=1, total=3, tool="test", ok=True,
                           elapsed_ms=100.0, tool_call_count=1, session_id="s1")
-_DELEG_START = DelegationStart(child_session_id="child1",
-                               parent_session_id="parent1",
-                               role="analyst", task="analyze")
-_DELEG_FINISH = DelegationFinish(child_session_id="child1",
-                                 role="analyst", ok=True, cost_usd=0.0)
 
 
 @pytest.fixture
@@ -196,65 +189,30 @@ class TestStepEventOrdering:
 
 
 # ---------------------------------------------------------------------------
-# Category: delegation
-# ---------------------------------------------------------------------------
-
-class TestDelegationEventOrdering:
-    """Phase 1: DelegationStart -> DelegationFinish in FIFO order."""
-
-    def test_delegation_start_then_finish_in_order(self, bus):
-        tracker = OrderTracker(expected=2)
-        bus.subscribe(DelegationStart, tracker)
-        bus.subscribe(DelegationFinish, tracker)
-
-        bus.publish(_DELEG_START)
-        bus.publish(_DELEG_FINISH)
-
-        assert tracker.wait()
-        assert tracker.order == [DelegationStart, DelegationFinish]
-
-    def test_multiple_delegation_pairs_in_order(self, bus):
-        tracker = OrderTracker(expected=4)
-        bus.subscribe(DelegationStart, tracker)
-        bus.subscribe(DelegationFinish, tracker)
-
-        bus.publish(_DELEG_START)
-        bus.publish(_DELEG_FINISH)
-        bus.publish(_DELEG_START)
-        bus.publish(_DELEG_FINISH)
-
-        assert tracker.wait()
-        assert tracker.order == [
-            DelegationStart, DelegationFinish,
-            DelegationStart, DelegationFinish,
-        ]
-
-
-# ---------------------------------------------------------------------------
 # Cross-category independence
 # ---------------------------------------------------------------------------
 
 class TestCrossCategoryIndependence:
-    """Phase 1: Categories are independent — tool does not block delegation."""
+    """Phase 1: Categories are independent — tool does not block step."""
 
-    def test_tool_and_delegation_interleave(self, bus):
+    def test_tool_and_step_interleave(self, bus):
         tool_tracker = OrderTracker(expected=2)
-        deleg_tracker = OrderTracker(expected=2)
+        step_tracker = OrderTracker(expected=2)
 
         bus.subscribe(ToolExecuteStart, tool_tracker)
         bus.subscribe(ToolExecuteFinish, tool_tracker)
-        bus.subscribe(DelegationStart, deleg_tracker)
-        bus.subscribe(DelegationFinish, deleg_tracker)
+        bus.subscribe(StepStart, step_tracker)
+        bus.subscribe(StepFinish, step_tracker)
 
         bus.publish(_TOOL_START)
-        bus.publish(_DELEG_START)
+        bus.publish(_STEP_START)
         bus.publish(_TOOL_FINISH)
-        bus.publish(_DELEG_FINISH)
+        bus.publish(_STEP_FINISH)
 
         assert tool_tracker.wait()
-        assert deleg_tracker.wait()
+        assert step_tracker.wait()
         assert tool_tracker.order == [ToolExecuteStart, ToolExecuteFinish]
-        assert deleg_tracker.order == [DelegationStart, DelegationFinish]
+        assert step_tracker.order == [StepStart, StepFinish]
 
     def test_interleaved_tool_ordering_preserved(self, bus):
         tracker = OrderTracker(expected=4)
@@ -262,10 +220,10 @@ class TestCrossCategoryIndependence:
         bus.subscribe(ToolExecuteFinish, tracker)
 
         bus.publish(_TOOL_START)
-        bus.publish(_DELEG_START)
+        bus.publish(_STEP_START)
         bus.publish(_TOOL_FINISH)
         bus.publish(_TOOL_START)
-        bus.publish(_DELEG_FINISH)
+        bus.publish(_STEP_FINISH)
         bus.publish(_TOOL_FINISH)
 
         assert tracker.wait()
@@ -273,29 +231,3 @@ class TestCrossCategoryIndependence:
             ToolExecuteStart, ToolExecuteFinish,
             ToolExecuteStart, ToolExecuteFinish,
         ]
-
-    def test_all_three_categories_interleaved(self, bus):
-        tool_tracker = OrderTracker(expected=2)
-        step_tracker = OrderTracker(expected=2)
-        deleg_tracker = OrderTracker(expected=2)
-
-        bus.subscribe(ToolExecuteStart, tool_tracker)
-        bus.subscribe(ToolExecuteFinish, tool_tracker)
-        bus.subscribe(StepStart, step_tracker)
-        bus.subscribe(StepFinish, step_tracker)
-        bus.subscribe(DelegationStart, deleg_tracker)
-        bus.subscribe(DelegationFinish, deleg_tracker)
-
-        bus.publish(_TOOL_START)
-        bus.publish(_STEP_START)
-        bus.publish(_DELEG_START)
-        bus.publish(_TOOL_FINISH)
-        bus.publish(_STEP_FINISH)
-        bus.publish(_DELEG_FINISH)
-
-        assert tool_tracker.wait()
-        assert step_tracker.wait()
-        assert deleg_tracker.wait()
-        assert tool_tracker.order == [ToolExecuteStart, ToolExecuteFinish]
-        assert step_tracker.order == [StepStart, StepFinish]
-        assert deleg_tracker.order == [DelegationStart, DelegationFinish]

@@ -110,9 +110,6 @@ TOOL_PERMISSIONS: Dict[str, PermissionLevel] = {
     "ask_user": PermissionLevel.PROMPT,
     # CP-15: send_user_message is read_only — it never touches the filesystem
     "send_user_message": PermissionLevel.READ_ONLY,
-    # SPAWN-W5: subagent spawning always requires user confirmation (spawn.permission_required)
-    "delegate_task": PermissionLevel.PROMPT,
-    "delegate_tasks_parallel": PermissionLevel.PROMPT,
     "lsp_rename": PermissionLevel.PROMPT,
     "ast_rename": PermissionLevel.PROMPT,
     # --- registered short-name tools ---

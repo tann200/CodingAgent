@@ -536,63 +536,6 @@ def get_default_scenarios() -> List[Scenario]:
             category="disambiguation",
             tags=["formatting"],
         ),
-
-        # ── Delegation / subagent ────────────────────────────────────────────
-        Scenario(
-            name="delegate_test_generation",
-            description="Delegate test writing to a subagent",
-            task=(
-                "We have a module math_ops.py. Delegate to a subagent the task of "
-                "writing comprehensive pytest tests for it in test_math_ops.py. "
-                "The tests should cover `add`, `subtract`, `multiply`, and `divide` "
-                "(divide should raise ZeroDivisionError for divisor=0)."
-            ),
-            setup_files={
-                "math_ops.py": (
-                    "def add(a, b): return a + b\n"
-                    "def subtract(a, b): return a - b\n"
-                    "def multiply(a, b): return a * b\n"
-                    "def divide(a, b):\n"
-                    "    if b == 0:\n"
-                    "        raise ZeroDivisionError('Cannot divide by zero')\n"
-                    "    return a / b\n"
-                ),
-            },
-            expected_files={"test_math_ops.py": "def test_"},
-            test_command="python -m pytest -q test_math_ops.py",
-            difficulty="medium",
-            category="delegation",
-            tags=["subagent", "test_generation"],
-        ),
-        Scenario(
-            name="delegate_documentation",
-            description="Delegate README generation to a subagent",
-            task=(
-                "Delegate to a subagent the task of writing a README.md for this project. "
-                "The README should include: project title, description, installation, "
-                "and a usage example. Base it on the code in app.py."
-            ),
-            setup_files={
-                "app.py": (
-                    "\"\"\"Simple web scraper utility.\"\"\"\n\n"
-                    "def scrape(url, selector):\n"
-                    "    \"\"\"Scrape *selector* elements from *url*.\"\"\"\n"
-                    "    pass\n"
-                ),
-            },
-            expected_files={"README.md": "# "},
-            test_command=(
-                "python -c \""
-                "txt = open('README.md').read(); low = txt.lower(); "
-                "assert txt.lstrip().startswith('#'); "
-                "assert 'scrape' in low and 'selector' in low and 'url' in low; "
-                "assert 'install' in low and ('usage' in low or 'example' in low); "
-                "assert 'app.py' in low and '```' in txt\""
-            ),
-            difficulty="easy",
-            category="delegation",
-            tags=["subagent", "documentation"],
-        ),
         Scenario(
             name="circular_import_fix",
             description="Resolve a circular import between two modules",

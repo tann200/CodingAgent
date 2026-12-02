@@ -96,10 +96,9 @@ PROVIDER_METHODS = [
 ]
 TOOLS_METHODS = [
     "_on_tool_start", "_on_tool_finish", "_on_tool_error",
-    "_on_delegation_start", "_on_delegation_finish",
     "_on_diff_preview", "_on_file_modified", "_on_file_deleted",
     "_on_plan_progress", "_on_plan_requested", "_on_mcp_server_status",
-    "_on_tool_permission_required", "_on_spawn_permission_required",
+    "_on_tool_permission_required",
     "_on_doom_loop_detected", "_on_agent_message",
     "approve_plan", "reject_plan", "bash_approved", "bash_denied",
     "confirm_file_preview", "reject_file_preview",
@@ -111,7 +110,7 @@ CONTEXT_METHODS = [
     "_on_git_branch", "_on_retry_attempt", "_on_retry_succeeded",
     "_on_retry_failed", "_on_session_new", "_on_session_hydrated",
     "_on_session_health", "_on_ui_notification", "_on_log_new",
-    "_on_usage_turn_summary", "_on_subagent_cost",
+    "_on_usage_turn_summary",
     "_get_active_context_length", "compact_context",
 ]
 SESSION_METHODS = [

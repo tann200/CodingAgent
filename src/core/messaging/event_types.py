@@ -6,7 +6,7 @@ Events are grouped by domain:
                           AgentPlanCommitted, AgentMessage, AgentWaitingForUser)
   - Tool execution       (ToolExecuteStart, ToolInvoked, ToolExecuteFinish, ToolExecuteError,
                           ToolResult, ToolPermissionRequired, ToolDoomLoopDetected)
-  - Permission / approval (SpawnPermissionRequired, BashApprovalGranted, BashApprovalDenied)
+  - Permission / approval (BashApprovalRequired, BashApprovalGranted, BashApprovalDenied)
   - Preview / plan       (PreviewPending, PreviewConfirmed, PreviewRejected,
                           PlanRequested, PlanProgress)
   - Step (graph nodes)   (StepStart, StepFinish)
@@ -23,15 +23,12 @@ Events are grouped by domain:
                           ContextCompactFailed, ContextDegraded,
                           MessageTruncation, MessageCompactionApplied)
   - Token budget / usage (TokenBudget, TokenBudgetUpdate, TokenBudgetWarning,
-                          UsageTurnSummary, UsageBudgetExceeded, UsageSubagentCost)
+                          UsageTurnSummary, UsageBudgetExceeded)
   - File system          (FileModified, FileDeleted, FileDiffPreview,
                           RepoChangeRecorded)
   - Role                 (RoleTransition)
   - Retry                (RetryAttempt, RetrySucceeded, RetryFailed)
   - Task                 (TaskQueueUpdated, TaskTurnLimit)
-  - Delegation           (DelegationStart, DelegationFinish, DelegationComplete,
-                          AgentScoutFilesDiscovered, AgentResearcherDocSummary,
-                          AgentReviewerBugFound)
   - Scheduler            (SchedulerDistillRequest, SchedulerDistillCompleted)
   - MCP                  (McpServerStatus, McpToolsListChanged)
   - Config               (ConfigReloaded, SystemSettings)
@@ -40,7 +37,6 @@ Events are grouped by domain:
   - UI / notifications   (UiNotification, HookMessage, LogEntry,
                           GitBranch, WorkingDirUnavailable)
   - Perception           (PerceptionCorrectivePrompt)
-  - Subagent dispatch    (SubagentDispatch, SubagentResult)
 """
 
 from __future__ import annotations
@@ -202,16 +198,6 @@ class ToolDoomLoopDetected(Event):
 # ---------------------------------------------------------------------------
 # Permission / approval
 # ---------------------------------------------------------------------------
-
-@dataclass
-class SpawnPermissionRequired(Event):
-    """Published when spawning a sub-agent requires explicit user approval."""
-    tool: str
-    role: str
-    task: str   # truncated to 200 chars
-    tool_id: str
-    action_digest: str = ""
-
 
 @dataclass
 class BashApprovalRequired(Event):
@@ -629,14 +615,6 @@ class TokenBudgetWarning(Event):
     message: Optional[str] = None
 
 
-@dataclass
-class UsageSubagentCost(Event):
-    """Published per sub-agent turn with its cost and role."""
-    child_session_id: str
-    role: str
-    cost_usd: float
-
-
 # ---------------------------------------------------------------------------
 # File system
 # ---------------------------------------------------------------------------
@@ -673,59 +651,6 @@ class RepoChangeRecorded(Event):
     reason: str
     workdir: str
     bytes_after: int = 0
-
-
-# ---------------------------------------------------------------------------
-# Delegation
-# ---------------------------------------------------------------------------
-
-@dataclass
-class DelegationStart(Event):
-    """Published when a new sub-agent delegation begins."""
-    child_session_id: str
-    parent_session_id: str
-    role: str
-    task: str
-
-
-@dataclass
-class DelegationFinish(Event):
-    """Published when a sub-agent delegation completes."""
-    child_session_id: str
-    role: str
-    ok: bool
-    cost_usd: float
-
-
-@dataclass
-class DelegationComplete(Event):
-    """Published when all delegated sub-agents have finished."""
-    count: int
-    keys: List[str]
-    session_id: str
-
-
-@dataclass
-class AgentScoutFilesDiscovered(Event):
-    """Published by a scout sub-agent when it has discovered relevant files."""
-    files: List[str]
-    agent_id: str
-    result: Any
-
-
-@dataclass
-class AgentResearcherDocSummary(Event):
-    """Published by a researcher sub-agent with a doc summary."""
-    summary: str   # truncated to 500 chars at publish site
-    agent_id: str
-
-
-@dataclass
-class AgentReviewerBugFound(Event):
-    """Published by a reviewer sub-agent with discovered bugs."""
-    bugs: List[Any]
-    agent_id: str
-    result: Any
 
 
 # ---------------------------------------------------------------------------
@@ -940,24 +865,3 @@ class TaskTurnLimit(Event):
     """Published when the task hits its maximum turn count."""
     turn_count: int
     max_turns: int
-
-
-# ---------------------------------------------------------------------------
-# Subagent dispatch
-# ---------------------------------------------------------------------------
-
-@dataclass
-class SubagentDispatch(Event):
-    """Published when a sub-agent is dispatched via the cross-session bus."""
-    delegation_key: str
-    role: str
-    task: str
-
-
-@dataclass
-class SubagentResult(Event):
-    """Published when a sub-agent returns its result via the cross-session bus."""
-    delegation_key: str
-    role: str
-    task: str
-    result: Any

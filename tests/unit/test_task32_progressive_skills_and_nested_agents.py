@@ -22,7 +22,7 @@ from src.core.context.instruction_files import (
 from src.core.security.untrusted_envelopes import PROCESS_NONCE
 from src.tools.file_tools import read_file
 from src.tools.skill_tools import list_skills, load_skill
-from src.tools.subagent_tools import _PARENT_ORCHESTRATOR_VAR
+from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
 
 
 def _write(p: Path, text: str) -> Path:
@@ -207,7 +207,7 @@ def test_read_file_attaches_nested_instructions_once_for_active_orchestrator(tmp
     _write(sub / "AGENTS.md", "Auth service rule: never log bearer tokens.")
 
     fake_orch = SimpleNamespace(working_dir=str(ws))
-    tok = _PARENT_ORCHESTRATOR_VAR.set(fake_orch)
+    tok = _ACTIVE_ORCHESTRATOR_VAR.set(fake_orch)
     try:
         res1 = read_file("services/auth/tokens.py", workdir=ws)
         assert res1["status"] == "ok"
@@ -220,7 +220,7 @@ def test_read_file_attaches_nested_instructions_once_for_active_orchestrator(tmp
         assert res2["status"] == "ok"
         assert "nested_instructions" not in res2
     finally:
-        _PARENT_ORCHESTRATOR_VAR.reset(tok)
+        _ACTIVE_ORCHESTRATOR_VAR.reset(tok)
 
 
 def test_context_report_shows_catalog_savings(tmp_path: Path) -> None:

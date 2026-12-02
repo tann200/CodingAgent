@@ -78,7 +78,6 @@ class Orchestrator:
     current_role: Optional[str]
     active_role: Optional[str]
     cancel_event: Any
-    _pending_delegations: Any
     session_store: Any
     _tool_executor: Any
     _graph_executor: Any

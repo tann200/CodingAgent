@@ -33,7 +33,7 @@ from src.core.messaging.event_types import (
     ToolExecuteStart, ToolInvoked, ToolExecuteFinish, ToolExecuteError,
     ToolResult, ToolPermissionRequired, ToolDoomLoopDetected,
     # Permission / approval
-    SpawnPermissionRequired, BashApprovalRequired, BashApprovalGranted, BashApprovalDenied,
+    BashApprovalRequired, BashApprovalGranted, BashApprovalDenied,
     # Preview / plan
     PreviewPending, PreviewConfirmed, PreviewRejected, PlanRequested, PlanProgress,
     # Step
@@ -54,12 +54,9 @@ from src.core.messaging.event_types import (
     ContextCompactFailed, MessageTruncation, MessageCompactionApplied,
     # Token budget / usage
     TokenBudget, TokenBudgetUpdate, TokenBudgetWarning,
-    UsageTurnSummary, UsageBudgetExceeded, UsageSubagentCost,
+    UsageTurnSummary, UsageBudgetExceeded,
     # File system
     FileModified, FileDeleted, FileDiffPreview, RepoChangeRecorded,
-    # Delegation
-    DelegationStart, DelegationFinish, DelegationComplete,
-    AgentScoutFilesDiscovered, AgentResearcherDocSummary, AgentReviewerBugFound,
     # Scheduler
     SchedulerDistillRequest, SchedulerDistillCompleted,
     # MCP
@@ -79,8 +76,6 @@ from src.core.messaging.event_types import (
     TaskQueueUpdated, TaskTurnLimit,
     # Perception
     PerceptionCorrectivePrompt,
-    # Subagent dispatch
-    SubagentDispatch, SubagentResult,
 )
 
 __all__ = [
@@ -103,7 +98,7 @@ __all__ = [
     "ToolExecuteStart", "ToolInvoked", "ToolExecuteFinish", "ToolExecuteError",
     "ToolResult", "ToolPermissionRequired", "ToolDoomLoopDetected",
     # Permission / approval
-    "SpawnPermissionRequired", "BashApprovalRequired", "BashApprovalGranted", "BashApprovalDenied",
+    "BashApprovalRequired", "BashApprovalGranted", "BashApprovalDenied",
     # Preview / plan
     "PreviewPending", "PreviewConfirmed", "PreviewRejected", "PlanRequested", "PlanProgress",
     # Step
@@ -124,12 +119,9 @@ __all__ = [
     "ContextCompactFailed", "MessageTruncation", "MessageCompactionApplied",
     # Token budget / usage
     "TokenBudget", "TokenBudgetUpdate", "TokenBudgetWarning",
-    "UsageTurnSummary", "UsageBudgetExceeded", "UsageSubagentCost",
+    "UsageTurnSummary", "UsageBudgetExceeded",
     # File system
     "FileModified", "FileDeleted", "FileDiffPreview", "RepoChangeRecorded",
-    # Delegation
-    "DelegationStart", "DelegationFinish", "DelegationComplete",
-    "AgentScoutFilesDiscovered", "AgentResearcherDocSummary", "AgentReviewerBugFound",
     # Scheduler
     "SchedulerDistillRequest", "SchedulerDistillCompleted",
     # MCP
@@ -149,8 +141,6 @@ __all__ = [
     "TaskQueueUpdated", "TaskTurnLimit",
     # Perception
     "PerceptionCorrectivePrompt",
-    # Subagent dispatch
-    "SubagentDispatch", "SubagentResult",
 ]
 
 

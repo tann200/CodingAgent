@@ -69,10 +69,8 @@ class SessionListScreen(ModalScreen[None]):
     }
     """
 
-    def __init__(self, filter_subagents: bool = False, **kwargs: Any) -> None:
+    def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
-        # GAP-FOOTER-3: if True, only show child/subagent sessions in the list
-        self._filter_subagents = filter_subagents
         # list of (path, payload) sorted newest-first
         self._all_sessions: List[Tuple[Path, Dict[str, Any]]] = []
         self._filtered: List[Tuple[Path, Dict[str, Any]]] = []
@@ -92,7 +90,7 @@ class SessionListScreen(ModalScreen[None]):
     async def on_mount(self) -> None:
         try:
             title = self.query_one("#sessions_title", Label)
-            title.update("Subagent Sessions" if self._filter_subagents else "Sessions")
+            title.update("Sessions")
         except Exception:
             pass
         try:
@@ -147,18 +145,10 @@ class SessionListScreen(ModalScreen[None]):
 
         sessions = await asyncio.to_thread(self._scan_sessions)
         self._all_sessions = sessions
-        if self._filter_subagents:
-            self._all_sessions = [
-                (p, d) for p, d in self._all_sessions if d.get("parent_session_id")
-            ]
         self._filtered = list(self._all_sessions)
 
     def _load_sessions(self) -> None:
         self._all_sessions = self._scan_sessions()
-        if self._filter_subagents:
-            self._all_sessions = [
-                (p, d) for p, d in self._all_sessions if d.get("parent_session_id")
-            ]
         self._filtered = list(self._all_sessions)
 
     def _filter(self, query: str) -> None:
@@ -269,31 +259,12 @@ class SessionListScreen(ModalScreen[None]):
         self.dismiss()
 
     def _open_selected(self) -> None:
-        """Route to detail screen for subagent sessions; resume for parent sessions."""
+        """Resume the selected session."""
         if not self._filtered:
             return
         # "Start new session" entry selected
         if self._show_new_session and self._selected == 0:
             self._start_new_session()
-            return
-        _offset = 1 if self._show_new_session else 0
-        idx = self._selected - _offset
-        if idx < 0 or idx >= len(self._filtered):
-            return
-        _, data = self._filtered[idx]
-        if data.get("parent_session_id"):
-            # Child session — open detail view
-            from .subagent_detail import SubagentDetailScreen
-
-            sessions_dir = getattr(self.app, "_get_sessions_dir", lambda: None)()
-            self.app.push_screen(
-                SubagentDetailScreen(
-                    child_session_id=data.get("session_id", ""),
-                    role=data.get("role", "subagent"),
-                    task=data.get("task_name", ""),
-                    sessions_dir=sessions_dir,
-                )
-            )
             return
         self._resume_selected()
 

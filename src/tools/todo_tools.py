@@ -251,9 +251,9 @@ def _save_todo(workdir: str, steps: List[Dict[str, Any]]) -> None:
 def _get_orchestrator() -> Optional[Any]:
     """Best-effort: return the active orchestrator from the ContextVar, or None."""
     try:
-        from src.tools.subagent_tools import _PARENT_ORCHESTRATOR_VAR
+        from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
 
-        return _PARENT_ORCHESTRATOR_VAR.get(None)
+        return _ACTIVE_ORCHESTRATOR_VAR.get(None)
     except Exception:
         return None
 

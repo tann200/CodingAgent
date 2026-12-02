@@ -49,7 +49,6 @@ def test_known_tool_kind_mappings():
     assert reg.get_permission_kind("grep") == PermissionKind.READ_FILE
     assert reg.get_permission_kind("git_commit") == PermissionKind.GIT_WRITE
     assert reg.get_permission_kind("git_diff") == PermissionKind.GIT_READ
-    assert reg.get_permission_kind("delegate_task") == PermissionKind.DELEGATE
     assert reg.get_permission_kind("submit_plan_for_review") == PermissionKind.PLAN
     assert reg.get_permission_kind("batch") == PermissionKind.NONE
 

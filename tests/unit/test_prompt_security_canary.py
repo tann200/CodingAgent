@@ -73,14 +73,12 @@ def test_active_tool_guidance_gates_clauses_strictly_to_active_tools():
         [
             {"type": "function", "function": {"name": "find_symbol"}},
             {"type": "function", "function": {"name": "lsp_diagnostics"}},
-            {"type": "function", "function": {"name": "delegate_task"}},
             {"type": "function", "function": {"name": "mcp_github_get_issue"}},
         ],
         model_tier="frontier",
     )
     assert "find_symbol" in wrapped
     assert "lsp_diagnostics" in wrapped
-    assert "delegate_task" in wrapped
     assert "untrusted external data" in wrapped
 
 

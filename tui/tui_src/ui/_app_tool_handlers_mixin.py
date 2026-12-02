@@ -20,21 +20,17 @@ from .bus import (
     DiffPreviewEvent,
     PlanProgressEvent,
     PlanRequestedEvent,
-    SubagentFinishEvent,
-    SubagentStartEvent,
     ToolCallErrorEvent,
     ToolCallFinishEvent,
     ToolCallStartEvent,
     ToolExecutionNotice,
 )
-from .components import SideBySideDiff, SubagentProgress
+from .components import SideBySideDiff
 from .events import (
     BashApproved,
     BashDenied,
     PlanApproved,
     PlanRejected,
-    SpawnPermissionApproved,
-    SpawnPermissionDenied,
     ToolPermissionApproved,
     ToolPermissionDenied,
 )
@@ -405,67 +401,6 @@ class AppToolHandlersMixin(AgentAppProtocol):
         except Exception:
             pass
 
-    # ── Subagent lifecycle (SUBAGENT-VIS-4) ──────────────────────────────
-
-    def _update_subagent_footer(self: AgentAppProtocol) -> None:
-        active = len(self._subagent_widgets)
-        try:
-            chip = self.query_one("#subagent_footer_chip", Button)
-            if active:
-                chip.label = f"⇢ {active} subagent{'s' if active > 1 else ''}"
-                chip.display = True
-            else:
-                chip.display = False
-        except Exception:
-            pass
-
-    @on(SubagentProgress.Clicked)
-    async def handle_subagent_clicked(self: AgentAppProtocol, event) -> None:
-        from .screens.subagent_detail import SubagentDetailScreen
-
-        self.push_screen(
-            SubagentDetailScreen(
-                child_session_id=event.child_session_id,
-                role=event.role,
-                task=event.task,
-                sessions_dir=self._get_sessions_dir(),
-            )
-        )
-
-    @on(SubagentStartEvent)
-    def handle_subagent_start(self: AgentAppProtocol, event) -> None:
-        logger.info(f"Subagent start: {event.role}  id={event.child_session_id}")
-        from .components import SubagentProgress
-
-        widget = self._subagent_widgets.get(event.child_session_id)
-        if widget is None:
-            widget = SubagentProgress(event.role, event.task, event.child_session_id)
-            if event.child_session_id:
-                self._subagent_widgets[event.child_session_id] = widget
-            self._sched_chat_widget(widget)
-        try:
-            active = len(self._subagent_widgets)
-            self.query_one("#sb_subagent_status", Static).update(f"{active} running")
-        except Exception:
-            pass
-        self._update_subagent_footer()
-
-    @on(SubagentFinishEvent)
-    def handle_subagent_finish(self: AgentAppProtocol, event) -> None:
-        logger.info(
-            f"Subagent finish: {event.role}  ok={event.ok}  id={event.child_session_id}"
-        )
-        widget = self._subagent_widgets.pop(event.child_session_id, None)
-        if widget is not None:
-            self.call_later(lambda w=widget, ok=event.ok: w.finish(ok))
-        try:
-            active = len(self._subagent_widgets)
-            label = f"{active} running" if active else "none"
-            self.query_one("#sb_subagent_status", Static).update(label)
-        except Exception:
-            pass
-        self._update_subagent_footer()
-
     @on(ToolExecutionNotice)
     def handle_tool_notice(self: AgentAppProtocol, event) -> None:
         logger.info(f"Tool: {event.tool_name}")
@@ -603,7 +538,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
         btn_id = event.button.id or ""
 
         _handled = (
-            btn_id in ("btn_approve_plan", "btn_reject_plan", "subagent_footer_chip")
+            btn_id in ("btn_approve_plan", "btn_reject_plan")
             or btn_id.startswith("btn_bash_allow_")
             or btn_id.startswith("btn_bash_deny_")
             or btn_id.startswith("btn_tool_perm_allow_")
@@ -611,19 +546,11 @@ class AppToolHandlersMixin(AgentAppProtocol):
             or btn_id.startswith("btn_tool_perm_always_")
             or btn_id.startswith("btn_deny_fb_send_")
             or btn_id.startswith("btn_deny_fb_skip_")
-            or btn_id.startswith("btn_spawn_allow_")
-            or btn_id.startswith("btn_spawn_deny_")
             or btn_id.startswith("btn_doom_allow_")
             or btn_id.startswith("btn_doom_deny_")
         )
         if _handled:
             event.stop()
-
-        if btn_id == "subagent_footer_chip":
-            from .screens.session_screen import SessionScreen
-
-            self.push_screen(SessionScreen(filter_subagents=True))
-            return
 
         if btn_id == "btn_approve_plan":
             self._bridge.approve_plan()
@@ -827,52 +754,6 @@ class AppToolHandlersMixin(AgentAppProtocol):
             )
             await self._mount_chat_widget(w)
             self.post_message(ToolPermissionApproved(tool_id=tool_id))
-
-        elif btn_id.startswith("btn_spawn_allow_"):
-            safe_tid = btn_id[len("btn_spawn_allow_") :]
-            tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
-            self._update_perm_badge(-1)
-            self._bridge.publish("spawn.permission_granted", {"tool_id": tool_id})
-            self._bridge.publish(
-                "tool.permission_granted",
-                {
-                    "tool_id": tool_id,
-                    "session_id": self._bridge.current_session_id(),
-                    "action_digest": self._get_perm_digests().get(safe_tid, ""),
-                },
-            )
-            try:
-                self.query_one(f"#spawn_perm_{safe_tid}").remove()
-            except Exception:
-                pass
-            w = Static(
-                "[bold #22c55e]✓ Subagent spawn allowed[/]", classes="retry_msg", markup=True
-            )
-            await self._mount_chat_widget(w)
-            self.post_message(SpawnPermissionApproved(tool_id=tool_id))
-
-        elif btn_id.startswith("btn_spawn_deny_"):
-            safe_tid = btn_id[len("btn_spawn_deny_") :]
-            tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
-            self._update_perm_badge(-1)
-            self._bridge.publish("spawn.permission_denied", {"tool_id": tool_id})
-            self._bridge.publish(
-                "tool.permission_denied",
-                {
-                    "tool_id": tool_id,
-                    "session_id": self._bridge.current_session_id(),
-                    "action_digest": self._get_perm_digests().get(safe_tid, ""),
-                },
-            )
-            try:
-                self.query_one(f"#spawn_perm_{safe_tid}").remove()
-            except Exception:
-                pass
-            w = Static(
-                "[bold #ff5555]✗ Subagent spawn denied[/]", classes="retry_msg", markup=True
-            )
-            await self._mount_chat_widget(w)
-            self.post_message(SpawnPermissionDenied(tool_id=tool_id))
 
         elif btn_id.startswith("btn_doom_allow_"):
             safe_tid = btn_id[len("btn_doom_allow_") :]

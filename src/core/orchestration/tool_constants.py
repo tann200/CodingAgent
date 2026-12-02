@@ -137,7 +137,6 @@ _LETHAL_TRIFECTA_MUTATING_TOOLS: frozenset[str] = frozenset(
         "bash",
         "run_tests",
         "git_commit",
-        "delegate_task",
     }
 )
 _READONLY_WEB_TOOLS: frozenset[str] = frozenset(

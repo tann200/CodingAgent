@@ -965,9 +965,9 @@ def read_tool_output(
 ) -> Dict[str, Any]:
     """Read a slice of raw (secret-redacted) tool output stored under *handle* (e.g. 'out_1')."""
     try:
-        from src.tools.subagent_tools import _PARENT_ORCHESTRATOR_VAR
+        from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
 
-        orch = _PARENT_ORCHESTRATOR_VAR.get(None)
+        orch = _ACTIVE_ORCHESTRATOR_VAR.get(None)
     except Exception:
         orch = None
 

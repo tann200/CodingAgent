@@ -472,9 +472,9 @@ def write_file(
 def _resolve_read_guard_limits() -> tuple[int | None, int | None]:
     """Return ``(char_limit, line_limit)`` for Context-Aware Read Guard when an orchestrator is active."""
     try:
-        from src.tools.subagent_tools import _PARENT_ORCHESTRATOR_VAR
+        from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
 
-        orch = _PARENT_ORCHESTRATOR_VAR.get(None)
+        orch = _ACTIVE_ORCHESTRATOR_VAR.get(None)
     except Exception:
         orch = None
     if orch is None:

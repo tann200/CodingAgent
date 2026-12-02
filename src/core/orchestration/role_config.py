@@ -1,9 +1,8 @@
 """Role capability configuration and legacy-role normalization (TASK-33).
 
-CodingAgent runs a single-agent + progressive-disclosure skills architecture
-with opt-in read-only ``scout`` and isolated ``worktree`` delegation. Legacy
-role names (planner, coder, reviewer, researcher, debugger, tester, general)
-remain supported as normalized permission presets.
+CodingAgent runs a single-agent + progressive-disclosure skills architecture.
+Legacy role names (planner, coder, reviewer, researcher, debugger, tester,
+general) remain supported as normalized permission presets.
 """
 
 from __future__ import annotations
@@ -24,7 +23,7 @@ _WRITE_DENIED: tuple[str, ...] = (
     "write_file", "edit_file", "edit_file_atomic", "edit_by_line_range",
     "multiedit", "delete_file", "apply_patch", "generate_patch",
     "bash", "run_tests", "run_js_tests", "run_linter", "run_ts_check",
-    "delegate_task", "git_commit",
+    "git_commit",
 )
 _IMPL_CORE: tuple[str, ...] = (
     *_READ_CORE, "write_file", "edit_file", "edit_file_atomic",
@@ -32,7 +31,7 @@ _IMPL_CORE: tuple[str, ...] = (
     "bash", "check_background_task", "run_tests", "run_js_tests",
     "run_linter", "run_ts_check", "syntax_check",
     "git_read", "git_status", "git_diff", "git_log", "manage_todo", "ask_user",
-    "delegate_task", "lsp", "lsp_diagnostics", "lsp_references", "lsp_definition",
+    "lsp", "lsp_diagnostics", "lsp_references", "lsp_definition",
     "web_search", "read_web_page", "load_skill", "load_tool_group", "list_skills",
 )
 
@@ -76,8 +75,8 @@ ROLE_CONFIGS: Dict[str, Dict[str, Any]] = {
     "debugger_role": {
         "description": "Diagnoses failures and applies minimal targeted fixes.",
         "system_prompt_suffix": "Fix only what is broken. Read before editing. Verify with tests.",
-        "allowed_tools": [t for t in _IMPL_CORE if t not in ("delete_file", "delegate_task")],
-        "denied_tools": ["delete_file", "delegate_task"],
+        "allowed_tools": [t for t in _IMPL_CORE if t != "delete_file"],
+        "denied_tools": ["delete_file"],
         "max_rounds": 12,
     },
     "scout": {
@@ -90,8 +89,8 @@ ROLE_CONFIGS: Dict[str, Dict[str, Any]] = {
     "tester": {
         "description": "Test creation and execution — writes tests, runs suites, reports coverage.",
         "system_prompt_suffix": "Write and run tests. Read implementation code first, then write comprehensive tests.",
-        "allowed_tools": [t for t in _IMPL_CORE if t not in ("delete_file", "apply_patch", "delegate_task")],
-        "denied_tools": ["delete_file", "apply_patch", "generate_patch", "delegate_task", "ask_user", "submit_plan_for_review", "git_commit", "manage_todo"],
+        "allowed_tools": [t for t in _IMPL_CORE if t not in ("delete_file", "apply_patch")],
+        "denied_tools": ["delete_file", "apply_patch", "generate_patch", "ask_user", "submit_plan_for_review", "git_commit", "manage_todo"],
         "max_rounds": 15,
     },
     "general_role": {

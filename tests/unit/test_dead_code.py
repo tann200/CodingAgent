@@ -46,14 +46,15 @@ _DYNAMIC_IMPORT_ROOTS = {
     # Textual resolves widgets/screens by string at runtime,
     # so the tree cannot be proven reachable from import edges alone.
     "tui.tui_src",
+    # Loaded dynamically by tui/tui_src/ui/_bridge_ui_services.py for /worktree.
+    "src.core.orchestration.git_worktree_manager",
 }
 
-# Real entrypoints: the console script, the TUI, the server, the CLI, and the
+# Real entrypoints: the console script, the TUI, the CLI, and the
 # `python -m src.core.evaluation` harness.
 _ENTRYPOINTS = {
     "src.main",
     "tui.tui_src.ui.app",
-    "src.server.app",
     "src.cli",
     "src.core.evaluation.__main__",
 }

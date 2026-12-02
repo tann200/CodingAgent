@@ -30,7 +30,6 @@ async def test_session_list_screen_async_loading(tmp_path):
     mock_app = MagicMock()
     mock_app._get_sessions_dir = MagicMock(return_value=tmp_path)
     screen._app = mock_app
-    screen._filter_subagents = False
     screen._all_sessions = []
     screen._filtered = []
 
@@ -39,10 +38,3 @@ async def test_session_list_screen_async_loading(tmp_path):
 
     assert len(screen._all_sessions) == 2
     assert len(screen._filtered) == 2
-
-    # Test with subagent filter
-    screen._filter_subagents = True
-    await screen._load_sessions_async()
-
-    assert len(screen._all_sessions) == 1
-    assert screen._all_sessions[0][1]["session_id"] == "sess-sub"

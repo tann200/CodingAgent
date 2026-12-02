@@ -498,10 +498,10 @@ def edit_file_atomic(
 
     _check_read = True
     try:
-        from src.tools.subagent_tools import _PARENT_ORCHESTRATOR_VAR
+        from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
         from src.core.orchestration.tool_output_reducer import is_surgical_preview_edit_allowed
 
-        _orch = _PARENT_ORCHESTRATOR_VAR.get(None)
+        _orch = _ACTIVE_ORCHESTRATOR_VAR.get(None)
         if _orch is not None and is_surgical_preview_edit_allowed(
             _orch, "edit_file_atomic", {"old_string": old_string}, str((Path(workdir) / path).resolve())
         ):

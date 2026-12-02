@@ -76,48 +76,6 @@ def test_bash_approval_required_typed_mapping_and_bridge_forwarding():
     assert not any(isinstance(e, BashApprovalEvent) for e in posted)
 
 
-def test_delegate_task_emits_only_spawn_permission_required(monkeypatch):
-    from src.core.orchestration.tool_execution_pipeline import _run_permission_gate
-    from src.core.messaging.event_types import SpawnPermissionRequired, ToolPermissionRequired
-
-    published: list[object] = []
-
-    class DummyBus:
-        def publish_typed(self, ev):
-            published.append(ev)
-
-    orch = MagicMock()
-    orch.event_bus = DummyBus()
-    orch.permission_mode = None
-    orch._approval_gate = None
-
-    monkeypatch.setattr("src.tools.tools_config.is_autonomous", lambda: False)
-    monkeypatch.setattr(
-        "src.core.orchestration.tool_execution_pipeline.register_tool_gate",
-        lambda _tid, **_kwargs: type(
-            "E", (), {"wait": lambda _s, timeout=None: True}
-        )(),
-    )
-    monkeypatch.setattr(
-        "src.core.orchestration.tool_execution_pipeline.is_tool_denied",
-        lambda _tid, **_kwargs: False,
-    )
-    monkeypatch.setattr("src.core.orchestration.tool_execution_pipeline.discard_tool_denied", lambda _tid: None)
-
-    res = _run_permission_gate(
-        orch,
-        "delegate_task",
-        {"role": "scout", "subtask_description": "inspect"},
-        "tc-spawn-1",
-        needs_gate=True,
-    )
-    assert res is None
-    spawn_events = [ev for ev in published if isinstance(ev, SpawnPermissionRequired)]
-    assert spawn_events
-    assert spawn_events[0].action_digest
-    assert not any(isinstance(ev, ToolPermissionRequired) for ev in published)
-
-
 @pytest.mark.asyncio
 async def test_allow_always_blocks_delete_file_and_uuid_fallback_and_doom_force_interrupt():
     from tui.tui_src.ui._app_tool_handlers_mixin import AppToolHandlersMixin
@@ -205,7 +163,6 @@ def test_in_memory_handler_thread_safe_and_console_marshals():
 async def test_rich_markup_escaping_and_safe_dom_ids_and_css():
     from textual.app import App, ComposeResult
     from tui.tui_src.ui.components.todo_list import TodoListWidget
-    from tui.tui_src.ui.components.subagent_progress import SubagentProgress
     from tui.tui_src.ui.components.thinking import ThinkingProcess
     from tui.tui_src.ui._app_tool_handlers_mixin import AppToolHandlersMixin
 
@@ -220,14 +177,10 @@ async def test_rich_markup_escaping_and_safe_dom_ids_and_css():
     class MarkupApp(App):
         def compose(self) -> ComposeResult:
             yield TodoListWidget(items=[{"status": "pending", "description": "[bad/markup]"}])
-            yield SubagentProgress(role="[bold red]evil", task="inspect [foo]", child_session_id="c1")
             yield ThinkingProcess("Think about [invalid_tag] here")
 
     async with MarkupApp().run_test() as pilot:
-        sp = pilot.app.query_one(SubagentProgress)
-        sp.finish(True)
         await pilot.pause()
 
     css_text = Path("tui/tui_src/ui/styles/app.tcss").read_text(encoding="utf-8")
     assert "#mcp_status_chip" in css_text
-    assert "#subagent_footer_chip" in css_text

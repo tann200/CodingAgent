@@ -337,9 +337,9 @@ def maybe_collect_nested_instructions(
 ) -> str:
     """Collect unseen nested subtree instructions for the active orchestrator session."""
     try:
-        from src.tools.subagent_tools import _PARENT_ORCHESTRATOR_VAR
+        from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
 
-        orch = _PARENT_ORCHESTRATOR_VAR.get(None)
+        orch = _ACTIVE_ORCHESTRATOR_VAR.get(None)
     except Exception:
         orch = None
     if orch is None:

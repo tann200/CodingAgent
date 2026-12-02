@@ -66,8 +66,6 @@ _EXEC_SIDE_EFFECT_TOOLS: frozenset[str] = frozenset(
         "run_tests",
         "run_tests_legacy",
         "run_js_tests",
-        "delegate_task",
-        "delegate_tasks_parallel",
     }
 )
 DRY_RUN_BLOCKED_TOOLS: frozenset[str] = frozenset(

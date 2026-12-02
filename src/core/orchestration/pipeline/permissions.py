@@ -12,10 +12,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Collection, Dict, Optional
 
-from src.core.messaging.event_types import (
-    SpawnPermissionRequired,
-    ToolPermissionRequired,
-)
+from src.core.messaging.event_types import ToolPermissionRequired
 from src.core.orchestration.tool_constants import (
     _ACTIVE_WORKDIR_CTX,  # noqa: F401
     _LETHAL_TRIFECTA_MUTATING_TOOLS,  # noqa: F401
@@ -346,25 +343,14 @@ def _run_permission_gate(
         else:
             _gate_digest = compute_action_digest(name, _gate_args)
         gate_event = _reg_gate(tool_call_id, action_digest=_gate_digest)
-        if name == "delegate_task":
-            orch.event_bus.publish_typed(
-                SpawnPermissionRequired(
-                    tool=name,
-                    role=args.get("role", ""),
-                    task=str(args.get("subtask_description", ""))[:200],
-                    tool_id=tool_call_id,
-                    action_digest=_gate_digest,
-                )
+        orch.event_bus.publish_typed(
+            ToolPermissionRequired(
+                tool=name,
+                args=_gate_args,
+                tool_id=tool_call_id,
+                action_digest=_gate_digest,
             )
-        else:
-            orch.event_bus.publish_typed(
-                ToolPermissionRequired(
-                    tool=name,
-                    args=_gate_args,
-                    tool_id=tool_call_id,
-                    action_digest=_gate_digest,
-                )
-            )
+        )
     except Exception as perm_exc:
         guilogger.error(f"Permission gate error for '{name}' (fail-closed): {perm_exc}")
         return {"ok": False, "error": f"Permission gate unavailable for '{name}'."}

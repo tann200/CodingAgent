@@ -15,10 +15,7 @@ Guarantees:
 import re
 from pathlib import Path
 
-from src.core.orchestration.agent_brain import (
-    AgentBrainManager,
-    _parse_front_matter,
-)
+from src.core.orchestration.agent_brain import AgentBrainManager
 from src.core.orchestration.role_config import CANONICAL_ROLES, normalize_role
 
 
@@ -73,14 +70,14 @@ class TestResearcherIsAlias:
     def test_researcher_canonicalizes_to_analyst(self):
         assert normalize_role("researcher") == "analyst"
 
-    def test_analyst_brain_file_retired_in_favor_of_scout_and_skills(self):
-        # TASK-33: analyst.md persona collapsed into scout.md + explore_codebase skill
-        assert "scout.md" in _role_brain_files()
+    def test_analyst_brain_file_retired_in_favor_of_operational_and_skills(self):
+        # Single-agent architecture: scout/analyst personas collapsed into operational + skills
+        assert "scout.md" not in _role_brain_files()
         assert "operational.md" in _role_brain_files()
 
 
 class TestScoutTesterRolesFunctional:
-    """scout remains on disk; retired multi-role personas fall back cleanly in AgentBrainManager."""
+    """Retired multi-role personas fall back cleanly in AgentBrainManager."""
 
     def test_scout_is_canonical_role(self):
         assert "scout" in CANONICAL_ROLES
@@ -88,11 +85,11 @@ class TestScoutTesterRolesFunctional:
     def test_tester_is_canonical_role(self):
         assert "tester" in CANONICAL_ROLES
 
-    def test_scout_brain_file_has_substance(self):
+    def test_scout_role_falls_back_cleanly(self):
         manager = AgentBrainManager()
-        content = manager.get_role("scout")
-        assert len(content) > 200, "scout role content is still a stub"
-        assert "Scout" in content
+        compiled = manager.compile_system_prompt("scout")
+        assert len(compiled) > 200
+        assert "explore_codebase" in manager.get_all_skills()
 
     def test_tester_brain_file_has_substance(self):
         # TASK-33: tester persona collapsed into write_tests skill + operational fallback
@@ -101,8 +98,7 @@ class TestScoutTesterRolesFunctional:
         assert len(compiled) > 200
         assert "write_tests" in manager.get_all_skills()
 
-    def test_role_files_have_valid_front_matter(self):
-        content = (_ROLES_DIR / "scout.md").read_text(encoding="utf-8")
-        fm = _parse_front_matter(content)
-        assert fm is not None, "scout.md is missing front-matter"
-        assert fm.get("name"), "scout.md front-matter missing 'name'"
+    def test_role_files_have_substance(self):
+        for role_file in _ROLES_DIR.glob("*.md"):
+            content = role_file.read_text(encoding="utf-8")
+            assert len(content.strip()) > 200, f"{role_file.name} is empty or stub"

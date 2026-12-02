@@ -28,11 +28,11 @@ def test_conftest_does_not_enable_unenforced_sandbox_globally():
 # ---------------------------------------------------------------------------
 
 
-def test_all_23_default_scenarios_have_executable_test_commands():
+def test_all_default_scenarios_have_executable_test_commands():
     from src.core.evaluation.scenario_evaluator import get_default_scenarios
 
     scenarios = get_default_scenarios()
-    assert len(scenarios) == 23
+    assert len(scenarios) == 21
     for s in scenarios:
         assert s.test_command, f"Scenario '{s.name}' is missing test_command"
         assert s.test_command.strip()

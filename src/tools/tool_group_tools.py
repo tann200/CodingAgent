@@ -44,9 +44,9 @@ def load_tool_group(
         }
 
     try:
-        from src.tools.subagent_tools import _PARENT_ORCHESTRATOR_VAR
+        from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
 
-        orch = _PARENT_ORCHESTRATOR_VAR.get(None)
+        orch = _ACTIVE_ORCHESTRATOR_VAR.get(None)
         if orch is not None:
             loaded = getattr(orch, "_loaded_tool_groups", None)
             if not isinstance(loaded, set):

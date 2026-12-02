@@ -158,41 +158,6 @@ class AgentMessage:
     timestamp: float = field(default_factory=time.time)
 
 
-@dataclass
-class DispatchEvent:
-    """Event for subagent dispatch (similar to OpenClaw's DispatchEvent)."""
-
-    session_id: str
-    agent_id: str
-    task: str
-    parent_session_id: Optional[str] = None
-    context: str = ""
-    correlation_id: Optional[str] = None
-    timestamp: float = field(default_factory=time.time)
-
-
-@dataclass
-class DispatchResultEvent:
-    """Event for subagent dispatch result (similar to OpenClaw's DispatchResultEvent)."""
-
-    session_id: str
-    content: str = ""
-    parent_session_id: Optional[str] = None
-    error: Optional[str] = None
-    correlation_id: Optional[str] = None
-    timestamp: float = field(default_factory=time.time)
-
-
-# Event names for dispatch (matching OpenClaw patterns)
-class DispatchEvents:
-    SUBAGENT_DISPATCH = "subagent.dispatch"
-    SUBAGENT_RESULT = "subagent.result"
-    SUBAGENT_TIMEOUT = "subagent.timeout"
-    SUBAGENT_FAILED = "subagent.failed"
-    SUBAGENT_SPAWN = "subagent.spawn"
-    SUBAGENT_COMPLETE = "subagent.complete"
-
-
 # ── Typed event mapping ──────────────────────────────────────────────────
 # Lazy per-event-type import strategy.
 #
@@ -225,7 +190,6 @@ _EVENT_IMPORT_PATHS: Dict[str, Tuple[str, str, Optional[Dict[str, str]]]] = {
     "tool.permission_granted": ("src.core.messaging.event_types", "ToolPermissionGranted", None),
     "tool.permission_denied": ("src.core.messaging.event_types", "ToolPermissionDenied", None),
     "tool.doom_loop_detected": ("src.core.messaging.event_types", "ToolDoomLoopDetected", None),
-    "spawn.permission_required": ("src.core.messaging.event_types", "SpawnPermissionRequired", None),
     "bash.approval_required": ("src.core.messaging.event_types", "BashApprovalRequired", None),
     "bash.approval_granted": ("src.core.messaging.event_types", "BashApprovalGranted", None),
     "bash.approval_denied": ("src.core.messaging.event_types", "BashApprovalDenied", None),
@@ -275,17 +239,10 @@ _EVENT_IMPORT_PATHS: Dict[str, Tuple[str, str, Optional[Dict[str, str]]]] = {
     "token.budget.warning": ("src.core.messaging.event_types", "TokenBudgetWarning", None),
     "usage.turn_summary": ("src.core.messaging.event_types", "UsageTurnSummary", None),
     "usage.budget_exceeded": ("src.core.messaging.event_types", "UsageBudgetExceeded", None),
-    "usage.subagent_cost": ("src.core.messaging.event_types", "UsageSubagentCost", None),
     "file.modified": ("src.core.messaging.event_types", "FileModified", None),
     "file.deleted": ("src.core.messaging.event_types", "FileDeleted", None),
     "file.diff.preview": ("src.core.messaging.event_types", "FileDiffPreview", None),
     "repo.change.recorded": ("src.core.messaging.event_types", "RepoChangeRecorded", None),
-    "delegation.start": ("src.core.messaging.event_types", "DelegationStart", None),
-    "delegation.finish": ("src.core.messaging.event_types", "DelegationFinish", None),
-    "delegation.complete": ("src.core.messaging.event_types", "DelegationComplete", None),
-    "agent.scout.files_discovered": ("src.core.messaging.event_types", "AgentScoutFilesDiscovered", None),
-    "agent.researcher.doc_summary": ("src.core.messaging.event_types", "AgentResearcherDocSummary", None),
-    "agent.reviewer.bug_found": ("src.core.messaging.event_types", "AgentReviewerBugFound", None),
     "scheduler.distill_request": ("src.core.messaging.event_types", "SchedulerDistillRequest", None),
     "scheduler.distill_completed": ("src.core.messaging.event_types", "SchedulerDistillCompleted", None),
     "mcp.server.status": ("src.core.messaging.event_types", "McpServerStatus", None),
@@ -681,47 +638,6 @@ class EventBus:
                 cb(msg)
             except Exception:
                 continue
-
-    # ---------------------------------------------------------------------------
-    # Subagent dispatch helpers (matching OpenClaw patterns)
-    # ---------------------------------------------------------------------------
-
-    def publish_dispatch(self, event: DispatchEvent) -> None:
-        """Publish a subagent dispatch event."""
-        self.publish(
-            DispatchEvents.SUBAGENT_DISPATCH,
-            {
-                "session_id": event.session_id,
-                "parent_session_id": event.parent_session_id,
-                "agent_id": event.agent_id,
-                "task": event.task,
-                "context": event.context,
-            },
-            correlation_id=event.correlation_id,
-        )
-
-    def publish_dispatch_result(self, event: DispatchResultEvent) -> None:
-        """Publish a subagent dispatch result event."""
-        self.publish(
-            DispatchEvents.SUBAGENT_RESULT,
-            {
-                "session_id": event.session_id,
-                "parent_session_id": event.parent_session_id,
-                "content": event.content,
-                "error": event.error,
-            },
-            correlation_id=event.correlation_id,
-        )
-
-    def subscribe_dispatch(self, callback: Callable[[DispatchEvent], None]) -> None:
-        """Subscribe to subagent dispatch events."""
-        self.subscribe(DispatchEvents.SUBAGENT_DISPATCH, callback)
-
-    def subscribe_dispatch_result(
-        self, callback: Callable[[DispatchResultEvent], None]
-    ) -> None:
-        """Subscribe to subagent dispatch result events."""
-        self.subscribe(DispatchEvents.SUBAGENT_RESULT, callback)
 
     def list_registered_agents(self) -> List[str]:
         with self._lock:

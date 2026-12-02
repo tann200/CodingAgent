@@ -217,9 +217,9 @@ def _dispatch_tool_call(
 
     orch_token = None
     try:
-        from src.tools.subagent_tools import _PARENT_ORCHESTRATOR_VAR
+        from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
 
-        orch_token = _PARENT_ORCHESTRATOR_VAR.set(orch)
+        orch_token = _ACTIVE_ORCHESTRATOR_VAR.set(orch)
     except Exception:
         orch_token = None
 
@@ -273,9 +273,9 @@ def _dispatch_tool_call(
             pass
         try:
             if orch_token is not None:
-                from src.tools.subagent_tools import _PARENT_ORCHESTRATOR_VAR
+                from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
 
-                _PARENT_ORCHESTRATOR_VAR.reset(orch_token)
+                _ACTIVE_ORCHESTRATOR_VAR.reset(orch_token)
         except Exception:
             pass
 

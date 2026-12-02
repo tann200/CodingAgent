@@ -52,9 +52,9 @@ def _get_orchestrator() -> Optional[Any]:
     if local_orch is not None:
         return local_orch
     try:
-        from src.tools.subagent_tools import _PARENT_ORCHESTRATOR_VAR
+        from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
 
-        return _PARENT_ORCHESTRATOR_VAR.get(None)
+        return _ACTIVE_ORCHESTRATOR_VAR.get(None)
     except Exception:
         return None
 

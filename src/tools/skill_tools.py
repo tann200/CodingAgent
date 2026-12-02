@@ -38,9 +38,9 @@ def _resolve_active_workdir(workdir: Optional[Path] = None) -> Optional[Path]:
     if workdir is not None:
         return Path(workdir)
     try:
-        from src.tools.subagent_tools import _PARENT_ORCHESTRATOR_VAR
+        from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
 
-        orch = _PARENT_ORCHESTRATOR_VAR.get(None)
+        orch = _ACTIVE_ORCHESTRATOR_VAR.get(None)
         if orch is not None and getattr(orch, "working_dir", None):
             return Path(orch.working_dir)
     except Exception:

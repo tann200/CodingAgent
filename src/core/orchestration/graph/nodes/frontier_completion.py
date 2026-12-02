@@ -509,7 +509,7 @@ def finalize_frontier_exit(
     return result
 
 
-_CORE_TOOL_NAMES = frozenset({"read_file", "write_file", "edit_file_atomic", "glob", "grep", "bash", "delegate_task"})
+_CORE_TOOL_NAMES = frozenset({"read_file", "write_file", "edit_file_atomic", "glob", "grep", "bash"})
 
 
 def _filter_tools_for_tier(tools_schema: list, model_tier: str) -> list:

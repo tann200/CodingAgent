@@ -54,8 +54,6 @@ _ORDERED_EVENT_CATEGORIES = {
     "ToolExecuteError": "tool",
     "StepStart": "step",
     "StepFinish": "step",
-    "DelegationStart": "delegation",
-    "DelegationFinish": "delegation",
 }
 
 

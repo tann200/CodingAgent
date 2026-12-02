@@ -1,5 +1,5 @@
 name: frontier-flat
-description: Flat single-purpose full toolset for frontier and reasoning models (18 tools)
+description: Flat single-purpose full toolset for frontier and reasoning models (17 tools)
 tools:
   - read_file
   - read_tool_output
@@ -15,7 +15,6 @@ tools:
   - manage_todo
   - git_read
   - read_web_page
-  - delegate_task
   - lsp
   - web_search
   - load_tool_group

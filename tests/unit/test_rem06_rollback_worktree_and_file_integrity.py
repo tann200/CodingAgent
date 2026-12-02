@@ -30,8 +30,6 @@ from src.core.orchestration.rollback_manager import RollbackManager
 from src.tools._edit_tools import _atomic_write, edit_file_atomic
 from src.tools._file_io import write_file
 from src.tools.guardrails import mark_file_read
-from src.tools.subagent_payloads import DELEGATION_DENYLIST
-from src.tools.subagent_tools import delegate_task
 
 
 class TestRollbackBinaryAndPrivateIntegrity:
@@ -176,22 +174,12 @@ class TestFrontierPlanBatchCancelAndPolicyTier:
         assert captured.get("policy_tier") == "compact"
 
 
-class TestWorktreeSubagentsAndLethalTrifecta:
-    def test_delegation_denylist_includes_batch_and_lethal_trifecta_checks_metadata(self) -> None:
-        assert "batch" in DELEGATION_DENYLIST
+class TestWorktreeConfinementAndLethalTrifecta:
+    def test_lethal_trifecta_checks_metadata(self) -> None:
         with pytest.raises(PermissionError, match="Lethal-trifecta"):
             assert_lethal_trifecta_isolated(["read_file", "batch"], role="scout")
         with pytest.raises(PermissionError, match="Lethal-trifecta"):
-            assert_lethal_trifecta_isolated(["read_file", "ast_rename"], role="scout")
-
-    def test_delegate_task_rejects_unsafe_task_id(self, tmp_path: Path) -> None:
-        res = delegate_task(
-            role="scout",
-            subtask_description="Inspect repo",
-            working_dir=str(tmp_path),
-            task_id="../escape",
-        )
-        assert "Invalid task_id" in res
+            assert_lethal_trifecta_isolated(["read_file", "write_file"], role="scout")
 
     def test_contextvar_workdir_override_confines_dispatch_to_worktree(
         self, tmp_path: Path
@@ -212,42 +200,6 @@ class TestWorktreeSubagentsAndLethalTrifecta:
             assert Path(args["workdir"]).resolve() == wt_dir.resolve()
         finally:
             _ACTIVE_WORKDIR_CTX.reset(tok)
-
-    def test_delegate_task_operational_in_git_repo_uses_worktree_and_returns_diff(
-        self, tmp_path: Path
-    ) -> None:
-        subprocess.run(["git", "init", "-q"], cwd=str(tmp_path), check=True)
-        subprocess.run(["git", "config", "user.name", "test"], cwd=str(tmp_path), check=True)
-        subprocess.run(["git", "config", "user.email", "t@e.com"], cwd=str(tmp_path), check=True)
-        (tmp_path / "app.py").write_text("x = 1\n", encoding="utf-8")
-        subprocess.run(["git", "add", "app.py"], cwd=str(tmp_path), check=True)
-        subprocess.run(["git", "commit", "-qm", "init"], cwd=str(tmp_path), check=True)
-
-        observed_wd: dict[str, Path] = {}
-
-        async def _fake_ainvoke(state, config=None):
-            wd = Path(state["working_dir"])
-            observed_wd["state_wd"] = wd
-            observed_wd["ctx_wd"] = _ACTIVE_WORKDIR_CTX.get()
-            (wd / "app.py").write_text("x = 2\n", encoding="utf-8")
-            return {"task": state["task"], "history": [{"role": "assistant", "content": "updated app.py"}], "errors": []}
-
-        mock_graph = MagicMock()
-        mock_graph.ainvoke = AsyncMock(side_effect=_fake_ainvoke)
-
-        with patch("src.tools.subagent_tools._resolve_subagent_graph", return_value=mock_graph):
-            res = delegate_task(
-                role="operational",
-                subtask_description="Update app.py",
-                working_dir=str(tmp_path),
-            )
-
-        assert observed_wd["state_wd"].resolve() != tmp_path.resolve()
-        assert observed_wd["ctx_wd"] == observed_wd["state_wd"]
-        # Main working tree remained clean while diff stat was captured before cleanup
-        assert (tmp_path / "app.py").read_text(encoding="utf-8") == "x = 1\n"
-        assert "app.py" in res
-        assert "Worktree" in res
 
 
 class TestWriteFileAndAtomicEditIntegrity:

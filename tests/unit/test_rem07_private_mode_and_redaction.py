@@ -28,7 +28,6 @@ from src.core.session_snapshot import (
 )
 from src.core.security.redaction import redact_data, redact_secrets
 from src.core.user_prefs import UserPrefs
-from src.tools.subagent_payloads import persist_child_session_file
 
 
 class TestPrivateModeZeroWriteAcrossAllSinks:
@@ -92,23 +91,6 @@ class TestPrivateModeZeroWriteAcrossAllSinks:
         )
         out_p = save_session(sess, path=tmp_path / "session_private.json")
         assert not out_p.exists()
-
-        # 8. subagent child session file
-        child_dir = tmp_path / "child_sessions"
-        persist_child_session_file(
-            final_state={"history": []},
-            workdir_path=tmp_path,
-            sessions_dir=child_dir,
-            writer=atomic_write_json,
-            logger=None,
-            cid="child-1",
-            pid="parent-1",
-            role="scout",
-            task="inspect",
-            ok=True,
-            timestamp=123.0,
-        )
-        assert not child_dir.exists()
 
 
 class TestRedactionHardening:

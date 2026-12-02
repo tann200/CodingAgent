@@ -13,9 +13,9 @@ def test_notify_rbw_updates_orchestrator_and_invalidate(tmp_path, monkeypatch):
 
     mock_orch = MockOrch()
 
-    from src.tools.subagent_tools import _PARENT_ORCHESTRATOR_VAR
+    from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
 
-    token = _PARENT_ORCHESTRATOR_VAR.set(mock_orch)
+    token = _ACTIVE_ORCHESTRATOR_VAR.set(mock_orch)
     try:
         calls = []
         from src.core.context.context_builder import ContextBuilder
@@ -41,7 +41,7 @@ def test_notify_rbw_updates_orchestrator_and_invalidate(tmp_path, monkeypatch):
         # ContextBuilder.invalidate_path should have been called for TODO.md
         assert md_path in calls
     finally:
-        _PARENT_ORCHESTRATOR_VAR.reset(token)
+        _ACTIVE_ORCHESTRATOR_VAR.reset(token)
 
 
 def test_backup_and_restore_on_replace_failure(tmp_path, monkeypatch):

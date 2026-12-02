@@ -192,8 +192,6 @@ class ToolDefinition:
         # so function-calling LLMs can present a concrete set of choices.
         if self.name == "load_skill":
             self._populate_skill_enum(params)
-        if self.name == "delegate_task":
-            self._populate_role_enum(params)
         self._populate_toolset_enum(params)
 
         schema = {
@@ -282,19 +280,6 @@ class ToolDefinition:
                 params["properties"]["name"]["enum"] = names
         except Exception:
             # Fail softly: schema generation should never raise
-            pass
-
-    def _populate_role_enum(self, params: dict) -> None:
-        """Populate 'role' enum from available subagent roles."""
-        try:
-            # Lazy import to avoid import-time cycles
-            from src.tools.subagent_tools import _build_valid_roles
-
-            roles = sorted(list(_build_valid_roles()))
-            if roles and "role" in params["properties"]:
-                params["properties"]["role"]["enum"] = roles
-        except Exception:
-            # Fail softly — schema generation must not raise
             pass
 
     def _populate_toolset_enum(self, params: dict) -> None:

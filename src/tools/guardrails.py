@@ -28,6 +28,9 @@ logger = logging.getLogger(__name__)
 _read_files_var: contextvars.ContextVar[Set[str]] = contextvars.ContextVar(
     "guardrail_read_files"
 )
+_ACTIVE_ORCHESTRATOR_VAR: contextvars.ContextVar[Any] = contextvars.ContextVar(
+    "_active_orchestrator", default=None
+)
 _global_read_files: Set[str] = set()
 _global_lock = threading.Lock()
 

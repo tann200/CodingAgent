@@ -94,7 +94,7 @@ def test_conditional_tool_gating_git_lsp_and_background_task(tmp_path: Path, mon
     assert "git_read" not in fr_names
     assert "lsp" not in fr_names
     assert "check_background_task" not in fr_names
-    assert "delegate_task" in fr_names
+    assert "delegate_task" not in fr_names
 
     # Git directory + LSP available + active background task on this orchestrator -> all 3 admitted!
     git_dir = tmp_path / "git_repo"
@@ -138,7 +138,7 @@ def test_conditional_tool_gating_git_lsp_and_background_task(tmp_path: Path, mon
 
 def test_read_tool_output_eviction_gating_and_load_tool_group(tmp_path: Path, monkeypatch):
     from src.core.orchestration.tool_output_reducer import ToolOutputStore
-    from src.tools.subagent_tools import _PARENT_ORCHESTRATOR_VAR
+    from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
     from src.tools.tool_group_tools import load_tool_group
 
     reg = build_registry(working_dir=str(tmp_path))
@@ -169,7 +169,7 @@ def test_read_tool_output_eviction_gating_and_load_tool_group(tmp_path: Path, mo
     assert "read_tool_output" in after_evict_names
 
     # load_tool_group unlocks git-write & ast on demand, while respecting private mode & explore_mode
-    tok = _PARENT_ORCHESTRATOR_VAR.set(orch)
+    tok = _ACTIVE_ORCHESTRATOR_VAR.set(orch)
     try:
         res_git = load_tool_group(group="git-write")
         assert res_git["status"] == "ok"
@@ -190,10 +190,9 @@ def test_read_tool_output_eviction_gating_and_load_tool_group(tmp_path: Path, mo
         assert {"git_commit", "git_stash", "git_restore"}.isdisjoint(fr_explore)
         orch.explore_mode = False
 
-        # Private mode blocks memory group
-        monkeypatch.setenv("CODINGAGENT_PRIVATE", "1")
+        # Retired memory group returns an unknown-group error
         res_mem = load_tool_group(group="memory")
         assert res_mem["status"] == "error"
-        assert "private" in res_mem["error"].lower()
+        assert "unknown tool group" in res_mem["error"].lower()
     finally:
-        _PARENT_ORCHESTRATOR_VAR.reset(tok)
+        _ACTIVE_ORCHESTRATOR_VAR.reset(tok)

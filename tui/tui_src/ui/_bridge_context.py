@@ -283,27 +283,6 @@ class BridgeContextMixin(AgentBridgeProtocol):
             )
         )
 
-    def _on_subagent_cost(self, payload: dict) -> None:
-        """GAP-NEW-7: accumulate child session cost into the parent session total.
-
-        Publishes a UsageTurnSummaryEvent with 0 tokens so the cost panel
-        reflects subagent spend without creating a phantom model turn.
-        """
-        from tui.tui_src.ui.bus import UsageTurnSummaryEvent
-
-        child_cost = float(payload.get("cost_usd", 0.0))
-        if child_cost <= 0:
-            return
-        role = str(payload.get("role", "subagent"))
-        self._post(
-            UsageTurnSummaryEvent(
-                input_tokens=0,
-                output_tokens=0,
-                model=f"[{role}]",
-                cost_usd=child_cost,
-            )
-        )
-
     def compact_context(self) -> bool:
         """Attempt to compact context on the orchestrator. Returns True if successful."""
         orch = self._orchestrator

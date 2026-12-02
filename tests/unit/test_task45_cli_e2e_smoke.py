@@ -20,7 +20,7 @@ def test_cli_init_then_context_report_all_tiers_offline(tmp_path: Path, capsys):
     expected_counts = {
         "compact-flat": 10,
         "standard-flat": 14,
-        "frontier-flat": 18,
+        "frontier-flat": 17,
     }
     from src.config.toolsets.loader import get_tools_for_toolset
 

@@ -23,7 +23,6 @@ from .bus import (
     StreamingThinkingUpdate,
     StreamChunkEvent,
     ToolPermissionEvent,
-    SpawnPermissionEvent,
     UsageTurnSummaryEvent,
     WorkerError,
 )
@@ -228,38 +227,6 @@ class AppMessageHandlersMixin(AgentAppProtocol):
             await row.mount(
                 Button("Allow Always", id=f"btn_tool_perm_always_{safe_tid}", variant="warning")
             )
-        chat_log.scroll_end(animate=False)
-        self._prune_chat_log()
-
-    @on(SpawnPermissionEvent)
-    async def handle_spawn_permission(self: AgentAppProtocol, event) -> None:
-        logger.warning(
-            f"Spawn permission required: {event.role} tool={event.tool} id={event.tool_id}"
-        )
-        from ._app_tool_handlers_mixin import AppToolHandlersMixin
-
-        raw_tid = str(event.tool_id)
-        safe_tid = AppToolHandlersMixin._safe_dom_id(raw_tid)
-        if not hasattr(self, "_perm_raw_ids") or not isinstance(getattr(self, "_perm_raw_ids", None), dict):
-            self._perm_raw_ids = {}  # type: ignore[attr-defined]
-        self._perm_raw_ids[safe_tid] = raw_tid
-        AppToolHandlersMixin._get_perm_digests(self)[safe_tid] = str(
-            event.action_digest or ""
-        )
-        self._update_perm_badge(+1)
-        chat_log = self.query_one("#chat_log", VerticalScroll)
-        role_label = event.role or "unknown"
-        task_desc = f" ({escape(str(event.task))})" if event.task else ""
-        warn = Static(
-            f"[bold #facc15]⚠ Spawn permission required:[/] Subagent [bold]{escape(role_label)}[/]{task_desc}",
-            classes="retry_msg",
-            markup=True,
-        )
-        await chat_log.mount(warn)
-        row = Horizontal(id=f"spawn_perm_{safe_tid}", classes="approval_row")
-        await chat_log.mount(row)
-        await row.mount(Button("Allow", id=f"btn_spawn_allow_{safe_tid}", variant="success"))
-        await row.mount(Button("Deny", id=f"btn_spawn_deny_{safe_tid}", variant="error"))
         chat_log.scroll_end(animate=False)
         self._prune_chat_log()
 

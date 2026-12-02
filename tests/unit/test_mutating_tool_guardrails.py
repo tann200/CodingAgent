@@ -13,10 +13,9 @@ from src.core.orchestration.rollback_manager import RollbackManager
 from src.tools._edit_tools import multiedit
 from src.tools._file_io import delete_file, read_file
 from src.tools.constants import DRY_RUN_BLOCKED_TOOLS, WRITE_TOOLS_REQUIRING_READ
-from src.tools.guardrails import reset_guardrail_state
+from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR, reset_guardrail_state
 from src.tools.patch_tools import edit_code_block
 from src.tools.rollback_tools import revert_last_tool
-from src.tools.subagent_tools import _PARENT_ORCHESTRATOR_VAR
 from src.tools.tools_config import (
     PermissionLevel,
     TOOL_PERMISSIONS,
@@ -53,8 +52,6 @@ def test_constants_membership():
         "git_restore",
         "run_tests",
         "run_js_tests",
-        "delegate_task",
-        "delegate_tasks_parallel",
     }
     assert required_dry_run <= DRY_RUN_BLOCKED_TOOLS
 
@@ -83,7 +80,7 @@ def test_tool_permissions_table():
             get_tool_permission(tool_name) == PermissionLevel.READ_ONLY
         ), f"{tool_name} should be READ_ONLY"
 
-    prompt_tools = ["delegate_tasks_parallel", "lsp_rename", "ast_rename"]
+    prompt_tools = ["lsp_rename", "ast_rename"]
     for tool_name in prompt_tools:
         assert (
             get_tool_permission(tool_name) == PermissionLevel.PROMPT
@@ -199,7 +196,7 @@ def test_revert_last_tool_directory(tmp_path: Path):
     from src.tools.tools_config import configure
 
     orch = Orchestrator(working_dir=str(workspace))
-    token = _PARENT_ORCHESTRATOR_VAR.set(orch)
+    token = _ACTIVE_ORCHESTRATOR_VAR.set(orch)
     configure(autonomous_mode=True, autonomous_approve={"*"})
     try:
         # Pre-read directory path so delete_file passes RBW
@@ -217,7 +214,7 @@ def test_revert_last_tool_directory(tmp_path: Path):
         assert f.read_text(encoding="utf-8") == "sample data"
     finally:
         configure(autonomous_mode=False, autonomous_approve=set())
-        _PARENT_ORCHESTRATOR_VAR.reset(token)
+        _ACTIVE_ORCHESTRATOR_VAR.reset(token)
 
 
 def test_rename_file_tracks_both_paths(tmp_path: Path):

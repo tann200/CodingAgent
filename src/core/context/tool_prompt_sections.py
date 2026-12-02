@@ -82,11 +82,6 @@ def build_active_tool_guidance_block(
         else:
             clauses.append(f"- Skip redundant `{lsp_name}` diagnostics calls when edit output already reports diagnostics.")
 
-    if "delegate_task" in active:
-        clauses.append(
-            "- Use `delegate_task` only when isolated read-only exploration (`mode='scout'`) or a separate git worktree (`mode='worktree'`) is genuinely needed."
-        )
-
     if any(t in active for t in ("web_search", "read_web_page", "fetch_url")) or any(
         t.startswith(("mcp_", "mcp.")) for t in active
     ):

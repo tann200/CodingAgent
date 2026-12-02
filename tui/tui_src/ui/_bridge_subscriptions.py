@@ -100,14 +100,10 @@ TYPED_EVENT_ROUTING: list[tuple[str, str]] = [
     ("StepFinish", "_on_step_finish"),
     ("McpServerStatus", "_on_mcp_server_status"),
     ("ToolPermissionRequired", "_on_tool_permission_required"),
-    ("SpawnPermissionRequired", "_on_spawn_permission_required"),
     ("BashApprovalRequired", "_on_bash_approval_required"),
     ("UsageTurnSummary", "_on_usage_turn_summary"),
-    ("UsageSubagentCost", "_on_subagent_cost"),
     ("ToolDoomLoopDetected", "_on_doom_loop_detected"),
     ("AgentMessage", "_on_agent_message"),
-    ("DelegationStart", "_on_delegation_start"),
-    ("DelegationFinish", "_on_delegation_finish"),
 ]
 
 

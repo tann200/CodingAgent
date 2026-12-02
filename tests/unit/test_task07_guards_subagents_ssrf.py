@@ -20,7 +20,6 @@ from src.core.orchestration.tool_execution_pipeline import (
 from src.core.orchestration.workspace_guard import WorkspaceGuard
 from src.tools import _file_io, git_tools, patch_tools, web_tools
 from src.tools.guardrails import mark_file_read
-from src.tools.subagent_payloads import DELEGATION_DENYLIST
 
 
 class TestTask07PreWriteGuardrailsAndBinary:
@@ -105,50 +104,7 @@ class TestTask07PreWriteGuardrailsAndBinary:
             assert res_perm is not None and res_perm["ok"] is False
 
 
-class TestTask07SubagentsAndSsrfAndBinaryRollback:
-    def test_delegation_denylist_includes_delegate_alias(self):
-        assert "delegate" in DELEGATION_DENYLIST
-        assert "delegate_task" in DELEGATION_DENYLIST
-
-    def test_delegate_task_does_not_mutate_parent_active_agent(self, tmp_path):
-        from src.tools import subagent_tools
-
-        sentinel_parent = MagicMock()
-        sentinel_parent.working_dir = str(tmp_path)
-        sentinel_parent.active_agent = None
-        sentinel_parent.adapter = MagicMock()
-        sentinel_parent.adapter.model = "mock-model"
-        sentinel_parent.tool_registry = MagicMock()
-
-        def _fake_graph(*args, **kwargs):
-            g = MagicMock()
-            g.ainvoke = None
-
-            async def _ainvoke(state, config=None):
-                # Parent orchestrator's active_agent must remain untouched!
-                assert sentinel_parent.active_agent is None
-                return {"history": [{"role": "assistant", "content": "done"}], "errors": []}
-
-            g.ainvoke = _ainvoke
-            return g
-
-        token = subagent_tools._PARENT_ORCHESTRATOR_VAR.set(sentinel_parent)
-        try:
-            with patch(
-                "src.tools.subagent_tools._resolve_subagent_graph",
-                side_effect=_fake_graph,
-            ):
-                out = subagent_tools.delegate_task(
-                    role="reviewer",
-                    subtask_description="Check code",
-                    allowed_tools=["read_file"],
-                )
-        finally:
-            subagent_tools._PARENT_ORCHESTRATOR_VAR.reset(token)
-
-        assert sentinel_parent.active_agent is None
-        assert "done" in str(out).lower() or isinstance(out, str)
-
+class TestTask07SsrfAndBinaryRollback:
     def test_ssrf_blocks_octal_hex_ips_and_dns_gaierror(self, monkeypatch):
         assert web_tools._is_ip_blocked("0177.0.0.1") is True
         assert web_tools._is_ip_blocked("0x7f.0.0.1") is True

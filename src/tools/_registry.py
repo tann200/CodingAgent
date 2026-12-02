@@ -149,9 +149,9 @@ class ToolRegistry:
             if self._orchestrator is not None:
                 return self._orchestrator
         try:
-            from src.tools.subagent_tools import _PARENT_ORCHESTRATOR_VAR
+            from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
 
-            return _PARENT_ORCHESTRATOR_VAR.get(None)
+            return _ACTIVE_ORCHESTRATOR_VAR.get(None)
         except Exception:
             return None
 

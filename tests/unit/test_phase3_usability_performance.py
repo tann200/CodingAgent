@@ -193,64 +193,6 @@ def test_tui_diff_preview_requires_confirmation():
         active_app.reset(token)
 
 
-
-@pytest.mark.asyncio
-async def test_tui_spawn_permission_button_allow_and_deny():
-    from textual.widgets import Button
-    from tui.tui_src.ui._app_tool_handlers_mixin import AppToolHandlersMixin
-    from tui.tui_src.ui.events import SpawnPermissionApproved, SpawnPermissionDenied
-
-    class DummyApp(AppToolHandlersMixin):
-        def __init__(self):
-            self._bridge = MagicMock()
-            self._posted_messages = []
-            self._perm_count = 1
-
-        def _update_perm_badge(self, delta):
-            self._perm_count += delta
-
-        async def _mount_chat_widget(self, w):
-            pass
-
-        def post_message(self, msg):
-            self._posted_messages.append(msg)
-
-        def query_one(self, selector):
-            return MagicMock()
-
-    app = DummyApp()
-    app._bridge.current_session_id.return_value = "session-x"
-
-    # Test Allow button
-    allow_event = MagicMock()
-    allow_event.button = Button("Allow", id="btn_spawn_allow_tool123")
-    await app.on_any_button(allow_event)
-
-    app._bridge.publish.assert_any_call("spawn.permission_granted", {"tool_id": "tool123"})
-    app._bridge.publish.assert_any_call(
-        "tool.permission_granted",
-        {
-            "tool_id": "tool123",
-            "session_id": "session-x",
-            "action_digest": "",
-        },
-    )
-    assert any(isinstance(m, SpawnPermissionApproved) and m.tool_id == "tool123" for m in app._posted_messages)
-    assert app._perm_count == 0
-
-    # Test Deny button
-    deny_event = MagicMock()
-    deny_event.button = Button("Deny", id="btn_spawn_deny_tool456")
-    await app.on_any_button(deny_event)
-
-    app._bridge.publish.assert_any_call("spawn.permission_denied", {"tool_id": "tool456"})
-    app._bridge.publish.assert_any_call(
-        "tool.permission_denied",
-        {"tool_id": "tool456", "session_id": "session-x", "action_digest": ""},
-    )
-    assert any(isinstance(m, SpawnPermissionDenied) and m.tool_id == "tool456" for m in app._posted_messages)
-
-
 @pytest.mark.asyncio
 async def test_tui_role_forwarding_to_frontier_loop():
     """Verify frontier_loop_node uses state active_role and filters tools for that role."""

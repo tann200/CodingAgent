@@ -141,9 +141,6 @@ from src.core.messaging.event_types import (
     AgentMessage,
     AgentModeChanged,
     AgentPlanCommitted,
-    AgentResearcherDocSummary,
-    AgentReviewerBugFound,
-    AgentScoutFilesDiscovered,
     AgentStart,
     AgentStatus,
     AgentWaitingForUser,
@@ -158,10 +155,6 @@ from src.core.messaging.event_types import (
     ContextCompacted,
     ContextDegraded,
     ContextOverflow,
-    # Delegation
-    DelegationComplete,
-    DelegationFinish,
-    DelegationStart,
     # File system
     FileDeleted,
     FileDiffPreview,
@@ -230,14 +223,9 @@ from src.core.messaging.event_types import (
     SessionRequestState,
     SessionTitleGenerated,
     SessionUnregistered,
-    # Spawn
-    SpawnPermissionRequired,
     # Steps
     StepFinish,
     StepStart,
-    # Subagent
-    SubagentDispatch,
-    SubagentResult,
     # Config / settings
     SystemSettings,
     # Task
@@ -258,7 +246,6 @@ from src.core.messaging.event_types import (
     # UI notification
     UiNotification,
     UsageBudgetExceeded,
-    UsageSubagentCost,
     UsageTurnSummary,
     WorkingDirUnavailable,
 )
@@ -415,16 +402,7 @@ class TestToolExecution:
 # ---------------------------------------------------------------------------
 
 class TestPermissionApproval:
-    """Use-cases: UC-PM-01 … UC-PM-03"""
-
-    def test_uc_pm_01_spawn_permission_required(self):
-        """UC-PM-01: Spawn modal shown before delegating to sub-agent."""
-        e = SpawnPermissionRequired(
-            tool="delegate", role="analyst",
-            task="Analyse authentication", tool_id="sp1",
-        )
-        assert e.role == "analyst"
-        assert e.tool_id == "sp1"
+    """Use-cases: UC-PM-02 … UC-PM-03"""
 
     def test_uc_pm_02_bash_approved(self):
         """UC-PM-02: User approves bash command — execution resumes."""
@@ -822,47 +800,6 @@ class TestFileSystem:
 
 
 # ---------------------------------------------------------------------------
-# UC-DL — Delegation
-# ---------------------------------------------------------------------------
-
-class TestDelegation:
-    """Use-cases: UC-DL-01 … UC-DL-04"""
-
-    def test_uc_dl_01_delegation_complete(self):
-        """UC-DL-01: Parent agent resumes after all sub-agents finish."""
-        e = DelegationComplete(count=3, keys=["k1", "k2", "k3"], session_id="s1")
-        assert e.count == len(e.keys)
-
-    def test_uc_dl_02_scout_files_discovered(self):
-        """UC-DL-02: Discovered files fed into next analysis step."""
-        e = AgentScoutFilesDiscovered(
-            files=["src/auth.py", "src/login.py"],
-            agent_id="scout-1", result={"summary": "found 2 files"},
-        )
-        assert len(e.files) == 2
-
-    def test_uc_dl_03_researcher_doc_summary(self):
-        """UC-DL-03: Doc summary accumulated for synthesis."""
-        e = AgentResearcherDocSummary(
-            summary="Auth module uses JWT", agent_id="researcher-1",
-        )
-        assert "JWT" in e.summary
-
-    def test_uc_dl_04_reviewer_bug_found(self):
-        """UC-DL-04: Bug list aggregated for review report."""
-        e = AgentReviewerBugFound(
-            bugs=[{"severity": "high", "description": "SQL injection"}],
-            agent_id="reviewer-1", result={"status": "bugs_found"},
-        )
-        assert e.bugs[0]["severity"] == "high"
-
-    def test_uc_dl_04_reviewer_no_bugs(self):
-        """UC-DL-04: Empty bug list signals clean review."""
-        e = AgentReviewerBugFound(bugs=[], agent_id="reviewer-1", result={"status": "clean"})
-        assert len(e.bugs) == 0
-
-
-# ---------------------------------------------------------------------------
 # UC-SC — Scheduler
 # ---------------------------------------------------------------------------
 
@@ -1020,28 +957,6 @@ class TestPerception:
 
 
 # ---------------------------------------------------------------------------
-# UC-SD — Subagent dispatch
-# ---------------------------------------------------------------------------
-
-class TestSubagentDispatch:
-    """Use-cases: UC-SD-01, UC-SD-02"""
-
-    def test_uc_sd_01_dispatch(self):
-        """UC-SD-01: Delegation chain tracking records dispatched sub-agent."""
-        e = SubagentDispatch(delegation_key="dk1", role="analyst", task="Analyse auth")
-        assert e.delegation_key == "dk1"
-        assert e.role == "analyst"
-
-    def test_uc_sd_02_result_returned(self):
-        """UC-SD-02: Parent agent receives sub-agent result and resumes."""
-        e = SubagentResult(
-            delegation_key="dk1", role="analyst",
-            task="Analyse auth", result={"findings": "JWT used"},
-        )
-        assert e.result["findings"] == "JWT used"
-
-
-# ---------------------------------------------------------------------------
 # UC-SER — Serialisation (cross-cutting)
 # ---------------------------------------------------------------------------
 
@@ -1060,7 +975,6 @@ class TestSerialisation:
         ToolResult(tool="grep", result={}, turn=1),
         ToolPermissionRequired(tool_id="tc1", tool="bash", args={}),
         ToolDoomLoopDetected(tool="bash", fingerprint="fp1", behavior="ask"),
-        SpawnPermissionRequired(tool="delegate", role="analyst", task="t", tool_id="sp1"),
         BashApprovalGranted(tool_id="tc1"),
         BashApprovalDenied(tool_id="tc1"),
         PreviewPending(preview_id="plan"),
@@ -1091,13 +1005,9 @@ class TestSerialisation:
         TokenBudget(used=100, limit=200, percent=50.0, warning=False),
         TokenBudgetWarning(used=180, limit=200, percent=90.0),
         UsageBudgetExceeded(session_cost_usd=6.0, budget_ceiling_usd=5.0),
-        UsageSubagentCost(child_session_id="cs1", role="analyst", cost_usd=0.05),
         FileModified(path="a.py", tool="write_file", workdir="/repo"),
         FileDeleted(path="b.py", workdir="/repo"),
         FileDiffPreview(path="a.py", diff="--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new"),
-        DelegationStart(child_session_id="cs1", parent_session_id="ps1", role="analyst", task="review"),
-        DelegationFinish(child_session_id="cs1", role="analyst", ok=True, cost_usd=0.1),
-        DelegationComplete(count=1, keys=["k1"], session_id="s1"),
         SchedulerDistillRequest(source="scheduler", time=1.0),
         SchedulerDistillCompleted(source="scheduler"),
         McpServerStatus(running=True, count=1),
@@ -1124,8 +1034,6 @@ class TestSerialisation:
         TaskQueueUpdated(pending_tasks=2, queue_size=5, session_id="s1"),
         PerceptionCorrectivePrompt(session_id="s1", attempt=1, reason="no_tool", model_tier="sonnet", truncated_yaml=""),
         TaskTurnLimit(turn_count=10, max_turns=10),
-        SubagentDispatch(delegation_key="dk1", role="analyst", task="t"),
-        SubagentResult(delegation_key="dk1", role="analyst", task="t", result={}),
     ]
 
     @pytest.mark.parametrize("event", ALL_SAMPLE_EVENTS, ids=lambda e: type(e).__name__)

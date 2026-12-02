@@ -11,7 +11,6 @@ from typing import Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .components import FilePickerOverlay
-    from .components import SubagentProgress
     from .features.oauth.screen import OAuthDeviceFlowScreen
 
 from textual.app import App, ComposeResult
@@ -119,7 +118,6 @@ class AgentApp(
         self._last_esc_time: float = 0.0
         self._tool_widgets: dict[str, Static] = {}
         self._tool_args: dict[str, dict] = {}
-        self._subagent_widgets: dict[str, SubagentProgress] = {}
         self._continue_state: Optional[dict] = None
         self._last_task_text: str = ""
         self._pending_perm_count: int = 0
@@ -170,8 +168,6 @@ class AgentApp(
                 yield Static("", id="sb_plan_desc")
                 yield Label("LAST TOOL", classes="sb_title")
                 yield Static("—", id="sb_tool_activity")
-                yield Label("SUBAGENTS", classes="sb_title")
-                yield Static("none", id="sb_subagent_status")
                 yield Label("TOKEN BUDGET", classes="sb_title")
                 init_limit = getattr(self, "context_window", 32000) or 32000
                 yield Static(f"0 / {init_limit:,}  (0.0%)", id="sb_tokens")
@@ -206,7 +202,6 @@ class AgentApp(
             )
             yield Static("", id="perm_count_chip", markup=True)
             yield Static("", id="mcp_status_chip", markup=True)
-            yield Button("", id="subagent_footer_chip", variant="default")
 
     # ── Lifecycle ─────────────────────────────────────────────────────────
 

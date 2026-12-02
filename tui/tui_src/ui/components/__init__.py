@@ -9,7 +9,6 @@ _LAZY_MODULES: dict[str, str] = {
     "InlineDiff": ".diff_viewer",
     "ChatTextArea": ".chat_input",
     "FilePickerOverlay": ".file_picker",
-    "SubagentProgress": ".subagent_progress",
     "BashBlock": ".bash_block",
     "TodoListWidget": ".todo_list",
     "StatusBarMixin": ".status_bar",

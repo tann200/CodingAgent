@@ -115,14 +115,6 @@ class TestStartNewTaskImpl:
         assert orch._plan_approved is False
         assert orch._plan_approval_event is None
 
-    def test_clears_pending_delegations(self):
-        from src.core.orchestration.task_lifecycle import start_new_task_impl
-
-        orch = _make_orch()
-        orch._pending_delegations = ["delegation_1"]
-        start_new_task_impl(orch)
-        assert orch._pending_delegations == []
-
     def test_resets_session_title(self):
         from src.core.orchestration.task_lifecycle import start_new_task_impl
 

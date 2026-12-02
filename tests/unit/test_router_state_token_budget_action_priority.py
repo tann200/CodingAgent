@@ -231,23 +231,6 @@ class TestOrchestratorStartNewTaskClearsStaleState:
         except ImportError:
             pass  # PreviewService not available in test env — skip
 
-    def test_start_new_task_clears_pending_delegations(self, tmp_path):
-        """start_new_task() must reset _pending_delegations."""
-        from src.core.orchestration.orchestrator import Orchestrator
-
-        orch = Orchestrator(working_dir=str(tmp_path))
-
-        # Inject stale delegations
-        orch._pending_delegations = [{"role": "analyst", "task": "stale"}]
-        assert len(orch._pending_delegations) == 1
-
-        orch.start_new_task()
-
-        assert orch._pending_delegations == [], (
-            "start_new_task() must clear _pending_delegations. "
-            "HR-9: stale delegations cause spurious delegation on next task."
-        )
-
 
 # ---------------------------------------------------------------------------
 # ME-3: memory_update_node uses distill_context result for analysis_summary

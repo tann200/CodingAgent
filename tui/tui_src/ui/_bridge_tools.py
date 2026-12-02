@@ -148,31 +148,6 @@ class BridgeToolsMixin(AgentBridgeProtocol):
             )
         )
 
-    # SUBAGENT-VIS-3: subagent lifecycle handlers
-
-    def _on_delegation_start(self, payload: dict) -> None:
-        from tui.tui_src.ui.bus import SubagentStartEvent
-
-        self._post(
-            SubagentStartEvent(
-                child_session_id=payload.get("child_session_id", ""),
-                role=payload.get("role", "unknown"),
-                task=payload.get("task", ""),
-                parent_session_id=payload.get("parent_session_id"),
-            )
-        )
-
-    def _on_delegation_finish(self, payload: dict) -> None:
-        from tui.tui_src.ui.bus import SubagentFinishEvent
-
-        self._post(
-            SubagentFinishEvent(
-                child_session_id=payload.get("child_session_id", ""),
-                role=payload.get("role", "unknown"),
-                ok=payload.get("ok", True),
-            )
-        )
-
     def _on_diff_preview(self, payload: dict) -> None:
         from tui.tui_src.ui.bus import DiffPreviewEvent
 
@@ -257,19 +232,6 @@ class BridgeToolsMixin(AgentBridgeProtocol):
             ToolPermissionEvent(
                 tool=payload.get("tool", "unknown"),
                 args=payload.get("args", {}),
-                tool_id=payload.get("tool_id", ""),
-                action_digest=str(payload.get("action_digest") or ""),
-            )
-        )
-
-    def _on_spawn_permission_required(self, payload: dict) -> None:
-        from tui.tui_src.ui.bus import SpawnPermissionEvent
-
-        self._post(
-            SpawnPermissionEvent(
-                tool=payload.get("tool", "unknown"),
-                role=payload.get("role", ""),
-                task=payload.get("task", ""),
                 tool_id=payload.get("tool_id", ""),
                 action_digest=str(payload.get("action_digest") or ""),
             )

@@ -83,8 +83,6 @@ Header { background: $surface; color: $text; height: 1; text-style: bold; }
 #status_right  { width: auto; content-align: right middle; color: $text-muted; }
 #perm_count_chip { width: auto; content-align: right middle; padding: 0 1; }
 #mcp_status_chip { width: auto; content-align: right middle; padding: 0 1; color: $text-muted; }
-#subagent_footer_chip { width: auto; height: 1; min-width: 0; border: none; padding: 0 1; background: $surface; color: $accent; display: none; }
-#subagent_footer_chip.visible { display: block; }
 
 /* ── Right sidebar (auto-hidden < 110 cols, Ctrl+B toggle) ─────────────── */
 #right_sidebar        { width: 44; height: 1fr; dock: right; border-left: solid $panel; padding: 1; background: $surface; }
@@ -95,8 +93,6 @@ Header { background: $surface; color: $text; height: 1; text-style: bold; }
 #sb_plan_bar        { color: $accent; }
 #sb_plan_desc       { color: $text-muted; text-style: italic; }
 #sb_tool_activity   { color: $warning; }
-#sb_subagent_status { color: $accent; }
-.subagent_msg       { color: $accent; padding: 0 1; }
 #sb_workdir         { color: $primary; }
 #sb_tokens          { }
 #sb_context         { color: $text-muted; }

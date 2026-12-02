@@ -4,12 +4,52 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, Optional
 
-from src.tools.subagent_payloads import build_graph_state_base
 from src.core.orchestration.graph.policy import (
     create_run_state,
     create_runtime_state,
     normalize_target_tier,
 )
+
+
+def build_graph_state_base(
+    *,
+    task: str,
+    session_id: str,
+    working_dir: str,
+    system_prompt: str,
+    history: Optional[list[dict]] = None,
+    verified_reads: Optional[list[Any]] = None,
+    errors: Optional[list[Any]] = None,
+    current_plan: Optional[list[Any]] = None,
+    current_step: int = 0,
+    parent_session_id: Optional[str] = None,
+    delegation_depth: int = 0,
+    override_model: Optional[str] = None,
+    current_role: Optional[str] = None,
+) -> Dict[str, Any]:
+    return {
+        "task": task,
+        "session_id": session_id,
+        "working_dir": working_dir,
+        "history": list(history or []),
+        "system_prompt": system_prompt,
+        "rounds": 0,
+        "errors": list(errors or []),
+        "verified_reads": list(verified_reads or []),
+        "next_action": None,
+        "current_plan": list(current_plan or []),
+        "current_step": current_step,
+        "last_result": None,
+        "plan_validation": None,
+        "verification_result": None,
+        "evaluation_result": None,
+        "delegations": [],
+        "delegation_results": None,
+        "parent_session_id": parent_session_id,
+        "delegation_depth": delegation_depth,
+        "override_model": override_model,
+        "current_role": current_role,
+    }
 
 
 def _resolve_initial_runtime(orch: Any) -> tuple[str, str, str]:

@@ -4,7 +4,7 @@ import json
 from json import JSONDecodeError
 from pathlib import Path
 
-from src.tools.subagent_tools import _atomic_write_json
+from src.core.io_utils import atomic_write_json as _atomic_write_json
 
 
 def test_manifest_atomic_write_concurrent(tmp_path: Path):

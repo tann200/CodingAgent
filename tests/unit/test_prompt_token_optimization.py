@@ -379,21 +379,8 @@ def test_compact_dedup_hit_and_truncated_tool_call_recovery():
     assert "Split large file edits into smaller chunks" in nudge
 
 
-def test_subagent_budget_capsule_and_targeted_pytest_fallback(tmp_path):
-    from src.tools.subagent_payloads import build_subagent_budget_capsule
+def test_targeted_pytest_fallback(tmp_path):
     from src.core.orchestration.graph.nodes.verification_helpers import discover_targeted_pytest_files
-
-    scout_capsule = build_subagent_budget_capsule(
-        role="scout", mode="scout", max_steps=15, tools_required=True
-    )
-    assert 'max_steps="15"' in scout_capsule
-    assert "uncovered gaps" in scout_capsule
-    assert "Tool evidence is mandatory" in scout_capsule
-
-    wt_capsule = build_subagent_budget_capsule(
-        role="operational", mode="worktree", max_steps=20, tools_required=False
-    )
-    assert "Tool evidence is mandatory" not in wt_capsule
 
     # Targeted pytest discovery picks up non-stem-matching test file importing modified module
     mod = tmp_path / "math_ops.py"

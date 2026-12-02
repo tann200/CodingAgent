@@ -53,7 +53,6 @@ _STRICT_READONLY_BLOCKED_NAMES: frozenset[str] = frozenset(
         "bash",
         "run_tests",
         "run_linter",
-        "delegate_task",
         "git_commit",
         "manage_todo",
     }
@@ -72,7 +71,6 @@ _REVIEWER_BLOCKED_NAMES: frozenset[str] = frozenset(
         "copy_file",
         "ast_rename",
         "bash",
-        "delegate_task",
         "git_commit",
     }
 )

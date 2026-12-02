@@ -405,33 +405,6 @@ class AgentRunningEvent(Message):
         super().__init__()
 
 
-class SubagentStartEvent(Message):
-    """delegation.start — a subagent was spawned."""
-
-    def __init__(
-        self,
-        child_session_id: str,
-        role: str,
-        task: str,
-        parent_session_id: str | None = None,
-    ) -> None:
-        self.child_session_id = child_session_id
-        self.role = role
-        self.task = task
-        self.parent_session_id = parent_session_id
-        super().__init__()
-
-
-class SubagentFinishEvent(Message):
-    """delegation.finish — a subagent completed or failed."""
-
-    def __init__(self, child_session_id: str, role: str, ok: bool) -> None:
-        self.child_session_id = child_session_id
-        self.role = role
-        self.ok = ok
-        super().__init__()
-
-
 class GitBranchEvent(Message):
     """git.branch — current branch name and working-tree state."""
 
@@ -511,25 +484,6 @@ class ToolPermissionEvent(Message):
     ) -> None:
         self.tool = tool
         self.args = args or {}
-        self.tool_id = tool_id
-        self.action_digest = action_digest
-        super().__init__()
-
-
-class SpawnPermissionEvent(Message):
-    """spawn.permission_required — agent needs user approval to spawn a subagent."""
-
-    def __init__(
-        self,
-        tool: str = "",
-        role: str = "",
-        task: str = "",
-        tool_id: str = "",
-        action_digest: str = "",
-    ) -> None:
-        self.tool = tool
-        self.role = role
-        self.task = task
         self.tool_id = tool_id
         self.action_digest = action_digest
         super().__init__()

@@ -34,8 +34,8 @@ from src.core.messaging.bus import (
 from src.core.messaging.event_types import (
     AgentMessage,
     AgentStatus,
-    DelegationFinish,
-    DelegationStart,
+    StepFinish,
+    StepStart,
     ToolExecuteFinish,
     ToolExecuteStart,
 )
@@ -84,11 +84,11 @@ _TOOL_FINISH = ToolExecuteFinish(
     session_update="", tool_call_id="tc", title="t", status="completed",
     content=None, raw_output=None, workdir="/tmp",
 )
-_DELEG_START = DelegationStart(
-    child_session_id="c", parent_session_id="p", role="analyst", task="x"
+_STEP_START = StepStart(
+    step=1, total=1, tool="t", description="x", session_id="s1"
 )
-_DELEG_FINISH = DelegationFinish(
-    child_session_id="c", role="analyst", ok=True, cost_usd=0.0
+_STEP_FINISH = StepFinish(
+    step=1, total=1, tool="t", ok=True, elapsed_ms=1.0, tool_call_count=1, session_id="s1"
 )
 
 
@@ -168,23 +168,23 @@ class TestSequencedOrderingUnderConcurrentPublish:
         n_threads, iters = 4, 25
         per_thread_tool = iters * 2
         tool_tracker = _SeqTracker(expected=n_threads * per_thread_tool)
-        deleg_tracker = _SeqTracker(expected=n_threads * iters * 2)
+        step_tracker = _SeqTracker(expected=n_threads * iters * 2)
         bus.subscribe(ToolExecuteStart, tool_tracker)
         bus.subscribe(ToolExecuteFinish, tool_tracker)
-        bus.subscribe(DelegationStart, deleg_tracker)
-        bus.subscribe(DelegationFinish, deleg_tracker)
+        bus.subscribe(StepStart, step_tracker)
+        bus.subscribe(StepFinish, step_tracker)
         try:
             def _publish_mixed(thread_id: int):
                 for i in range(iters):
                     tag = f"t{thread_id}-{i}"
                     bus.publish(ToolExecuteStart(tool="t", args={}, tool_call_id=tag))
-                    bus.publish(_DELEG_START)
+                    bus.publish(_STEP_START)
                     bus.publish(ToolExecuteFinish(
                         session_update="", tool_call_id=tag, title="t",
                         status="completed", content=None, raw_output=None,
                         workdir="/tmp",
                     ))
-                    bus.publish(_DELEG_FINISH)
+                    bus.publish(_STEP_FINISH)
 
             threads = [
                 threading.Thread(target=_publish_mixed, args=(t,))
@@ -195,17 +195,17 @@ class TestSequencedOrderingUnderConcurrentPublish:
             for t in threads:
                 t.join(timeout=MAX_WAIT)
 
-            assert tool_tracker.wait() and deleg_tracker.wait()
+            assert tool_tracker.wait() and step_tracker.wait()
 
             tool_order = tool_tracker.events()
-            deleg_order = deleg_tracker.events()
+            step_order = step_tracker.events()
             assert len(tool_order) == n_threads * per_thread_tool
-            assert len(deleg_order) == n_threads * iters * 2
+            assert len(step_order) == n_threads * iters * 2
             # Tool category: no reordering of the two sequenced event classes,
             # and no inter-category leakage (strict start/finish alternation is
             # NOT enforced across interleaving publishers — only per-pair).
             _assert_pair_relative_order(tool_order)
-            _assert_pair_relative_order(deleg_order)
+            _assert_pair_relative_order(step_order)
         finally:
             bus.shutdown(timeout=5.0)
 
