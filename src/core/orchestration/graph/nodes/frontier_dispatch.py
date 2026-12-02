@@ -34,7 +34,6 @@ _PARALLEL_SAFE_READ_TOOLS: frozenset[str] = frozenset(
         "git_read",
         "git_status",
         "git_diff",
-        "get_git_diff",
         "git_log",
         "lsp",
         "lsp_diagnostics",

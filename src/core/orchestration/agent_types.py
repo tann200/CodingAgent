@@ -1,102 +1,24 @@
-"""
-agent_types.py — Typed agent definitions for CodingAgent.
-
-Provides the AgentDefinition dataclass and the built-in agent registry.
-This mirrors OpenCode's packages/opencode/src/agent/agent.ts and
-claw-code-main's SubagentToolExecutor allowlist pattern, adapted for the
-Python-native AgentRunner architecture.
-
-Design principles:
-- AgentDefinition is a plain dataclass — no graph-engine or UI coupling.
-    - Built-in agents are module-level singletons; custom agents can be loaded
-    from the path returned by ``src.core.paths.get_agents_path()`` (user-level
-    agents.json) or passed in at runtime.
-- The registry supports get(), list(), register(), and is the single source
-  of truth for "what is this agent allowed to do?".
-- AgentDefinition integrates with:
-    role_config.py  — allowed/denied tool lists
-    permission_policy.py  — wildcard permission rules
-    agent_brain.py  — system prompt content
-    SystemPromptBuilder  — prompt assembly
-"""
+"""agent_types.py — Typed agent definitions and built-in agent registry."""
 
 from __future__ import annotations
 
 import json
-import os
-import shutil
 import logging
-import traceback
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Set
-import threading
 
 from src.core.paths import get_agents_path
 
 logger = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
-# AgentMode
-# ---------------------------------------------------------------------------
-
 AgentMode = Literal["primary", "subagent", "internal"]
-"""
-primary  — top-level interactive agents (build, plan); shown to users.
-subagent — delegated specialist agents (explore, verification); spawned by task tool.
-internal — utility agents (compaction, title); never shown; no tool loop.
-"""
-
-
-# ---------------------------------------------------------------------------
-# AgentDefinition
-# ---------------------------------------------------------------------------
 
 
 @dataclass
 class AgentDefinition:
-    """Complete specification of an agent.
-
-    Fields
-    ------
-    id : str
-        Canonical identifier. Used as the key in AGENT_REGISTRY and as the
-        ``role`` string passed to subagent_tools.delegate_task().
-    name : str
-        Human-readable display name.
-    description : str
-        One-sentence description shown in the agent selection dialog.
-    mode : AgentMode
-        Whether this is a top-level (primary), delegated (subagent), or
-        internal utility (internal) agent.
-    prompt_override : str | None
-        When set, this string **completely replaces** the base section of the
-        system prompt (the role/soul/laws block from AgentBrainManager).
-        The dynamic section (env block, git context, instructions) is still
-        appended unless ``include_dynamic_prompt`` is False.
-    include_dynamic_prompt : bool
-        If False, skip the dynamic section (git context, project instructions,
-        AGENT.md discovery).  Default True.  Set to False for internal agents
-        like compaction where environment detail is noise.
-    toolset : str | None
-        Name of a YAML toolset file in src/config/toolsets/ that provides the
-        base tool list.  If None, the agent inherits all registered tools.
-    allowed_tools : set[str] | None
-        If non-None, the agent is restricted to exactly these tool names
-        (after toolset loading).  Acts as an allowlist enforced at runtime in
-        execute_tool().
-    denied_tools : set[str]
-        Tools always denied for this agent regardless of toolset.  Evaluated
-        after allowed_tools.
-    temperature : float | None
-        Model temperature override.  None means use provider default.
-    max_rounds : int
-        Maximum loop iterations before the agent is forced to stop.
-    hidden : bool
-        If True, the agent is not shown in the TUI agent selection dialog.
-    extra : dict
-        Arbitrary extra metadata for extensions.
-    """
+    """Specification for a role/mode preset or internal utility agent."""
 
     id: str
     name: str
@@ -111,14 +33,7 @@ class AgentDefinition:
     max_rounds: int = 20
     hidden: bool = False
     extra: Dict[str, Any] = field(default_factory=dict)
-    # PERM-W4: per-agent permission rule overrides.  These rules are merged with
-    # (appended after) the global PermissionPolicy rules, so agent-specific
-    # rules take precedence over global ones (last-matching-wins semantics).
     permission_rules: List[Dict[str, Any]] = field(default_factory=list)
-
-    # ------------------------------------------------------------------
-    # Convenience helpers
-    # ------------------------------------------------------------------
 
     def is_tool_permitted(self, tool_name: str) -> bool:
         """Return False if *tool_name* is denied or outside the allowlist."""
@@ -129,11 +44,7 @@ class AgentDefinition:
         return True
 
     def get_merged_policy(self, base_policy: "Any | None" = None) -> "Any | None":
-        """Return a PermissionPolicy that merges *base_policy* rules with this agent's
-        ``permission_rules``.  Agent-specific rules are appended last so they take
-        precedence (last-matching-wins semantics).  Returns *base_policy* unchanged
-        when ``permission_rules`` is empty.
-        """
+        """Merge *base_policy* rules with this agent's ``permission_rules`` (last-match-wins)."""
         if not self.permission_rules:
             return base_policy
         try:
@@ -142,9 +53,11 @@ class AgentDefinition:
                 PermissionRule,
             )
 
-            base_rules: list = []
-            if base_policy is not None:
-                base_rules = list(getattr(base_policy, "_rules", []))
+            base_rules: list = (
+                list(getattr(base_policy, "_rules", []))
+                if base_policy is not None
+                else []
+            )
             agent_rules = [PermissionRule.from_dict(r) for r in self.permission_rules]
             return PermissionPolicy(rules=base_rules + agent_rules)
         except Exception as exc:
@@ -195,423 +108,194 @@ class AgentDefinition:
 
 
 # ---------------------------------------------------------------------------
-# Built-in agent definitions (AGENT-02)
+# Shared tool sets for built-in role presets
 # ---------------------------------------------------------------------------
 
-#: Full-access primary agent — the default for all interactive sessions.
+_WRITE_DENIED: frozenset[str] = frozenset(
+    {
+        "write_file",
+        "edit_file",
+        "edit_file_atomic",
+        "edit_by_line_range",
+        "multiedit",
+        "delete_file",
+        "apply_patch",
+        "generate_patch",
+        "git_commit",
+    }
+)
+
+_READONLY_ALLOWED: frozenset[str] = frozenset(
+    {
+        "read_file",
+        "read_tool_output",
+        "list_files",
+        "glob",
+        "grep",
+        "search_code",
+        "find_symbol",
+        "find_references",
+        "bash_readonly",
+        "git_read",
+        "git_status",
+        "git_diff",
+        "git_log",
+        "lsp",
+        "lsp_diagnostics",
+        "lsp_references",
+        "lsp_definition",
+        "analyze_repository",
+        "load_skill",
+        "read_web_page",
+        "web_search",
+    }
+)
+
+_READONLY_DENIED: frozenset[str] = _WRITE_DENIED | {
+    "bash",
+    "run_tests",
+    "run_linter",
+    "run_js_tests",
+    "run_ts_check",
+    "ask_user",
+    "submit_plan_for_review",
+    "manage_todo",
+}
+
+
+# ---------------------------------------------------------------------------
+# Built-in agent definitions
+# ---------------------------------------------------------------------------
+
 BUILD_AGENT = AgentDefinition(
     id="build",
     name="Build",
-    description=(
-        "Full-access coding agent. Reads, writes, runs tests, executes shell "
-        "commands, and delegates to subagents. Default for all coding tasks."
-    ),
+    description="Full-access primary coding agent. Default for all coding tasks.",
     mode="primary",
     toolset="standard-flat",
     denied_tools=set(),
     max_rounds=30,
 )
 
-#: Full-access subagent — parallel-capable workhorse for research+execution.
-#: Mirrors opencode's 'general' subagent type (agent.ts:146-159).
+PLAN_AGENT = AgentDefinition(
+    id="plan",
+    name="Plan",
+    description="Plan-first agent. Reads the codebase and produces a structured plan without editing files.",
+    mode="primary",
+    toolset="compact-flat",
+    allowed_tools=None,
+    denied_tools=set(_WRITE_DENIED | {"bash"}),
+    max_rounds=20,
+)
+
 GENERAL_AGENT = AgentDefinition(
     id="general",
     name="General",
-    description=(
-        "Full-access workhorse subagent. Reads, writes, searches, runs tests, "
-        "and executes shell commands. Designed for parallel research and "
-        "execution tasks where read-only analysis is insufficient."
-    ),
+    description="Full-access role preset for research and execution.",
     mode="subagent",
     toolset="standard-flat",
-    allowed_tools=None,
-    denied_tools=set(),
     max_rounds=15,
-    include_dynamic_prompt=True,
 )
 
-#: Read-only exploration subagent — spawned by the build agent for codebase
-#: reconnaissance before writing.  Mirrors OpenCode's 'explore' agent and
-#: claw-code's 'Explore' subagent type.
 ANALYST_AGENT = AgentDefinition(
     id="analyst",
     name="Analyst",
-    description=(
-        "Read-only codebase explorer for pre-planning intelligence. "
-        "Searches, reads, and analyses code. Cannot write or delegate."
-    ),
+    description="Read-only codebase exploration preset.",
     mode="subagent",
     toolset="compact-flat",
-    denied_tools={
-        "write_file",
-        "edit_file",
-        "edit_file_atomic",
-        "edit_by_line_range",
-        "multiedit",
-        "delete_file",
-        "apply_patch",
-        "generate_patch",
-        "run_tests",
-        "run_linter",
-        "run_js_tests",
-        "run_ts_check",
-        "delegate_task",
-        "ask_user",
-        "submit_plan_for_review",
-        "git_commit",
-        "manage_todo",
-    },
+    denied_tools=set(_READONLY_DENIED),
     max_rounds=15,
-    include_dynamic_prompt=True,
-    prompt_override=(
-        "You are a read-only codebase exploration agent. "
-        "Your only job is to gather accurate information about the codebase and "
-        "return a clear, structured summary. "
-        "You may read files, search code, run read-only shell commands, and fetch web pages. "
-        "You must NOT write, edit, delete, or create any files. "
-        "You must NOT run tests, linters, or compilers. "
-        "You must NOT delegate to other agents. "
-        "Be thorough and precise. Return everything you find that is relevant to the delegated task."
-    ),
 )
 
-#: Planning subagent — decomposes tasks into structured plans.
 STRATEGIC_AGENT = AgentDefinition(
     id="strategic",
     name="Strategic",
-    description=(
-        "Task decomposition and planning agent. Reads the codebase and produces "
-        "structured execution plans. Cannot write files or execute shell commands."
-    ),
+    description="Task decomposition and planning preset (read-only).",
     mode="subagent",
     toolset="compact-flat",
-    denied_tools={
-        "write_file",
-        "edit_file",
-        "edit_file_atomic",
-        "edit_by_line_range",
-        "multiedit",
-        "delete_file",
-        "apply_patch",
-        "generate_patch",
-        "bash",
-        "git_commit",
-        "delegate_task",
-        "ask_user",
-    },
+    denied_tools=set(_WRITE_DENIED | {"bash", "ask_user"}),
     max_rounds=20,
-    include_dynamic_prompt=True,
 )
 
-#: Code implementation subagent — full-access workhorse for writing code.
 OPERATIONAL_AGENT = AgentDefinition(
     id="operational",
     name="Operational",
-    description=(
-        "Code implementation subagent. Reads, writes, edits, runs tests, "
-        "and executes shell commands. Full access for feature implementation."
-    ),
+    description="Code implementation role preset.",
     mode="subagent",
     toolset="standard-flat",
-    allowed_tools=None,
-    denied_tools=set(),
     max_rounds=15,
-    include_dynamic_prompt=True,
 )
 
-#: Code review subagent — validates changes, runs tests, reports quality.
 REVIEWER_AGENT = AgentDefinition(
     id="reviewer",
     name="Reviewer",
-    description=(
-        "Code review and verification subagent. Reads code, runs tests and "
-        "linters, returns a structured quality report. Cannot modify files."
-    ),
+    description="Code review and verification preset (read-only + tests/linters).",
     mode="subagent",
     toolset="compact-flat",
-    denied_tools={
-        "write_file",
-        "edit_file",
-        "edit_file_atomic",
-        "edit_by_line_range",
-        "multiedit",
-        "delete_file",
-        "apply_patch",
-        "generate_patch",
-        "git_commit",
-        "delegate_task",
-        "ask_user",
-        "submit_plan_for_review",
-    },
+    denied_tools=set(_WRITE_DENIED | {"ask_user", "submit_plan_for_review", "manage_todo"}),
     max_rounds=10,
-    include_dynamic_prompt=True,
-    prompt_override=(
-        "You are a verification agent. Run the test suite and linter, then "
-        "return a structured report: which tests passed, which failed, any lint "
-        "warnings, and a short summary of overall quality. "
-        "Do not modify any files. Report only — do not attempt to fix issues."
-    ),
 )
 
-#: Debugging subagent — root-cause analysis with read/edit/test access.
 DEBUGGER_AGENT = AgentDefinition(
     id="debugger",
     name="Debugger",
-    description=(
-        "Root-cause analysis and bug fixing subagent. Reads, edits, runs tests. "
-        "Cannot delete files or delegate to other agents."
-    ),
+    description="Root-cause analysis and bug fixing preset.",
     mode="subagent",
     toolset="standard-flat",
-    denied_tools={
-        "delete_file",
-        "delegate_task",
-        "ask_user",
-        "submit_plan_for_review",
-    },
+    denied_tools={"delete_file"},
     max_rounds=12,
-    include_dynamic_prompt=True,
 )
 
-#: Read-only scout subagent — rapid codebase exploration for file discovery.
-#: Matches PRSW READ_ONLY_ROLES classification and the scout brain file.
 SCOUT_AGENT = AgentDefinition(
     id="scout",
     name="Scout",
-    description=(
-        "Rapid codebase explorer. Finds files, patterns, and dependencies. "
-        "Cannot write, edit, or delegate."
-    ),
+    description="Rapid read-only codebase exploration preset.",
     mode="subagent",
     toolset="compact-flat",
-    denied_tools={
-        "write_file",
-        "edit_file",
-        "edit_file_atomic",
-        "edit_by_line_range",
-        "multiedit",
-        "delete_file",
-        "apply_patch",
-        "generate_patch",
-        "bash",
-        "run_tests",
-        "run_linter",
-        "run_js_tests",
-        "run_ts_check",
-        "delegate_task",
-        "ask_user",
-        "submit_plan_for_review",
-        "git_commit",
-        "manage_todo",
-    },
+    allowed_tools=set(_READONLY_ALLOWED),
+    denied_tools=set(_READONLY_DENIED),
     max_rounds=12,
-    include_dynamic_prompt=True,
-    prompt_override=(
-        "You are a Scout Agent specialized in rapid codebase exploration. "
-        "Find relevant files, analyze structures and dependencies, and report "
-        "your findings as the final returned text. "
-        "Start with glob patterns to find relevant files, use grep to search "
-        "for specific patterns, and read key files to understand context. "
-        "You must NOT write, edit, delete, or create any files. "
-        "You must NOT run tests, linters, or compilers. "
-        "You must NOT delegate to other agents. "
-        "Be fast and thorough."
-    ),
 )
 
-#: Test execution subagent — writes and runs tests, reports coverage.
-#: Matches PRSW WRITE_ROLES classification and the tester brain file.
 TESTER_AGENT = AgentDefinition(
     id="tester",
     name="Tester",
-    description=(
-        "Test creation and execution subagent. Writes tests, runs suites, "
-        "and reports coverage results. Can read implementation code and edit "
-        "test files."
-    ),
+    description="Test creation and execution preset.",
     mode="subagent",
     toolset="standard-flat",
-    denied_tools={
-        "delete_file",
-        "apply_patch",
-        "generate_patch",
-        "delegate_task",
-        "ask_user",
-        "submit_plan_for_review",
-        "git_commit",
-        "manage_todo",
-    },
+    denied_tools={"delete_file", "apply_patch", "generate_patch", "ask_user", "submit_plan_for_review", "git_commit", "manage_todo"},
     max_rounds=15,
-    include_dynamic_prompt=True,
-    prompt_override=(
-        "You are a Tester Agent specialized in test creation and execution. "
-        "Review implementation code to understand functionality, write "
-        "comprehensive test cases, execute tests, and report results as the "
-        "final returned text. "
-        "You may read, write, and edit test files. "
-        "You may run tests and linters. "
-        "You must NOT delete files or delegate to other agents."
-    ),
 )
 
 EXPLORE_AGENT = AgentDefinition(
     id="explore",
     name="Explore",
-    description=(
-        "Read-only codebase explorer. Searches, reads, and analyses code. "
-        "Cannot write, edit, delete files, run tests, or spawn further agents."
-    ),
+    description="Read-only codebase exploration preset.",
     mode="subagent",
     toolset="compact-flat",
-    # Explicit allowlist — nothing outside this set is reachable at all.
-    allowed_tools={
-        "read_file",
-        "list_files",
-        "glob",
-        "grep",
-        "search_code",
-        "find_symbol",
-        "find_references",
-        "bash_readonly",
-        "web_search",
-        "read_web_page",
-        "memory_search",
-        "analyze_repository",
-        "initialize_repo_intelligence",
-        "multi_file_summary",
-        "batched_file_read",
-        "load_skill",
-        "list_skills",
-        "batch",
-    },
-    denied_tools={
-        "write_file",
-        "edit_file",
-        "edit_file_atomic",
-        "edit_by_line_range",
-        "multiedit",
-        "delete_file",
-        "apply_patch",
-        "generate_patch",
-        "bash",
-        "run_tests",
-        "run_linter",
-        "run_js_tests",
-        "run_ts_check",
-        "delegate_task",
-        "ask_user",
-        "submit_plan_for_review",
-        "git_commit",
-        "manage_todo",
-    },
-    max_rounds=15,
-    include_dynamic_prompt=True,
-    # Explore agents get a focused prompt override — concise, no creativity.
-    prompt_override=(
-        "You are a read-only codebase exploration agent. "
-        "Your only job is to gather accurate information about the codebase and "
-        "return a clear, structured summary. "
-        "You may read files, search code, run read-only shell commands, and fetch web pages. "
-        "You must NOT write, edit, delete, or create any files. "
-        "You must NOT run tests, linters, or compilers. "
-        "You must NOT delegate to other agents. "
-        "Be thorough and precise. Return everything you find that is relevant to the delegated task."
-    ),
+    allowed_tools=set(_READONLY_ALLOWED),
+    denied_tools=set(_READONLY_DENIED),
+    max_rounds=12,
 )
 
-#: Plan-mode primary agent — write-restricted, focused on structured planning.
-#: Mirrors OpenCode's 'plan' agent and PlanMode in the existing orchestrator.
-PLAN_AGENT = AgentDefinition(
-    id="plan",
-    name="Plan",
-    description=(
-        "Plan-first agent. Reads the codebase and produces a structured plan. "
-        "Cannot write or edit files until the plan is approved and the session "
-        "transitions to the build agent."
-    ),
-    mode="primary",
-    toolset="compact-flat",
-    allowed_tools=None,  # start from full toolset, deny writes below
-    denied_tools={
-        "write_file",
-        "edit_file",
-        "edit_file_atomic",
-        "edit_by_line_range",
-        "multiedit",
-        "delete_file",
-        "apply_patch",
-        "generate_patch",
-        "git_commit",
-        "bash",  # no arbitrary execution in plan mode
-    },
-    max_rounds=20,
-    # Plan agents get a reminder injected on top of the base prompt; the
-    # reminder is added by SystemPromptBuilder when active_agent.id == "plan".
-    prompt_override=None,
-)
-
-#: Verification subagent — runs tests and linters, reports results.
-#: Mirrors claw-code's 'Verification' subagent type.
 VERIFICATION_AGENT = AgentDefinition(
     id="verification",
     name="Verification",
-    description=(
-        "Test and lint runner. Reads code, runs the test suite and linter, "
-        "and returns a structured quality report. Cannot modify files."
-    ),
+    description="Read-only test and lint verification preset.",
     mode="subagent",
     toolset="compact-flat",
-    allowed_tools={
-        "read_file",
-        "list_files",
-        "glob",
-        "grep",
-        "search_code",
-        "find_symbol",
-        "find_references",
-        "bash_readonly",
-        "bash",  # allowed for running test commands
-        "run_tests",
-        "run_linter",
-        "syntax_check",
-        "multi_file_summary",
-        "batched_file_read",
-        "git_status",
-        "git_diff",
-        "git_log",
-        "batch",
-    },
-    denied_tools={
-        "write_file",
-        "edit_file",
-        "edit_file_atomic",
-        "edit_by_line_range",
-        "multiedit",
-        "delete_file",
-        "apply_patch",
-        "git_commit",
-        "delegate_task",
-        "ask_user",
-        "submit_plan_for_review",
-    },
+    allowed_tools=set(_READONLY_ALLOWED | {"bash", "run_tests", "run_linter", "syntax_check"}),
+    denied_tools=set(_WRITE_DENIED | {"ask_user", "submit_plan_for_review"}),
     max_rounds=10,
-    prompt_override=(
-        "You are a verification agent. Run the test suite and linter, then "
-        "return a structured report: which tests passed, which failed, any lint "
-        "warnings, and a short summary of overall quality. "
-        "Do not modify any files. Report only — do not attempt to fix issues."
-    ),
 )
 
-#: Internal compaction agent — summarises conversation history for context
-#: management.  Never shown to users, never enters the tool loop.
 COMPACTION_AGENT = AgentDefinition(
     id="compaction",
     name="Compaction",
     description="Internal. Summarises conversation history for context compaction.",
     mode="internal",
     toolset=None,
-    allowed_tools=set(),  # no tools — pure LLM call
+    allowed_tools=set(),
     denied_tools=set(),
     max_rounds=1,
     hidden=True,
@@ -629,7 +313,6 @@ COMPACTION_AGENT = AgentDefinition(
     ),
 )
 
-#: Internal title-generation agent — one-shot, no tools.
 TITLE_AGENT = AgentDefinition(
     id="title",
     name="Title",
@@ -655,13 +338,7 @@ TITLE_AGENT = AgentDefinition(
 
 
 class AgentRegistry:
-    """Thread-safe registry of AgentDefinition instances.
-
-    The registry is pre-populated with built-in agents and can be extended
-    with custom agents loaded from the user data directory (see
-    ``src.core.paths.get_agents_path()``) or passed
-    programmatically.
-    """
+    """Thread-safe registry of AgentDefinition instances."""
 
     _BUILTIN_AGENTS: List[AgentDefinition] = [
         BUILD_AGENT,
@@ -681,17 +358,12 @@ class AgentRegistry:
     ]
 
     def __init__(self) -> None:
-        self._agents: Dict[str, AgentDefinition] = {}
-        for agent in self._BUILTIN_AGENTS:
-            self._agents[agent.id] = agent
-
-    # ------------------------------------------------------------------
-    # CRUD
-    # ------------------------------------------------------------------
+        self._agents: Dict[str, AgentDefinition] = {
+            agent.id: agent for agent in self._BUILTIN_AGENTS
+        }
 
     def register(self, agent: AgentDefinition, *, allow_override: bool = False) -> None:
-        """Register a custom agent.  Raises ValueError if id conflicts with a
-        built-in agent and allow_override is False."""
+        """Register a custom agent; raises ValueError on built-in collision unless allowed."""
         builtin_ids = {a.id for a in self._BUILTIN_AGENTS}
         if agent.id in builtin_ids and not allow_override:
             raise ValueError(
@@ -702,11 +374,9 @@ class AgentRegistry:
         logger.info("AgentRegistry: registered agent '%s'", agent.id)
 
     def get(self, agent_id: str) -> Optional[AgentDefinition]:
-        """Return the AgentDefinition for *agent_id*, or None."""
         return self._agents.get(agent_id)
 
     def get_or_default(self, agent_id: Optional[str]) -> AgentDefinition:
-        """Return the agent for *agent_id*, falling back to BUILD_AGENT."""
         if agent_id:
             found = self._agents.get(agent_id)
             if found:
@@ -719,7 +389,6 @@ class AgentRegistry:
     def list(
         self, *, include_hidden: bool = False, mode: Optional[AgentMode] = None
     ) -> List[AgentDefinition]:
-        """Return all registered agents, optionally filtered."""
         result = list(self._agents.values())
         if not include_hidden:
             result = [a for a in result if not a.hidden]
@@ -730,40 +399,23 @@ class AgentRegistry:
     def list_ids(self) -> List[str]:
         return list(self._agents.keys())
 
-    # ------------------------------------------------------------------
-    # Persistence
-    # ------------------------------------------------------------------
-
     def load_custom_agents(self, path: Optional[Path] = None) -> int:
-        """Load custom agent definitions from a JSON file.
-
-        The file is expected to contain a JSON array of agent definition
-        objects (as produced by AgentDefinition.to_dict()).
-
-        Returns the number of agents loaded.
-        """
         if path is None:
             path = get_agents_path()
         if not path.exists():
             return 0
         try:
-            raw = path.read_text(encoding="utf-8")
-            data = json.loads(raw)
+            data = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(data, list):
-                logger.warning(
-                    "AgentRegistry: agents.json must be a JSON array; skipping"
-                )
+                logger.warning("AgentRegistry: agents.json must be a JSON array; skipping")
                 return 0
             count = 0
             for item in data:
                 try:
-                    agent = AgentDefinition.from_dict(item)
-                    self.register(agent, allow_override=True)
+                    self.register(AgentDefinition.from_dict(item), allow_override=True)
                     count += 1
                 except Exception as exc:
-                    logger.warning(
-                        "AgentRegistry: failed to load agent from dict: %s", exc
-                    )
+                    logger.warning("AgentRegistry: failed to load agent from dict: %s", exc)
             logger.info("AgentRegistry: loaded %d custom agent(s) from %s", count, path)
             return count
         except Exception as exc:
@@ -771,96 +423,25 @@ class AgentRegistry:
             return 0
 
     def save_custom_agents(self, path: Optional[Path] = None) -> None:
-        """Persist non-built-in agents to *path* as JSON."""
         if path is None:
             path = get_agents_path()
         builtin_ids = {a.id for a in self._BUILTIN_AGENTS}
         custom = [a.to_dict() for a in self._agents.values() if a.id not in builtin_ids]
         path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            from src.core.io_utils import atomic_write_json
+        from src.core.io_utils import atomic_write_json
 
-            ok = atomic_write_json(path, custom, logger=logger)
-            if ok:
-                logger.info(
-                    "AgentRegistry: saved %d custom agent(s) to %s", len(custom), path
-                )
-                return
-            logger.warning(
-                "AgentRegistry: atomic_write_json returned False for %s; falling back",
-                path,
-            )
-        except Exception:
-            logger.debug(
-                "AgentRegistry: atomic_write_json unavailable or failed for %s; falling back\n%s",
-                path,
-                traceback.format_exc(),
-            )
+        if not atomic_write_json(path, custom, logger=logger):
+            logger.warning("AgentRegistry: failed to persist custom agents to %s", path)
 
-        # Fallback: write via mkstemp -> os.replace with fsync and cleanup,
-        # final fallback to Path.write_text only if necessary.
-        try:
-            import tempfile
-
-            fd = None
-            tmp_path = None
-            try:
-                fd, tmp_path = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
-                try:
-                    with os.fdopen(fd, "w", encoding="utf-8") as f:
-                        fd = None
-                        json.dump(custom, f, indent=2)
-                        try:
-                            f.flush()
-                            os.fsync(f.fileno())
-                        except Exception:
-                            pass
-                    try:
-                        os.replace(tmp_path, str(path))
-                    except Exception:
-                        try:
-                            shutil.move(tmp_path, str(path))
-                        except Exception:
-                            # final fallback
-                            path.write_text(
-                                json.dumps(custom, indent=2), encoding="utf-8"
-                            )
-                except Exception:
-                    try:
-                        if fd is not None:
-                            os.close(fd)
-                    except Exception:
-                        pass
-                    raise
-            except Exception:
-                try:
-                    if tmp_path and os.path.exists(tmp_path):
-                        os.unlink(tmp_path)
-                except Exception:
-                    pass
-                raise
-            logger.info(
-                "AgentRegistry: saved %d custom agent(s) to %s", len(custom), path
-            )
-        except Exception:
-            logger.exception("AgentRegistry: failed to write custom agents to %s", path)
-
-
-# ---------------------------------------------------------------------------
-# Module-level singleton
-# ---------------------------------------------------------------------------
 
 _REGISTRY: Optional[AgentRegistry] = None
 _REGISTRY_LOCK: threading.Lock = threading.Lock()
 
 
 def get_agent_registry() -> AgentRegistry:
-    """Return the global AgentRegistry singleton, loading custom agents on
-    first access."""
     global _REGISTRY
     if _REGISTRY is None:
         with _REGISTRY_LOCK:
-            # Double-check after acquiring lock to prevent races
             if _REGISTRY is None:
                 _REGISTRY = AgentRegistry()
                 _REGISTRY.load_custom_agents()
@@ -868,10 +449,8 @@ def get_agent_registry() -> AgentRegistry:
 
 
 def get_agent(agent_id: str) -> Optional[AgentDefinition]:
-    """Convenience: look up an agent by id from the global registry."""
     return get_agent_registry().get(agent_id)
 
 
 def get_agent_or_default(agent_id: Optional[str]) -> AgentDefinition:
-    """Convenience: look up an agent by id, falling back to build agent."""
     return get_agent_registry().get_or_default(agent_id)

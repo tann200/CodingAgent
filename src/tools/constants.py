@@ -64,7 +64,6 @@ _EXEC_SIDE_EFFECT_TOOLS: frozenset[str] = frozenset(
         "git_restore",
         "create_directory",
         "run_tests",
-        "run_tests_legacy",
         "run_js_tests",
     }
 )
@@ -179,13 +178,11 @@ IDEMPOTENT_TOOLS: frozenset[str] = frozenset(
         "find_references",
         "repo_overview",
         "summarize_structure",
-        "summarize_structure_detailed",
         "analyze_repository",
         "git_read",
         "git_status",
         "git_diff",
         "git_log",
-        "get_git_diff",
         "lsp",
         "web_search",
         "read_web_page",

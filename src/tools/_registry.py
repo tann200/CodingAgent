@@ -80,9 +80,6 @@ _BUILTIN_ALIASES: Dict[str, str] = {
 # edit_file_atomic, apply_patch).
 _ALIAS_ONLY_TOOL_NAMES: frozenset[str] = frozenset(
     {
-        # Deprecated duplicate primitives
-        "run_tests_legacy",
-        "get_git_diff",
         # Legacy edit primitives — canonical set is write_file, edit_file_atomic, apply_patch
         "edit_file",
         "edit_by_line_range",

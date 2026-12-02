@@ -42,24 +42,6 @@ def test_edit_file(tmp_path):
     assert text == "line 1\nline 2 modified\nline 3\n"
 
 
-def test_get_git_diff_mock(monkeypatch):
-    monkeypatch.setenv("CODINGAGENT_SANDBOX_ALLOW_UNENFORCED", "1")
-    # monkeypatch subprocess.run used in system_tools.get_git_diff to avoid depending on local git state
-    class DummyProc:
-        def __init__(self):
-            self.returncode = 0
-            self.stdout = "fake-diff-output"
-            self.stderr = ""
-
-    def fake_run(*args, **kwargs):
-        return DummyProc()
-
-    monkeypatch.setattr(system_tools.subprocess, "run", fake_run)
-    res = system_tools.get_git_diff()
-    assert isinstance(res, dict)
-    assert res.get("diff") == "fake-diff-output"
-
-
 def test_summarize_structure(tmp_path):
     # create some files and directories
     (tmp_path / "a").mkdir()

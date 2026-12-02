@@ -307,39 +307,6 @@ def grep(
         return ToolResult.failure(str(e)).to_dict()
 
 
-@tool(tags=["coding"], permission_kind=PermissionKind.GIT_READ)
-def get_git_diff() -> Dict[str, Any]:
-    """
-    DEPRECATED: Use git_diff instead. Gets the git diff of the current repository.
-    """
-    import warnings
-
-    warnings.warn(
-        "get_git_diff is deprecated. Use git_diff from git_tools instead.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    try:
-        from src.tools.git_tools import git_diff
-
-        return git_diff()
-    except ImportError:
-        pass
-    # Fallback to legacy implementation
-    try:
-        process = subprocess.run(
-            ["git", "diff"], capture_output=True, text=True, check=False
-        )
-        if process.returncode == 0:
-            return {"status": "ok", "diff": process.stdout}
-        else:
-            return {"status": "error", "error": process.stderr}
-    except FileNotFoundError:
-        return {"status": "error", "error": "git command not found."}
-    except Exception as e:
-        return {"status": "error", "error": str(e)}
-
-
 @tool(tags=["coding"], permission_kind=PermissionKind.READ_FILE)
 def summarize_structure(
     path: str = ".", workdir: Optional[Path] = None, max_entries: int = 50
@@ -392,63 +359,3 @@ def summarize_structure(
         }
     except Exception as e:
         return {"status": "error", "error": str(e)}
-
-
-@tool(tags=["coding"], permission_kind=PermissionKind.READ_FILE)
-def summarize_structure_detailed(workdir: Any = None) -> Dict[str, Any]:
-    """Provide a high-level summary of the workspace structure."""
-    if workdir is None:
-        workdir = Path.cwd()
-    elif isinstance(workdir, str):
-        workdir = Path(workdir)
-
-    root = workdir.resolve()
-
-    summary: Dict[str, Any] = {
-        "root": str(root),
-        "total_files": 0,
-        "total_dirs": 0,
-        "by_extension": {},
-        "largest_files": [],
-        "subdirs": [],
-    }
-
-    file_sizes = []
-
-    try:
-        for p in root.rglob("*"):
-            if (
-                ".codingAgent" in str(p)
-                or ".agent-context" in str(p)
-                or "__pycache__" in str(p)
-                or ".venv" in str(p)
-            ):
-                continue
-
-            try:
-                if p.is_dir():
-                    summary["total_dirs"] += 1
-                elif p.is_file():
-                    summary["total_files"] += 1
-                    size = p.stat().st_size
-                    ext = p.suffix or "no_extension"
-                    summary["by_extension"][ext] = (
-                        summary["by_extension"].get(ext, 0) + 1
-                    )
-                    file_sizes.append((str(p.relative_to(root)), size))
-            except Exception:
-                continue
-
-        file_sizes.sort(key=lambda x: x[1], reverse=True)
-        summary["largest_files"] = [
-            {"path": f[0], "size": f[1]} for f in file_sizes[:5]
-        ]
-
-        for d in sorted(root.iterdir()):
-            if d.is_dir() and not d.name.startswith("."):
-                summary["subdirs"].append(d.name)
-
-    except Exception as e:
-        return {"status": "error", "error": str(e)}
-
-    return summary

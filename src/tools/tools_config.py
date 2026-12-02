@@ -96,7 +96,6 @@ TOOL_PERMISSIONS: Dict[str, PermissionLevel] = {
     # --- dangerous ---
     "bash": PermissionLevel.DANGER,
     "run_tests": PermissionLevel.DANGER,
-    "run_tests_legacy": PermissionLevel.DANGER,
     "run_js_tests": PermissionLevel.DANGER,
     "format_file": PermissionLevel.WORKSPACE_WRITE,
     # --- always prompt ---

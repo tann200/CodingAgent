@@ -80,7 +80,7 @@ def test_tool_permissions_table():
             get_tool_permission(tool_name) == PermissionLevel.PROMPT
         ), f"{tool_name} should be PROMPT"
 
-    danger_tools = ["run_js_tests", "run_tests_legacy"]
+    danger_tools = ["run_js_tests", "run_tests"]
     for tool_name in danger_tools:
         assert (
             get_tool_permission(tool_name) == PermissionLevel.DANGER

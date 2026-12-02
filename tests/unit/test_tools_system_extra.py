@@ -1,5 +1,4 @@
-from src.tools.system_tools import grep, get_git_diff
-import subprocess
+from src.tools.system_tools import grep
 
 
 def test_grep_tool(tmp_path):
@@ -18,36 +17,3 @@ def test_grep_tool(tmp_path):
     # Test error (e.g. invalid path)
     res = grep("world", path="nonexistent_dir", workdir=tmp_path)
     assert "error" in res or "not found" in str(res).lower()
-
-
-def test_git_diff(monkeypatch):
-    monkeypatch.setenv("CODINGAGENT_SANDBOX_ALLOW_UNENFORCED", "1")
-    # Mock subprocess.run
-    def mock_run(*args, **kwargs):
-        class MockProcess:
-            returncode = 0
-            stdout = "diff output"
-
-        return MockProcess()
-
-    monkeypatch.setattr(subprocess, "run", mock_run)
-    res = get_git_diff()
-    assert res.get("diff") == "diff output"
-
-    def mock_run_fail(*args, **kwargs):
-        class MockProcess:
-            returncode = 1
-            stderr = "not a git repo"
-
-        return MockProcess()
-
-    monkeypatch.setattr(subprocess, "run", mock_run_fail)
-    res = get_git_diff()
-    assert "error" in res
-
-    def mock_run_notfound(*args, **kwargs):
-        raise FileNotFoundError()
-
-    monkeypatch.setattr(subprocess, "run", mock_run_notfound)
-    res = get_git_diff()
-    assert "error" in res

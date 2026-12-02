@@ -783,17 +783,3 @@ def syntax_check(workdir: str, timeout_secs: float = 30.0) -> Dict[str, Any]:
         return out
     except Exception as e:
         return {"status": "error", "error": str(e)}
-
-
-# Alias for backwards compatibility
-@tool(side_effects=["execute"], tags=["coding"], permission_kind=PermissionKind.EXECUTE_BASH)
-def run_tests_legacy(workdir: str) -> Dict[str, Any]:
-    """Legacy wrapper that returns simple output (for backwards compatibility)."""
-    result = run_tests(workdir)
-    # Convert to simple format
-    return {
-        "status": result.get("status"),
-        "returncode": result.get("returncode"),
-        "stdout": result.get("summary", ""),
-        "stderr": "",
-    }
