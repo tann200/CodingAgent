@@ -17,7 +17,6 @@ from src.core.mcp.mcp_http_client import McpHttpClient
 from src.core.orchestration.tool_preflight import preflight_check_impl
 from src.core.security.untrusted_envelopes import PROCESS_NONCE, wrap_untrusted
 from src.tools._glob_and_list import read_file_bytes, read_file_chunk, tail_log_file
-from src.tools.ast_tools import ast_list_symbols
 from src.tools.git_tools import git_diff
 from src.tools.lsp_tools import lsp_diagnostics, lsp_rename, lsp_symbols
 from src.tools.sandbox import _build_sandbox_exc_profile, _scrub_sandbox_env
@@ -156,7 +155,6 @@ class TestUniformFileSafetyAcrossTools:
         assert read_file_chunk(".git/config", workdir=tmp_path)["status"] == "error"
         assert tail_log_file(".git/config", workdir=tmp_path)["status"] == "error"
         assert read_file_bytes(".git/config", workdir=tmp_path)["status"] == "error"
-        assert ast_list_symbols(".git/config", workdir=str(tmp_path))["status"] == "error"
         assert git_diff(workdir=tmp_path, path=".git/config")["status"] == "error"
         assert git_diff(workdir=tmp_path, path="../../etc/passwd")["status"] == "error"
 

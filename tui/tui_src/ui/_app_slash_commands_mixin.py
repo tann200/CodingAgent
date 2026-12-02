@@ -32,8 +32,6 @@ Available commands:
   /doctor        — diagnose running local models & flat tool schemas
   /skills [name] — inspect packaged skills (polyglot-verify, git-safe-review…)
   /theme [name]  — list or switch built-in Textual TUI theme
-  /advisor [model <m>|handoff on|off|status|reset] — configure opt-in advisor (max 3/session)
-  /btw <question> — parallel read-only side question (never mutates main history)
   /queue [ls|pop|clear|<prompt>] — manage queued follow-up prompts
   /fast          — switch to fastest/smallest model (NANO tier)
   /provider [n]  — list or switch provider by index/name
@@ -229,12 +227,6 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
 
         elif cmd == "theme":
             await self._slash_theme(args)
-
-        elif cmd == "advisor":
-            await self._slash_advisor(args)
-
-        elif cmd == "btw":
-            await self._slash_btw(args)
 
         elif cmd == "queue":
             await self._slash_queue(args)

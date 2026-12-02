@@ -20,13 +20,9 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Optional
+from typing import Any, Optional
 
 from ._bridge_protocol import AgentBridgeProtocol
-
-if TYPE_CHECKING:  # Static reachability edges; runtime loading stays lazy.
-    from src.core.orchestration.btw_query import run_btw_query  # noqa: F401
-    from src.tools.advisor_tool import AdvisorSessionState  # noqa: F401
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
@@ -894,40 +890,6 @@ class BridgeUiServicesMixin(AgentBridgeProtocol):
         )
         resolved = mod.set_active_reasoning_effort(value)
         return str(resolved.value), mod.reasoning_budget_tokens(resolved)
-
-    @staticmethod
-    def create_advisor_state() -> Any:
-        mod = _load_backend_module(
-            "src.tools.advisor_tool", "src/tools/advisor_tool.py"
-        )
-        return mod.AdvisorSessionState()
-
-    def get_advisor_state(self) -> Any:
-        state = getattr(self, "_advisor_state", None)
-        if state is None:
-            state = self.create_advisor_state()
-            self._advisor_state = state
-            orch = getattr(self, "_orchestrator", None)
-            if orch is not None:
-                try:
-                    setattr(orch, "_advisor_state", state)
-                except Exception:
-                    pass
-        return state
-
-    @staticmethod
-    def run_btw_query(
-        question: str, history_snapshot: list[Any], call_fn: Any = None
-    ) -> dict[str, Any]:
-        mod = _load_backend_module(
-            "src.core.orchestration.btw_query", "src/core/orchestration/btw_query.py"
-        )
-        result = mod.run_btw_query(
-            question,
-            history_snapshot=history_snapshot,
-            call_fn=call_fn,
-        )
-        return dict(result) if isinstance(result, dict) else {}
 
     def publish_model_routing(
         self, provider: str, selected: str, available_models: list[str]

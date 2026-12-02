@@ -244,18 +244,6 @@ def test_session_store_revert_and_jsonl_roundtrip(tmp_path: Path):
         store.close()
 
 
-def test_memory_search_redacts_secrets(tmp_path: Path):
-    from src.core.memory.memory_tools import memory_search
-
-    secret = "sk-proj-0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJ"
-    mem_dir = tmp_path / ".agent-context"
-    mem_dir.mkdir(parents=True)
-    (mem_dir / "notes.md").write_text(f"token: {secret}\nhello world", encoding="utf-8")
-    res = memory_search("token", workdir=str(tmp_path))
-    assert res["status"] == "ok"
-    assert secret not in json.dumps(res)
-
-
 def test_gui_logger_logs_to_stderr(capsys):
     from src.core.logger import GUILogger
 

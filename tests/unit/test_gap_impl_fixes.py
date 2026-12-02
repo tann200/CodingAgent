@@ -181,62 +181,6 @@ class TestWriteFileSizeGuardPreWrite:
 
 
 # ---------------------------------------------------------------------------
-# BUG-4: ast_tools — rename must preserve comments
-# ---------------------------------------------------------------------------
-class TestAstRenamePreservesComments:
-    def test_rename_preserves_comments(self, tmp_path):
-        """Renaming a function must not strip comments or blank lines."""
-        src = tmp_path / "foo.py"
-        src.write_text(
-            "# This is a module comment\n"
-            "\n"
-            "def old_func(x):  # inline comment\n"
-            "    # body comment\n"
-            "    return old_func(x - 1) if x > 0 else x\n"
-        )
-
-        from src.tools.ast_tools import ast_rename
-        from src.tools.guardrails import mark_file_read
-
-        mark_file_read(str(src.resolve()))
-        result = ast_rename(str(src), "old_func", "new_func", workdir=str(tmp_path))
-
-        assert result["status"] == "ok"
-        assert result["changes_made"] is True
-
-        new_content = src.read_text()
-        assert "# This is a module comment" in new_content, "Module comment stripped!"
-        assert "# inline comment" in new_content, "Inline comment stripped!"
-        assert "# body comment" in new_content, "Body comment stripped!"
-        assert "new_func" in new_content
-        assert "old_func" not in new_content
-
-    def test_rename_does_not_rename_inside_strings(self, tmp_path):
-        """AST-guided rename must not rename symbols inside string literals."""
-        src = tmp_path / "bar.py"
-        src.write_text(
-            "def old_func(): pass\n"
-            "old_func()\n"
-            'doc = "call old_func here"  # string — should not be renamed\n'
-        )
-
-        from src.tools.ast_tools import ast_rename
-        from src.tools.guardrails import mark_file_read
-
-        mark_file_read(str(src.resolve()))
-        result = ast_rename(str(src), "old_func", "new_func", workdir=str(tmp_path))
-
-        assert result["status"] == "ok"
-        content = src.read_text()
-        # The string literal should be unchanged
-        assert '"call old_func here"' in content, (
-            "String literal was renamed — AST boundary check broken"
-        )
-        assert "def new_func" in content
-        assert "new_func()" in content
-
-
-# ---------------------------------------------------------------------------
 # BUG-5: guardrails — ContextVar propagates across executor threads
 # ---------------------------------------------------------------------------
 class TestGuardrailsContextVar:
@@ -717,57 +661,6 @@ class TestToolSchemaVarKeyword:
         assert "args" not in props, (
             "'*args' was included in the JSON schema — VAR_POSITIONAL must be excluded"
         )
-
-
-# ---------------------------------------------------------------------------
-# BUG-17: ast_tools — dead _RenameTransformer class removed
-# ---------------------------------------------------------------------------
-class TestAstToolsNoDeadCode:
-    def test_rename_transformer_not_defined(self):
-        """_RenameTransformer should not exist — it was dead code never used by ast_rename."""
-        import src.tools.ast_tools as ast_mod
-
-        assert not hasattr(ast_mod, "_RenameTransformer"), (
-            "_RenameTransformer was supposed to be removed (dead code)"
-        )
-
-    def test_ast_rename_marks_file_read_before_write(self, tmp_path):
-        """ast_rename enforces RBW and keeps the file marked as read."""
-        from src.tools.guardrails import reset_guardrail_state, check_read_before_write, mark_file_read
-        from src.tools.ast_tools import ast_rename
-
-        src_file = tmp_path / "mod.py"
-        src_file.write_text("def old_fn(): pass\n")
-
-        reset_guardrail_state()
-        # Before read — guardrail should fire (not yet read in this session)
-        pre = check_read_before_write(str(src_file.resolve()))
-        assert pre.get("requires_read_first") is True
-
-        # Unread file rename fails RBW
-        fail = ast_rename(str(src_file), "old_fn", "new_fn", workdir=str(tmp_path))
-        assert fail["status"] == "error"
-
-        # Once read, ast_rename succeeds and keeps the file marked as read
-        mark_file_read(str(src_file.resolve()))
-        res = ast_rename(str(src_file), "old_fn", "new_fn", workdir=str(tmp_path))
-        assert res["status"] == "ok"
-        post = check_read_before_write(str(src_file.resolve()))
-        assert post == {}
-
-    def test_ast_rename_still_works_after_cleanup(self, tmp_path):
-        """Removing _RenameTransformer must not break ast_rename functionality."""
-        from src.tools.ast_tools import ast_rename
-        from src.tools.guardrails import mark_file_read
-
-        src_file = tmp_path / "mod.py"
-        src_file.write_text("def old_fn():\n    return old_fn()\n")
-        mark_file_read(str(src_file.resolve()))
-
-        result = ast_rename(str(src_file), "old_fn", "new_fn", workdir=str(tmp_path))
-        assert result["status"] == "ok"
-        assert "new_fn" in src_file.read_text()
-        assert "old_fn" not in src_file.read_text()
 
 
 class TestDeleteFileGuardrail:

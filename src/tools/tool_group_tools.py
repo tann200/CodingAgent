@@ -11,12 +11,10 @@ from typing import Any, Dict, Literal, Tuple
 
 from src.tools._tool import PermissionKind, tool
 
-ToolGroupName = Literal["git-write", "memory", "ast"]
+ToolGroupName = Literal["git-write"]
 
 TOOL_GROUPS: Dict[str, Tuple[str, ...]] = {
     "git-write": ("git_commit", "git_stash", "git_restore"),
-    "memory": ("memory_search", "memory_save"),
-    "ast": ("ast_list_symbols", "ast_rename"),
 }
 
 
@@ -33,8 +31,6 @@ def load_tool_group(
 
     Groups:
       - ``git-write``: ``git_commit``, ``git_stash``, ``git_restore``
-      - ``memory``: ``memory_search``, ``memory_save`` (disabled in ``--private`` mode)
-      - ``ast``: ``ast_list_symbols``, ``ast_rename``
     """
     key = (group or "").strip().lower()
     tools = TOOL_GROUPS.get(key)
@@ -46,15 +42,6 @@ def load_tool_group(
                 f"Available groups: {', '.join(sorted(TOOL_GROUPS))}."
             ),
         }
-
-    if key == "memory":
-        from src.core.context.tool_prompt_sections import is_private_mode_enabled
-
-        if is_private_mode_enabled():
-            return {
-                "status": "error",
-                "error": "Tool group 'memory' is disabled in private session mode (CODINGAGENT_PRIVATE=1).",
-            }
 
     try:
         from src.tools.subagent_tools import _PARENT_ORCHESTRATOR_VAR

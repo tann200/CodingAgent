@@ -21,10 +21,8 @@ from src.cli.headless_stream import (
 )
 from src.core.inference.history_normalizer import normalize_history_for_model_switch
 from src.core.memory.session_store import NullSessionStore
-from src.core.orchestration.btw_query import BTW_ALLOWED_TOOLS, filter_btw_tools, run_btw_query
 from src.core.orchestration.orchestrator import Orchestrator
 from src.main import _run_headless, main as cli_main
-from src.tools.advisor_tool import AdvisorConfig, AdvisorSessionState, ask_advisor
 from tui.tui_src.ui.app import AgentApp
 from tui.tui_src.ui.events import SlashCommand
 
@@ -87,54 +85,6 @@ def test_history_normalizer_flattens_tool_calls_and_strips_provider_signatures()
     roles = [m["role"] for m in normalized if m["role"] != "system"]
     for a, b in zip(roles, roles[1:]):
         assert a != b
-
-
-def test_advisor_tool_opt_in_dormancy_redaction_handoff_and_cap() -> None:
-    # Dormant by default
-    default_state = AdvisorSessionState(config=AdvisorConfig())
-    dormant = ask_advisor("Should we refactor?", "ctx", state=default_state)
-    assert dormant["status"] == "disabled"
-    assert default_state.uses == 0
-
-    # Configured model mode with secret redaction & hard max_uses=3 cap
-    seen_calls: List[tuple[str, str]] = []
-
-    def _fake_call(q: str, ctx: str, model: str | None, prov: str | None) -> str:
-        seen_calls.append((q, ctx))
-        return f"Advice from {model}: check edge case."
-
-    state = AdvisorSessionState(config=AdvisorConfig(advisor_model="claude-sonnet", max_uses=3))
-    for i in range(3):
-        res = ask_advisor(
-            f"Question {i} token=sk-1234567890abcdefghijklmnop",
-            "context summary",
-            state=state,
-            call_fn=_fake_call,
-        )
-        assert res["status"] == "ok"
-        assert res["uses"] == i + 1
-        assert res["remaining"] == 3 - (i + 1)
-
-    # Secrets must have been redacted before leaving session
-    assert "sk-1234567890abcdefghijklmnop" not in seen_calls[0][0]
-
-    # 4th call must fail closed with budget_exhausted
-    over = ask_advisor("4th question", "ctx", state=state, call_fn=_fake_call)
-    assert over["status"] == "budget_exhausted"
-    assert len(seen_calls) == 3
-
-    # Human handoff mode
-    h_state = AdvisorSessionState(config=AdvisorConfig(handoff_enabled=True, max_uses=2))
-    h_res = ask_advisor("Need product decision", "summary", state=h_state)
-    assert h_res["status"] == "handoff_required"
-    h_res2 = ask_advisor(
-        "Need decision 2",
-        "summary",
-        state=h_state,
-        handoff_fn=lambda q, c: "Choose option B",
-    )
-    assert h_res2["status"] == "ok"
-    assert h_res2["advice"] == "Choose option B"
 
 
 def test_stream_json_emitter_sanitizes_events_and_enforces_exit_codes(
@@ -296,67 +246,10 @@ def test_parallel_worktree_session_clean_squash_and_conflict_prompts(tmp_path: P
     assert not wt3.exists()
 
 
-def test_btw_query_read_only_tools_and_no_history_mutation() -> None:
-    tools = [
-        {"type": "function", "function": {"name": "read_file"}},
-        {"type": "function", "function": {"name": "grep"}},
-        {"type": "function", "function": {"name": "write_file"}},
-        {"type": "function", "function": {"name": "bash"}},
-    ]
-    filtered = filter_btw_tools(tools)
-    names = {t["function"]["name"] for t in filtered}
-    assert names == {"read_file", "grep"}
-    assert names.issubset(BTW_ALLOWED_TOOLS)
-
-    history = [{"role": "user", "content": "working on auth"}]
-    history_before = copy.deepcopy(history)
-    captured_tools: List[Any] = []
-
-    def _fake_call(messages, **kwargs):
-        captured_tools.extend(kwargs.get("tools") or [])
-        return {"content": "Auth is in src/server/auth.py"}
-
-    out = run_btw_query(
-        "Where is auth defined?",
-        history_snapshot=history,
-        tools=tools,
-        call_fn=_fake_call,
-    )
-    assert out["status"] == "ok"
-    assert "src/server/auth.py" in out["answer"]
-    assert out["history_mutated"] is False
-    assert history == history_before
-    assert {t["function"]["name"] for t in captured_tools} == {"read_file", "grep"}
-
-
 @pytest.mark.asyncio
-async def test_tui_slash_advisor_btw_and_queue_commands() -> None:
+async def test_tui_slash_queue_command() -> None:
     app = AgentApp()
     async with app.run_test(size=(120, 35)) as pilot:
-        # /advisor configure & reset
-        await app.handle_slash_command(SlashCommand("advisor", "model claude-sonnet"))
-        await pilot.pause(0.05)
-        st = app._get_advisor_state()
-        assert st.config.advisor_model == "claude-sonnet"
-        assert st.config.is_enabled is True
-
-        await app.handle_slash_command(SlashCommand("advisor", "handoff on"))
-        await pilot.pause(0.05)
-        assert st.config.handoff_enabled is True
-
-        # /btw does not mutate bridge.history or msg_mgr.messages
-        orch = app._bridge._orchestrator
-        hist_before = list(app._bridge.history)
-        msg_before = list(orch.msg_mgr.messages) if getattr(orch, "msg_mgr", None) else []
-        app._btw_call_fn = lambda messages, **kwargs: {"content": "Quick read-only answer."}
-        await app.handle_slash_command(SlashCommand("btw", "What port does Ollama use?"))
-        await pilot.pause(0.05)
-        assert list(app._bridge.history) == hist_before
-        if getattr(orch, "msg_mgr", None):
-            assert list(orch.msg_mgr.messages) == msg_before
-        chat_log = app.query_one("#chat_log", VerticalScroll)
-        assert any(w.has_class("btw_msg") for w in chat_log.children)
-
         # /queue enqueue, ls, pop, clear
         await app.handle_slash_command(SlashCommand("queue", "first follow-up"))
         await app.handle_slash_command(SlashCommand("queue", "second follow-up"))

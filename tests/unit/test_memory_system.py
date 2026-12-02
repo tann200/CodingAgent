@@ -43,45 +43,6 @@ class TestSessionStore:
     pass
 
 
-class TestMemoryTools:
-    """Tests for memory tools."""
-    # NOTE: Import-only tests removed - function existence verified by behavioral tests
-
-    def test_memory_search_returns_status_ok(self, tmp_path):
-        """T3: memory_search success path must include status='ok'."""
-        from src.core.memory.memory_tools import memory_search
-
-        result = memory_search("anything", str(tmp_path))
-        assert result.get("status") == "ok"
-        assert "results" in result
-        assert "query" in result
-
-    def test_memory_search_with_task_state(self, tmp_path):
-        """memory_search finds lines in TASK_STATE.md."""
-        from src.core.memory.memory_tools import memory_search
-
-        ctx_dir = tmp_path / ".codingAgent"
-        ctx_dir.mkdir()
-        (ctx_dir / "TASK_STATE.md").write_text("# Task\nfix the bug\nadd tests\n")
-
-        result = memory_search("fix", str(tmp_path))
-        assert result["status"] == "ok"
-        assert any(r["source"] == "TASK_STATE.md" for r in result["results"])
-
-    def test_memory_search_error_returns_status_error(self, tmp_path):
-        """memory_search on broken JSON returns status='error'."""
-        from src.core.memory.memory_tools import memory_search
-
-        ctx_dir = tmp_path / ".codingAgent"
-        ctx_dir.mkdir()
-        bad_json = ctx_dir / "execution_trace.json"
-        bad_json.write_text("NOT JSON")
-
-        result = memory_search("anything", str(tmp_path))
-        assert result.get("status") == "error"
-        assert "error" in result
-
-
 class TestAdvancedFeatures:
     """Tests for advanced memory features."""
     # NOTE: Import-only tests removed - class existence verified by usage tests

@@ -18,7 +18,7 @@ from src.core.orchestration.tool_execution_pipeline import (
     _check_workspace_scope_guard,
 )
 from src.core.orchestration.workspace_guard import WorkspaceGuard
-from src.tools import _file_io, ast_tools, git_tools, patch_tools, web_tools
+from src.tools import _file_io, git_tools, patch_tools, web_tools
 from src.tools.guardrails import mark_file_read
 from src.tools.subagent_payloads import DELEGATION_DENYLIST
 
@@ -52,21 +52,6 @@ class TestTask07PreWriteGuardrailsAndBinary:
         res = _file_io.create_directory("locked/sub", workdir=tmp_path)
         assert res["status"] == "error"
         assert "deny_write" in res["error"]
-
-    def test_ast_rename_enforces_deny_write_permission_error_cleanly(self, tmp_path):
-        cfg_dir = tmp_path / ".codingAgent"
-        cfg_dir.mkdir(parents=True)
-        (cfg_dir / "config.json").write_text(
-            json.dumps({"deny_write": ["frozen.py"]}), encoding="utf-8"
-        )
-        target = tmp_path / "frozen.py"
-        target.write_text("old_var = 1\n", encoding="utf-8")
-        mark_file_read(str(target.resolve()))
-
-        res = ast_tools.ast_rename("frozen.py", "old_var", "new_var", workdir=str(tmp_path))
-        assert res["status"] == "error"
-        assert "deny_write" in res["error"]
-        assert target.read_text(encoding="utf-8") == "old_var = 1\n"
 
     def test_git_restore_inserts_double_dash_separator(self, tmp_path):
         with patch("src.tools.git_tools._run_git", return_value={"status": "ok", "output": ""}) as mock_git:

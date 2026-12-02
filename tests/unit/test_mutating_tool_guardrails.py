@@ -12,7 +12,6 @@ from src.core.orchestration.orchestrator import Orchestrator
 from src.core.orchestration.rollback_manager import RollbackManager
 from src.tools._edit_tools import multiedit
 from src.tools._file_io import delete_file, read_file
-from src.tools.ast_tools import ast_rename
 from src.tools.constants import DRY_RUN_BLOCKED_TOOLS, WRITE_TOOLS_REQUIRING_READ
 from src.tools.guardrails import reset_guardrail_state
 from src.tools.patch_tools import edit_code_block
@@ -152,37 +151,6 @@ def test_rbw_with_cwd_divergence(tmp_path: Path):
         assert test_file.read_text(encoding="utf-8") == "x = 11\ny = 21\n"
     finally:
         os.chdir(orig_cwd)
-
-
-def test_ast_rename_rbw_and_workspace_guard(tmp_path: Path):
-    """ast_rename must enforce RBW and not self-mark read."""
-    workspace = tmp_path / "ws"
-    workspace.mkdir()
-    py_file = workspace / "mod.py"
-    py_file.write_text("def old_func():\n    pass\n", encoding="utf-8")
-
-    # Call ast_rename before reading: must fail
-    res = ast_rename(
-        path="mod.py",
-        old_name="old_func",
-        new_name="new_func",
-        workdir=str(workspace),
-    )
-    assert res.get("status") == "error"
-    assert "not been read" in res.get("error", "")
-
-    # Read file
-    read_file(path="mod.py", workdir=workspace)
-
-    # Now rename succeeds
-    res_ok = ast_rename(
-        path="mod.py",
-        old_name="old_func",
-        new_name="new_func",
-        workdir=str(workspace),
-    )
-    assert res_ok.get("status") == "ok"
-    assert "def new_func():" in py_file.read_text(encoding="utf-8")
 
 
 def test_directory_snapshot_and_rollback(tmp_path: Path):
