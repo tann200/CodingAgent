@@ -362,7 +362,7 @@ def _run_sandbox_and_snapshot(
         guilogger.error(f"Sandbox validation failed (fail-closed): {exc}")
         return {"ok": False, "error": f"Sandbox validation aborted: {exc}. Write operation blocked for safety."}
 
-    from src.tools.rollback_tools import WRITE_TOOL_NAMES
+    from src.tools.constants import WRITE_TOOL_NAMES
 
     paths_to_snap: list[str] = [str(path_arg)] if path_arg else []
     for key in ("paths", "files", "target_files", "file_paths"):

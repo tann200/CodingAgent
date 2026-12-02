@@ -15,7 +15,6 @@ import pytest
 from src.core.orchestration.orchestrator import Orchestrator
 from src.core.orchestration.rollback_manager import RollbackManager
 from src.tools._registry import ToolRegistry, build_registry
-from src.tools.rollback_tools import revert_last_tool
 
 
 class TestGuardedToolRegistryCall:
@@ -113,8 +112,8 @@ class TestTransactionalMutations:
         assert new_file.exists()
         assert new_file.read_text() == "created!"
 
-        # Rollback via revert_last_tool
-        revert_res = orch.execute_tool({"name": "revert_last_tool", "arguments": {}})
+        # Rollback via RollbackManager
+        revert_res = orch.rollback_manager.rollback(orch._current_snapshot_id)
         assert revert_res.get("ok") is True
         assert not new_file.exists(), "Newly created file must be unlinked on rollback"
 
@@ -131,7 +130,7 @@ class TestTransactionalMutations:
         assert res.get("ok") is True
         assert new_dir.exists() and new_dir.is_dir()
 
-        revert_res = orch.execute_tool({"name": "revert_last_tool", "arguments": {}})
+        revert_res = orch.rollback_manager.rollback(orch._current_snapshot_id)
         assert revert_res.get("ok") is True
         assert not new_dir.exists(), "Newly created directory must be removed on rollback"
 
@@ -156,7 +155,7 @@ class TestTransactionalMutations:
         assert dst_file.read_text() == "vital data\n"
 
         # Revert rename
-        revert_res = orch.execute_tool({"name": "revert_last_tool", "arguments": {}})
+        revert_res = orch.rollback_manager.rollback(orch._current_snapshot_id)
         assert revert_res.get("ok") is True
 
         assert src_file.exists(), "Source file must be restored"

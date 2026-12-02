@@ -45,7 +45,6 @@ INVALIDATING_TOOLS: frozenset[str] = frozenset(
         "git_commit",
         "git_restore",
         "git_stash",
-        "revert_last_tool",
     }
 )
 

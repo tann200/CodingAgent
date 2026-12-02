@@ -12,20 +12,7 @@ from src.tools._bash_exec import bash_readonly
 from src.tools._file_io import read_file_bytes
 from src.tools.git_tools import git_diff
 from src.tools.patch_tools import generate_patch
-from src.tools.state_tools import batched_file_read
 from src.tools.system_tools import grep
-
-
-def test_batched_file_read_blocks_secret_file(tmp_path: Path):
-    env_file = tmp_path / ".env"
-    env_file.write_text("SECRET=12345")
-    res = batched_file_read([str(env_file)], workdir=str(tmp_path))
-    assert res["status"] == "ok"
-    # Should report error for the secret file
-    file_res = res["files"].get(str(env_file)) or res["files"].get(".env")
-    assert file_res is not None
-    assert "error" in file_res
-    assert "SECRET=12345" not in str(file_res)
 
 
 def test_generate_patch_blocks_secret_file(tmp_path: Path):

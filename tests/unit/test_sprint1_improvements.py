@@ -209,14 +209,9 @@ class TestRepoToolsConsolidation:
         import src.tools.repo_read_tools as rrt
         assert callable(getattr(rrt, "summarize_repo", None))
 
-    def test_repo_write_tools_exports_initialize_repo_intelligence(self):
-        import src.tools.repo_write_tools as rwt
-        assert callable(getattr(rwt, "initialize_repo_intelligence", None))
-
     def test_consolidated_modules_importable(self):
-        """Consolidated repo tools must remain importable."""
+        """Consolidated repo read tools must remain importable."""
         import src.tools.repo_read_tools  # noqa: F401
-        import src.tools.repo_write_tools  # noqa: F401
 
     def test_registry_has_repo_overview(self):
         """build_registry should register repo_overview via repo_read_tools."""
@@ -237,12 +232,6 @@ class TestRepoToolsConsolidation:
 
         reg = build_registry()
         assert reg.get("analyze_repository") is not None
-
-    def test_registry_has_initialize_repo_intelligence(self):
-        from src.tools._registry import build_registry
-
-        reg = build_registry()
-        assert reg.get("initialize_repo_intelligence") is not None
 
 
 # ---------------------------------------------------------------------------

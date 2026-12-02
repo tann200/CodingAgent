@@ -25,7 +25,6 @@ _PARALLEL_SAFE_READ_TOOLS: frozenset[str] = frozenset(
         "read_file",
         "read_file_chunk",
         "read_file_bytes",
-        "batched_file_read",
         "fs.read",
         "list_files",
         "glob",

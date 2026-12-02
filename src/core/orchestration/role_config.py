@@ -16,8 +16,7 @@ _READ_CORE: tuple[str, ...] = (
 _READ_EXTENDED: tuple[str, ...] = (
     *_READ_CORE, "bash_readonly", "git_read", "git_log", "git_diff", "git_status",
     "lsp", "lsp_diagnostics", "lsp_references", "lsp_definition",
-    "analyze_repository", "initialize_repo_intelligence",
-    "multi_file_summary", "batched_file_read", "load_skill",
+    "analyze_repository", "load_skill",
 )
 _WRITE_DENIED: tuple[str, ...] = (
     "write_file", "edit_file", "edit_file_atomic", "edit_by_line_range",

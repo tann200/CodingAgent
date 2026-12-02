@@ -118,36 +118,6 @@ class TestInteractionToolsUnsubscribe:
 # ---------------------------------------------------------------------------
 # BUG-2: project_tools — brace expansion not supported by pathlib.glob
 # ---------------------------------------------------------------------------
-class TestProjectToolsTsDetection:
-    def test_typescript_detected_without_brace_expansion(self, tmp_path):
-        """TypeScript detection must work even though pathlib.glob doesn't
-        support {ts,tsx} brace expansion."""
-        # Create a .ts file under a subdirectory
-        (tmp_path / "src").mkdir()
-        (tmp_path / "src" / "main.ts").write_text("const x: number = 1;")
-        (tmp_path / "package.json").write_text('{"name":"test"}')
-
-        from src.tools.project_tools import fingerprint_tech_stack
-
-        result = fingerprint_tech_stack(workdir=str(tmp_path))
-
-        assert result["status"] == "ok"
-        assert "typescript" in result["languages"], (
-            "TypeScript not detected — brace expansion may be broken"
-        )
-
-    def test_tsx_detected(self, tmp_path):
-        (tmp_path / "package.json").write_text('{"name":"test"}')
-        (tmp_path / "App.tsx").write_text("export default function App() {}")
-
-        from src.tools.project_tools import fingerprint_tech_stack
-
-        result = fingerprint_tech_stack(workdir=str(tmp_path))
-
-        assert "typescript" in result["languages"]
-
-
-# ---------------------------------------------------------------------------
 # BUG-3: file_tools — size guard must block BEFORE write
 # ---------------------------------------------------------------------------
 class TestWriteFileSizeGuardPreWrite:

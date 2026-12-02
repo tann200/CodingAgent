@@ -26,8 +26,6 @@ from src.core.inference.gguf_header import GgufHeaderInfo, GgufMemoryFit
 from src.core.mcp.manager import McpServerManager
 from src.core.orchestration.graph.nodes.verification_helpers import run_custom_verify_yaml
 from src.core.orchestration.project_settings import load_project_settings
-from src.tools.constants import PERMISSION_REQUIRED_TOOLS
-from src.tools.tools_config import TOOL_PERMISSIONS, PermissionLevel, get_tool_permission
 
 
 class TestWorkspaceConfigTrustBoundary:
@@ -289,13 +287,6 @@ class TestProjectSettingsAndVerifyYamlTrust:
         )
         assert res is not None
         assert res["custom_verify"]["status"] == "fail"
-
-
-class TestPlanExitApprovalGate:
-    def test_plan_exit_requires_explicit_user_approval(self) -> None:
-        assert "plan_exit" in PERMISSION_REQUIRED_TOOLS
-        assert TOOL_PERMISSIONS["plan_exit"] == PermissionLevel.PROMPT
-        assert get_tool_permission("plan_exit") == PermissionLevel.PROMPT
 
 
 class TestGgufScriptInjectionHardening:

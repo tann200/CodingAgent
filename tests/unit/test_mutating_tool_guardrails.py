@@ -15,7 +15,6 @@ from src.tools._file_io import delete_file, read_file
 from src.tools.constants import DRY_RUN_BLOCKED_TOOLS, WRITE_TOOLS_REQUIRING_READ
 from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR, reset_guardrail_state
 from src.tools.patch_tools import edit_code_block
-from src.tools.rollback_tools import revert_last_tool
 from src.tools.tools_config import (
     PermissionLevel,
     TOOL_PERMISSIONS,
@@ -61,26 +60,21 @@ def test_tool_permissions_table():
     read_only_tools = [
         "read_file_chunk",
         "read_file_bytes",
-        "batched_file_read",
         "tail_log_file",
         "repo_overview",
         "find_files",
-        "ast_list_symbols",
         "lsp_diagnostics",
         "lsp_references",
         "lsp_definition",
         "lsp_symbols",
         "lsp_hover",
-        "diff_state",
-        "list_snapshots",
-        "list_checkpoints",
     ]
     for tool_name in read_only_tools:
         assert (
             get_tool_permission(tool_name) == PermissionLevel.READ_ONLY
         ), f"{tool_name} should be READ_ONLY"
 
-    prompt_tools = ["lsp_rename", "ast_rename"]
+    prompt_tools = ["lsp_rename"]
     for tool_name in prompt_tools:
         assert (
             get_tool_permission(tool_name) == PermissionLevel.PROMPT
@@ -206,8 +200,8 @@ def test_revert_last_tool_directory(tmp_path: Path):
         assert del_res.get("ok") is True
         assert not sub.exists()
 
-        # Revert last tool
-        rev_res = revert_last_tool()
+        # Rollback deleted directory via RollbackManager
+        rev_res = orch.rollback_manager.rollback(orch._current_snapshot_id)
         assert rev_res.get("ok") is True
         assert sub.exists()
         assert f.exists()

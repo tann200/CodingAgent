@@ -295,56 +295,6 @@ class TestReadBeforeWrite:
 
 
 # ---------------------------------------------------------------------------
-# plan_exit step stashing
-# ---------------------------------------------------------------------------
-
-
-class TestPlanExitHandoff:
-    def test_plan_exit_stashes_steps(self):
-        from src.core.orchestration.tool_execution_pipeline import execute_tool_impl
-
-        orch = _make_orch()
-        orch._agent_mode = "plan"
-        fn = MagicMock(
-            return_value={"ok": True, "agent_mode": "execution", "steps": ["step1"]}
-        )
-        orch.tool_registry = MagicMock()
-        orch.tool_registry.get = MagicMock(return_value=_make_tool(fn))
-        orch._normalize_tool_result = (
-            lambda r: r if isinstance(r, dict) else {"result": r}
-        )
-        orch._get_tool_timeout = MagicMock(return_value=0)
-        orch._normalize_args = MagicMock(return_value={})
-        orch._append_execution_trace = MagicMock()
-        orch._sync_session_state = MagicMock()
-
-        from src.tools.tools_config import PermissionLevel
-
-        with (
-            patch(
-                "src.core.orchestration.tool_execution_pipeline.get_tool_contract",
-                return_value=None,
-            ),
-            patch(
-                "src.core.orchestration.tool_execution_pipeline.PERMISSION_REQUIRED_TOOLS",
-                set(),
-            ),
-            patch(
-                "src.core.orchestration.tool_execution_pipeline.WRITE_TOOLS_REQUIRING_READ",
-                set(),
-            ),
-            patch.dict(
-                "src.tools.tools_config.TOOL_PERMISSIONS",
-                {"plan_exit": PermissionLevel.ALLOW},
-            ),
-        ):
-            execute_tool_impl(orch, {"name": "plan_exit", "arguments": {}})
-
-        assert getattr(orch, "_committed_plan_steps", None) == ["step1"]
-        assert getattr(orch, "_plan_mode_approved", None) is True
-
-
-# ---------------------------------------------------------------------------
 # session_store logging
 # ---------------------------------------------------------------------------
 

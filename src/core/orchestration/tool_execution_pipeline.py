@@ -229,14 +229,6 @@ def execute_tool_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
     if sandbox_err is not None:
         return sandbox_err
 
-    if name == "batch":
-        try:
-            from src.tools.batch_tools import set_batch_orchestrator
-
-            set_batch_orchestrator(orch)
-        except Exception:
-            pass
-
     # TASK-31: PreToolUse hooks run strictly AFTER PermissionPolicy/_run_permission_gate;
     # a hook can deny an already-permitted call but can NEVER escalate a deny/ask verdict.
     try:

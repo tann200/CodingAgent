@@ -72,12 +72,29 @@ DRY_RUN_BLOCKED_TOOLS: frozenset[str] = frozenset(
     WRITE_TOOLS_REQUIRING_READ | _EXEC_SIDE_EFFECT_TOOLS
 )
 
+#: Write-family tools whose pre-call snapshots are revertable via RollbackManager.
+WRITE_TOOL_NAMES: frozenset[str] = frozenset(
+    {
+        "write_file",
+        "edit_file",
+        "edit_file_atomic",
+        "edit_by_line_range",
+        "edit_code_block",
+        "multiedit",
+        "apply_patch",
+        "delete_file",
+        "rename_file",
+        "create_directory",
+        "lsp_rename",
+        "format_file",
+    }
+)
+
 #: Tools that always require explicit user approval before execution.
 PERMISSION_REQUIRED_TOOLS: frozenset[str] = frozenset(
     {
         "delete_file",
         "run_bash",
-        "plan_exit",
     }
 )
 
@@ -150,12 +167,9 @@ IDEMPOTENT_TOOLS: frozenset[str] = frozenset(
         "read_file",
         "read_file_chunk",
         "read_file_bytes",
-        "batched_file_read",
         "list_files",
         "list_dir",
         "list_skills",
-        "list_snapshots",
-        "list_checkpoints",
         "glob",
         "glob_files",
         "grep",
@@ -163,15 +177,10 @@ IDEMPOTENT_TOOLS: frozenset[str] = frozenset(
         "find_files",
         "find_symbol",
         "find_references",
-        "ast_list_symbols",
         "repo_overview",
-        "multi_file_summary",
         "summarize_structure",
         "summarize_structure_detailed",
-        "fingerprint_tech_stack",
         "analyze_repository",
-        "initialize_repo_intelligence",
-        "memory_search",
         "git_read",
         "git_status",
         "git_diff",
@@ -182,7 +191,6 @@ IDEMPOTENT_TOOLS: frozenset[str] = frozenset(
         "read_web_page",
         "check_background_task",
         "load_tool_group",
-        "diff_state",
         # ---- overwrite-shaped writes ------------------------------------
         "write_file",
         "edit_file",

@@ -52,19 +52,14 @@ TOOL_PERMISSIONS: Dict[str, PermissionLevel] = {
     "read_tool_output": PermissionLevel.READ_ONLY,
     "read_file_chunk": PermissionLevel.READ_ONLY,
     "read_file_bytes": PermissionLevel.READ_ONLY,
-    "batched_file_read": PermissionLevel.READ_ONLY,
     "tail_log_file": PermissionLevel.READ_ONLY,
     "repo_overview": PermissionLevel.READ_ONLY,
     "find_files": PermissionLevel.READ_ONLY,
-    "ast_list_symbols": PermissionLevel.READ_ONLY,
     "lsp_diagnostics": PermissionLevel.READ_ONLY,
     "lsp_references": PermissionLevel.READ_ONLY,
     "lsp_definition": PermissionLevel.READ_ONLY,
     "lsp_symbols": PermissionLevel.READ_ONLY,
     "lsp_hover": PermissionLevel.READ_ONLY,
-    "diff_state": PermissionLevel.READ_ONLY,
-    "list_snapshots": PermissionLevel.READ_ONLY,
-    "list_checkpoints": PermissionLevel.READ_ONLY,
     "glob": PermissionLevel.READ_ONLY,
     "grep": PermissionLevel.READ_ONLY,
     "bash_readonly": PermissionLevel.READ_ONLY,
@@ -106,15 +101,12 @@ TOOL_PERMISSIONS: Dict[str, PermissionLevel] = {
     "format_file": PermissionLevel.WORKSPACE_WRITE,
     # --- always prompt ---
     "submit_plan_for_review": PermissionLevel.PROMPT,
-    "plan_exit": PermissionLevel.PROMPT,
     "ask_user": PermissionLevel.PROMPT,
     # CP-15: send_user_message is read_only — it never touches the filesystem
     "send_user_message": PermissionLevel.READ_ONLY,
     "lsp_rename": PermissionLevel.PROMPT,
-    "ast_rename": PermissionLevel.PROMPT,
     # --- registered short-name tools ---
     "lsp": PermissionLevel.READ_ONLY,
-    "batch": PermissionLevel.READ_ONLY,
 }
 
 

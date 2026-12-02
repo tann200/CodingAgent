@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
 from src.core.messaging.event_types import (
-    AgentModeChanged, AgentPlanCommitted, FileDeleted, FileModified,
+    FileDeleted, FileModified,
     PreviewPending, TokenBudget, TokenBudgetUpdate, ToolExecuteFinish, ToolInvoked,
 )
 from src.core.security.redaction import redact_data, redact_secrets
@@ -149,19 +149,6 @@ def _record_file_side_effects(
                     orch._session_read_files.add(resolved_path)
         except Exception:
             pass
-    elif name == "batched_file_read":
-        try:
-            batch_paths = args.get("paths") or []
-            if isinstance(batch_paths, list):
-                resolved_batch = [
-                    str((wd / p).resolve())
-                    for p in batch_paths
-                    if isinstance(p, str) and p.strip()
-                ]
-                with lock_ctx:
-                    orch._session_read_files.update(resolved_batch)
-        except Exception:
-            pass
     elif name == "rename_file":
         try:
             src_raw = args.get("path") or args.get("src_path") or args.get("src") or args.get("old_path")
@@ -247,23 +234,6 @@ def _run_post_execution(
         res, tool_name=name, args=args, max_chars=max_chars, store=get_or_create_output_store(orch),
     )
     res = redact_data(res)
-
-    if name in ("plan_enter", "plan_exit") and isinstance(res, dict) and res.get("ok"):
-        new_mode = res.get("agent_mode", "execution")
-        setattr(orch, "_agent_mode", new_mode)
-        try:
-            orch.event_bus.publish_typed(AgentModeChanged(mode=new_mode, tool=name))
-        except Exception:
-            pass
-        if name == "plan_exit" and res.get("steps"):
-            setattr(orch, "_committed_plan_steps", res["steps"])
-            setattr(orch, "_plan_mode_approved", True)
-            try:
-                orch.event_bus.publish_typed(
-                    AgentPlanCommitted(step_count=len(res["steps"]), tool=name)
-                )
-            except Exception:
-                pass
 
     try:
         hook_runner = getattr(orch, "_tool_hook_runner", None)
