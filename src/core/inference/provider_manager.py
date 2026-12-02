@@ -476,6 +476,7 @@ class ProviderManager(ProviderManagerProtocol):
                 "openai": "openai",
                 "openrouter": "openai",
                 "groq": "openai",
+                "nvidia": "openai",
                 "github_copilot": "openai",
                 "copilot": "openai",
                 "ollama": "local",

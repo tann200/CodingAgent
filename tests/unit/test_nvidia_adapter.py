@@ -1,0 +1,49 @@
+"""Tests for NVIDIA NIM OpenAI-compatible provider preset and adapter."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from src.core.inference.adapters.nvidia_adapter import Adapter, NvidiaAdapter
+from src.core.inference.effective_route import build_effective_route
+from src.core.inference.provider_config import canonical_provider_name
+
+
+def test_nvidia_canonical_name_and_adapter_defaults(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("CODINGAGENT_PREFS", str(tmp_path / "prefs.json"))
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-test-key-secret")
+
+    assert canonical_provider_name("nvidia") == "nvidia"
+    assert canonical_provider_name("nvidia-nim") == "nvidia"
+    assert canonical_provider_name("nim") == "nvidia"
+    assert Adapter is NvidiaAdapter
+
+    adapter = NvidiaAdapter()
+    assert adapter.base_url == "https://integrate.api.nvidia.com/v1"
+    assert adapter.api_key == "nvapi-test-key-secret"
+    assert adapter.default_model == NvidiaAdapter.DEFAULT_MODEL
+    assert adapter.supports_native_tools is True
+    assert adapter.skip_functions_compat is True
+    assert adapter.REQUIRES_API_KEY is True
+
+
+def test_nvidia_effective_route_redacts_key_and_marks_remote(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("CODINGAGENT_PREFS", str(tmp_path / "prefs.json"))
+    secret = "nvapi-super-secret-value-12345"
+    monkeypatch.setenv("NVIDIA_API_KEY", secret)
+
+    route = build_effective_route(
+        workdir=tmp_path,
+        provider="nvidia",
+        model="nvidia/llama-3.3-nemotron-super-49b-v1",
+    )
+    assert route.provider.value.lower() == "nvidia"
+    assert route.model.value == "nvidia/llama-3.3-nemotron-super-49b-v1"
+    assert route.endpoint.value == "https://integrate.api.nvidia.com/v1"
+    assert route.destination.value == "remote"
+    assert route.credential.value == "present"
+    assert route.credential.source == "environment"
+    assert route.credential.detail == "NVIDIA_API_KEY"
+    assert secret not in str(route.to_dict())

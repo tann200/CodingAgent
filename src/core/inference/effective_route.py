@@ -55,6 +55,7 @@ CLOUD_PROVIDER_TYPES = frozenset(
         "github_copilot",
         "mistral",
         "deepseek",
+        "nvidia",
     }
 )
 
@@ -67,6 +68,7 @@ _PROVIDER_ENV_KEYS: dict[str, tuple[str, ...]] = {
     "openrouter": ("OPENROUTER_API_KEY",),
     "mistral": ("MISTRAL_API_KEY",),
     "deepseek": ("DEEPSEEK_API_KEY",),
+    "nvidia": ("NVIDIA_API_KEY",),
 }
 
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]"})

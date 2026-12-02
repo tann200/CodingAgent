@@ -25,6 +25,8 @@ def canonical_provider_name(name: Optional[str]) -> str:
         "github copilot",
     }:
         return "github_copilot"
+    if normalized in {"nvidia", "nvidia_nim", "nim"}:
+        return "nvidia"
     return normalized
 
 

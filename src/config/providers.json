@@ -132,5 +132,22 @@
     "provider_supports_parallel_tools": false,
     "disable_thinking": false,
     "active": false
+  },
+  {
+    "name": "NVIDIA",
+    "type": "nvidia",
+    "base_url": "https://integrate.api.nvidia.com/v1",
+    "models": [
+      "qwen/qwen3-235b-a22b",
+      "nvidia/llama-3.3-nemotron-super-49b-v1",
+      "deepseek-ai/deepseek-r1",
+      "meta/llama-3.3-70b-instruct"
+    ],
+    "default_model": "qwen/qwen3-235b-a22b",
+    "supports_native_tools": true,
+    "skip_functions_compat": true,
+    "provider_supports_parallel_tools": true,
+    "disable_thinking": false,
+    "active": false
   }
 ]
