@@ -135,7 +135,7 @@ class TestCanonicalCentralization:
         from src.tools.constants import WORKDIR_SAFE_TOOLS as C_SAFE
 
         # delete_file is deliberately absent: deletion is irreversible and must
-        # always require approval (see test_phase2_security_hardening).
+        # always require approval (see test_security_hardening_pipeline).
         assert C_SAFE == {"bash", "run_tests", "run_bash", "ask_user"}
 
     def test_file_tools_centralized(self):

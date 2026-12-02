@@ -266,3 +266,48 @@ def test_tui_slash_skill_direct_invocation(tmp_path: Path) -> None:
     assert "Always run pytest -q." in sent_prompt
     assert "verify auth.py" in sent_prompt
     assert f'<project_skill nonce="{PROCESS_NONCE}"' in sent_prompt
+
+
+def test_only_three_canonical_flat_toolsets_remain() -> None:
+    from src.config.toolsets.loader import (
+        get_tools_for_toolset,
+        get_toolset_for_role,
+        list_available_toolsets,
+    )
+
+    repo_root = Path(__file__).resolve().parents[2]
+    assert list_available_toolsets() == ["compact-flat", "frontier-flat", "standard-flat"]
+    toolsets_dir = repo_root / "src" / "config" / "toolsets"
+    for retired in ("analysis.yaml", "coding.yaml", "debug.yaml", "planning.yaml", "review.yaml"):
+        assert not (toolsets_dir / retired).exists()
+
+    assert "delegate_task" not in get_tools_for_toolset("compact-flat")
+    assert "delegate_task" not in get_tools_for_toolset("standard-flat")
+    assert "delegate_task" not in get_tools_for_toolset("frontier-flat")
+    assert "load_skill" in get_tools_for_toolset("compact-flat")
+    assert "load_skill" in get_tools_for_toolset("standard-flat")
+    assert "load_skill" in get_tools_for_toolset("frontier-flat")
+
+    assert get_toolset_for_role("coder") == "standard-flat"
+    assert get_toolset_for_role("scout") == "compact-flat"
+    assert get_toolset_for_role("frontier") == "frontier-flat"
+
+
+def test_skills_cover_retired_role_personas_and_brain_fallback() -> None:
+    from src.core.orchestration.agent_brain import get_agent_brain_manager
+
+    repo_root = Path(__file__).resolve().parents[2]
+    catalog = discover_skills(repo_root)
+    for skill_name in ("code_review", "debug_checklist", "explore_codebase", "refactor", "security_review", "write_tests"):
+        assert skill_name in catalog
+        assert len(catalog[skill_name].description) >= 15
+
+    assert load_skill("code-review")["status"] == "ok"
+    assert load_skill("security-review")["status"] == "ok"
+    assert load_skill("explore-codebase")["status"] == "ok"
+
+    brain = get_agent_brain_manager()
+    brain.reload()
+    for retired_role in ("analyst", "debugger", "reviewer", "strategic"):
+        compiled = brain.compile_system_prompt(retired_role)
+        assert len(compiled) > 50

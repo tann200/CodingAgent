@@ -127,3 +127,81 @@ def test_stdio_peer_survives_tool_loops_receives_edits_deletes_and_reopens(tmp_p
     finally:
         asyncio.run(run_rpc(mgr.shutdown_all()))
         orch.close()
+
+
+def test_lsp_client_cross_loop_lock_restart_and_did_change(tmp_path):
+    from unittest.mock import AsyncMock, MagicMock
+    from src.core.indexing.lsp_client import LSPClient
+    from src.core.indexing.lsp_manager import _get_manager_lock, LSPManager
+
+    f = tmp_path / "mod.py"
+    f.write_text("x = 1\n", encoding="utf-8")
+
+    client = LSPClient(["python"], tmp_path)
+    sent: list[dict] = []
+
+    async def _fake_send(msg):
+        async with client._get_lock():
+            sent.append(msg)
+
+    client._send = _fake_send  # type: ignore[method-assign]
+    client._started = True
+    client._proc = SimpleNamespace(returncode=None, stdin=MagicMock())
+
+    asyncio.run(client.notify_file_changed(f.as_uri(), "x = 1\n"))
+    asyncio.run(client.notify_file_changed(f.as_uri(), "x = 2\n"))
+
+    assert [m["method"] for m in sent] == ["textDocument/didOpen", "textDocument/didChange"]
+    assert sent[1]["params"]["textDocument"]["version"] == 2
+    assert sent[1]["params"]["contentChanges"] == [{"text": "x = 2\n"}]
+
+    mgr = LSPManager(tmp_path)
+
+    async def _use_locks():
+        async with _get_manager_lock():
+            async with mgr._get_lock():
+                return True
+
+    assert asyncio.run(_use_locks()) is True
+    assert asyncio.run(_use_locks()) is True
+
+    client._restart_count = 0
+    client._shutting_down = False
+    client.start = AsyncMock()  # type: ignore[method-assign]
+    asyncio.run(client._restart())
+    assert client._open_documents == set()
+
+
+def test_symbol_graph_batch_rebuild_walk_and_pagerank(monkeypatch, tmp_path):
+    from src.core.indexing.symbol_graph import SymbolGraph
+    from src.core.indexing import repo_indexer
+
+    (tmp_path / "core.py").write_text("def core_fn():\n    return 1\n", encoding="utf-8")
+    (tmp_path / "a.py").write_text("import core\n\ndef fa():\n    return core.core_fn()\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("import core\n\ndef fb():\n    return core.core_fn()\n", encoding="utf-8")
+    venv_dir = tmp_path / ".venv"
+    venv_dir.mkdir()
+    (venv_dir / "ignored.py").write_text("def ignored():\n    pass\n", encoding="utf-8")
+
+    sg = SymbolGraph(workdir=str(tmp_path))
+    save_calls = 0
+    orig_save = sg._save_graph
+
+    def _counting_save():
+        nonlocal save_calls
+        save_calls += 1
+        return orig_save()
+
+    monkeypatch.setattr(sg, "_save_graph", _counting_save)
+    sg.rebuild_index()
+
+    assert save_calls == 1
+    assert "core.py" in sg.nodes and "a.py" in sg.nodes and "b.py" in sg.nodes
+    assert not any("ignored.py" in k for k in sg.nodes)
+    assert all(not k.startswith("/") for k in sg.file_hashes)
+
+    ranked = sg.rank_important_files(top_n=3)
+    assert ranked[0][0] == "core.py"
+    ctx_map = sg.get_call_graph_context(top_n=3)
+    assert "core.py" in ctx_map and "core_fn" in ctx_map
+    assert hasattr(repo_indexer, "_INDEX_WRITE_LOCK")

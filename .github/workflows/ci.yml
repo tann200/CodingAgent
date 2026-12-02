@@ -149,13 +149,13 @@ jobs:
             tests/unit/test_tools_sandbox.py \
             tests/unit/test_task_lifecycle.py \
             tests/unit/test_cli_doctor.py \
-            tests/unit/test_task28_bench_diff_and_context_report.py \
-            tests/unit/test_task31_defense_in_depth.py \
-            tests/unit/test_task34_validation_authority_and_loop_guards.py \
-            tests/unit/test_task35_gguf_header.py \
-            tests/unit/test_task36_ergonomics_and_headless.py \
-            tests/unit/test_task37_tui_critical_fixes.py \
-            tests/unit/test_task38_tui_modernization.py \
+            tests/unit/test_bench_diff_and_context_report.py \
+            tests/unit/test_defense_in_depth.py \
+            tests/unit/test_validation_authority_and_loop_guards.py \
+            tests/unit/test_gguf_header.py \
+            tests/unit/test_ergonomics_and_headless.py \
+            tests/unit/test_tui_critical_fixes.py \
+            tests/unit/test_tui_modernization.py \
             -q -p no:logging
 
   integration-mock:
