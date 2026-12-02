@@ -12,7 +12,7 @@
 ## Environment
 
 - Python 3.11 or newer is required.
-- Install development and server dependencies with `python -m pip install -e '.[dev,server]'`.
+- Install development dependencies with `python -m pip install -e '.[dev]'`.
 - The installed command is `codingagent` and maps to `src.main:main`.
 - Use `python -m pytest`, `python -m ruff`, and `python -m mypy` so the active environment is explicit.
 - `pyproject.toml` is the dependency source of truth. `requirements.txt` supports a legacy startup script and may differ.
@@ -23,7 +23,7 @@
 python -m pytest tests/unit -q -p no:logging
 python -m pytest tests/integration -q -p no:logging -m "not real_llm and not lmstudio and not ollama"
 python -m ruff check src tests tui --select=E,F,W --ignore=E501
-python -m mypy src/server src/core/inference/provider_utils.py src/core/orchestration/tool_contracts.py src/core/orchestration/tool_parser.py --ignore-missing-imports --follow-imports=silent --disable-error-code=import-untyped --no-error-summary
+python -m mypy src tui/tui_src --ignore-missing-imports --follow-imports=silent --disable-error-code=import-untyped --no-error-summary
 ```
 
 Run focused tests for every changed module. Do not require a live provider for ordinary tests. Mark or isolate network and provider-dependent tests.
