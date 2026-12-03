@@ -26,8 +26,27 @@ logger = get_logger("bridge")
 if TYPE_CHECKING:
     pass
 
-_AGENT_DIR = get_data_dir()
-HISTORY_PATH = _AGENT_DIR / "tui_conversation_history.json"
+_DEFAULT_AGENT_DIR = get_data_dir()
+_AGENT_DIR = _DEFAULT_AGENT_DIR
+_DEFAULT_HISTORY_PATH = _DEFAULT_AGENT_DIR / "tui_conversation_history.json"
+HISTORY_PATH = _DEFAULT_HISTORY_PATH
+
+
+def _resolve_data_dir() -> Path:
+    """Resolve the TUI data dir dynamically so CODINGAGENT_DATA_DIR overrides always apply."""
+    if _AGENT_DIR != _DEFAULT_AGENT_DIR:
+        return _AGENT_DIR
+    env_dir = os.environ.get("CODINGAGENT_DATA_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir)
+    return get_data_dir()
+
+
+def _resolve_history_path() -> Path:
+    """Resolve tui_conversation_history.json dynamically while honoring legacy monkeypatches."""
+    if HISTORY_PATH != _DEFAULT_HISTORY_PATH:
+        return HISTORY_PATH
+    return _resolve_data_dir() / "tui_conversation_history.json"
 
 
 class BridgeSessionMixin(AgentBridgeProtocol):
@@ -43,10 +62,11 @@ class BridgeSessionMixin(AgentBridgeProtocol):
         Supports both the legacy bare-list format (v0) and the current versioned
         envelope format (v1: {"version": 1, "history": [...]}).
         """
-        if not HISTORY_PATH.exists():
+        hist_path = _resolve_history_path()
+        if not hist_path.exists():
             return
         try:
-            raw = json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
+            raw = json.loads(hist_path.read_text(encoding="utf-8"))
             # v1 versioned envelope
             if isinstance(raw, dict) and "history" in raw:
                 entries = raw["history"]
@@ -67,7 +87,8 @@ class BridgeSessionMixin(AgentBridgeProtocol):
 
     def _save_history(self) -> None:
         """Atomic write after every agent result (§15.4)."""
-        HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
+        hist_path = _resolve_history_path()
+        hist_path.parent.mkdir(parents=True, exist_ok=True)
         # Snapshot history under the lock, then attempt centralized atomic write
         with self._history_lock:
             payload = {"version": self._HISTORY_VERSION, "history": list(self.history)}
@@ -81,27 +102,27 @@ class BridgeSessionMixin(AgentBridgeProtocol):
         try:
             from src.core.io_utils import atomic_write_json
 
-            logger.debug("bridge: attempting atomic_write_json for %s", HISTORY_PATH)
-            ok = atomic_write_json(HISTORY_PATH, payload, logger=logger)
+            logger.debug("bridge: attempting atomic_write_json for %s", hist_path)
+            ok = atomic_write_json(hist_path, payload, logger=logger)
             if ok:
-                logger.info("History written atomically: %s", HISTORY_PATH)
+                logger.info("History written atomically: %s", hist_path)
                 return
             logger.warning(
                 "bridge: atomic_write_json returned False for %s; falling back",
-                HISTORY_PATH,
+                hist_path,
             )
         except Exception as _e:
             import traceback as _traceback
 
             logger.debug(
                 "bridge: atomic_write_json unavailable or failed for %s; falling back: %s\n%s",
-                HISTORY_PATH,
+                hist_path,
                 _e,
                 _traceback.format_exc(),
             )
 
         # Fallback to legacy temp-file write
-        fd, tmp = tempfile.mkstemp(dir=str(HISTORY_PATH.parent), suffix=".tmp")
+        fd, tmp = tempfile.mkstemp(dir=str(hist_path.parent), suffix=".tmp")
         try:
             try:
                 fobj = os.fdopen(fd, "w", encoding="utf-8")
@@ -110,7 +131,7 @@ class BridgeSessionMixin(AgentBridgeProtocol):
                 raise
             with fobj:
                 json.dump(payload, fobj, ensure_ascii=False, indent=2)
-            os.replace(tmp, str(HISTORY_PATH))
+            os.replace(tmp, str(hist_path))
         except Exception as e:
             logger.error("History save failed: %s", e)
             try:
@@ -179,9 +200,7 @@ class BridgeSessionMixin(AgentBridgeProtocol):
 
     @staticmethod
     def _get_prompt_history_path() -> Path:
-        # Use the agent data dir (prefers src.core.paths.get_data_dir() when
-        # available; falls back to Path.home() based legacy dir)
-        hist_dir = _AGENT_DIR
+        hist_dir = _resolve_data_dir()
         hist_dir.mkdir(parents=True, exist_ok=True)
         return hist_dir / "tui_prompt_history.json"
 

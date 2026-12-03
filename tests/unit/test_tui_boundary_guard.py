@@ -16,6 +16,7 @@ _BRIDGE_IMPLEMENTATION_FILES = {
     "tui_src/ui/_bridge_context.py",
     "tui_src/ui/_bridge_provider.py",
     "tui_src/ui/_bridge_provider_actions.py",
+    "tui_src/ui/_bridge_provider_services.py",
     "tui_src/ui/_bridge_session.py",
     "tui_src/ui/_bridge_subscriptions.py",
     "tui_src/ui/_bridge_tools.py",

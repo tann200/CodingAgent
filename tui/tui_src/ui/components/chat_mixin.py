@@ -403,6 +403,7 @@ class ChatDisplayMixin(AgentAppProtocol):
     # ==================================================================
 
     def _chat_handle_stream_chunk(self: AgentAppProtocol, event) -> None:
+        self._active_thinking = None  # type: ignore[attr-defined]
         stream = self._ensure_stream_widget()
         stream.append_chunk(event.chunk)
         if not event.is_partial:
@@ -422,10 +423,16 @@ class ChatDisplayMixin(AgentAppProtocol):
         self._finalize_stream()
         from tui.tui_src.ui.components.thinking import ThinkingProcess  # type: ignore[import]
 
+        active = getattr(self, "_active_thinking", None)
+        if active is not None and isinstance(active, ThinkingProcess) and active.is_mounted:
+            active.append_chunk(event.content)
+            return
         widget = ThinkingProcess(event.content, event.start_time)
+        self._active_thinking = widget  # type: ignore[attr-defined]
         await self._mount_chat_widget(widget)
 
     async def _chat_handle_final_response(self: AgentAppProtocol, event) -> None:
+        self._active_thinking = None  # type: ignore[attr-defined]
         from tui.tui_src.ui.components.artifact import AgentArtifact  # type: ignore[import]
 
         # TASK-38: Finalize active MarkdownStream in place (zero tear-down flicker,

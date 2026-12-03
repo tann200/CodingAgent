@@ -76,6 +76,20 @@ class BridgeAgentMixin(AgentBridgeProtocol):
         if run_seq <= 0:
             run_seq = int(getattr(self, "_run_seq", 0) or 0) + 1
             self._run_seq = run_seq
+        _bus_token = None
+        _sid_token = None
+        _session_id = str(getattr(self.app, "_session_id", "") or "").strip()
+        try:
+            from src.core.orchestration.event_bus import (  # type: ignore[import]
+                set_active_event_bus,
+                set_session_id,
+            )
+
+            _bus_token = set_active_event_bus(self._bus)
+            if _session_id and _session_id != "default":
+                _sid_token = set_session_id(_session_id)
+        except Exception:
+            pass
         try:
             self._post(AgentRunningEvent(running=True))
             self._post(
@@ -147,6 +161,10 @@ class BridgeAgentMixin(AgentBridgeProtocol):
                 else:
                     tools = None
                 self._orchestrator.active_role = prompt_name
+                if _session_id and _session_id != "default":
+                    cur_tid = getattr(self._orchestrator, "_current_task_id", None)
+                    if not cur_tid or cur_tid == "default":
+                        self._orchestrator._current_task_id = _session_id
                 # MID-INJ: Attach self so inference_loop can expose
                 # pop_pending_injections() to the graph via initial_state.
                 self._orchestrator._injection_source = self
@@ -214,6 +232,18 @@ class BridgeAgentMixin(AgentBridgeProtocol):
             _logger.exception(f"Agent error: {exc}")
             self._post(WorkerError(message=str(exc), traceback=""))
         finally:
+            try:
+                from src.core.orchestration.event_bus import (  # type: ignore[import]
+                    reset_active_event_bus,
+                    reset_session_id,
+                )
+
+                if _sid_token is not None:
+                    reset_session_id(_sid_token)
+                if _bus_token is not None:
+                    reset_active_event_bus(_bus_token)
+            except Exception:
+                pass
             with self._agent_lock:
                 self._agent_running = False
             self._post(AgentRunningEvent(running=False))

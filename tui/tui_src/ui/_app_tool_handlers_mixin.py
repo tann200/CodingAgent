@@ -492,6 +492,29 @@ class AppToolHandlersMixin(AgentAppProtocol):
         await row.mount(Button("Deny", id=f"btn_bash_deny_{safe_tid}", variant="error"))
         chat_log.scroll_end(animate=False)
         self._prune_chat_log()
+        try:
+            from .components import ApprovalBar, PendingApproval
+
+            self.query_one("#approval_bar", ApprovalBar).enqueue(
+                PendingApproval(
+                    kind="bash",
+                    safe_tid=safe_tid,
+                    raw_tid=raw_tid,
+                    tool_name="bash",
+                    summary=str(event.command),
+                    allow_always=False,
+                )
+            )
+        except Exception:
+            pass
+
+    def _dismiss_approval_bar_item(self: AgentAppProtocol, safe_tid: str, kind: str | None = None) -> None:
+        try:
+            from .components import ApprovalBar
+
+            self.query_one("#approval_bar", ApprovalBar).remove_by_tid(safe_tid, kind=kind)
+        except Exception:
+            pass
 
     @on(Button.Pressed)
     async def on_any_button(self: AgentAppProtocol, event) -> None:
@@ -511,6 +534,25 @@ class AppToolHandlersMixin(AgentAppProtocol):
         )
         if _handled:
             event.stop()
+
+        await self._dispatch_approval_button_id(btn_id)
+
+    async def on_approval_bar_decision(self: AgentAppProtocol, event) -> None:
+        """Handle keyboard/button decisions from the docked ApprovalBar."""
+        item = event.item
+        decision = event.decision
+        if item.kind == "bash":
+            btn_id = f"btn_bash_allow_{item.safe_tid}" if decision in ("allow", "always") else f"btn_bash_deny_{item.safe_tid}"
+        else:
+            if decision == "always":
+                btn_id = f"btn_tool_perm_always_{item.safe_tid}"
+            elif decision == "allow":
+                btn_id = f"btn_tool_perm_allow_{item.safe_tid}"
+            else:
+                btn_id = f"btn_tool_perm_deny_{item.safe_tid}"
+        await self._dispatch_approval_button_id(btn_id)
+
+    async def _dispatch_approval_button_id(self: AgentAppProtocol, btn_id: str) -> None:
 
         if btn_id == "btn_approve_plan":
             self._bridge.approve_plan()
@@ -538,6 +580,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
 
         elif btn_id.startswith("btn_bash_allow_"):
             safe_tid = btn_id[len("btn_bash_allow_") :]
+            self._dismiss_approval_bar_item(safe_tid, kind="bash")
             tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
             self._update_perm_badge(-1)
             self._bridge.bash_approved(
@@ -557,6 +600,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
 
         elif btn_id.startswith("btn_bash_deny_"):
             safe_tid = btn_id[len("btn_bash_deny_") :]
+            self._dismiss_approval_bar_item(safe_tid, kind="bash")
             tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
             self._update_perm_badge(-1)
             self._bridge.bash_denied(
@@ -583,6 +627,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
 
         elif btn_id.startswith("btn_tool_perm_allow_"):
             safe_tid = btn_id[len("btn_tool_perm_allow_") :]
+            self._dismiss_approval_bar_item(safe_tid, kind="tool")
             tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
             self._update_perm_badge(-1)
             self._bridge.publish(
@@ -605,6 +650,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
 
         elif btn_id.startswith("btn_tool_perm_deny_"):
             safe_tid = btn_id[len("btn_tool_perm_deny_") :]
+            self._dismiss_approval_bar_item(safe_tid, kind="tool")
             tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
             self._update_perm_badge(-1)
             try:
@@ -680,6 +726,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
 
         elif btn_id.startswith("btn_tool_perm_always_"):
             safe_tid = btn_id[len("btn_tool_perm_always_") :]
+            self._dismiss_approval_bar_item(safe_tid, kind="tool")
             tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
             self._update_perm_badge(-1)
             self._bridge.publish(

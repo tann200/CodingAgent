@@ -229,6 +229,21 @@ class AppMessageHandlersMixin(AgentAppProtocol):
             )
         chat_log.scroll_end(animate=False)
         self._prune_chat_log()
+        try:
+            from .components import ApprovalBar, PendingApproval
+
+            self.query_one("#approval_bar", ApprovalBar).enqueue(
+                PendingApproval(
+                    kind="tool",
+                    safe_tid=safe_tid,
+                    raw_tid=raw_tid,
+                    tool_name=str(event.tool),
+                    summary=args_fmt,
+                    allow_always=(event.tool != "delete_file"),
+                )
+            )
+        except Exception:
+            pass
 
     # ── Per-turn usage summary / doom loop ────────────────────────────────
 

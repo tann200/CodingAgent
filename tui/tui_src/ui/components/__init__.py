@@ -2,6 +2,8 @@ import typing as _t
 
 _LAZY_MODULES: dict[str, str] = {
     "AgentArtifact": ".artifact",
+    "ApprovalBar": ".approval_bar",
+    "PendingApproval": ".approval_bar",
     "ThinkingProcess": ".thinking",
     "StreamView": ".stream_view",
     "ConsolePanel": ".console",

@@ -53,11 +53,35 @@ _current_correlation_id: ContextVar[Optional[str]] = ContextVar(
 _current_session_id: ContextVar[Optional[str]] = ContextVar(
     "_current_session_id", default=None
 )
+_active_event_bus: ContextVar[Optional["EventBus"]] = ContextVar(
+    "_active_event_bus", default=None
+)
+
+
+def set_active_event_bus(bus: Optional["EventBus"]) -> Any:
+    """Bind a scoped EventBus for the current async/thread context (e.g. per-TUI bridge)."""
+    return _active_event_bus.set(bus)
+
+
+def reset_active_event_bus(token: Any) -> None:
+    """Restore the prior scoped EventBus using *token*."""
+    try:
+        _active_event_bus.reset(token)
+    except Exception:
+        _active_event_bus.set(None)
 
 
 def set_session_id(session_id: Optional[str]) -> Any:
     """Set the session ID for the current async/thread context and return reset token."""
     return _current_session_id.set(session_id)
+
+
+def reset_session_id(token: Any) -> None:
+    """Restore the prior session ID contextvar using *token*."""
+    try:
+        _current_session_id.reset(token)
+    except Exception:
+        _current_session_id.set(None)
 
 
 def get_session_id() -> Optional[str]:
@@ -707,7 +731,7 @@ def _get_shared_executor():
 
 
 def get_event_bus() -> EventBus:
-    """Return the process-wide default EventBus, creating it on first call.
+    """Return the active scoped EventBus if set in this context, else the process-wide default.
 
     Uses a double-checked lock so the singleton is safe under concurrent
     initialisation from multiple threads (e.g. executor threads starting before
@@ -719,6 +743,9 @@ def get_event_bus() -> EventBus:
     shut down or reset, re-attach the live singleton automatically so callers
     never hold a stale shut-down typed bus.
     """
+    scoped = _active_event_bus.get()
+    if scoped is not None:
+        return scoped
     global _default_bus
     if _default_bus is None:
         with _bus_lock:

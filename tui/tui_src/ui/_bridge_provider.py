@@ -399,7 +399,7 @@ class BridgeProviderMixin(AgentBridgeProtocol):
                 import time as _time
                 from tui.tui_src.ui.bus import DisplayReasoning
 
-                self._post(DisplayReasoning(content=chunk, start_time=_time.time()))
+                self._post(DisplayReasoning(content=chunk, start_time=_time.monotonic()))
             except ImportError:
                 # DisplayReasoning may not exist in all TUI versions; fall back silently
                 pass

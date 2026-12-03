@@ -70,6 +70,9 @@ class AgentApp(
     COMMANDS = App.COMMANDS | {CodingAgentCommands}
     BINDINGS = [
         Binding("shift+tab", "toggle_plan_mode", "plan", priority=True),
+        Binding("alt+y", "approve_active_permission", "allow", priority=True, show=False),
+        Binding("alt+a", "approve_active_permission_always", "always", priority=True, show=False),
+        Binding("alt+n", "deny_active_permission", "deny", priority=True, show=False),
         ("ctrl+b", "toggle_sidebar", "sidebar"),
         ("ctrl+l", "toggle_console", "console"),
         ("ctrl+o", "show_commands", "commands"),
@@ -112,6 +115,7 @@ class AgentApp(
         self._session_custom_title: Optional[str] = None
         self._current_stream = None  # type: ignore[assignment]
         self._active_stream_view = None  # type: ignore[assignment]
+        self._active_thinking = None  # type: ignore[assignment]
         self._role_cycle = ["lead_architect", "full_stack_engineer", "qa_lead"]
         self._role_idx = 0
         self._modified_files: list[str] = []
@@ -147,7 +151,7 @@ class AgentApp(
     # ── Layout ────────────────────────────────────────────────────────────
 
     def compose(self) -> ComposeResult:
-        from .components import ConsolePanel, FilePickerOverlay
+        from .components import ApprovalBar, ConsolePanel, FilePickerOverlay
 
         yield Header(show_clock=False)
         yield Static("  connecting…", id="provider_banner")
@@ -157,39 +161,31 @@ class AgentApp(
                 yield VerticalScroll(id="chat_log")
                 yield Button("↓ Jump to latest", id="jump_to_latest_btn", variant="primary")
                 yield FilePickerOverlay(id="file_picker")
+                yield ApprovalBar(id="approval_bar")
                 yield ChatTextArea(
                     id="user_input",
                     placeholder="Type a message or /help … (Esc to interrupt)",
                 )
             with VerticalScroll(id="right_sidebar"):
-                yield Label("TASK", classes="sb_title")
+                yield Label("SESSION", classes="sb_title")
                 yield Static("idle", id="sb_task_status")
-                yield Label("PLAN PROGRESS", classes="sb_title")
-                yield Static("—", id="sb_plan_bar")
-                yield Static("", id="sb_plan_desc")
-                yield Label("LAST TOOL", classes="sb_title")
-                yield Static("—", id="sb_tool_activity")
-                yield Label("TOKEN BUDGET", classes="sb_title")
-                init_limit = getattr(self, "context_window", 32000) or 32000
-                yield Static(f"0 / {init_limit:,}  (0.0%)", id="sb_tokens")
-                yield Label("TOKEN BREAKDOWN", classes="sb_title")
-                yield Static("In: 0 | Out: 0", id="sb_context")
-                yield Label("SESSION COST", classes="sb_title")
-                yield Static("$0.000", id="sb_cost")
-                yield Label("PROVIDER / MODEL", classes="sb_title")
+                yield Static("Status: idle", id="sb_status")
+                yield Static("system", id="sb_role")
+                yield Static(".", id="sb_workdir")
+                yield Static("○ —", id="sb_git")
+                yield Static("Pending: 0 | Queue: 0", id="sb_session")
+                yield Label("MODEL & BUDGET", classes="sb_title")
                 yield Static("disconnected", id="sb_provider")
                 yield Static("—", id="sb_model_info")
-                yield Label("GIT", classes="sb_title")
-                yield Static("○ —", id="sb_git")
-                yield Label("WORKING DIR", classes="sb_title")
-                yield Static(".", id="sb_workdir")
-                yield Label("ACTIVE ROLE", classes="sb_title")
-                yield Static("system", id="sb_role")
-                yield Label("TOOLS CALLED", classes="sb_title")
+                init_limit = getattr(self, "context_window", 32000) or 32000
+                yield Static(f"0 / {init_limit:,}  (0.0%)", id="sb_tokens")
+                yield Static("In: 0 | Out: 0", id="sb_context")
+                yield Static("$0.000", id="sb_cost")
+                yield Label("ACTIVITY", classes="sb_title")
+                yield Static("—", id="sb_plan_bar")
+                yield Static("", id="sb_plan_desc")
+                yield Static("—", id="sb_tool_activity")
                 yield Static("0", id="sb_tool_count")
-                yield Label("SESSION", classes="sb_title")
-                yield Static("Pending: 0 | Queue: 0", id="sb_session")
-                yield Static("Status: idle", id="sb_status")
                 yield Label("FILES MODIFIED", classes="sb_title")
                 yield Static("None", id="sb_files")
         with Horizontal(id="coding_footer"):
@@ -669,6 +665,23 @@ class AgentApp(
         self._update_role_display(self.active_role)
         self._update_status_bar()
         self.notify(f"Mode: {mode_name}")
+
+    def _decide_active_approval(self, decision: str) -> None:
+        from .components import ApprovalBar
+
+        try:
+            self.query_one("#approval_bar", ApprovalBar).decide_active(decision)
+        except Exception:
+            pass
+
+    def action_approve_active_permission(self) -> None:
+        self._decide_active_approval("allow")
+
+    def action_approve_active_permission_always(self) -> None:
+        self._decide_active_approval("always")
+
+    def action_deny_active_permission(self) -> None:
+        self._decide_active_approval("deny")
 
     def action_toggle_sidebar(self) -> None:
         try:

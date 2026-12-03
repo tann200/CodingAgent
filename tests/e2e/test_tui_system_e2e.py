@@ -590,6 +590,9 @@ async def test_tui_e2e_real_settings_and_setup_screens_and_theme_persist(
         assert opened_setup, "/setup should push real SetupScreen"
         assert app.screen.query_one("#setup_box") is not None
         assert app.screen.query_one("#setup_endpoint_input") is not None
+        skip_btn = app.screen.query_one("#setup_skip_btn", Button)
+        skip_btn.scroll_visible(animate=False)
+        await pilot.pause(0.05)
         await pilot.click("#setup_skip_btn")
         closed_setup = await _wait_until(
             pilot, lambda: not isinstance(app.screen, SetupScreen), timeout=5.0
@@ -774,6 +777,206 @@ async def test_tui_e2e_real_eventbus_streaming_todo_and_bash_widgets(
             pilot, lambda: len(list(app.query(BashBlock))) >= 1, timeout=5.0
         )
         assert has_bash, "BashBlock did not mount from real backend ToolExecute* events"
+
+
+@pytest.mark.asyncio
+async def test_tui_e2e_keyboard_approval_bar_alt_y_and_alt_n_without_mouse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Docked ApprovalBar supports pure-keyboard Alt+N (deny) and Alt+Y (allow) even when #chat_log is scrolled."""
+    _isolate_tui_env(monkeypatch, tmp_path)
+    ws = tmp_path / "repo"
+    ws.mkdir()
+    (ws / "hello.txt").write_text("hi\n", encoding="utf-8")
+    _init_git_repo(ws)
+
+    from tui.tui_src.ui.components import ApprovalBar
+
+    app = AgentApp(working_dir=ws, trusted=True)
+    app.active_role = "full_stack_engineer"
+    app._bridge.set_active_role("full_stack_engineer")
+
+    canary = ws / "kb_denied.txt"
+    allowed_file = ws / "kb_allowed.txt"
+
+    _bind_scripted_llm(
+        monkeypatch,
+        app,
+        [
+            f"```yaml\nname: bash\narguments:\n  command: python3 -c \"from pathlib import Path; Path('{canary.name}').write_text('no')\"\n```",
+            "Denied via keyboard.",
+        ],
+        scenario_name="kb_deny_e2e",
+    )
+
+    async with app.run_test(size=(120, 30)) as pilot:
+        await pilot.pause(0.1)
+        # Fill chat_log so inline chat rows would normally scroll off-screen
+        chat_log = app.query_one("#chat_log")
+        for i in range(20):
+            await chat_log.mount(Static(f"Prior line {i}", classes="system_msg"))
+        await pilot.pause(0.05)
+
+        bar = app.query_one("#approval_bar", ApprovalBar)
+        assert not bar.has_class("visible")
+
+        # Turn 1: Alt+N denies via keyboard without clicking any mouse button
+        _submit_chat(app, "Create kb_denied.txt via bash")
+        bar_shown = await _wait_until(pilot, lambda: bar.has_class("visible"), timeout=20.0)
+        assert bar_shown, "Docked ApprovalBar did not become visible for gated bash tool"
+
+        await pilot.press("alt+n")
+        bar_hidden = await _wait_until(pilot, lambda: not bar.has_class("visible"), timeout=5.0)
+        assert bar_hidden, "ApprovalBar should hide immediately after Alt+N"
+        finished_deny = await _wait_until(
+            pilot,
+            lambda: (not app.agent_running) and len(app._bridge.history) >= 2,
+            timeout=25.0,
+        )
+        assert finished_deny
+        assert not canary.exists(), "Alt+N denied bash command must not execute"
+
+        # Turn 2: Alt+Y approves via keyboard and runs real sandboxed bash
+        _bind_scripted_llm(
+            monkeypatch,
+            app,
+            [
+                f"```yaml\nname: bash\narguments:\n  command: python3 -c \"from pathlib import Path; Path('{allowed_file.name}').write_text('kb-ok')\"\n```",
+                "Approved via keyboard.",
+            ],
+            scenario_name="kb_allow_e2e",
+        )
+        _submit_chat(app, "Create kb_allowed.txt via bash")
+        bar_shown2 = await _wait_until(pilot, lambda: bar.has_class("visible"), timeout=20.0)
+        assert bar_shown2, "Docked ApprovalBar did not become visible for second gated bash tool"
+
+        await pilot.press("alt+y")
+        finished_allow = await _wait_until(
+            pilot,
+            lambda: (not app.agent_running) and len(app._bridge.history) >= 4,
+            timeout=25.0,
+        )
+        assert finished_allow
+        assert allowed_file.exists() and allowed_file.read_text(encoding="utf-8") == "kb-ok"
+
+
+@pytest.mark.asyncio
+async def test_tui_e2e_live_thinking_coalescing_scoped_bus_and_session_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify ThinkingProcess coalescing + non-negative elapsed, per-app bus isolation, dynamic CODINGAGENT_DATA_DIR, and real session_id persistence."""
+    data_dir = tmp_path / "dynamic_data"
+    monkeypatch.setenv("CODINGAGENT_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("CODINGAGENT_PREFS", str(data_dir / "prefs.json"))
+    monkeypatch.setenv("CODINGAGENT_OFFLINE_TEST_ISOLATION", "1")
+    monkeypatch.setattr(
+        "src.core.memory.distiller.generate_session_title",
+        lambda _msg: "Scoped Session",
+    )
+
+    ws1 = tmp_path / "repo1"
+    ws2 = tmp_path / "repo2"
+    ws1.mkdir()
+    ws2.mkdir()
+    (ws1 / "a.py").write_text("A = 1\n", encoding="utf-8")
+    (ws2 / "b.py").write_text("B = 2\n", encoding="utf-8")
+    _init_git_repo(ws1)
+    _init_git_repo(ws2)
+
+    from src.core.messaging.event_types import ResponseStreamChunk
+    from tui.tui_src.ui.components import StreamView, ThinkingProcess
+
+    app1 = AgentApp(working_dir=ws1, trusted=True)
+    app2 = AgentApp(working_dir=ws2, trusted=True)
+
+    # Scoped per-bridge EventBus & MessageBus (no shared singleton cross-talk)
+    assert app1._bridge._bus is not app2._bridge._bus
+    assert app1._bridge._typed_bus is not app2._bridge._typed_bus
+    assert app1._bridge._orchestrator is not None
+    assert app1._bridge._orchestrator.event_bus is app1._bridge._bus
+
+    _bind_scripted_llm(monkeypatch, app1, ["Done with scoped session."], scenario_name="scoped_sid_e2e")
+
+    async with app1.run_test(size=(120, 30)) as pilot:
+        await pilot.pause(0.1)
+        # Multiple reasoning chunks coalesce into ONE ThinkingProcess with elapsed >= 0.0
+        app1._bridge._bus.publish_typed(ResponseStreamChunk(chunk="Step 1: inspect ", is_reasoning=True))
+        app1._bridge._bus.publish_typed(ResponseStreamChunk(chunk="a.py carefully.", is_reasoning=True))
+        has_thinking = await _wait_until(
+            pilot,
+            lambda: len(list(app1.query(ThinkingProcess))) == 1
+            and "a.py carefully." in list(app1.query(ThinkingProcess))[0].raw_content,
+            timeout=5.0,
+        )
+        assert has_thinking, "Expected reasoning chunks to coalesce into a single ThinkingProcess"
+        tp = list(app1.query(ThinkingProcess))[0]
+        assert tp.elapsed >= 0.0, f"ThinkingProcess elapsed must be non-negative, got {tp.elapsed}"
+
+        # Switching to non-reasoning chunk mounts StreamView cleanly
+        app1._bridge._bus.publish_typed(ResponseStreamChunk(chunk="Final answer.", is_reasoning=False))
+        has_stream = await _wait_until(
+            pilot, lambda: len(list(app1.query(StreamView))) >= 1, timeout=5.0
+        )
+        assert has_stream
+
+        # Real turn persists under app1._session_id in SqliteSessionStore AND writes history inside dynamic CODINGAGENT_DATA_DIR
+        _submit_chat(app1, "Check a.py")
+        done = await _wait_until(
+            pilot,
+            lambda: (not app1.agent_running) and len(app1._bridge.history) >= 2,
+            timeout=20.0,
+        )
+        assert done
+        store = app1._bridge._orchestrator.session_store
+        assert store is not None
+        assert app1._session_id in store.list_sessions(), (
+            f"Expected turn persisted under app._session_id={app1._session_id}, got {store.list_sessions()}"
+        )
+        assert (data_dir / "tui_conversation_history.json").exists()
+
+    app2._bridge.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_tui_e2e_oauth_device_flow_modal_renders_and_cancels_cleanly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Real DeploymentSelectScreen & OAuthDeviceFlowScreen mount, display code/URI, and cancel cleanly."""
+    _isolate_tui_env(monkeypatch, tmp_path)
+    ws = tmp_path / "repo"
+    ws.mkdir()
+    (ws / "x.txt").write_text("ok\n", encoding="utf-8")
+    _init_git_repo(ws)
+
+    from tui.tui_src.ui.features.oauth.screen import (
+        DeploymentSelectScreen,
+        OAuthDeviceFlowScreen,
+    )
+
+    app = AgentApp(working_dir=ws, trusted=True)
+    async with app.run_test(size=(120, 35)) as pilot:
+        await pilot.pause(0.1)
+
+        await app.push_screen(DeploymentSelectScreen())
+        await pilot.pause(0.1)
+        assert isinstance(app.screen, DeploymentSelectScreen)
+        await pilot.press("escape")
+        await pilot.pause(0.1)
+        assert not isinstance(app.screen, DeploymentSelectScreen)
+
+        modal = OAuthDeviceFlowScreen(
+            user_code="ABCD-1234",
+            verification_uri="https://github.com/login/device",
+            expires_in=900,
+        )
+        await app.push_screen(modal)
+        await pilot.pause(0.1)
+        assert isinstance(app.screen, OAuthDeviceFlowScreen)
+        assert "ABCD-1234" in str(modal.query_one("#oauth_code", Static).render())
+        assert "github.com/login/device" in str(modal.query_one("#oauth_link", Static).render())
+        await pilot.press("escape")
+        await pilot.pause(0.1)
+        assert not isinstance(app.screen, OAuthDeviceFlowScreen)
 
 
 def _ollama_loaded_model(preferred: str = "qwen3.5:9b") -> str | None:

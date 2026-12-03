@@ -13,9 +13,13 @@ from pathlib import Path
 def get_data_dir() -> Path:
     """Return the main data directory for CodingAgent.
 
+    Honors ``CODINGAGENT_DATA_DIR`` when set.
     Windows: %LOCALAPPDATA%/CodingAgent
     Unix/macOS: ~/.coding_agent
     """
+    env_dir = os.environ.get("CODINGAGENT_DATA_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir).expanduser()
     if os.name == "nt":
         return Path.home() / "AppData" / "Local" / "CodingAgent"
     return Path.home() / ".coding_agent"

@@ -99,30 +99,24 @@ def _load_copilot_auth_module():
     return mod
 
 
-def _get_event_bus():
-    """Return the real EventBus (with built-in MessageBus emission), falling back to MockEventBus."""
-    try:
-        from src.core.orchestration.event_bus import get_event_bus  # type: ignore[import]
+def _make_scoped_buses() -> tuple[Any, Any, bool]:
+    """Create a dedicated (EventBus, MessageBus, owns_typed_bus) pair for one AgentBridge.
 
-        return get_event_bus()
+    Scoping buses per AgentBridge prevents cross-talk between sequential or
+    concurrent TUI sessions and avoids stale shut-down singleton state.
+    Falls back to MockEventBus when ``src.core`` is unavailable (dev/mock mode).
+    """
+    try:
+        from src.core.messaging.bus import MessageBus  # type: ignore[import]
+        from src.core.orchestration.event_bus import EventBus  # type: ignore[import]
+
+        typed_bus = MessageBus(max_queue_size=512, worker_threads=2)
+        event_bus = EventBus(typed_bus=typed_bus)
+        return event_bus, typed_bus, True
     except Exception:
         from tui.tui_src.ui.mock_eventbus import get_mock_event_bus
 
-        return get_mock_event_bus()
-
-
-def _get_typed_bus():
-    """Return a MessageBus instance, or None in mock/dev mode.
-
-    The MessageBus is a shared singleton used across the bridge layer.
-    Returns None when ``src.core`` is unavailable so the bridge degrades
-    gracefully in mock-engine mode.
-    """
-    try:
-        from src.core.orchestration.event_bus import get_typed_bus  # type: ignore[import]
-        return get_typed_bus()
-    except Exception:
-        return None
+        return get_mock_event_bus(), None, False
 
 
 def _get_orchestrator(app_obj):
@@ -218,8 +212,7 @@ class AgentBridge(
 
     def __init__(self, app: "AgentApp", working_dir: Optional[Path] = None) -> None:
         self.app = app
-        self._bus = _get_event_bus()
-        self._typed_bus: Any = _get_typed_bus()
+        self._bus, self._typed_bus, self._owns_typed_bus = _make_scoped_buses()
         self._typed_subscriptions: list[tuple[type, Any]] = []
 
         # §9 threading contract

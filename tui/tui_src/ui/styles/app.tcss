@@ -85,10 +85,11 @@ Header { background: $surface; color: $text; height: 1; text-style: bold; }
 #mcp_status_chip { width: auto; content-align: right middle; padding: 0 1; color: $text-muted; }
 
 /* ── Right sidebar (auto-hidden < 110 cols, Ctrl+B toggle) ─────────────── */
-#right_sidebar        { width: 44; height: 1fr; dock: right; border-left: solid $panel; padding: 1; background: $surface; }
+#right_sidebar        { width: 40; height: 1fr; dock: right; border-left: solid $panel; padding: 0 1; background: $surface; }
 #right_sidebar.hidden { display: none; }
 
 .sb_title { text-style: bold; color: $text-muted; margin-top: 1; margin-bottom: 0; }
+#right_sidebar > .sb_title:first-of-type { margin-top: 0; }
 #sb_task_status     { color: $text; }
 #sb_plan_bar        { color: $accent; }
 #sb_plan_desc       { color: $text-muted; text-style: italic; }
@@ -127,7 +128,7 @@ ProviderConfigScreen { align: center middle; }
 #settings_box     { width: 72; height: auto; max-height: 85vh; background: $surface; border: round $primary; padding: 1 2; }
 #settings_scroll  { height: auto; max-height: 65vh; scrollbar-size: 1 1; padding: 0 1; }
 #setup_box        { width: 76; height: auto; max-height: 88vh; background: $surface; border: round $primary; padding: 1 2; }
-#setup_scroll     { height: auto; max-height: 68vh; scrollbar-size: 1 1; padding: 0 1; }
+#setup_scroll     { height: auto; max-height: 55vh; scrollbar-size: 1 1; padding: 0 1; }
 #setup_actions    { height: auto; margin-top: 1; padding: 0 1; align: center middle; }
 #setup_actions Button { margin: 0 1; min-width: 12; }
 .settings_title   { text-style: bold; color: $text; margin-bottom: 1; text-align: center; }

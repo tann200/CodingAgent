@@ -242,4 +242,9 @@ class BridgeSubscriptionsMixin(AgentBridgeProtocol):
                         close_fn()
             except Exception:
                 pass
+        if typed_bus is not None and getattr(self, "_owns_typed_bus", False):
+            try:
+                typed_bus.shutdown(timeout=1.0)
+            except Exception:
+                pass
         logger.info("MessageBus: all subscriptions removed")
