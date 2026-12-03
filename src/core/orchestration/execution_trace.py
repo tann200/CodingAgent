@@ -89,6 +89,30 @@ def _append_execution_trace_impl(orch: Any, entry: dict) -> None:
             entry["args"] = _normalize_args_impl(orch, entry.get("args"))
         except Exception:
             pass
+        # Attach correlation_id & session_id and enforce fail-closed secret
+        # redaction inside execution_trace itself so no caller can leak secrets.
+        if "correlation_id" not in entry:
+            try:
+                from src.core.orchestration.event_bus import get_correlation_id
+
+                cid = get_correlation_id()
+                if cid:
+                    entry["correlation_id"] = cid
+            except Exception:
+                pass
+        try:
+            from src.core.security.redaction import redact_data
+
+            redacted = redact_data(entry)
+            if isinstance(redacted, dict):
+                entry = redacted
+        except Exception:
+            entry = {
+                "tool": str(entry.get("tool") or "unknown"),
+                "ts": entry.get("ts"),
+                "result_ok": bool(entry.get("result_ok", False)),
+                "redacted": True,
+            }
         orch._execution_trace_buffer.append(entry)
     except Exception as e:
         guilogger.error(f"Orchestrator: failed to buffer execution trace entry: {e}")

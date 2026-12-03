@@ -712,11 +712,17 @@ class OllamaAdapter(LLMClient):
                 "raw": raw_response,
             }
         except Exception as e:
+            try:
+                from src.core.security.redaction import redact_secrets
+
+                safe_err = redact_secrets(str(e))
+            except Exception:
+                safe_err = f"{type(e).__name__} (details redacted)"
             return {
                 "ok": False,
                 "provider": "ollama",
                 "model": model or "unknown",
-                "error": str(e),
+                "error": safe_err,
                 "raw": {},
             }
 

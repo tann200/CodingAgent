@@ -132,8 +132,11 @@ def read_file_chunk(
         raw = _bf.read(actual_limit)
     content = raw.decode("utf-8", errors="replace")
     content = _redact_secrets(content)
+    # Only satisfy read-before-write when the full file was actually read
+    # (prevents a 1-byte partial chunk read from unlocking blind overwrites).
     try:
-        _mark_file_read(str(p.resolve()))
+        if safe_offset == 0 and len(raw) >= p.stat().st_size:
+            _mark_file_read(str(p.resolve()))
     except Exception:
         pass
     return {

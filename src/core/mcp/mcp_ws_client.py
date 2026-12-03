@@ -154,12 +154,16 @@ class McpWsClient:
         try:
             await self._initialize()
         except Exception as exc:
-            logger.warning("McpWsClient[%s]: initialize failed: %s", self.name, exc)
+            from src.core.mcp.mcp_http_client import _safe_mcp_err
+
+            logger.warning("McpWsClient[%s]: initialize failed: %s", self.name, _safe_mcp_err(exc))
             await self._cleanup()
             raise
 
+        from src.core.mcp.mcp_http_client import _safe_mcp_url
+
         self._connected = True
-        logger.info("McpWsClient[%s]: connected to %s", self.name, self.url)
+        logger.info("McpWsClient[%s]: connected to %s", self.name, _safe_mcp_url(self.url))
 
     async def disconnect(self) -> None:
         """Close the WebSocket connection."""
@@ -371,7 +375,9 @@ class McpWsClient:
             content = result.get("content") if isinstance(result, dict) else result
             return McpToolResult(ok=True, content=content)
         except Exception as exc:
-            return McpToolResult(ok=False, error=str(exc))
+            from src.core.mcp.mcp_http_client import _safe_mcp_err
+
+            return McpToolResult(ok=False, error=_safe_mcp_err(exc))
 
     async def register_tools(self, registry: Any, policy=None) -> int:
         """Discover tools from the server and register them in *registry*."""

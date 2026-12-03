@@ -40,6 +40,33 @@ from src.core.mcp.mcp_client import McpToolDefinition, McpToolResult
 
 logger = logging.getLogger(__name__)
 
+
+def _safe_mcp_url(url: str) -> str:
+    """Strip userinfo and query parameters from an MCP URL before logging."""
+    try:
+        from urllib.parse import urlsplit
+
+        parts = urlsplit(str(url or ""))
+        if not parts.scheme or not parts.hostname:
+            return "[redacted-url]"
+        host = parts.hostname
+        if ":" in host:
+            host = f"[{host}]"
+        port = f":{parts.port}" if parts.port else ""
+        return f"{parts.scheme}://{host}{port}{parts.path or ''}"
+    except Exception:
+        return "[redacted-url]"
+
+
+def _safe_mcp_err(err: Any) -> str:
+    """Redact credentials/secrets from MCP error strings before logging or returning."""
+    try:
+        from src.core.security.redaction import redact_secrets
+
+        return redact_secrets(str(err))
+    except Exception:
+        return "[mcp error redacted]"
+
 _JSONRPC_VERSION = "2.0"
 _INITIALIZE_TIMEOUT = 10.0
 _CALL_TIMEOUT = 30.0
@@ -115,7 +142,11 @@ class McpHttpClient:
             except Exception as notify_err:
                 logger.debug("McpHttpClient: initialized notification failed: %s", notify_err)
             self._connected = True
-            logger.info(f"McpHttpClient: connected to {self.name} at {self.url}")
+            logger.info(
+                "McpHttpClient: connected to %s at %s",
+                self.name,
+                _safe_mcp_url(self.url),
+            )
         except Exception:
             await self.disconnect()
             raise
@@ -170,7 +201,7 @@ class McpHttpClient:
         except asyncio.TimeoutError:
             return McpToolResult(ok=False, error=f"Tool '{name}' timed out")
         except Exception as exc:
-            return McpToolResult(ok=False, error=str(exc))
+            return McpToolResult(ok=False, error=_safe_mcp_err(exc))
 
     async def register_tools(self, registry, policy=None) -> int:
         """Register MCP tools with canonical names and legacy aliases."""
@@ -234,7 +265,7 @@ class McpHttpClient:
             response = await self._client.post(self.url, json=payload)
             if isinstance(getattr(response, "status_code", None), int) and 300 <= response.status_code < 400:
                 raise PermissionError(
-                    f"McpHttpClient: blocked HTTP redirect ({response.status_code}) from {self.url}"
+                    f"McpHttpClient: blocked HTTP redirect ({response.status_code}) from {_safe_mcp_url(self.url)}"
                 )
             response.raise_for_status()
             content_type = response.headers.get("Content-Type", "")
@@ -248,12 +279,12 @@ class McpHttpClient:
                 if "error" in data:
                     err = data["error"]
                     err_msg = err.get("message", str(err)) if isinstance(err, dict) else str(err)
-                    raise RuntimeError(f"MCP server error: {err_msg}")
+                    raise RuntimeError(f"MCP server error: {_safe_mcp_err(err_msg)}")
                 if "result" in data and isinstance(data["result"], dict):
                     return data["result"]
             return data
         except httpx.HTTPError as e:
-            logger.error(f"McpHttpClient: request failed: {e}")
+            logger.error("McpHttpClient: request failed: %s", _safe_mcp_err(e))
             raise
 
     async def _handle_sse(self, response: httpx.Response) -> Dict[str, Any]:

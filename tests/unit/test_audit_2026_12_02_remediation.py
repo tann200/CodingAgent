@@ -322,3 +322,62 @@ def test_n6_nvidia_adapter_prefers_user_prefs_over_env_matching_effective_route(
 
     adapter = NvidiaAdapter()
     assert adapter.api_key == "nvapi-from-prefs"
+
+
+def test_m4_mcp_url_and_error_redaction() -> None:
+    from src.core.mcp.mcp_http_client import _safe_mcp_err, _safe_mcp_url
+
+    safe = _safe_mcp_url("https://alice:supersecret@mcp.example.com:8443/v1/mcp?token=abc123")
+    assert safe == "https://mcp.example.com:8443/v1/mcp"
+    assert "supersecret" not in safe
+    assert "abc123" not in safe
+
+    err = _safe_mcp_err(RuntimeError("auth failed sk-1234567890abcdefghijklmnop"))
+    assert "sk-1234567890abcdefghijklmnop" not in err
+
+
+def test_read_file_chunk_partial_does_not_unlock_full_rbw(tmp_path: Path) -> None:
+    from src.tools._glob_and_list import read_file_chunk
+    from src.tools.guardrails import check_read_before_write, reset_guardrail_state
+
+    reset_guardrail_state()
+    f = tmp_path / "sample.py"
+    f.write_text("print('hello world')\n" * 5, encoding="utf-8")
+
+    # 1-byte read must NOT satisfy read-before-write
+    res_partial = read_file_chunk("sample.py", offset=0, limit=1, workdir=tmp_path)
+    assert res_partial["status"] == "ok"
+    assert check_read_before_write(str(f)).get("requires_read_first") is True
+
+    # Full chunk read DOES satisfy read-before-write
+    res_full = read_file_chunk("sample.py", offset=0, limit=10000, workdir=tmp_path)
+    assert res_full["status"] == "ok"
+    assert check_read_before_write(str(f)) == {}
+
+
+def test_execution_trace_redacts_secrets_and_attaches_correlation_id() -> None:
+    from src.core.orchestration.event_bus import new_correlation_id
+    from src.core.orchestration.execution_trace import _append_execution_trace_impl
+
+    cid = new_correlation_id()
+    orch = SimpleNamespace(
+        private=False,
+        working_dir="/tmp",
+        _execution_trace_buffer=[],
+        _normalize_args=lambda a: a,
+    )
+    _append_execution_trace_impl(
+        orch,
+        {
+            "tool": "bash",
+            "args": {"command": "curl -H 'Authorization: Bearer sk-1234567890abcdefghijklmnop'"},
+            "ts": "2026-12-03T00:00:00Z",
+            "result_ok": True,
+            "duration_ms": 12.5,
+        },
+    )
+    assert len(orch._execution_trace_buffer) == 1
+    rec = orch._execution_trace_buffer[0]
+    assert rec["correlation_id"] == cid
+    assert rec["duration_ms"] == 12.5
+    assert "sk-1234567890abcdefghijklmnop" not in json.dumps(rec)

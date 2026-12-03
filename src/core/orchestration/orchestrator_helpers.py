@@ -675,28 +675,38 @@ def _background_model_check_impl(orch: Any) -> None:
             pm = None
 
         if pm:
+            # Resolve the active provider name instead of hardcoding "lm_studio"
+            active_prov = (
+                getattr(orch, "_provider_name", None)
+                or getattr(getattr(orch, "adapter", None), "name", None)
+                or "lm_studio"
+            )
+            active_prov = str(active_prov).strip().lower() or "lm_studio"
+
             # First try to use cached models to avoid redundant API calls
             cached = None
             try:
-                cached = pm.get_cached_models("lm_studio")
+                cached = pm.get_cached_models(active_prov)
             except Exception:
                 pass
 
-            # Only call API if no cached models available
-            if not cached:
+            # Only call API if no cached models available and background probes are enabled
+            if not cached and os.environ.get(
+                "CODINGAGENT_DISABLE_BACKGROUND_PROBES", ""
+            ).strip().lower() not in ("1", "true", "yes"):
                 try:
                     adapters = pm.list_providers()
-                    if "lm_studio" in adapters:
-                        ad = pm.get_provider("lm_studio")
+                    if active_prov in adapters:
+                        ad = pm.get_provider(active_prov)
                         if ad and hasattr(ad, "get_models_from_api"):
                             ad.get_models_from_api()
                 except Exception:
                     pass
 
             try:
-                orch.event_bus.publish_typed(ProviderModelsCached(provider="lm_studio"))
+                orch.event_bus.publish_typed(ProviderModelsCached(provider=active_prov))
                 orch.event_bus.publish(
-                    "provider.models.probing.completed", {"provider": "lm_studio"}
+                    "provider.models.probing.completed", {"provider": active_prov}
                 )
             except Exception:
                 pass

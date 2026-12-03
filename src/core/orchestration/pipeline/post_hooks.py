@@ -223,6 +223,7 @@ def _run_post_execution(
     path_arg: Optional[str],
     *,
     get_tool_contract_fn: Optional[Callable[[str], Any]] = None,
+    duration_ms: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Normalise result, apply side-effects, fire events, and persist to session store."""
     contract_lookup = get_tool_contract_fn or get_tool_contract
@@ -305,12 +306,17 @@ def _run_post_execution(
 
     try:
         with _lock_ctx:
-            orch._append_execution_trace({
+            trace_entry: Dict[str, Any] = {
                 "tool": name,
                 "args": redact_data(orch._normalize_args(args)),
                 "ts": datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 "result_ok": bool(res.get("status") == "ok" or res.get("ok") is True),
-            })
+            }
+            if duration_ms is not None:
+                trace_entry["duration_ms"] = duration_ms
+            if res.get("error_code"):
+                trace_entry["error_code"] = str(res["error_code"])
+            orch._append_execution_trace(trace_entry)
     except Exception:
         pass
 

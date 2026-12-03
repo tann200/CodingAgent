@@ -457,6 +457,7 @@ class ScenarioEvaluator:
             _prev_autonomous: Optional[bool] = None
             _prev_approve: Optional[set[str]] = None
             _prev_commands: Optional[frozenset[str]] = None
+            _mutated_autonomous = False
             try:
                 from src.tools import tools_config as _tc
 
@@ -465,9 +466,13 @@ class ScenarioEvaluator:
                 _prev_commands = _tc.get_autonomous_approve_commands()
                 if not _prev_autonomous:
                     _tc.set_autonomous(True)
+                    _mutated_autonomous = True
                     _tc.set_autonomous_approve(_prev_approve | {"run_tests"})
             except Exception:
-                _prev_autonomous = None
+                # M-7: if set_autonomous(True) already ran before a failure,
+                # keep _prev_autonomous so finally: still restores prior state.
+                if not _mutated_autonomous:
+                    _prev_autonomous = None
 
             try:
                 _run_agent_for_scenario(agent, scenario, scenario_dir)

@@ -257,7 +257,9 @@ def execute_tool_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
         }
 
     timeout_seconds = orch._get_tool_timeout(name)
+    import time as _time
 
+    _dispatch_t0 = _time.monotonic()
     try:
         res = _dispatch_tool_call(orch, name, args, tool, tool_call_id, timeout_seconds)
     except TimeoutError:
@@ -265,6 +267,7 @@ def execute_tool_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
         return _timeout_result(name, timeout_seconds)
     except Exception as exc:
         return _handle_tool_execution_error(orch, name, args, tool_call_id, exc)
+    _duration_ms = round((_time.monotonic() - _dispatch_t0) * 1000.0, 2)
 
     return _run_post_execution(
         orch,
@@ -275,6 +278,7 @@ def execute_tool_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
         res,
         path_arg,
         get_tool_contract_fn=get_tool_contract,
+        duration_ms=_duration_ms,
     )
 
 
