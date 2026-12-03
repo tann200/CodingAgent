@@ -944,6 +944,32 @@ def run_sandboxed(
                     except Exception:
                         pass
 
+    # 3b. Try native Windows Job Object isolation on Windows hosts
+    if platform.system() == "Windows":
+        try:
+            from src.tools._sandbox_windows import (
+                run_windows_sandboxed,
+                windows_sandbox_available,
+            )
+
+            if windows_sandbox_available():
+                return run_windows_sandboxed(
+                    cmd,
+                    cwd=cwd,
+                    timeout=timeout,
+                    level=level,
+                    scrub_env_fn=_scrub_sandbox_env,
+                    **kwargs,
+                )
+        except subprocess.TimeoutExpired:
+            raise
+        except subprocess.CalledProcessError:
+            raise
+        except Exception as exc:
+            logger.warning("sandbox: Windows Job Object backend failed (%s)", exc)
+            if _enforcement_required():
+                raise RuntimeError(f"sandbox: Windows Job Object backend failed: {exc}")
+
     # 4. Final fallback — plain subprocess with warning (or hard-stop)
     if level != "off":
         if _enforcement_required():
@@ -981,11 +1007,19 @@ def sandbox_available() -> bool:
 
     On macOS this returns True only when sandbox-exec is both available
     *and* enforcing (see ``sandbox_exec_enforced()``).
+    On Windows this returns True when Win32 Job Object creation succeeds.
     """
     if _bwrap_available():
         return True
     if _sandbox_exec_available():
         return sandbox_exec_enforced()
+    if platform.system() == "Windows":
+        try:
+            from src.tools._sandbox_windows import windows_sandbox_available
+
+            return windows_sandbox_available()
+        except Exception:
+            return False
     return False
 
 

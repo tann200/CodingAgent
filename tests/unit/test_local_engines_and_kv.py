@@ -166,3 +166,62 @@ def test_mlx_and_llama_server_adapters_and_discovery(monkeypatch):
     mlx_info = discover_mlx_server("http://localhost:8080/v1")
     assert mlx_info["available"] is True
     assert mlx_info["models"] == ["mlx-community/gemma-4"]
+
+
+def test_ollama_num_ctx_env_override_and_probe_floor(monkeypatch):
+    """Ollama resolves configured/env num_ctx and avoids pinning to a stale 4096 /api/ps window."""
+    from src.core.inference.adapters._ollama_format import resolve_ollama_num_ctx
+    from src.core.inference.provider_probe import run_provider_probe_cycle
+
+    monkeypatch.setenv("OLLAMA_CONTEXT_LENGTH", "24576")
+    assert resolve_ollama_num_ctx({}, {"context_length": 32768}) == 24576
+    assert resolve_ollama_num_ctx({"num_ctx": 16384}, {"context_length": 32768}) == 16384
+
+    monkeypatch.delenv("OLLAMA_CONTEXT_LENGTH", raising=False)
+    monkeypatch.delenv("CODINGAGENT_OLLAMA_NUM_CTX", raising=False)
+    assert resolve_ollama_num_ctx({}, {"context_length": 32768}) == 32768
+
+    recorded: list[tuple[int, str]] = []
+
+    class _FakeOllamaAdapter:
+        def get_models_from_api(self):
+            return ["qwen3.5:9b"]
+
+        def get_loaded_context_length(self, _model=None):
+            return 4096
+
+        def _resolve_num_ctx(self, _opts):
+            return 32768
+
+    class _FakeBus:
+        def publish(self, *_a, **_kw):
+            pass
+
+        def publish_typed(self, *_a, **_kw):
+            pass
+
+    import threading
+    import logging
+
+    run_provider_probe_cycle(
+        providers=[{"name": "ollama", "type": "ollama", "active": True}],
+        providers_map={"ollama": _FakeOllamaAdapter()},
+        provider_models_cache={},
+        module_models_cache={},
+        module_models_cache_time={},
+        model_cache_lock=threading.Lock(),
+        now=lambda: 0.0,
+        event_bus=_FakeBus(),
+        canonical_provider=lambda s: str(s).lower(),
+        should_probe_provider_fn=lambda **_kw: True,
+        determine_explicit_status_fn=lambda _a: None,
+        probe_adapter_models_fn=lambda **_kw: ["qwen3.5:9b"],
+        cache_probed_models_fn=lambda **_kw: None,
+        publish_provider_probe_events_fn=lambda **_kw: None,
+        publish_unknown_provider_status_fn=lambda **_kw: None,
+        logger=logging.getLogger("test"),
+        get_loaded_context_length_fn=lambda a, m: a.get_loaded_context_length(m),
+        set_active_context_length_fn=lambda ctx, key: recorded.append((ctx, key)),
+        is_active_provider_fn=lambda _k, _cfg: True,
+    )
+    assert recorded == [(32768, "ollama")]

@@ -218,6 +218,13 @@ def run_provider_probe_cycle(
                             context_length = get_loaded_context_length_fn(
                                 adapter, active_model
                             )
+                            if hasattr(adapter, "_resolve_num_ctx"):
+                                try:
+                                    configured_ctx = int(adapter._resolve_num_ctx({}) or 0)
+                                    if configured_ctx > int(context_length or 0):
+                                        context_length = configured_ctx
+                                except Exception:
+                                    pass
                             if context_length and context_length > 0:
                                 if is_active_provider_fn(provider_key, provider_config):
                                     set_active_context_length_fn(context_length, provider_key)

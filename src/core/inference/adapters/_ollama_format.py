@@ -8,6 +8,7 @@ exact wire-format behavior.
 from __future__ import annotations
 
 import json
+import os
 from typing import Any, Collection, Dict, List, Optional
 
 
@@ -56,12 +57,21 @@ def resolve_ollama_num_ctx(
     options: Dict[str, Any],
     provider: Any,
 ) -> Optional[int]:
-    """Resolve effective ``num_ctx`` from options, provider config, or active context length."""
+    """Resolve effective ``num_ctx`` from options, env override, provider config, or active context length."""
     if "num_ctx" in options and options["num_ctx"] is not None:
         try:
             return max(512, int(options["num_ctx"]))
         except (TypeError, ValueError):
             pass
+    for env_key in ("CODINGAGENT_OLLAMA_NUM_CTX", "OLLAMA_CONTEXT_LENGTH"):
+        raw_env = (os.environ.get(env_key) or "").strip()
+        if raw_env:
+            try:
+                val = int(raw_env)
+                if val > 0:
+                    return max(512, val)
+            except (TypeError, ValueError):
+                pass
     prov = provider if isinstance(provider, dict) else {}
     for key in ("num_ctx", "context_length"):
         raw = prov.get(key)

@@ -138,7 +138,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        os: [macos-latest, ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python
@@ -146,14 +146,17 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install platform smoke dependencies
+        shell: bash
         run: |
           python -m pip install --upgrade pip
           pip install -e .[dev]
       - name: Run platform-sensitive unit smoke tests
+        shell: bash
         run: |
           python -m pytest \
             tests/unit/test_sandbox.py \
             tests/unit/test_sandbox_bwrap.py \
+            tests/unit/test_sandbox_windows.py \
             tests/unit/test_tools_sandbox.py \
             tests/unit/test_task_lifecycle.py \
             tests/unit/test_cli_doctor.py \

@@ -32,6 +32,7 @@
       "gemma-4:e4b"
     ],
     "default_model": "qwen3.5:9b",
+    "context_length": 32768,
     "supports_native_tools": true,
     "provider_supports_parallel_tools": false,
     "disable_thinking": false,

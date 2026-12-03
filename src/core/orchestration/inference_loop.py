@@ -389,6 +389,18 @@ def _run_agent_once_with_runtime(
                 or (active_models[0] if isinstance(active_models, list) and active_models else "")
             )
             ctx_len = active_adapter.get_loaded_context_length(model_name)
+            # Ollama dynamically reallocates num_ctx per request via options.num_ctx.
+            # When /api/ps reports a stale default (e.g. 4096) smaller than the
+            # adapter's configured num_ctx target, prefer the configured target so
+            # runtime_policy.context_window does not trigger a compaction storm
+            # before the first request reloads the model at the full window.
+            if hasattr(active_adapter, "_resolve_num_ctx"):
+                try:
+                    configured_ctx = int(active_adapter._resolve_num_ctx({}) or 0)
+                    if configured_ctx > (ctx_len or 0):
+                        ctx_len = configured_ctx
+                except Exception:
+                    pass
             if ctx_len and ctx_len > 0:
                 active_provider = ""
                 try:
