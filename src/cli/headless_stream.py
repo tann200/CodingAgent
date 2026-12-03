@@ -116,21 +116,37 @@ class StreamJsonEmitter:
             step = payload.get("step", self._turn) if isinstance(payload, dict) else self._turn
             self.emit("turn_end", turn=step)
 
+        def _extract_tool_name(payload: Any) -> str:
+            if not isinstance(payload, dict):
+                return "unknown"
+            return str(
+                payload.get("tool")
+                or payload.get("tool_name")
+                or payload.get("title")
+                or "unknown"
+            )
+
         def _on_tool_start(payload: Any) -> None:
-            tool = payload.get("tool", payload.get("tool_name", "unknown")) if isinstance(payload, dict) else "unknown"
-            self.emit("tool_start", tool=str(tool))
+            self.emit("tool_start", tool=_extract_tool_name(payload))
 
         def _on_tool_finish(payload: Any) -> None:
             if isinstance(payload, dict):
-                tool = str(payload.get("tool", payload.get("tool_name", "unknown")))
-                ok = bool(payload.get("ok", True))
+                tool = _extract_tool_name(payload)
+                raw_out = payload.get("raw_output") or payload.get("rawOutput")
+                if "ok" in payload:
+                    ok = bool(payload.get("ok"))
+                elif isinstance(raw_out, dict) and "ok" in raw_out:
+                    ok = bool(raw_out.get("ok"))
+                elif isinstance(raw_out, dict) and raw_out.get("status") == "error":
+                    ok = False
+                else:
+                    ok = payload.get("status") != "failed"
                 self.emit("tool_end", tool=tool, ok=ok)
             else:
                 self.emit("tool_end", tool="unknown", ok=True)
 
         def _on_tool_error(payload: Any) -> None:
-            tool = str(payload.get("tool", "unknown")) if isinstance(payload, dict) else "unknown"
-            self.emit("tool_end", tool=tool, ok=False)
+            self.emit("tool_end", tool=_extract_tool_name(payload), ok=False)
 
         def _on_retry(payload: Any) -> None:
             attempt = payload.get("attempt_number", 1) if isinstance(payload, dict) else 1

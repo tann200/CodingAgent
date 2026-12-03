@@ -866,12 +866,165 @@ def _run_opencode(ws: Path, prompt: str, *, model: str, timeout: int) -> dict:
     }
 
 
+def _run_aider(ws: Path, prompt: str, *, provider: str, model: str, timeout: int) -> dict:
+    aider_bin = shutil.which("aider")
+    if not aider_bin:
+        return {"exit_code": -1, "elapsed_s": 0.0, "stderr_tail": "aider CLI not found on PATH"}
+    aider_model = model if "/" in model else (f"ollama_chat/{model}" if provider == "ollama" else f"{provider}/{model}")
+    t0 = time.monotonic()
+    proc = subprocess.run(
+        [
+            aider_bin,
+            "--model",
+            aider_model,
+            "--yes-always",
+            "--no-auto-commits",
+            "--no-gitignore",
+            "--message",
+            prompt,
+        ],
+        cwd=str(ws),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+    elapsed = round(time.monotonic() - t0, 2)
+    return {
+        "exit_code": proc.returncode,
+        "elapsed_s": elapsed,
+        "stderr_tail": (proc.stderr or "")[-400:].strip(),
+    }
+
+
+def _run_goose(ws: Path, prompt: str, *, provider: str, model: str, timeout: int) -> dict:
+    goose_bin = shutil.which("goose")
+    if not goose_bin:
+        return {"exit_code": -1, "elapsed_s": 0.0, "stderr_tail": "goose CLI not found on PATH"}
+    env = {
+        **os.environ,
+        "GOOSE_PROVIDER": provider,
+        "GOOSE_MODEL": model,
+    }
+    t0 = time.monotonic()
+    proc = subprocess.run(
+        [goose_bin, "run", "--no-session", "--text", prompt],
+        cwd=str(ws),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+        env=env,
+    )
+    elapsed = round(time.monotonic() - t0, 2)
+    return {
+        "exit_code": proc.returncode,
+        "elapsed_s": elapsed,
+        "stderr_tail": (proc.stderr or "")[-400:].strip(),
+    }
+
+
+def _run_qwen(ws: Path, prompt: str, *, model: str, timeout: int) -> dict:
+    qwen_bin = shutil.which("qwen")
+    if not qwen_bin:
+        return {"exit_code": -1, "elapsed_s": 0.0, "stderr_tail": "qwen CLI not found on PATH"}
+    t0 = time.monotonic()
+    proc = subprocess.run(
+        [qwen_bin, "-p", prompt, "--model", model, "--yolo"],
+        cwd=str(ws),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+    elapsed = round(time.monotonic() - t0, 2)
+    return {
+        "exit_code": proc.returncode,
+        "elapsed_s": elapsed,
+        "stderr_tail": (proc.stderr or "")[-400:].strip(),
+    }
+
+
+def check_ollama_context_fairness(
+    *,
+    harnesses: List[str],
+    provider: str,
+    model: str,
+    min_ctx: int = 16384,
+    ollama_base_url: str = "http://127.0.0.1:11434",
+) -> Optional[str]:
+    """Warn if non-CodingAgent peers target Ollama with <min_ctx server context.
+
+    CodingAgent explicitly requests ``options.num_ctx=32768`` per call, while
+    many peer harnesses rely on Ollama's server default (4096). Comparing peers
+    without ``OLLAMA_CONTEXT_LENGTH>=16384`` configured at the Ollama server
+    skews results against peer harnesses.
+    """
+    peer_harnesses = [h for h in harnesses if h != "codingagent"]
+    if provider.lower() != "ollama" or not peer_harnesses:
+        return None
+    env_ctx_raw = (os.environ.get("OLLAMA_CONTEXT_LENGTH") or "").strip()
+    try:
+        if env_ctx_raw and int(env_ctx_raw) >= min_ctx:
+            return None
+    except ValueError:
+        pass
+    try:
+        import urllib.request
+
+        with urllib.request.urlopen(f"{ollama_base_url.rstrip('/')}/api/ps", timeout=3) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        for item in data.get("models") or []:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name") or item.get("model") or "").lower()
+            if model.lower() in name or name in model.lower():
+                ctx = int(item.get("context_length") or 0)
+                if 0 < ctx < min_ctx:
+                    return (
+                        f"FAIRNESS WARNING: Ollama /api/ps reports context_length={ctx} for '{model}', "
+                        f"which is below {min_ctx}. Peer harnesses ({', '.join(peer_harnesses)}) may "
+                        f"run at {ctx} while CodingAgent requests num_ctx=32768. Start Ollama with "
+                        f"OLLAMA_CONTEXT_LENGTH=32768 for an equalized comparison."
+                    )
+                if ctx >= min_ctx:
+                    return None
+    except Exception:
+        pass
+    return (
+        f"FAIRNESS NOTE: Running peer harness(es) ({', '.join(peer_harnesses)}) against Ollama "
+        f"without OLLAMA_CONTEXT_LENGTH>={min_ctx} in env. Ensure Ollama is configured with "
+        f"OLLAMA_CONTEXT_LENGTH=32768 so all harnesses share the same context window."
+    )
+
+
+def resolve_harnesses(spec: str) -> List[str]:
+    """Expand ``--harness`` flag into an ordered list of harnesses to run."""
+    val = spec.strip().lower()
+    if val == "both":
+        return ["codingagent", "opencode"]
+    if val == "all":
+        found = ["codingagent"]
+        for peer in ("aider", "goose", "qwen", "opencode"):
+            if shutil.which(peer):
+                found.append(peer)
+        return found
+    if "," in val:
+        return [p.strip() for p in val.split(",") if p.strip()]
+    return [val]
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="12-task multi-file local coding benchmark")
-    parser.add_argument("--harness", choices=("codingagent", "opencode", "both"), default="codingagent")
+    parser.add_argument(
+        "--harness",
+        default="codingagent",
+        help="Harness(es): codingagent, aider, goose, qwen, opencode, both, all, or comma-separated list",
+    )
     parser.add_argument("--provider", default="ollama")
     parser.add_argument("--model", default="qwen3.5:9b")
     parser.add_argument("--opencode-model", default=None, help="Override model string for opencode (e.g. ollama/qwen3.5:9b)")
+    parser.add_argument("--aider-model", default=None, help="Override model string for aider (e.g. ollama_chat/qwen3.5:9b)")
     parser.add_argument("--tasks", default="all", help="Comma-separated task IDs (1..12) or 'all'")
     parser.add_argument("--timeout", type=int, default=240)
     parser.add_argument("--output", default="", help="Optional path to save JSON report")
@@ -889,7 +1042,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         wanted = {int(x.strip()) for x in args.tasks.split(",") if x.strip()}
         selected = [t for t in TASKS if t.id in wanted]
 
-    harnesses = ["codingagent", "opencode"] if args.harness == "both" else [args.harness]
+    harnesses = resolve_harnesses(args.harness)
+    fairness_warn = check_ollama_context_fairness(
+        harnesses=harnesses, provider=args.provider, model=args.model
+    )
+    if fairness_warn:
+        print(f"\n[!] {fairness_warn}", file=sys.stderr)
+
     report: Dict[str, List[dict]] = {h: [] for h in harnesses}
 
     with tempfile.TemporaryDirectory(prefix="codingagent_multifile_bench_") as tmp:
@@ -904,9 +1063,22 @@ def main(argv: Optional[List[str]] = None) -> int:
                         run_meta = _run_codingagent(
                             ws, t.prompt, provider=args.provider, model=args.model, timeout=args.timeout
                         )
-                    else:
+                    elif h == "opencode":
                         oc_model = args.opencode_model or f"{args.provider}/{args.model}"
                         run_meta = _run_opencode(ws, t.prompt, model=oc_model, timeout=args.timeout)
+                    elif h == "aider":
+                        ad_model = args.aider_model or args.model
+                        run_meta = _run_aider(
+                            ws, t.prompt, provider=args.provider, model=ad_model, timeout=args.timeout
+                        )
+                    elif h == "goose":
+                        run_meta = _run_goose(
+                            ws, t.prompt, provider=args.provider, model=args.model, timeout=args.timeout
+                        )
+                    elif h == "qwen":
+                        run_meta = _run_qwen(ws, t.prompt, model=args.model, timeout=args.timeout)
+                    else:
+                        run_meta = {"exit_code": -2, "elapsed_s": 0.0, "stderr_tail": f"Unknown harness: {h}"}
                 except subprocess.TimeoutExpired:
                     run_meta = {"exit_code": 124, "elapsed_s": float(args.timeout), "stderr_tail": "TIMEOUT"}
                 grade = _grade_workspace(t, ws)

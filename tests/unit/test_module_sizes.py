@@ -17,7 +17,6 @@ _REPO_DEFAULT_LIMIT = 800
 
 # Ratchet caps for existing >800 LOC modules (strictly <1,000 LOC repo-wide; lower as split).
 _LEGACY_FILE_CEILINGS: dict[str, int] = {
-    "src/tools/repo_read_tools.py": 995,
     "src/tools/_bash_safety.py": 990,
     "src/core/inference/adapters/openai_compat_adapter.py": 985,
     "tui/tui_src/ui/_bridge_ui_services.py": 960,
