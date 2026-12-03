@@ -12,15 +12,8 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from src.core.security.redaction import redact_data, redact_secrets
 
-from src.core.memory.sqlite_store_session_ops import (
-    copy_missing_snapshot_rows,
-    copy_session_rows,
-    copy_session_snapshots,
-)
 from src.core.memory.sqlite_store_sidecar import (
-    build_decision_records,
     build_write_failure_payload,
-    read_decisions_sidecar,
     resolve_agent_context_dir,
     write_json_sidecar_with_fallback,
 )
@@ -35,8 +28,6 @@ from src.core.memory.sqlite_store_queries import (
     build_mistake_search_sql,
     build_message_search_params,
     build_message_search_sql,
-    build_recent_decisions_params,
-    build_recent_decisions_sql,
     count_summary_fields,
     extract_session_ids,
     map_child_session_rows,
@@ -719,65 +710,26 @@ class SqliteSessionStore:
             pass
 
     def write_decisions_json(self, limit: int = 50) -> None:
-        """Collect recent decisions from the DB and write decisions.json sidecar.
+        """Collect recent decisions from the DB and write decisions.json sidecar."""
+        from src.core.memory._sqlite_session_ops import write_decisions_sidecar_file
 
-        The most recent decisions are selected by created_at descending.
-        """
-        try:
-            conn = self._get_connection()
-            cur = conn.execute(
-                build_recent_decisions_sql(),
-                build_recent_decisions_params(limit),
-            )
-            rows = cur.fetchall()
-            decisions = build_decision_records(rows)
-
-            # For writes prefer the canonical agent-context resolver. This may
-            # create the canonical directory and is appropriate at write-time.
-            ac_dir = resolve_agent_context_dir(
-                workdir=self.workdir,
-                agent_context_dir=getattr(self, "_agent_context_dir", None),
-            )
-            dest = Path(ac_dir) / "decisions.json"
-            write_json_sidecar_with_fallback(
-                dest=dest,
-                payload=decisions,
-                logger=logger,
-                debug_prefix="SqliteSessionStore.write_decisions_json",
-            )
-        except Exception:
-            # Best-effort: do not propagate failures
-            logger.debug(
-                "SqliteSessionStore.write_decisions_json failed\n%s",
-                traceback.format_exc(),
-            )
+        write_decisions_sidecar_file(
+            get_connection=self._get_connection,
+            workdir=self.workdir,
+            agent_context_dir=getattr(self, "_agent_context_dir", None),
+            limit=limit,
+        )
 
     def read_recent_decisions(self, max_entries: int = 10) -> List[Dict[str, Any]]:
-        """Read recent decisions from DB (preferred) or from decisions.json sidecar.
+        """Read recent decisions from DB (preferred) or from decisions.json sidecar."""
+        from src.core.memory._sqlite_session_ops import read_recent_decisions_records
 
-        Returns an empty list on error or when no decisions exist.
-        """
-        try:
-            conn = self._get_connection()
-            cur = conn.execute(
-                build_recent_decisions_sql(),
-                build_recent_decisions_params(max_entries),
-            )
-            rows = cur.fetchall()
-            return build_decision_records(rows)
-        except Exception:
-            # Fallback to sidecar file
-            try:
-                path = resolve_agent_context_dir(
-                    workdir=self.workdir,
-                    agent_context_dir=getattr(self, "_agent_context_dir", None),
-                )
-                return read_decisions_sidecar(
-                    path=Path(path) / "decisions.json",
-                    max_entries=max_entries,
-                )
-            except Exception:
-                return []
+        return read_recent_decisions_records(
+            get_connection=self._get_connection,
+            workdir=self.workdir,
+            agent_context_dir=getattr(self, "_agent_context_dir", None),
+            max_entries=max_entries,
+        )
 
     def register_child_session(
         self,
@@ -807,72 +759,13 @@ class SqliteSessionStore:
         return extract_session_ids(rows)
 
     def delete_session(self, session_id: str) -> int:
-        # Delete rows in all tables for the session; return total deleted rows.
-        # session_children is keyed by parent_session_id; also remove entries
-        # where this session is a child.
+        """Delete rows in all tables for *session_id* and return total deleted rows."""
+        from src.core.memory._sqlite_session_ops import delete_session_rows
+
         sid = session_id or "unknown"
-        total = 0
         with self._lock:
             conn = self._get_writer_connection()
-            # 1. Clean up snapshot rows for snapshots belonging to this session that
-            # are not referenced by any other session. Must run BEFORE deleting
-            # from session_snapshots.
-            try:
-                cur = conn.execute(
-                    """DELETE FROM session_snapshot_rows
-                       WHERE snapshot_id IN (SELECT snapshot_id FROM session_snapshots WHERE session_id=?)
-                         AND snapshot_id NOT IN (SELECT snapshot_id FROM session_snapshots WHERE session_id != ?)""",
-                    (sid, sid),
-                )
-                if cur is not None and cur.rowcount is not None and cur.rowcount > 0:
-                    total += cur.rowcount
-            except Exception:
-                pass
-
-            # 2. Delete as parent or as child from session_children
-            try:
-                cur = conn.execute(
-                    "DELETE FROM session_children WHERE parent_session_id=? OR child_session_id=?",
-                    (sid, sid),
-                )
-                if cur is not None and cur.rowcount is not None and cur.rowcount > 0:
-                    total += cur.rowcount
-            except Exception:
-                pass
-
-            # 3. Delete from all tables keyed by session_id
-            for tbl in (
-                "messages",
-                "tool_calls",
-                "errors",
-                "plans",
-                "decisions",
-                "mistakes",
-                "session_plans",
-                "session_snapshots",
-                "session_states",
-            ):
-                try:
-                    cur = conn.execute(
-                        f"DELETE FROM {tbl} WHERE session_id=?", (sid,)
-                    )
-                    if cur is not None and cur.rowcount is not None and cur.rowcount > 0:
-                        total += cur.rowcount
-                except Exception:
-                    pass
-
-            # 4. Clean up messages_fts and mistakes_fts virtual tables if present
-            for fts_tbl in ("messages_fts", "mistakes_fts"):
-                try:
-                    cur = conn.execute(
-                        f"DELETE FROM {fts_tbl} WHERE session_id=?", (sid,)
-                    )
-                    if cur is not None and cur.rowcount is not None and cur.rowcount > 0:
-                        total += cur.rowcount
-                except Exception:
-                    pass
-
-            conn.commit()
+            total = delete_session_rows(conn, sid)
 
         try:
             self.write_decisions_json()
@@ -882,59 +775,19 @@ class SqliteSessionStore:
         return total
 
     def fork_session(self, session_id: str, fork_id: Optional[str] = None) -> str:
-        """Create an independent copy of *session_id* with a new session id.
+        """Create an independent copy of *session_id* with a new session id."""
+        from src.core.memory._sqlite_session_ops import fork_session_rows
 
-        Copies rows from the main tables into new rows using *fork_id* when
-        provided or a generated UUID4 hex string. Raises ValueError when the
-        source session does not exist.
-        """
         sid = session_id or "unknown"
-        # Determine whether the session exists by scanning known tables
         if sid not in self.list_sessions():
             raise ValueError(
                 f"fork_session: source session '{session_id}' does not exist"
             )
 
         new_id = fork_id or uuid.uuid4().hex
-
         with self._lock:
             conn = self._get_writer_connection()
-            try:
-                copy_session_rows(
-                    conn=conn,
-                    source_session_id=sid,
-                    dest_session_id=new_id,
-                )
-
-                # Copy snapshots (preserve snapshot_id) and ensure the
-                # associated row-level snapshot data is available for the
-                # forked session. session_snapshot_rows is keyed by
-                # snapshot_id so preserving the same snapshot_id means the
-                # fork can use the same row-level data. To be defensive we
-                # also insert any missing session_snapshot_rows rows (avoids
-                # surprising gaps if the rows were stored separately).
-                snapshot_ids = copy_session_snapshots(
-                    conn=conn,
-                    source_session_id=sid,
-                    dest_session_id=new_id,
-                )
-
-                # Copy any missing session_snapshot_rows for the snapshot ids we
-                # just attached to the fork. We check for an existing identical
-                # (snapshot_id, table_name, rows_json) row before inserting to
-                # avoid creating duplicates.
-                try:
-                    copy_missing_snapshot_rows(conn=conn, snapshot_ids=snapshot_ids)
-                except Exception:
-                    # Best-effort: if the snapshot rows query fails, ignore
-                    pass
-
-                conn.commit()
-            except Exception as e:
-                conn.rollback()
-                logger.error("SqliteSessionStore.fork_session failed: %s", e)
-                raise
-
+            fork_session_rows(conn, source_session_id=sid, dest_session_id=new_id)
         return new_id
 
     def session_exists(self, session_id: str) -> bool:

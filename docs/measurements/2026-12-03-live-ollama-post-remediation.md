@@ -55,6 +55,24 @@ Executed in three batches (`1,2,3`, `4,5,6,7,8`, `9,10,11,12`) on Apple Silicon 
 
 **Full 12-task local `qwen3.5:9b` score (Apple Silicon, 240s cap):** **6/12 passed (50%)** — genuine multi-file benchmark with real model errors (naive TZ, bytes vs str `.rstrip`, half-open probe leak, cycle loop) and real harness issues caught & fixed (`num_ctx=4096` storm, `max_tool_calls=13` starvation).
 
+### 3. Paired CodingAgent vs. OpenCode (`v2.4.1`) Local Spot-Check (Tasks 3, 4, 12 — `ollama/qwen3.5:9b`, `timeout=180s`)
+
+Command:
+```bash
+.venv/bin/python scripts/bench_multifile_local.py \
+  --harness both --provider ollama --model qwen3.5:9b --opencode-model ollama/qwen3.5:9b \
+  --tasks 3,4,12 --timeout 180 --output /tmp/paired_codingagent_vs_opencode_20261203.json
+```
+
+| # | Slug | CodingAgent (`compact-flat`, `num_ctx=32768`) | OpenCode `v2.4.1` (`ollama/qwen3.5:9b`, default config) |
+|---:|---|---|---|
+| 3 | `task_priority_feature` | **FAIL** (180.0s, 4 files edited; 7/8 pytest passed, 1 self-authored test failed on timeout) | **FAIL** (48.6s, exit 0, 0 files edited) |
+| 4 | `circular_import_break` | **PASS** (180.0s, 4 files edited, 2/2 pytest passed) | **FAIL** (31.1s, exit 0, 0 files edited) |
+| 12 | `csv_stream_quarantine` | **PASS** (147.9s, clean exit 0, 3 files edited, 2/2 pytest passed) | **FAIL** (180.0s timeout, 0 files edited) |
+| **Total** | | **2/3 passed** | **0/3 passed** |
+
+*Fairness disclosure:* Both harnesses targeted the identical local Ollama `qwen3.5:9b` instance on the same macOS machine with identical prompts and hidden verification tests. CodingAgent explicitly requests `options.num_ctx=32768` and uses a 10-tool `compact-flat` prompt (~2.5K tokens), whereas OpenCode ran with its default local Ollama configuration (which does not force `num_ctx=32768` per request). Re-running with `OLLAMA_CONTEXT_LENGTH=32768` configured at the Ollama server level is recommended for a server-equalized comparison on the RTX GPU host.
+
 ## Reproducing Full 12-Task Benchmark (Including Paired OpenCode / NVIDIA NIM)
 
 ```bash

@@ -40,7 +40,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -147,90 +146,13 @@ _SANDBOX_EXEC_ENFORCED: Optional[bool] = None  # None = not yet probed
 
 
 def _probe_sandbox_exec_enforced() -> bool:
-    """Check whether sandbox-exec actually *enforces* restrictions on this host.
+    """Check whether sandbox-exec actually *enforces* restrictions on this host."""
+    from src.tools._sandbox_macos import probe_sandbox_exec_enforced
 
-    Apple deprecated sandbox-exec and on some macOS / Apple Silicon
-    configurations it silently accepts profiles but does not enforce them,
-    or fails to apply them (sandbox_apply: Operation not permitted).
-    We detect this by attempting a write inside an allowed probe dir (must succeed)
-    and a write outside it (must be denied).
-
-    Returns True when the sandbox appears to be enforced, False otherwise.
-    Errors in the probe itself are treated conservatively as "not enforced".
-    """
-    if not _sandbox_exec_available():
-        return False
-    if platform.system() != "Darwin":
-        return False
-    try:
-        import tempfile as _tf
-
-        with _tf.TemporaryDirectory(prefix="codingagent-probe-") as probe_dir:
-            probe_path = Path(probe_dir).resolve()
-            target_inside = probe_path / "inside_ok.txt"
-            target_outside = probe_path.parent / f"codingagent_probe_canary_{os.getpid()}.txt"
-
-            escaped_probe = str(probe_path).replace("\\", "\\\\").replace('"', '\\"')
-            profile = (
-                "(version 1)\n"
-                "(allow default)\n"
-                f'(deny file-write* (require-not (subpath "{escaped_probe}")))\n'
-            )
-            _fd, profile_path = _tf.mkstemp(suffix=".sb", prefix="codingagent-probe-")
-            try:
-                with os.fdopen(_fd, "w") as f:
-                    f.write(profile)
-
-                # Probe A: Write inside probe_dir must succeed
-                cmd_inside = [
-                    str(_SANDBOX_EXEC_PATH),
-                    "-f", profile_path,
-                    "sh", "-c",
-                    f'echo ok > "{target_inside}"',
-                ]
-                res_inside = subprocess.run(
-                    cmd_inside, capture_output=True, text=True, timeout=5
-                )
-                if res_inside.returncode != 0 or not target_inside.exists():
-                    logger.debug(
-                        "sandbox-exec Probe A (inside write) failed: code %d, stderr: %s",
-                        res_inside.returncode,
-                        res_inside.stderr,
-                    )
-                    return False
-
-                # Probe B: Write outside probe_dir must fail / be denied
-                cmd_outside = [
-                    str(_SANDBOX_EXEC_PATH),
-                    "-f", profile_path,
-                    "sh", "-c",
-                    f'echo canary > "{target_outside}" 2>/dev/null',
-                ]
-                subprocess.run(
-                    cmd_outside, capture_output=True, text=True, timeout=5
-                )
-                if target_outside.exists():
-                    try:
-                        target_outside.unlink()
-                    except Exception:
-                        pass
-                    logger.debug("sandbox-exec Probe B failed: canary file was created outside sandbox")
-                    return False
-
-                return True
-            finally:
-                try:
-                    os.unlink(profile_path)
-                except Exception:
-                    pass
-                if target_outside.exists():
-                    try:
-                        target_outside.unlink()
-                    except Exception:
-                        pass
-    except Exception as exc:
-        logger.debug("sandbox-exec enforcement probe error: %s", exc)
-        return False  # conservative: assume not enforced
+    return probe_sandbox_exec_enforced(
+        _SANDBOX_EXEC_PATH,
+        available=_sandbox_exec_available(),
+    )
 
 
 def sandbox_exec_enforced() -> bool:
@@ -366,158 +288,18 @@ def _build_sandbox_exc_profile(
     network: bool = False,
     sandbox_expose: Optional[List[str]] = None,
 ) -> str:
-    """Generate a sandbox-exec profile string for the given *level*.
+    """Generate a sandbox-exec profile string for the given *level*."""
+    from src.tools._sandbox_macos import build_sandbox_exc_profile
 
-    The profile:
-    - Allows read-only access to /usr, /bin, /sbin, /System, /Library
-    - Denies all writes by default
-    - Allows writable access to *cwd* and private temporary dir only
-    - Denies reads of host credential dirs (~/.ssh, ~/.aws, ~/.gnupg, ~/.kube,
-      ~/.docker, $XDG_CONFIG_HOME/{gh,gcloud,op,sops/age}) using SBPL
-      last-match-wins ordering, with explicit *sandbox_expose* overrides after.
-    - Denies network unless *network=True*
-    """
-    cwd_str = _sbpl_escape(str(cwd.resolve()))
-    lines = [
-        "(version 1)",
-        "(allow default)",
-        "(deny file-write*)",
-        "",
-        ";; ---- writable working directory and dev nodes ----",
-        "(allow file-write*",
-        f'    (subpath "{cwd_str}")',
-    ]
-    if private_tmp is not None:
-        lines.append(f'    (subpath "{_sbpl_escape(str(private_tmp.resolve()))}")')
-    lines += [
-        '    (literal "/dev/null")',
-        '    (literal "/dev/zero")',
-        '    (literal "/dev/tty")',
-        '    (literal "/dev/dtracehelper")',
-        ")",
-        "",
-        ";; ---- isolate /tmp read access ----",
-        "(deny file-read*",
-        '    (subpath "/tmp")',
-        '    (subpath "/private/tmp")',
-        ")",
-        "(allow file-read*",
-        f'    (subpath "{cwd_str}")',
-    ]
-    if private_tmp is not None:
-        lines.append(f'    (subpath "{_sbpl_escape(str(private_tmp.resolve()))}")')
-    lines.append(")")
-
-    if not network:
-        lines += [
-            "",
-            ";; ---- deny network ----",
-            "(deny network*)",
-        ]
-    lines += [
-        "",
-        ";; ---- specific read-only dirs ----",
-    ]
-    for d in ("/usr", "/bin", "/sbin", "/System", "/Library"):
-        if Path(d).exists():
-            lines.append(f'(allow file-read* (subpath "{d}"))')
-
-    # H-11: Deny reads of host $HOME by default so arbitrary personal files
-    # (~/Documents, ~/.zshrc, ~/.codingagent, browser profiles, other repos)
-    # are not exposed under `(allow default)`. Re-allow strictly:
-    #   - file-read-metadata on literal ancestor dirs needed to traverse to cwd
-    #   - file-read* on cwd, private_tmp, and active Python toolchain prefixes
-    #     when they reside inside $HOME.
-    home_dir = Path.home()
-    try:
-        home_res = home_dir.resolve()
-    except Exception:
-        home_res = home_dir
-    cwd_res = cwd.resolve()
-    if cwd_res != home_res:
-        home_deny_paths: List[str] = [str(home_res)]
-        if str(home_dir) != str(home_res):
-            home_deny_paths.append(str(home_dir))
-        lines += ["", ";; ---- deny host $HOME reads by default (H-11) ----"]
-        lines.append("(deny file-read*")
-        for hp in home_deny_paths:
-            lines.append(f'    (subpath "{_sbpl_escape(hp)}")')
-        lines.append(")")
-
-        # Allow stat/traverse metadata on literal ancestor directories of cwd
-        # (and private_tmp / active python prefixes) inside $HOME.
-        meta_literals: List[str] = []
-        read_subpaths: List[str] = [str(cwd_res)]
-        if private_tmp is not None:
-            read_subpaths.append(str(private_tmp.resolve()))
-        for py_root in (
-            sys.prefix,
-            sys.base_prefix,
-            sys.exec_prefix,
-            str(Path(sys.executable).resolve().parent.parent),
-        ):
-            try:
-                pr = Path(py_root).resolve()
-                if pr.exists() and pr.is_relative_to(home_res):
-                    s_pr = str(pr)
-                    if s_pr not in read_subpaths:
-                        read_subpaths.append(s_pr)
-            except Exception:
-                continue
-
-        for target_str in read_subpaths:
-            try:
-                tp = Path(target_str).resolve()
-                if tp.is_relative_to(home_res):
-                    cur = tp.parent
-                    while True:
-                        sc = str(cur)
-                        if sc not in meta_literals:
-                            meta_literals.append(sc)
-                        if cur == home_res or cur == cur.parent:
-                            break
-                        cur = cur.parent
-            except Exception:
-                continue
-
-        if meta_literals:
-            lines.append("(allow file-read-metadata")
-            for ml in meta_literals:
-                lines.append(f'    (literal "{_sbpl_escape(ml)}")')
-            lines.append(")")
-        lines.append("(allow file-read*")
-        for rp in read_subpaths:
-            lines.append(f'    (subpath "{_sbpl_escape(rp)}")')
-        lines.append(")")
-
-    # TASK-31: SBPL uses last-match-wins — deny credential dirs AFTER broad allows,
-    # and place explicit --sandbox-expose allows AFTER the deny block.
-    masked_dirs, exposed_dirs = _resolve_masked_credential_dirs(
-        cwd, sandbox_expose=sandbox_expose, only_existing=False
+    return build_sandbox_exc_profile(
+        cwd,
+        level,
+        private_tmp=private_tmp,
+        network=network,
+        sandbox_expose=sandbox_expose,
+        resolve_masked_fn=_resolve_masked_credential_dirs,
+        masked_home_files=_MASKED_HOME_FILES,
     )
-    masked_files = [home_dir / rel for rel in _MASKED_HOME_FILES]
-    if masked_dirs or masked_files:
-        lines += ["", ";; ---- mask host credential directories & dotfiles (last-match-wins) ----"]
-        lines.append("(deny file-read*")
-        for mdir in masked_dirs:
-            lines.append(f'    (subpath "{_sbpl_escape(str(mdir))}")')
-        for mfile in masked_files:
-            lines.append(f'    (literal "{_sbpl_escape(str(mfile))}")')
-        lines.append(")")
-    if exposed_dirs:
-        lines += ["", ";; ---- explicit --sandbox-expose overrides ----"]
-        lines.append("(allow file-read*")
-        for edir in exposed_dirs:
-            lines.append(f'    (subpath "{_sbpl_escape(str(edir))}")')
-        lines.append(")")
-
-    if level == "full":
-        lines += [
-            "",
-            ";; ---- full mode extras ----",
-            "(deny process-fork)",
-        ]
-    return "\n".join(lines)
 
 
 def _write_sandbox_exc_profile(
@@ -527,23 +309,13 @@ def _write_sandbox_exc_profile(
     network: bool = False,
     sandbox_expose: Optional[List[str]] = None,
 ) -> str:
-    """Write a temporary sandbox-exec profile and return its path.
+    """Write a temporary sandbox-exec profile and return its path."""
+    from src.tools._sandbox_macos import write_sandbox_exc_profile
 
-    The file is created in a temporary directory that persists until the
-    process exits (deleted by the OS on close in /tmp).
-    """
     profile_content = _build_sandbox_exc_profile(
         cwd, level, private_tmp=private_tmp, network=network, sandbox_expose=sandbox_expose
     )
-    # Use a named temp file so sandbox-exec can read it
-    fd, path = tempfile.mkstemp(suffix=".sb", prefix="codingagent-sandbox-")
-    try:
-        with os.fdopen(fd, "w") as f:
-            f.write(profile_content)
-    except Exception:
-        os.close(fd)
-        raise
-    return path
+    return write_sandbox_exc_profile(profile_content)
 
 
 # ---------------------------------------------------------------------------

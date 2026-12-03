@@ -15,20 +15,20 @@ _NODE_DEFAULT_LIMIT = 600
 _REPO_ROOTS = (Path("src"), Path("tui/tui_src"))
 _REPO_DEFAULT_LIMIT = 800
 
-# Ratchet caps for existing >800 LOC modules (lower these as modules are split).
+# Ratchet caps for existing >800 LOC modules (strictly <1,000 LOC repo-wide; lower as split).
 _LEGACY_FILE_CEILINGS: dict[str, int] = {
-    "src/tools/sandbox.py": 1090,
-    "src/core/inference/adapters/ollama_adapter.py": 1040,
-    "src/cli/doctor_cmd.py": 1025,
-    "src/core/memory/sqlite_session_store.py": 1015,
-    "src/tools/repo_read_tools.py": 1000,
+    "src/tools/repo_read_tools.py": 995,
     "src/tools/_bash_safety.py": 990,
     "src/core/inference/adapters/openai_compat_adapter.py": 985,
     "tui/tui_src/ui/_bridge_ui_services.py": 960,
     "src/tools/_file_io.py": 935,
     "src/core/orchestration/rollback_manager.py": 925,
+    "src/core/inference/adapters/ollama_adapter.py": 925,
     "src/core/inference/llm_manager.py": 910,
+    "src/cli/doctor_cmd.py": 895,
     "src/core/messaging/event_types.py": 875,
+    "src/core/memory/sqlite_session_store.py": 875,
+    "src/tools/sandbox.py": 865,
     "src/tools/_registry.py": 845,
     "src/core/evaluation/scenario_evaluator.py": 830,
     "src/core/orchestration/orchestrator_helpers.py": 825,

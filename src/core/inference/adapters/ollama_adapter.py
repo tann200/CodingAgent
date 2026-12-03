@@ -380,76 +380,12 @@ class OllamaAdapter(LLMClient):
             return False
 
     def get_models_from_api(self):
-        # Prefer canonical Ollama API: base may already include '/api'
-        base = (self.base_url or "").rstrip("/")
-        candidates = []
-        if base.endswith("/api"):
-            candidates.append(base + "/tags")
-            candidates.append(base[:-4] + "/tags")
-        else:
-            candidates.append(base + "/api/tags")
-            candidates.append(base + "/tags")
-        candidates.append(base + "/v1/tags")
-        tried = []
-        for url in candidates:
-            try:
-                tried.append(url)
-                response = self._request_with_retry('get', url, timeout=10, max_retries=1)
-                if response is None:
-                    continue
-                try:
-                    data = response.json()
-                except Exception:
-                    data = None
-                if response.status_code >= 400:
-                    if isinstance(data, dict) and data.get("error"):
-                        continue
-                    response.raise_for_status()
-                # Ollama tags response often includes 'models' or a list of model dicts
-                models_raw = None
-                if isinstance(data, dict):
-                    if "models" in data and isinstance(data["models"], list):
-                        models_raw = data["models"]
-                    elif "tags" in data and isinstance(data["tags"], list):
-                        models_raw = data["tags"]
-                    else:
-                        # find first list in values
-                        for v in data.values():
-                            if isinstance(v, list):
-                                models_raw = v
-                                break
-                elif isinstance(data, list):
-                    models_raw = data
-                if not models_raw:
-                    continue
-                models_out = []
-                for item in models_raw:
-                    if isinstance(item, dict):
-                        raw_key = (
-                            item.get("name")
-                            or item.get("model")
-                            or item.get("id")
-                            or item.get("key")
-                        )
-                        name = (
-                            str(raw_key).split("/")[-1] if raw_key is not None else None
-                        )
-                        if name:
-                            models_out.append(name)
-                    elif isinstance(item, str):
-                        name = str(item).split("/")[-1]
-                        models_out.append(name)
-                if models_out:
-                    return {"models": models_out}
-            except requests.exceptions.ConnectionError:
-                # Connection to the daemon failed. All candidate URLs point to the same host;
-                # don't waste time trying alternative path variants on an unreachable host.
-                break
-            except Exception as e:
-                _logger.debug("get_models_from_api failed for %s: %s", url, e)
-                continue
-        _logger.warning("Ollama service not reachable; tried endpoints: %s", tried)
-        return {"models": []}
+        from src.core.inference.adapters._ollama_discovery import fetch_models_from_api
+
+        return fetch_models_from_api(
+            base_url=self.base_url or "",
+            request_with_retry=self._request_with_retry,
+        )
 
     def update_models_list(self):
         api_models = self.get_models_from_api()
@@ -488,36 +424,20 @@ class OllamaAdapter(LLMClient):
 
     def get_model_info(self, model_name=None):
         if not self.models and model_name is None:
-            # CODE_QUALITY_AUDIT #8 fix: use logger instead of print() so errors
-            # go to the structured log stream, not stdout.
             _logger.error("get_model_info: no models loaded")
             return {}
         model_name = self._select_model_name(model_name)
         if model_name is None:
             _logger.error("get_model_info: unable to find a model")
             return {}
-        # Try show endpoint variants
+        from src.core.inference.adapters._ollama_discovery import fetch_model_info
+
         endpoints = self._make_endpoints("/api/show") + self._make_endpoints("/show")
-        payload = {"model": model_name}
-        for url in endpoints:
-            try:
-                resp = self._call_requests("post", url, json=payload, timeout=20)
-                if isinstance(resp, dict) and resp.get("meta"):
-                    return resp
-                # If _call_requests returned requests.Response, handle
-                try:
-                    if hasattr(resp, "status_code"):
-                        if resp.status_code >= 400:  # type: ignore[reportAttributeAccessIssue]
-                            continue
-                        return resp.json()  # type: ignore[reportAttributeAccessIssue]
-                except Exception as exc:
-                    _logger.debug("ollama_adapter: get_model_info response parse failed: %s", exc)
-                if isinstance(resp, dict):
-                    return resp
-            except Exception:
-                continue
-        _logger.debug("get_model_info: no show endpoint succeeded")
-        return {}
+        return fetch_model_info(
+            model_name=model_name,
+            endpoints=endpoints,
+            call_requests=self._call_requests,
+        )
 
     def _parse_json_response_field(self, response_text):
         """Try to parse a response string as JSON and return python object."""
@@ -527,53 +447,17 @@ class OllamaAdapter(LLMClient):
         return _resolve_ollama_num_ctx_helper(options, self.provider)
 
     def get_loaded_context_length(self, model_name: str = "") -> int:
-        """Best-effort live context length from Ollama's ``/api/ps`` endpoint.
+        """Best-effort live context length from Ollama's ``/api/ps`` endpoint."""
+        from src.core.inference.adapters._ollama_discovery import (
+            fetch_loaded_context_length,
+        )
 
-        Ollama has changed which context field it exposes across versions, so
-        several common names are accepted.  Returns ``0`` when no loaded model
-        matches or the runtime does not report a context size.
-        """
-        base = (self.base_url or "").rstrip("/")
-        if not base:
-            return 0
-        if base.endswith("/api"):
-            urls = [f"{base}/ps", f"{base[:-4]}/api/ps"]
-        else:
-            urls = [f"{base}/api/ps", f"{base}/ps"]
-
-        target = str(
-            model_name or getattr(self, "default_model", None) or ""
-        ).lower()
-        best_ctx = 0
-        for url in urls:
-            try:
-                resp = self._call_requests("get", url, timeout=5)
-                if hasattr(resp, "status_code") and int(resp.status_code) >= 400:
-                    continue
-                data = resp.json() if hasattr(resp, "json") else resp
-            except Exception:
-                continue
-            if not isinstance(data, dict):
-                continue
-            for item in data.get("models") or []:
-                if not isinstance(item, dict):
-                    continue
-                loaded_name = str(
-                    item.get("name") or item.get("model") or item.get("id") or ""
-                ).lower()
-                if target and target not in loaded_name and loaded_name not in target:
-                    continue
-                for key in ("context_length", "num_ctx", "n_ctx", "context"):
-                    value = item.get(key)
-                    if isinstance(value, (int, float)) and int(value) > best_ctx:
-                        best_ctx = int(value)
-                        break
-                details = item.get("details") or {}
-                if isinstance(details, dict):
-                    value = details.get("num_ctx")
-                    if isinstance(value, (int, float)) and int(value) > best_ctx:
-                        best_ctx = int(value)
-        return best_ctx
+        target = str(model_name or getattr(self, "default_model", None) or "")
+        return fetch_loaded_context_length(
+            base_url=self.base_url or "",
+            target_model=target,
+            call_requests=self._call_requests,
+        )
 
     def _clamp_num_predict(self, options: dict) -> None:
         """Clamp Ollama ``num_predict`` against the effective runtime window."""
