@@ -656,6 +656,11 @@ def run_sandboxed(
                     else:
                         run_env = _scrub_sandbox_env(os.environ)
                     run_env["TMPDIR"] = str(private_tmp)
+                    # H-11 denies host $HOME reads under macOS sandbox-exec; prevent git
+                    # from aborting with `unable to access '~/.gitconfig': Operation not permitted`.
+                    run_env.setdefault("GIT_CONFIG_GLOBAL", os.devnull)
+                    run_env.setdefault("GIT_CONFIG_NOSYSTEM", "1")
+                    run_env.setdefault("GIT_TERMINAL_PROMPT", "0")
                     _py_bin_dir = str(Path(sys.executable).resolve().parent)
                     _cur_path = run_env.get("PATH", "")
                     if _py_bin_dir and _py_bin_dir not in _cur_path.split(os.pathsep):

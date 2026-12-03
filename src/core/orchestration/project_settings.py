@@ -197,14 +197,6 @@ def load_project_settings(
     return settings
 
 
-def reload_project_settings(workdir: str | Path | None = None) -> ProjectSettings:
-    """Reload project settings from disk.
-
-    Forces a re-read of all settings files, useful after external edits.
-    """
-    return load_project_settings(workdir)
-
-
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------

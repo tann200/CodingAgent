@@ -103,46 +103,6 @@ def _plan_bar(step: int, total: int) -> str:
     bar = "▓" * filled + "▒" * (10 - filled)
     return bar
 
-def _render_todo_block(args: dict, result_text: str) -> str:
-    """GAP-TUI-4: Render todowrite / manage_todo call as a '# Todos' block."""
-    todos = args.get("todos") or args.get("steps")
-    if todos and isinstance(todos, list):
-        lines = ["[bold]# Todos[/]"]
-        for item in todos:
-            if isinstance(item, dict):
-                status = item.get("status", "pending")
-                content = item.get("content") or item.get("description") or str(item)
-                priority = item.get("priority", "")
-                sicon = _TODO_STATUS_ICONS.get(status, "○")
-                scolor = _TODO_STATUS_COLORS.get(status, "#888888")
-                pri_str = f"  [dim]{priority}[/]" if priority else ""
-                lines.append(f"  [{scolor}]{sicon}[/] {content}{pri_str}")
-            else:
-                lines.append(f"  ○ {item}")
-        return "\n".join(lines)
-
-    md_lines = result_text.strip().splitlines()
-    todo_lines = [line for line in md_lines if line.strip().startswith("- [")]
-    if todo_lines:
-        lines = ["[bold]# Todos[/]"]
-        for line in todo_lines:
-            stripped = line.strip()
-            if stripped.startswith("- [x]") or stripped.startswith("- [X]"):
-                text = stripped[6:].strip()
-                lines.append(f"  [#22c55e]✓[/] {text}")
-            elif stripped.startswith("- [~]"):
-                text = stripped[5:].strip()
-                lines.append(f"  [#facc15]●[/] {text}")
-            else:
-                text = stripped[6:].strip()
-                lines.append(f"  [#888888]○[/] {text}")
-        return "\n".join(lines)
-
-    action = args.get("action", "")
-    if action:
-        return f"[bold #22c55e]⚙ Todo {action}[/]"
-    return ""
-
 def _render_question_block(args: dict, result_text: str) -> str:
     """GAP-TUI-5: Render question / ask_user call as a '# Questions' Q&A block."""
     import json as _json

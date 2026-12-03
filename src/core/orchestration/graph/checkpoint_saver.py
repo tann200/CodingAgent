@@ -113,41 +113,9 @@ def _checkpoints_dir_for(orch: Any) -> Optional[Path]:
         return None
 
 
-def default_dir_resolver(config: Any) -> Optional[Path]:
-    """Resolve the checkpoint directory for *config* (or ``None`` to skip)."""
-    try:
-        cfg = (config or {}).get("configurable") or {}
-    except Exception:
-        return None
-    if not _checkpointing_enabled():
-        return None
-    thread = cfg.get("thread_id")
-    orch = cfg.get("orchestrator")
-    if orch is not None:
-        d = _checkpoints_dir_for(orch)
-        if d is not None:
-            if thread:
-                _DIR_REGISTRY[str(thread)] = str(d)
-            return d
-    if thread:
-        return _thread_dir(str(thread))
-    return None
-
-
 def thread_key(orch: Any) -> str:
     """Stable checkpoint thread id for an orchestrator (= its task id)."""
     return str(getattr(orch, "_current_task_id", None) or "default")
-
-
-def build_thread_config(orch: Any, checkpoint_id: Optional[str] = None) -> Dict[str, Any]:
-    """Run config for the graph, keyed on the orchestrator's thread."""
-    configurable: Dict[str, Any] = {
-        "thread_id": thread_key(orch),
-        "orchestrator": orch,
-    }
-    if checkpoint_id:
-        configurable["checkpoint_id"] = checkpoint_id
-    return {"configurable": configurable}
 
 
 # ---------------------------------------------------------------------------

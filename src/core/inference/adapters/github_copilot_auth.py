@@ -609,15 +609,6 @@ def start_device_flow(enterprise_url: Optional[str] = None) -> DeviceCodeRespons
     return provider.request_device_code(req)
 
 
-def _interruptible_sleep(total: float, cancel_event: "threading.Event") -> None:
-    """Sleep for *total* seconds in 0.5 s chunks, aborting if cancel_event is set.
-
-    .. deprecated::
-        Use :func:`src.core.auth.device_flow.interruptible_sleep` directly.
-    """
-    interruptible_sleep(total, cancel_event)
-
-
 def poll_for_token(
     device_code: str,
     interval: int,

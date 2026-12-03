@@ -161,6 +161,16 @@ class _GateRegistry:
             self._pending.clear()
             self._denied.clear()
 
+    def deny_all_pending(self) -> int:
+        """Fail-closed deny and unblock every currently pending gate."""
+        with self._lock:
+            items = list(self._pending.items())
+            self._pending.clear()
+            for tool_id, (gate, binding) in items:
+                self._denied[tool_id] = binding
+                gate.set()
+            return len(items)
+
 
 _bash_registry = _GateRegistry()
 _tool_registry = _GateRegistry()
@@ -184,6 +194,11 @@ def reset_approval_gate() -> None:
     """Reset all approval-gate internal state. Useful for tests."""
     _bash_registry.clear()
     _tool_registry.clear()
+
+
+def cancel_all_pending_gates() -> int:
+    """Fail-closed deny and unblock all pending bash/tool approval gates (e.g. on TUI shutdown)."""
+    return _bash_registry.deny_all_pending() + _tool_registry.deny_all_pending()
 
 
 def is_bash_pending(tool_id: str) -> bool:

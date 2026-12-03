@@ -100,11 +100,6 @@ def set_preview_result_ttl(seconds: float) -> None:
         pass
 
 
-def get_preview_result_ttl() -> float:
-    """Return the current TTL used for pre-resolved results."""
-    return _PREVIEW_RESULT_TTL
-
-
 def _purge_expired_preview_results() -> None:
     """Remove entries from _preview_result that are older than the TTL.
 

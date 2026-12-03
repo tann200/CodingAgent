@@ -20,7 +20,6 @@ if __package__ is None:
 
 from src.cli.arg_parser import parse_args as _parse_args_impl  # noqa: E402
 from src.cli.headless_runner import (  # noqa: E402
-    flatten_content as _flatten_content,  # noqa: F401
     load_last_user_task as _load_last_user_task_impl,
     run_headless as _run_headless_impl,
 )

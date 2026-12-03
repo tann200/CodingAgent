@@ -269,63 +269,6 @@ def _detect_cpu_cores() -> tuple[int, int]:
         return 4, 8
 
 
-def _detect_gpu_name() -> str:
-    """Get GPU name for profile matching."""
-    try:
-        if platform.system() == "Darwin":
-            result = subprocess.run(
-                ["system_profiler", "SPDisplaysDataType", "-detailLevel", "mini"],
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-            if result.returncode == 0:
-                for line in result.stdout.split("\n"):
-                    if "Chip" in line or "Model" in line:
-                        return line.strip()
-        elif platform.system() == "Linux":
-            result = subprocess.run(
-                ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
-                capture_output=True,
-                text=True,
-                timeout=5,
-            )
-            if result.returncode == 0:
-                return result.stdout.strip()
-        elif platform.system() == "Windows":
-            # Try nvidia-smi first (fastest for NVIDIA)
-            try:
-                result = subprocess.run(
-                    ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                )
-                if result.returncode == 0 and result.stdout.strip():
-                    return result.stdout.strip().split("\n")[0]
-            except Exception:
-                pass
-            # Fallback: PowerShell CIM
-            try:
-                ps_cmd = (
-                    "Get-CimInstance Win32_VideoController | "
-                    "Select-Object -First 1 -ExpandProperty Name"
-                )
-                result = subprocess.run(
-                    ["powershell", "-NoProfile", "-Command", ps_cmd],
-                    capture_output=True,
-                    text=True,
-                    timeout=10,
-                )
-                if result.returncode == 0 and result.stdout.strip():
-                    return result.stdout.strip()
-            except Exception:
-                pass
-    except Exception:
-        pass
-    return ""
-
-
 def detect_hardware() -> HardwareProfile:
     """Auto-detect hardware and return best-matching profile."""
     os_name = platform.system().lower()

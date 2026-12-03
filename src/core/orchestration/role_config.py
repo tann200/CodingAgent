@@ -164,11 +164,6 @@ def get_role_config(role: str) -> Optional[Dict[str, Any]]:
     return CANONICAL_ROLE_CONFIGS.get(canonical) or ROLE_CONFIGS.get(role)
 
 
-def get_role_system_prompt_suffix(role: str) -> str:
-    cfg = get_role_config(role)
-    return str(cfg.get("system_prompt_suffix", "")) if cfg else ""
-
-
 def get_allowed_tools(role: str) -> List[str]:
     cfg = get_role_config(role)
     return list(cfg.get("allowed_tools", [])) if cfg else []
@@ -234,13 +229,3 @@ _ROLE_PREFERS_SMALL_MODEL: Dict[str, bool] = {
 }
 
 
-def get_default_model_for_role(role: str) -> Optional[str]:
-    """Return configured ``small_model`` for read-heavy roles, else ``None``."""
-    if not _ROLE_PREFERS_SMALL_MODEL.get(normalize_role(role), False):
-        return None
-    try:
-        from src.core.config_loader import get_small_model as _gsm
-
-        return _gsm()
-    except Exception:
-        return None

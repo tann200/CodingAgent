@@ -67,16 +67,6 @@ def _sync_msg_mgr_with_final_history(orch: Any, final_state: Dict[str, Any]) -> 
 
     lock = getattr(orch.msg_mgr, "_lock", None)
 
-    def _entry_from_turn(turn: Dict[str, Any]) -> Dict[str, Any]:
-        entry: Dict[str, Any] = {
-            "role": turn.get("role", "user"),
-            "content": turn.get("content", ""),
-        }
-        for key in ("tool_calls", "tool_call_id", "name"):
-            if key in turn and turn[key] is not None:
-                entry[key] = turn[key]
-        return entry
-
     def _apply() -> None:
         msgs_before = list(orch.msg_mgr.messages)
         msg_count_before = len(msgs_before)

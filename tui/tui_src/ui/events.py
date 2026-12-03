@@ -32,13 +32,6 @@ class AgentInterrupt(Message):
         super().__init__()
 
 
-class ConsoleLogLine(Message):
-    def __init__(self, line: str, level: str = "INFO") -> None:
-        self.line = line
-        self.level = level
-        super().__init__()
-
-
 class RequestSystemSettings(Message):
     """UI asks the backend to send the current UserPrefs and Providers."""
 

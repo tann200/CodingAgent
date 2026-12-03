@@ -185,11 +185,3 @@ def get_memory_for_prompt() -> str:
     return store.get_frozen_snapshot()
 
 
-def get_memory_live_entries() -> List[str]:
-    """Get current live memory entries."""
-    return get_memory_store().get_live_entries()
-
-
-def get_memory_usage() -> Dict[str, Any]:
-    """Get memory usage stats."""
-    return get_memory_store().get_usage()

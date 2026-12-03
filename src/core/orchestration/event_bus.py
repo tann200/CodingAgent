@@ -60,14 +60,6 @@ def set_session_id(session_id: Optional[str]) -> Any:
     return _current_session_id.set(session_id)
 
 
-def reset_session_id(token: Any) -> None:
-    """Reset the session ID contextvar to its prior value using *token*."""
-    try:
-        _current_session_id.reset(token)
-    except Exception:
-        _current_session_id.set(None)
-
-
 def get_session_id() -> Optional[str]:
     """Return the current session ID, or None if not set."""
     return _current_session_id.get()
@@ -202,7 +194,18 @@ _EVENT_IMPORT_PATHS: Dict[str, Tuple[str, str, Optional[Dict[str, str]]]] = {
     "step.finish": ("src.core.messaging.event_types", "StepFinish", None),
     "session.created": ("src.core.messaging.event_types", "SessionCreated", None),
     "session.new": ("src.core.messaging.event_types", "SessionNew", None),
-    "session.hydrated": ("src.core.messaging.event_types", "SessionHydrated", {"messageHistory": "message_history", "currentTask": "current_task", "workingDir": "working_dir"}),
+    "session.hydrated": (
+        "src.core.messaging.event_types",
+        "SessionHydrated",
+        {
+            "sessionId": "session_id",
+            "messageHistory": "message_history",
+            "currentTask": "current_task",
+            "task": "current_task",
+            "workingDir": "working_dir",
+            "workspace": "working_dir",
+        },
+    ),
     "session.title_generated": ("src.core.messaging.event_types", "SessionTitleGenerated", None),
     "session.files_changed": ("src.core.messaging.event_types", "SessionFilesChanged", None),
     "session.registered": ("src.core.messaging.event_types", "SessionRegistered", None),
@@ -372,8 +375,11 @@ def _build_typed_event(event_name: str, payload: Optional[Any]) -> Optional[Even
         mapped = {k: v for k, v in payload.items() if k not in _INHERITED_EVENT_FIELDS}
 
     dc_fields = getattr(cls, "__dataclass_fields__", None)
-    if dc_fields is not None and "session_id" in mapped and "session_id" not in dc_fields:
-        mapped.pop("session_id", None)
+    if dc_fields is not None:
+        if "session_id" in mapped and "session_id" not in dc_fields:
+            mapped.pop("session_id", None)
+        if mapper:
+            mapped = {k: v for k, v in mapped.items() if k in dc_fields}
 
     try:
         return cls(**mapped)
@@ -709,13 +715,25 @@ def get_event_bus() -> EventBus:
 
     The returned ``EventBus`` references the shared ``MessageBus`` singleton
     (see ``get_typed_bus()``) so that every ``publish()`` call also emits the
-    typed equivalent on the typed bus.
+    typed equivalent on the typed bus.  If the underlying ``MessageBus`` was
+    shut down or reset, re-attach the live singleton automatically so callers
+    never hold a stale shut-down typed bus.
     """
     global _default_bus
     if _default_bus is None:
         with _bus_lock:
             if _default_bus is None:  # double-checked lock
                 _default_bus = EventBus(typed_bus=get_typed_bus())
+    elif (
+        _default_bus._typed is None
+        or getattr(getattr(_default_bus._typed, "_shutdown_flag", None), "is_set", lambda: False)()
+    ):
+        with _bus_lock:
+            if (
+                _default_bus._typed is None
+                or getattr(getattr(_default_bus._typed, "_shutdown_flag", None), "is_set", lambda: False)()
+            ):
+                _default_bus._typed = get_typed_bus()
     return _default_bus
 
 

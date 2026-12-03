@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Optional
 
 
 def get_data_dir() -> Path:
@@ -70,56 +69,13 @@ def get_memory_path() -> Path:
     return get_data_dir() / "memory.md"
 
 
-def get_user_preferences_path(workdir: Optional[Path] = None) -> Path:
-    """Return the path to preferences.md (project-specific user preferences).
-
-    This stores user preferences, working style, and explicit instructions
-    that are specific to each project. Stored in the project's .codingAgent/
-    directory (project-specific) rather than global ~/.coding_agent/ (global).
-
-    Args:
-        workdir: The project working directory. Defaults to cwd.
-    """
-    from src.tools.tools_config import agent_context_path
-
-    wd = workdir if workdir else Path.cwd()
-    return agent_context_path(wd) / "preferences.md"
-
-
-def get_events_db_path() -> Path:
-    """Return the path to events.db."""
-    return get_data_dir() / "events.db"
-
-
 def get_agents_path() -> Path:
     """Return the path to agents.json."""
     return get_data_dir() / "agents.json"
 
 
-def get_snapshots_dir(project_id: Optional[str] = None) -> Path:
-    """Return the snapshots directory.
-
-    If project_id is provided, returns snapshots for that project.
-    Otherwise returns the base snapshots directory.
-    """
-    base = get_data_dir() / "snapshots"
-    if project_id:
-        return base / project_id
-    return base
-
-
-def get_skills_cache_dir() -> Path:
-    """Return the directory for cached remote skills."""
-    return get_cache_dir() / "skills"
-
-
 # For backwards compatibility - create Path.home() based paths that can be imported
 # These are kept for files that don't use the utility functions yet
-def _legacy_coding_agent_dir() -> Path:
-    """Legacy function - use get_data_dir() instead."""
-    return get_data_dir()
-
-
 def get_agent_context_dir() -> Path:
     """Return the agent context directory for the current working directory.
 

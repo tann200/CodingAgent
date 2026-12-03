@@ -92,18 +92,6 @@ def _get_hf_tokenizer(model_hint: Optional[str]) -> Optional[Any]:
     return tokenizer
 
 
-def _hf_model_name(model_hint: str) -> str:
-    """Map model hint to HuggingFace model name."""
-    m = model_hint.lower()
-    if "qwen3" in m:
-        return "Qwen/Qwen2.5-7B"  # Fallback tokenizer
-    if "gemma" in m:
-        return "google/gemma-2b"
-    if "llama" in m:
-        return "meta-llama/Llama-2-7b"
-    return model_hint  # Try as-is
-
-
 def _encoding_for_model(model_hint: Optional[str]) -> str:
     """Map a model name to the most appropriate tiktoken encoding."""
     if not model_hint:
@@ -196,18 +184,3 @@ def fits_in_budget(
     return count_messages_tokens(messages, model_hint) <= budget
 
 
-def clear_tokenizer_cache(model_hint: Optional[str] = None) -> None:
-    """Clear HuggingFace tokenizer cache.
-
-    Args:
-        model_hint: If provided, clear only that model's tokenizer.
-                    If None, clear all cached tokenizers.
-    """
-    global _HF_TOKENIZERS
-
-    with _HF_TOKENIZERS_LOCK:
-        if model_hint:
-            m = model_hint.lower()
-            _HF_TOKENIZERS.pop(m, None)
-        else:
-            _HF_TOKENIZERS.clear()

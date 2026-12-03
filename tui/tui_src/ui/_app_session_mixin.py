@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from rich.markup import escape
 from textual import on
+from textual.containers import VerticalScroll
 from textual.widgets import Static
 
 from .bus import SessionHydratedEvent
@@ -111,11 +112,29 @@ class AppSessionMixin(AgentAppProtocol):
     @on(SessionHydratedEvent)
     async def handle_session_hydrated(self: AgentAppProtocol, event: SessionHydratedEvent) -> None:
         """Mount restored session history into the chat log when a session is resumed."""
-        if not event.messages and (
-            event.session_id in ("", "default")
-            or event.session_id == getattr(self, "_session_id", "default")
-        ):
-            self._session_id = event.session_id or getattr(self, "_session_id", "default")
+        if not getattr(self, "is_running", True):
+            return
+        # Ignore hydration responses emitted by an orchestrator for a different workspace.
+        ev_wd = str(getattr(event, "working_dir", "") or "").strip()
+        own_wd = str(getattr(self._bridge, "_working_dir", "") or "").strip()
+        if not own_wd:
+            _orch = getattr(self._bridge, "_orchestrator", None)
+            if _orch is not None and getattr(_orch, "working_dir", None):
+                own_wd = str(_orch.working_dir)
+        if ev_wd and own_wd:
+            try:
+                if Path(ev_wd).resolve() != Path(own_wd).resolve():
+                    return
+            except Exception:
+                if ev_wd != own_wd:
+                    return
+        if not event.messages:
+            if event.session_id and event.session_id != "default":
+                self._session_id = event.session_id
+            return
+        try:
+            self.query_one("#chat_log", VerticalScroll)
+        except Exception:
             return
         self._clear_chat_panel()
         self._session_id = event.session_id
@@ -128,16 +147,21 @@ class AppSessionMixin(AgentAppProtocol):
             content = msg.get("content", "")
             if not content:
                 continue
-            if role == "user":
-                w = Static(
-                    f"[bold #3b82f6]User:[/] {escape(str(content))}",
-                    classes="user_msg",
-                    markup=True,
-                )
-                await self._mount_chat_widget(w)
-            elif role == "assistant":
-                art = AgentArtifact(content=content, title="Response", kind="markdown")
-                await self._mount_chat_widget(art)
+            if not getattr(self, "is_running", True):
+                return
+            try:
+                if role == "user":
+                    w = Static(
+                        f"[bold #3b82f6]User:[/] {escape(str(content))}",
+                        classes="user_msg",
+                        markup=True,
+                    )
+                    await self._mount_chat_widget(w)
+                elif role == "assistant":
+                    art = AgentArtifact(content=content, title="Response", kind="markdown")
+                    await self._mount_chat_widget(art)
+            except Exception:
+                return
         self.notify(f"Session restored ({len(event.messages)} messages)")
 
     def _reset_sidebar(self: AgentAppProtocol) -> None:

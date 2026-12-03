@@ -207,6 +207,18 @@ class BridgeSubscriptionsMixin(AgentBridgeProtocol):
     def cleanup(self) -> None:
         """Unsubscribe all handlers (§10.2 step 5) and release thread pool."""
         setattr(self, "_closed", True)
+        cancel_ev = getattr(self, "_cancel_event", None)
+        if cancel_ev is not None:
+            try:
+                cancel_ev.set()
+            except Exception:
+                pass
+        try:
+            from src.core.orchestration.approval_gate import cancel_all_pending_gates
+
+            cancel_all_pending_gates()
+        except Exception:
+            pass
         pool = getattr(self, "_thread_pool", None)
         if pool is not None:
             pool.shutdown(wait=False)

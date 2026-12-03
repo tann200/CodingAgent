@@ -12,8 +12,6 @@ import hashlib
 import re
 from typing import Any, Mapping, Optional
 
-from src.core.orchestration.graph.tool_budget import is_model_visible_mcp
-
 _NON_ALNUM = re.compile(r"[^a-zA-Z0-9]+")
 
 
@@ -108,6 +106,3 @@ def register_mcp_tool(
     return canonical
 
 
-def is_visible_mcp_entry(entry: Any) -> bool:
-    """Compatibility helper for callers that only have a registry entry."""
-    return is_model_visible_mcp(entry)

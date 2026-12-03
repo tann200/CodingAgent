@@ -229,22 +229,3 @@ class WorkspaceGuard:
         return "Protected file pattern"
 
 
-def create_workspace_guard() -> WorkspaceGuard:
-    """Factory function to create WorkspaceGuard."""
-    return WorkspaceGuard()
-
-
-def guard_write_operation(
-    tool_name: str, path: str, user_approved: bool = False
-) -> Dict[str, Any]:
-    """Convenience function to guard write operations."""
-    guard = WorkspaceGuard()
-    return guard.guard_operation(tool_name, path, user_approved)
-
-
-def guard_read_operation(
-    tool_name: str, path: str, user_approved: bool = False
-) -> Dict[str, Any]:
-    """Convenience function to guard read operations."""
-    guard = WorkspaceGuard()
-    return guard.guard_operation(tool_name, path, user_approved)

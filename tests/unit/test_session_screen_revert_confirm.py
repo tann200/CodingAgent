@@ -200,3 +200,91 @@ class TestDoRevert:
         with patch("subprocess.run", side_effect=_fail):
             screen._do_revert("abc123", str(tmp_path))
         screen.dismiss.assert_called_once()
+
+
+class TestRealSessionScreenRevertFlow:
+    """Real headless AgentApp + SessionScreen + RevertConfirmScreen + real git repo."""
+
+    @pytest.mark.asyncio
+    async def test_cancel_keeps_v2_and_confirm_reverts_real_git_repo_to_v1(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import json
+        from tui.tui_src.ui import _bridge_session as _bs_mod
+        from tui.tui_src.ui._bridge_ui_services import BridgeUiServicesMixin
+        from tui.tui_src.ui.app import AgentApp
+        from tui.tui_src.ui.screens.session_screen import RevertConfirmScreen, SessionScreen
+
+        data_dir = tmp_path / "_tui_data"
+        sessions_dir = data_dir / "sessions"
+        sessions_dir.mkdir(parents=True, exist_ok=True)
+        monkeypatch.setenv("CODINGAGENT_PREFS", str(data_dir / "prefs.json"))
+        monkeypatch.setenv("CODINGAGENT_DATA_DIR", str(data_dir))
+        monkeypatch.setattr(BridgeUiServicesMixin, "get_data_dir", staticmethod(lambda: data_dir))
+        monkeypatch.setattr(BridgeUiServicesMixin, "get_sessions_dir", staticmethod(lambda: sessions_dir))
+        monkeypatch.setattr(_bs_mod, "_AGENT_DIR", data_dir)
+        monkeypatch.setattr(_bs_mod, "HISTORY_PATH", data_dir / "tui_conversation_history.json")
+
+        ws = tmp_path / "repo"
+        ws.mkdir()
+        code = ws / "service.py"
+        code.write_text("STATE = 'v1'\n", encoding="utf-8")
+        subprocess.run(["git", "init", "-q"], cwd=ws, check=True)
+        subprocess.run(["git", "config", "user.email", "test@local"], cwd=ws, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=ws, check=True)
+        subprocess.run(["git", "add", "."], cwd=ws, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "v1"], cwd=ws, check=True)
+        v1_sha = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=ws, capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+        code.write_text("STATE = 'v2'\n", encoding="utf-8")
+        subprocess.run(["git", "add", "service.py"], cwd=ws, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "v2"], cwd=ws, check=True)
+
+        snap = sessions_dir / "session_v1.json"
+        snap.write_text(
+            json.dumps(
+                {
+                    "session_id": "v1-snap",
+                    "task_name": "v1 snapshot",
+                    "working_dir": str(ws),
+                    "git_sha": v1_sha,
+                    "messages": [{"role": "user", "content": "at v1"}],
+                    "timestamp": 1_700_000_000.0,
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        app = AgentApp(working_dir=ws, trusted=True)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause(0.1)
+            await app.push_screen(SessionScreen())
+            for _ in range(40):
+                await pilot.pause(0.05)
+                if isinstance(app.screen, SessionScreen) and app.screen._filtered:
+                    break
+            assert isinstance(app.screen, SessionScreen) and len(app.screen._filtered) == 1
+            offset = 1 if getattr(app.screen, "_show_new_session", False) else 0
+            app.screen._selected = offset
+
+            # 1) Click Revert then Cancel -> working tree remains at v2
+            await pilot.click("#btn_session_revert")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, RevertConfirmScreen)
+            await pilot.click("#btn_cancel")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, SessionScreen)
+            assert code.read_text(encoding="utf-8") == "STATE = 'v2'\n"
+
+            # 2) Click Revert then Confirm -> real git checkout restores v1 on disk
+            await pilot.click("#btn_session_revert")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, RevertConfirmScreen)
+            await pilot.click("#btn_confirm")
+            for _ in range(60):
+                await pilot.pause(0.1)
+                if code.read_text(encoding="utf-8") == "STATE = 'v1'\n":
+                    break
+            assert code.read_text(encoding="utf-8") == "STATE = 'v1'\n"

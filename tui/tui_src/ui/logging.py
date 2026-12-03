@@ -70,16 +70,6 @@ _memory_handler: Optional[InMemoryHandler] = None
 _logger: Optional[logging.Logger] = None
 
 
-def _level_style(levelname: str) -> str:
-    return {
-        "DEBUG": "console_debug",
-        "INFO": "console_info",
-        "WARNING": "console_warning",
-        "ERROR": "console_error",
-        "CRITICAL": "console_error",
-    }.get(levelname, "console_line")
-
-
 def setup_logging(level: int = logging.DEBUG) -> logging.Logger:
     global _memory_handler, _logger
     global LOG_DIR, LOG_FILE, _memory_handler, _logger

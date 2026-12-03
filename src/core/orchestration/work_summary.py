@@ -28,25 +28,6 @@ def _is_git_repo(path: str) -> bool:
         return False
 
 
-def _get_git_diff_for_files(workdir: str, files: List[str]) -> str:
-    """Get git diff stat for specific files only."""
-    if not files:
-        return ""
-    try:
-        result = subprocess.run(
-            ["git", "diff", "--stat", "HEAD", "--"] + files,
-            capture_output=True,
-            text=True,
-            timeout=5,
-            cwd=workdir,
-        )
-        if result.returncode == 0:
-            return result.stdout.strip()
-    except Exception:
-        pass
-    return ""
-
-
 def _generate_work_summary(
     final_state: Optional[Dict[str, Any]], history: List[Dict[str, Any]]
 ) -> str:

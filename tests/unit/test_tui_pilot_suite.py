@@ -51,11 +51,15 @@ async def test_tui_headless_pilot_lifecycle():
 
 
 @pytest.mark.asyncio
-async def test_tui_headless_pilot_palette_and_tool_events():
+async def test_tui_headless_pilot_palette_and_tool_events(tmp_path):
     from textual.command import CommandPalette
-    from tui.tui_src.ui.bus import ToolCallStartEvent, ToolCallFinishEvent
+    from src.core.messaging.event_types import ToolExecuteFinish, ToolExecuteStart
+    from tui.tui_src.ui.components import BashBlock
 
-    app = AgentApp()
+    app = AgentApp(working_dir=tmp_path, trusted=True)
+    orch = app._bridge._orchestrator
+    assert orch is not None
+
     async with app.run_test(size=(120, 40)) as pilot:
         # Test opening native Textual 8.1.0 command palette
         base_stack_len = len(app.screen_stack)
@@ -69,47 +73,54 @@ async def test_tui_headless_pilot_palette_and_tool_events():
         await pilot.pause(0.05)
         assert len(app.screen_stack) == base_stack_len
 
-        # Test tool call lifecycle with bracketed strings in output
-        app.handle_tool_start(
-            ToolCallStartEvent(
-                tool_name="bash",
-                tool_args={"command": "cat [slug]/page.tsx"},
-                tool_id="call_123",
+        # Flow real backend typed tool events with bracketed strings through
+        # EventBus -> MessageBus -> AgentBridge -> AgentApp (no direct handler calls)
+        orch.event_bus.publish_typed(
+            ToolExecuteStart(
+                tool="bash",
+                args={"command": "cat [slug]/page.tsx"},
+                tool_call_id="call_123",
             )
         )
-        await pilot.pause(0.05)
+        orch.event_bus.publish_typed(
+            ToolExecuteFinish(
+                session_update="tool_call_update",
+                tool_call_id="call_123",
+                title="bash",
+                status="completed",
+                content="[INFO] Successfully compiled [data]\n[1/10] Done",
+                raw_output={"ok": True, "stdout": "[INFO] Successfully compiled [data]\n[1/10] Done"},
+                workdir=str(tmp_path),
+            )
+        )
+        orch.event_bus.publish_typed(
+            ToolExecuteStart(
+                tool="custom_tool",
+                args={"file": "[id].py"},
+                tool_call_id="call_456",
+            )
+        )
+        orch.event_bus.publish_typed(
+            ToolExecuteFinish(
+                session_update="tool_call_update",
+                tool_call_id="call_456",
+                title="custom_tool",
+                status="completed",
+                content="[ERROR] Cannot process [id].py: [reason: not found]",
+                raw_output={"ok": False, "error": "[ERROR] Cannot process [id].py: [reason: not found]"},
+                workdir=str(tmp_path),
+            )
+        )
 
-        app.handle_tool_finish(
-            ToolCallFinishEvent(
-                tool_name="bash",
-                tool_id="call_123",
-                result_text="[INFO] Successfully compiled [data]\n[1/10] Done",
-                ok=True,
-            )
-        )
-        await pilot.pause(0.05)
+        for _ in range(40):
+            await pilot.pause(0.05)
+            if list(app.query(BashBlock)) and len(app.query_one("#chat_log").children) >= 2:
+                break
 
-        # Non-bash tool call with brackets
-        app.handle_tool_start(
-            ToolCallStartEvent(
-                tool_name="custom_tool",
-                tool_args={"file": "[id].py"},
-                tool_id="call_456",
-            )
-        )
-        await pilot.pause(0.05)
-        app.handle_tool_finish(
-            ToolCallFinishEvent(
-                tool_name="custom_tool",
-                tool_id="call_456",
-                result_text="[ERROR] Cannot process [id].py: [reason: not found]",
-                ok=False,
-            )
-        )
-        await pilot.pause(0.05)
-        # Verify app didn't crash and chat log mounted widgets
+        # Verify app didn't crash on bracketed Rich markup and mounted real BashBlock + tool widgets
+        assert len(list(app.query(BashBlock))) >= 1
         chat_log = app.query_one("#chat_log")
-        assert len(chat_log.children) > 0
+        assert len(chat_log.children) >= 2
 
 
 @pytest.mark.asyncio

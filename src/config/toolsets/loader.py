@@ -289,9 +289,3 @@ def load_toolset_for_model(name: str, model: Optional[str]) -> Optional[Dict]:
     return None
 
 
-def get_toolset_description(name: str) -> str:
-    """Get the description of a toolset."""
-    toolset = load_toolset(name)
-    if toolset:
-        return toolset.get("description", "")
-    return ""

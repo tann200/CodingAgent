@@ -185,12 +185,6 @@ def extract_model_params(model_name: str) -> tuple[Optional[float], Optional[flo
     return None, None
 
 
-def _extract_param_count(model_name: str) -> Optional[float]:
-    """Extract the total parameter count (in billions) from *model_name*, or None."""
-    total, _ = extract_model_params(model_name)
-    return total
-
-
 def is_nano_model(model_name: str) -> bool:
     """Return True for sub-8.5B local models (e.g. ``gemma-4-4b``, ``qwen2.5:7b``).
 

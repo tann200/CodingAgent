@@ -88,3 +88,32 @@ def test_orchestrator_emits_startup_and_model_events(monkeypatch, tmp_path):
         _provider_manager._initialized = _orig_initialized
         _provider_manager.providers_config_path = _orig_config_path
         _provider_manager._models_cache = _orig_models_cache
+
+
+def test_explicit_event_bus_preserved_over_stale_provider_manager_bus(tmp_path):
+    """Passing an explicit typed EventBus to Orchestrator must not be clobbered
+    by an untyped bus previously attached to the global ProviderManager singleton."""
+    from src.core.orchestration.event_bus import get_event_bus
+    from src.core.orchestration.orchestrator import Orchestrator
+
+    orig_bus = getattr(_provider_manager, "_event_bus", None)
+    try:
+        stale_bus = EventBus()  # typed_bus=None
+        _provider_manager.set_event_bus(stale_bus)
+
+        typed_bus = get_event_bus()
+        assert typed_bus._typed is not None
+
+        orch = Orchestrator(
+            working_dir=tmp_path,
+            event_bus=typed_bus,
+            defer_provider_probe=True,
+        )
+        try:
+            assert orch.event_bus is typed_bus
+            assert orch.event_bus._typed is not None
+            assert getattr(_provider_manager, "_event_bus", None) is typed_bus
+        finally:
+            orch.close()
+    finally:
+        _provider_manager._event_bus = orig_bus

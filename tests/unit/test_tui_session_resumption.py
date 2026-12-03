@@ -1,64 +1,88 @@
-"""Unit tests for SPEC-P1.5: TUI session resumption conversation history preservation."""
+"""Unit + real-stack tests for SPEC-P1.5: TUI session resumption conversation history preservation."""
 
-from unittest.mock import MagicMock
-from tui.tui_src.ui._bridge_session import BridgeSessionMixin
+from __future__ import annotations
 
+import subprocess
+from pathlib import Path
 
-class MockMessageManager:
-    def __init__(self):
-        self.messages = []
-
-    def clear(self):
-        self.messages.clear()
-
-    def append(self, role, content):
-        self.messages.append({"role": role, "content": content})
+import pytest
 
 
-class DummyBridge(BridgeSessionMixin):
-    def __init__(self, orch=None):
-        self._history_lock = MagicMock(__enter__=MagicMock(), __exit__=MagicMock())
-        self.history = []
-        self._orchestrator = orch
-        self.working_dir = ""
-        self.published_events = []
-
-    def publish_typed(self, event):
-        self.published_events.append(event)
-
-    def publish(self, name, payload):
-        self.published_events.append((name, payload))
+def _init_git_repo(ws: Path) -> None:
+    subprocess.run(["git", "init", "-q"], cwd=ws, check=True)
+    subprocess.run(["git", "config", "user.email", "test@local"], cwd=ws, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=ws, check=True)
+    subprocess.run(["git", "add", "."], cwd=ws, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=ws, check=True)
 
 
-def test_resume_session_hydrates_messages_and_does_not_clear():
-    """SPEC-P1.5: resume_session preserves messages in bridge history and orchestrator message manager."""
-    msg_mgr = MockMessageManager()
-    orch = MagicMock()
-    orch.msg_mgr = msg_mgr
-    orch.start_new_task = MagicMock()
+@pytest.mark.asyncio
+async def test_resume_session_hydrates_real_bridge_orchestrator_and_chat_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SPEC-P1.5: Real AgentBridge.resume_session hydrates Orchestrator.msg_mgr,
+    publishes typed SessionHydrated through EventBus/MessageBus, and mounts
+    restored user + assistant widgets into the real AgentApp #chat_log."""
+    from tui.tui_src.ui import _bridge_session as _bs_mod
+    from tui.tui_src.ui._bridge_ui_services import BridgeUiServicesMixin
+    from tui.tui_src.ui.app import AgentApp
+    from tui.tui_src.ui.components.artifact import AgentArtifact
 
-    bridge = DummyBridge(orch=orch)
+    data_dir = tmp_path / "_tui_data"
+    sessions_dir = data_dir / "sessions"
+    sessions_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("CODINGAGENT_PREFS", str(data_dir / "prefs.json"))
+    monkeypatch.setenv("CODINGAGENT_DATA_DIR", str(data_dir))
+    monkeypatch.setattr(BridgeUiServicesMixin, "get_data_dir", staticmethod(lambda: data_dir))
+    monkeypatch.setattr(BridgeUiServicesMixin, "get_sessions_dir", staticmethod(lambda: sessions_dir))
+    monkeypatch.setattr(_bs_mod, "_AGENT_DIR", data_dir)
+    monkeypatch.setattr(_bs_mod, "HISTORY_PATH", data_dir / "tui_conversation_history.json")
+
+    ws = tmp_path / "repo"
+    ws.mkdir()
+    (ws / "demo.py").write_text("X = 1\n", encoding="utf-8")
+    _init_git_repo(ws)
+
+    app = AgentApp(working_dir=ws, trusted=True)
+    orch = app._bridge._orchestrator
+    assert orch is not None
+
     messages = [
-        {"role": "user", "content": "Initial prompt"},
-        {"role": "assistant", "content": "Assistant answer"},
+        {"role": "user", "content": "Initial prompt about demo.py"},
+        {"role": "assistant", "content": "Assistant answer explaining X = 1"},
     ]
 
-    bridge.resume_session(session_id="sess-123", messages=messages, working_dir="/test/dir")
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause(0.1)
 
-    # Historical messages populated in bridge
-    assert bridge.history == [("user", "Initial prompt"), ("assistant", "Assistant answer")]
-    assert bridge.working_dir == "/test/dir"
+        app._bridge.resume_session(
+            session_id="sess-real-123",
+            messages=messages,
+            working_dir=str(ws),
+        )
 
-    # Message manager in orchestrator hydrated
-    assert len(msg_mgr.messages) == 2
-    assert msg_mgr.messages[0] == {"role": "user", "content": "Initial prompt"}
-    assert msg_mgr.messages[1] == {"role": "assistant", "content": "Assistant answer"}
+        # Wait for the real EventBus -> MessageBus -> AgentBridge -> AgentApp hydration
+        for _ in range(40):
+            await pilot.pause(0.05)
+            if app._session_id == "sess-real-123" and list(app.query(AgentArtifact)):
+                break
 
-    # start_new_task must NOT be called on resume
-    orch.start_new_task.assert_not_called()
+        # Real bridge history preserved
+        assert app._bridge.history == [
+            ("user", "Initial prompt about demo.py"),
+            ("assistant", "Assistant answer explaining X = 1"),
+        ]
+        assert app._bridge.working_dir == str(ws)
 
-    # SessionHydrated event published
-    assert len(bridge.published_events) == 1
-    ev = bridge.published_events[0]
-    assert getattr(ev, "session_id", None) == "sess-123"
-    assert getattr(ev, "working_dir", None) == "/test/dir"
+        # Real Orchestrator.msg_mgr hydrated with both messages
+        assert len(orch.msg_mgr.messages) == 2
+        assert orch.msg_mgr.messages[0] == {"role": "user", "content": "Initial prompt about demo.py"}
+        assert orch.msg_mgr.messages[1] == {"role": "assistant", "content": "Assistant answer explaining X = 1"}
+
+        # Real AgentApp UI updated session_id and mounted both user & assistant widgets
+        assert app._session_id == "sess-real-123"
+        user_widgets = [w for w in app.query_one("#chat_log").children if w.has_class("user_msg")]
+        assert len(user_widgets) >= 1
+        assert "Initial prompt about demo.py" in str(user_widgets[0].render())
+        artifacts = list(app.query(AgentArtifact))
+        assert len(artifacts) >= 1

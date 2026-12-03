@@ -23,10 +23,6 @@ def load_catalog() -> Dict[str, Any]:
         return {"format_version": 1, "presets": {}}
 
 
-def preset_names() -> List[str]:
-    return sorted(load_catalog().get("presets", {}))
-
-
 def resolve_preset(name: str) -> List[Tuple[str, Dict[str, Any]]]:
     """Resolve aliases and aggregate presets into concrete server entries."""
     catalog = load_catalog().get("presets", {})

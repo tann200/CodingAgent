@@ -157,6 +157,7 @@ class Orchestrator:
         if hasattr(self.tool_registry, "set_orchestrator"):
             self.tool_registry.set_orchestrator(self)
         # TUI-01: accept an externally-created EventBus (e.g. from AgentBridge)
+        self._explicit_event_bus = event_bus is not None
         self.event_bus = event_bus if event_bus is not None else EventBus()
         # P2-T5: register stderr fallback for safety events so they are always
         # visible in headless/CLI mode (sandbox degradation, doom-loop detection).

@@ -45,13 +45,6 @@ class ToolExecutionNotice(Message):
         super().__init__()
 
 
-class UpdateSidebarData(Message):
-    def __init__(self, pending_tasks: int, log_entries: int) -> None:
-        self.pending_tasks = pending_tasks
-        self.log_entries = log_entries
-        super().__init__()
-
-
 class AgentFinalResponse(Message):
     def __init__(self, content: str, run_seq: int = 0) -> None:
         self.content = content
@@ -524,25 +517,6 @@ class DoomLoopEvent(Message):
 
 
 # ── GitHub Copilot OAuth device flow events ───────────────────────────────────
-
-
-class DeviceFlowStartEvent(Message):
-    """Fired when the GitHub device flow has been initiated.
-
-    The UI should show the user_code and open (or display) the verification_uri
-    while polling for the token in the background.
-    """
-
-    def __init__(
-        self,
-        user_code: str,
-        verification_uri: str,
-        expires_in: int = 900,
-    ) -> None:
-        self.user_code = user_code
-        self.verification_uri = verification_uri
-        self.expires_in = expires_in
-        super().__init__()
 
 
 class DeviceFlowCompleteEvent(Message):

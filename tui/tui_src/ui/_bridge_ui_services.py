@@ -696,9 +696,19 @@ class BridgeUiServicesMixin(AgentBridgeProtocol):
         store = getattr(orch, "session_store", None) if orch is not None else None
         if store is None or not current_id:
             return None
-        fork_id = str(store.fork_session(current_id))
         with self._history_lock:
             history = list(self.history)
+        try:
+            existing = set(store.list_sessions())
+        except Exception:
+            existing = set()
+        if current_id not in existing:
+            if history and hasattr(store, "add_message"):
+                for role, text in history:
+                    store.add_message(session_id=current_id, role=str(role), content=str(text))
+            elif existing:
+                current_id = next(iter(existing))
+        fork_id = str(store.fork_session(current_id))
         input_tokens, output_tokens = self.get_usage_totals()
         self.save_session_snapshot(
             session_id=fork_id,
@@ -725,13 +735,9 @@ class BridgeUiServicesMixin(AgentBridgeProtocol):
             return []
 
     @staticmethod
-    def add_mcp_server(
-        name: str, command: list[str], workdir: Any = None
-    ) -> Path:
+    def add_mcp_server(name: str, command: list[str], workdir: Any = None) -> Path:
         """Write an MCP server through the canonical config-loader path."""
-        return Path(
-            _config_loader().add_workspace_mcp_server(name, list(command), workdir)
-        )
+        return Path(_config_loader().add_workspace_mcp_server(name, list(command), workdir))
 
     @staticmethod
     def _mcp_status_server(

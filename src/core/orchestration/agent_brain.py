@@ -267,13 +267,6 @@ def get_agent_brain_manager() -> AgentBrainManager:
     return AgentBrainManager()
 
 
-def _load_core_component(filename: str) -> str:
-    """Load a core markdown component from the agent-brain directory."""
-    manager = get_agent_brain_manager()
-    key = filename.replace(".md", "").lower()
-    return manager.get_identity(key)
-
-
 def _compile_system_prompt(role_content: str) -> str:
     """Compile the final system prompt by injecting SOUL, LAWS, and available skills."""
     if not role_content:

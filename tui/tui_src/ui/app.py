@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from .features.oauth.screen import OAuthDeviceFlowScreen
 
 from textual.app import App, ComposeResult
+from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.reactive import reactive
 from textual import on
@@ -68,7 +69,7 @@ class AgentApp(
     ENABLE_COMMAND_PALETTE = True
     COMMANDS = App.COMMANDS | {CodingAgentCommands}
     BINDINGS = [
-        ("shift+tab", "toggle_plan_mode", "plan"),
+        Binding("shift+tab", "toggle_plan_mode", "plan", priority=True),
         ("ctrl+b", "toggle_sidebar", "sidebar"),
         ("ctrl+l", "toggle_console", "console"),
         ("ctrl+o", "show_commands", "commands"),
@@ -603,7 +604,7 @@ class AgentApp(
                 pass
         self.notify(f"Switched to {ROLE_LABELS.get(new_role, new_role)}")
 
-    def watch_active_role(self, old_role: str, new_role: str) -> None:
+    def watch_active_role(self, _old_role: str, new_role: str) -> None:
         if hasattr(self, "_bridge") and self._bridge is not None:
             try:
                 self._bridge.set_active_role(new_role)

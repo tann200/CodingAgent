@@ -58,14 +58,6 @@ def _bx_attr(name: str, default: Any) -> Any:
     return default
 
 
-def _resolve_is_os_sandbox_enforced() -> bool:
-    """Delegate through ``_bash_exec._is_os_sandbox_enforced`` so test patches apply."""
-    fn = _bx_attr("_is_os_sandbox_enforced", _is_os_sandbox_enforced)
-    if callable(fn) and fn is not _is_os_sandbox_enforced:
-        return bool(fn())
-    return _is_os_sandbox_enforced()
-
-
 def _normalize_command(cmd: str) -> str:
     """Apply NFKC Unicode normalization and strip control characters.
 
@@ -823,7 +815,6 @@ def _validate_bash_segment(
         return _net_policy_err
 
     return None
-
 
 
 def _check_tier3_approval(

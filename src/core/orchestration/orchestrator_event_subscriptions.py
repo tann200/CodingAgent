@@ -106,23 +106,33 @@ def _register_provider_event_subscriptions(orch: Any) -> None:
 
 def _register_session_hydration_subscription(orch: Any) -> None:
     """Register the session state hydration subscription."""
+    import weakref as _weakref
+
+    orch_ref = _weakref.ref(orch)
 
     def _on_session_request_state(payload: Any) -> None:
         try:
+            inst = orch_ref()
+            if inst is None or getattr(inst, "_closed", False):
+                return
             session_id = payload.get("session_id") if isinstance(payload, dict) else None
+            req_wd = payload.get("working_dir") if isinstance(payload, dict) else None
+            if req_wd and getattr(inst, "working_dir", None):
+                if str(req_wd) != str(inst.working_dir):
+                    return
             history = []
             try:
-                if hasattr(orch, "msg_mgr") and orch.msg_mgr:
-                    history = list(orch.msg_mgr.messages or [])
+                if hasattr(inst, "msg_mgr") and inst.msg_mgr:
+                    history = list(inst.msg_mgr.messages or [])
             except Exception:
                 pass
-            orch.event_bus.publish(
+            inst.event_bus.publish(
                 "session.hydrated",
                 {
-                    "session_id": session_id or getattr(orch, "_current_task_id", "default"),
+                    "session_id": session_id or getattr(inst, "_current_task_id", "default"),
                     "messageHistory": history,
-                    "currentTask": getattr(orch, "_current_task", ""),
-                    "workingDir": str(orch.working_dir),
+                    "currentTask": getattr(inst, "_current_task", ""),
+                    "workingDir": str(inst.working_dir),
                 },
             )
         except Exception:

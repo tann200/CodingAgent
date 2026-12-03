@@ -119,13 +119,3 @@ def strip_invisible_chars(content: str) -> str:
     return _INVISIBLE_PATTERN.sub("", content)
 
 
-def is_memory_content_safe(content: str) -> bool:
-    """Check if memory content is safe (no threats detected).
-
-    Args:
-        content: The content to check
-
-    Returns:
-        True if safe, False otherwise
-    """
-    return scan_memory_content(content) is None

@@ -25,7 +25,7 @@ from pathlib import Path
 import threading
 from typing import Any, Dict, List, Optional
 
-from src.core.paths import get_user_config_path, get_agent_context_dir
+from src.core.paths import get_user_config_path
 
 _get_config_reloader: Any = None
 # Lazy import to avoid circular dependency with hot reload
@@ -315,14 +315,6 @@ def load_merged_config(
     # that read partial/scoped configs (e.g. get_mcp_config) do not prematurely
     # clear the dirty flag before get_global_config() / reload_if_pending() refreshes _cached_config.
     return result
-
-
-def get_agent_config_path() -> Path:
-    """Return the active agent context configuration directory."""
-    try:
-        return get_agent_context_dir()
-    except Exception:
-        return Path.cwd() / ".codingAgent"
 
 
 # Global config cache
@@ -623,35 +615,6 @@ _ROLE_MODEL_KEYS = {
 }
 
 
-def get_model_for_role(role: str) -> Optional[str]:
-    """Return an optional model id for a given role (e.g. 'strategic').
-
-    Looks into the bundled providers.json (and later merged config via
-    load_merged_config) for a provider entry with an override for the role.
-    Returns the first matching active provider's model override, or None.
-    """
-    try:
-        cfg = load_merged_config()
-        # providers may be stored under "providers" (we normalize lists there)
-        providers = cfg.get("providers") if isinstance(cfg, dict) else None
-        if not providers:
-            return None
-        # providers is expected to be a list of dicts
-        for p in providers:
-            if not isinstance(p, dict):
-                continue
-            if not p.get("active"):
-                continue
-            # Check per-role keys
-            for key, role_name in _ROLE_MODEL_KEYS.items():
-                if role_name == role and key in p:
-                    return p.get(key)
-    except Exception:
-        return None
-    return None
-
-
-
 # ---------------------------------------------------------------------------
 # Agent loop constants — all hardcoded defaults overridable via config keys
 # ---------------------------------------------------------------------------
@@ -683,21 +646,6 @@ MAX_REPLAN_ATTEMPTS: int = 5
 MAX_TOTAL_RECOVERY_ATTEMPTS: int = int(
     __import__("os").environ.get("AGENT_MAX_TOTAL_RECOVERY", "20")
 )
-
-
-def get_agent_loop_constant(key: str, default: int, working_dir: Optional[Path] = None) -> int:
-    """Read an integer agent-loop constant from merged config, falling back to *default*.
-
-    Useful for nodes that want config-driven limits without hard-coding values.
-    """
-    try:
-        cfg = load_merged_config(working_dir=working_dir)
-        val = cfg.get(key)
-        if val is not None:
-            return int(val)
-    except Exception:
-        pass
-    return default
 
 
 def get_small_model(working_dir: Optional[Path] = None) -> Optional[str]:

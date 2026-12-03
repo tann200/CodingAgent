@@ -260,30 +260,3 @@ def resolve_max_turns(
     return max_turns
 
 
-def _compute_default_max_turns(orch: Any) -> int:
-    """Return the tier-appropriate default max_turns for the active model."""
-    try:
-        from src.core.inference.workflow_selector import (
-            WorkflowConfig,
-            resolve_workflow_config,
-        )
-
-        wf = getattr(orch, "workflow_config", None)
-        if isinstance(wf, WorkflowConfig):
-            return int(wf.max_turns)
-        wf = resolve_workflow_config(orch)
-        if wf and getattr(wf, "max_turns", None):
-            return int(wf.max_turns)
-
-        from src.core.inference.model_tiers import classify_model, get_max_turns
-        from src.core.inference.provider_utils import resolve_provider_and_model
-
-        _, model = resolve_provider_and_model(orch)
-        if not model:
-            return 50
-        adapter = getattr(orch, "_adapter", None) or getattr(orch, "adapter", None)
-        ctx_window = int(getattr(adapter, "context_window", 0) or 0)
-        tier = classify_model(model, ctx_window)
-        return get_max_turns(tier)
-    except Exception:
-        return 50

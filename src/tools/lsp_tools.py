@@ -59,10 +59,6 @@ def _validate_lsp_path(
     return resolved, None
 
 
-def _path_to_uri(path: str) -> str:
-    return Path(path).resolve().as_uri()
-
-
 def _get_manager(working_dir: Optional[str] = None):
     """Return the LSPManager for the given working directory."""
     from src.core.indexing.lsp_manager import get_lsp_manager
