@@ -204,8 +204,12 @@ def save_thread_state(orch: Any, state: Dict[str, Any]) -> None:
             from src.core.security.redaction import redact_data
 
             payload = redact_data(payload)
-        except Exception:
-            pass
+        except Exception as _red_err:
+            guilogger.warning(
+                "checkpoint: secret redaction failed closed (skipping snapshot): %s",
+                _red_err,
+            )
+            return
         line = json.dumps(
             {
                 "kind": "state",

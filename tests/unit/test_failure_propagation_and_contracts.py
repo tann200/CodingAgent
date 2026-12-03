@@ -81,7 +81,8 @@ class TestFailurePropagation:
             assert exit_code_for_status(classify_headless_status(result)) == 1
 
         assert exit_code_for_status(classify_headless_status({"canceled": True})) == 130
-        assert exit_code_for_status(classify_headless_status({"assistant_message": "ok"})) == 0
+        assert exit_code_for_status(classify_headless_status({"assistant_message": "ok"})) == 1
+        assert exit_code_for_status(classify_headless_status({"ok": True, "assistant_message": "ok"})) == 0
 
     def test_loop_exit_response_sets_ok_false(self) -> None:
         cancel = MagicMock()

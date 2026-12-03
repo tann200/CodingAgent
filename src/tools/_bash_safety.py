@@ -354,6 +354,8 @@ def _check_shell_flags(cmd_parts: list, first_cmd: str) -> Optional[Dict[str, An
                 or (
                     _part.startswith("-")
                     and not _part.startswith("--")
+                    and not _part.startswith("-e")
+                    and not _part.startswith("-f")
                     and "i" in _part[1:]
                 )
             ):
@@ -361,21 +363,49 @@ def _check_shell_flags(cmd_parts: list, first_cmd: str) -> Optional[Dict[str, An
                     "status": "error",
                     "error": "sed -i (in-place edit) is not allowed. Use edit_file or edit_file_atomic instead.",
                 }
-            # Block GNU sed command-execution (`e`) and file-write (`w`) script
-            # commands, including `1e id`, `/re/e id`, `s/a/b/e`, and `w file`.
-            if not _part.startswith("-"):
+            if (
+                _part == "-f"
+                or _part == "--file"
+                or _part.startswith("--file=")
+                or (_part.startswith("-f") and len(_part) > 2)
+                or (
+                    _part.startswith("-")
+                    and not _part.startswith("--")
+                    and not _part.startswith("-e")
+                    and "f" in _part[1:]
+                )
+            ):
+                return {
+                    "status": "error",
+                    "error": "sed -f / --file (loading scripts from files) is not allowed.",
+                }
+            # Extract sed script expressions whether passed standalone or attached
+            # via `-e<expr>` / `--expression=<expr>`.
+            _expr: Optional[str] = None
+            if _part.startswith("--expression="):
+                _expr = _part[len("--expression="):]
+            elif _part.startswith("-e") and len(_part) > 2:
+                _expr = _part[2:]
+            elif not _part.startswith("-"):
+                _expr = _part
+            if _expr is not None:
+                _expr_stripped = _expr.strip().strip("'\"")
+                # Block GNU sed command-execution (`e`) and file-write (`w`/`W`)
+                # script commands, including `1e id`, `1 e id`, `{e id}`,
+                # `/re/e id`, `s/a/b/e`, `s/a/b/ep`, and `w`/`W file`.
                 if (
-                    _re.search(r"(?:^|[0-9,;$])(?:e|w)(?=\s|$|;)", _part)
-                    or _re.search(r"/[^/]*/(?:e|w)(?=\s|$|;)", _part)
+                    _re.search(r"(?:^|[0-9,;${]\s*)(?:e|w|W)(?=\s|$|;|})", _expr_stripped)
+                    or _re.search(r"/[^/]*/\s*(?:e|w|W)(?=\s|$|;|})", _expr_stripped)
                     or _re.search(
-                        r"s(.)(.*?)\1(.*?)\1[a-zA-Z]*[ew](?=\s|$|;)", _part
+                        r"s(.)(.*?)\1(.*?)\1[a-zA-Z]*[ewW]", _expr_stripped
                     )
                 ):
                     return {
                         "status": "error",
-                        "error": "sed 'e' (execute) and 'w' (write file) commands are not allowed.",
+                        "error": "sed 'e' (execute) and 'w'/'W' (write file) commands are not allowed.",
                     }
     elif first_cmd == "tar":
+        _tar_has_force_local = "--force-local" in cmd_parts[1:]
         for idx, part in enumerate(cmd_parts[1:]):
             p_low = part.lower()
             if (
@@ -386,6 +416,7 @@ def _check_shell_flags(cmd_parts: list, first_cmd: str) -> Optional[Dict[str, An
                 or p_low.startswith("-I")
                 or p_low == "--rsh-command"
                 or p_low.startswith("--rsh-command=")
+                or p_low in ("--delete", "--append", "--update")
             ):
                 return {
                     "status": "error",
@@ -401,11 +432,21 @@ def _check_shell_flags(cmd_parts: list, first_cmd: str) -> Optional[Dict[str, An
                     "status": "error",
                     "error": "tar extract is not allowed. Use tar -t / --list to inspect archives.",
                 }
-            if part in TAR_CREATE_FLAGS or (is_short_or_oldstyle and "c" in stripped):
+            if part in TAR_CREATE_FLAGS or (
+                is_short_or_oldstyle and any(ch in stripped for ch in ("c", "r", "u"))
+            ):
                 return {
                     "status": "error",
-                    "error": "tar archive creation is not allowed. SAFE_COMMANDS permits tar for inspection only.",
+                    "error": "tar archive creation/mutation is not allowed. SAFE_COMMANDS permits tar for inspection only.",
                 }
+            # Block remote `host:archive` targets (which invoke rsh/ssh) unless --force-local is set.
+            if not _tar_has_force_local and not part.startswith("-") and ":" in part:
+                _host_part = part.split(":", 1)[0]
+                if _host_part and "/" not in _host_part and not (len(_host_part) == 1 and _host_part.isalpha()):
+                    return {
+                        "status": "error",
+                        "error": "tar remote archive targets (host:file) are not allowed without --force-local.",
+                    }
     elif first_cmd == "unzip":
         if "-l" not in cmd_parts[1:]:
             return {

@@ -76,10 +76,10 @@ class TestPermissionRule:
         assert restored.pattern == rule.pattern
         assert restored.behavior == rule.behavior
 
-    def test_invalid_behavior_defaults_to_allow(self):
-        """Invalid behavior value in from_dict should log a warning and default to ALLOW."""
+    def test_invalid_behavior_fails_closed_to_deny(self):
+        """Invalid behavior value in from_dict must fail closed to DENY (H-10)."""
         rule = PermissionRule.from_dict({"pattern": "bash", "behavior": "INVALID"})  # type: ignore[arg-type]
-        assert rule.behavior == Behavior.ALLOW
+        assert rule.behavior == Behavior.DENY
         assert rule.pattern == "bash"
 
 

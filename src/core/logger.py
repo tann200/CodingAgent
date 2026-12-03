@@ -95,6 +95,12 @@ class GUILogger:
                 safe_msg = self._format(message)
         else:
             safe_msg = self._format(message)
+        try:
+            from src.core.security.redaction import redact_secrets
+
+            safe_msg = redact_secrets(safe_msg)
+        except Exception:
+            safe_msg = "[log message redacted: redaction unavailable]"
         entry = {"timestamp": timestamp, "level": level.upper(), "message": safe_msg}
 
         # Print to stderr so stdout stays reserved for structured CLI output

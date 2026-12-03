@@ -1,47 +1,43 @@
 # CodingAgent Master Remediation & Gap-Closure Tasklist (`docs/TASKLIST.md`)
 
 **Derived From:**
-- [`docs/audit/2026-11-16-full-engineering-audit.md`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/audit/2026-11-16-full-engineering-audit.md)
-- [`docs/audit/2026-11-28-full-engineering-audit.md`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/audit/2026-11-28-full-engineering-audit.md)
-- [`docs/audit/2026-11-28-follow-up-audit.md`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/audit/2026-11-28-follow-up-audit.md)
-- [`docs/SPEC.md`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md)
+- [`docs/audit/2026-12-02-full-engineering-audit.md`](audit/2026-12-02-full-engineering-audit.md) (Latest Full-Spectrum Audit)
+- [`docs/audit/2026-11-30-delta-audit-and-local-harness-comparison.md`](audit/2026-11-30-delta-audit-and-local-harness-comparison.md)
+- [`docs/audit/2026-11-29-full-engineering-audit.md`](audit/2026-11-29-full-engineering-audit.md)
+- [`docs/SPEC.md`](SPEC.md)
 - 2025–2026 Local-AI Coding Agent Gap Analysis (vs. `Aider`, `OpenCode`, `Cline`, `Goose`, `Nanocoder`, `Qwen Code`, `Mistral Vibe`, `Pi-Mono`)
 
-**Execution Rule:** Every task MUST comply with [`docs/SPEC.md`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md) and pass:
+**Execution Rule:** Every task MUST comply with [`docs/SPEC.md`](SPEC.md) and pass:
 ```bash
-.venv/bin/python -m pytest tests/unit tests/integration tests/acceptance tests/e2e \
+.venv/bin/python -m pytest tests/unit tests/integration tests/integration_real tests/acceptance tests/e2e tests/benchmarks \
   -p no:logging -m 'not real_llm and not lmstudio and not ollama' \
   --timeout=60 -o addopts='' -q --tb=short
 .venv/bin/python -m ruff check src tests tui --select=E,F,W --ignore=E501
+.venv/bin/python -m ruff check src tests tui --isolated --select=F821 --no-cache
 .venv/bin/python -m mypy src tui/tui_src --ignore-missing-imports --follow-imports=silent --disable-error-code=import-untyped --no-error-summary
 ```
 
 ---
 
-## Live Status Dashboard (Historical baseline `main` @ `ad6090d`, 2026-11-28)
+## Live Status Dashboard (Updated 2026-12-03 post-`9f7d6ca` single-agent pruning & audit remediation)
 
-The table below records the original task closure baseline. Current verification
-is against `0299829` plus the follow-up working tree; see
-[`docs/audit/2026-11-28-follow-up-audit.md`](audit/2026-11-28-follow-up-audit.md)
-for the authoritative PASS/FAIL state and remaining gaps.
+Current authoritative audit report: [`docs/audit/2026-12-02-full-engineering-audit.md`](audit/2026-12-02-full-engineering-audit.md).
+Live repository state uses the unified 6-stage `AgentRunner` single-agent architecture (`10/14/17` flat toolsets, `git-write` on-demand group, `21` executable-verified evaluation scenarios, NVIDIA NIM adapter added; former `src/server/`, `src/core/scheduler/`, inbound stdio MCP server, `src/core/telemetry/`, `VectorStore`, `/advisor`, `/btw`, `ast_tools`, `memory_tools`, and in-process subagents retired).
 
 | Tier / Scope | Tasks | Status | Commit Evidence / Notes |
 | :--- | :--- | :---: | :--- |
-| **Tiers 0–3** (Audit Remediation) | `TASK-01` – `TASK-18` | **DONE** | `1c00ad6` — All critical TUI/graph/tool/sandbox/server/security/dead-code fixes merged & green |
-| **Tier 3 Live Gate** | `TASK-19` | **DONE (`TASK-41`)** | `633ce3b` — Ollama `qwen3.8-9b-distill` `20/23` (`87.0%`, `3x` faster than `v0`) + `SWEBenchRunner` `local-swe-calc-1` PASS; Gemini `gemini-3.5-flash-lite` `23/23` (`-59k` prompt tokens); `gemma-4` / `26B+` local weights remain hardware-gated |
-| **Tier 4** (Lean Architecture) | `TASK-20` – `TASK-27` | **DONE** | `bda7fc6`, `a73ec10`, `4f467a9`, `d7a45f1`, `8b177f9`, `2aedae9`, `b5bca00`, `6857f2f`, `783865a`, `275f846`, `90471de` (`langgraph` removed, 100% `mypy` CI) |
-| **Tier 5** (9B Opt, Skills, TUI 8.1) | `TASK-28` – `TASK-39` | **DONE** | `4af3fc6`, `1b2172b`, `4f281cc`, `e4c2407`, `270f64f`, `227ca75`, `ea4e9af`, `2c7101b`, `1f3508a`, `5994c6b`, `339baa5`, `3f60632`, `6b791ee` |
-| **Post-Tier-5** (Prompts, Providers & Toolsets) | Gemini/Groq, Prompt Opt, 10/14/18 Toolsets | **DONE** | `5a61f8e`–`5dc5f55` — Gemini adapter, Groq hygiene, retired `SOUL.md` bloat, graph-driven verification, tool-gated clauses & security canary, unified `git_read`/`lsp`, dynamic gating |
-| **Tier 6** (Backlog Closure) | `TASK-40` – `TASK-45` | **DONE** | `4b33abe` (`TASK-40`), `18d2183` (`TASK-44`), `f3c2c61`/`75b6547`/`a4a2f81` (`TASK-43` S1+S2), `fce4a5c` (`TASK-45`), `633ce3b` (`TASK-41`); `TASK-42` closed/retained |
-| **Tier 7** (November 28 Follow-Up Closure) | `TASK-46` – `TASK-47` | **DONE** | Unified config resolver, bridge-only TUI boundary, nested-delegation containment, authenticated `/approval`, and local TLS-relay evidence; verified by focused suites and the full offline gate |
-| **Tier 8** (Built-In Quality Engineering) | `TASK-48` | **DONE** | One installed lifecycle playbook with seven budgeted phase cards, deterministic node-handoff selection, and a redacted final quality-evidence projection; verified by unit and real-Orchestrator integration coverage |
+| **Tiers 0–6** (Historical Audit & Lean Arch) | `TASK-01` – `TASK-45` | **DONE** | Historical closure (`1c00ad6`–`633ce3b`); server/scheduler/OTel/subagent rows superseded by Phase 1–3 single-agent pruning |
+| **Tiers 7–8** (Config, TUI Boundary, Quality) | `TASK-46` – `TASK-48` | **DONE** | Unified 6-layer config resolver, bridge-only TUI boundary (now including `src.cli`), lifecycle phase cards, redacted quality evidence |
+| **2026-12-02 Single-Agent Pruning** | Phases 0–3 (`5a42efc`–`9f7d6ca`) | **DONE** | Added NVIDIA NIM preset/adapter; removed ~25K+ LOC of dead server/scheduler/OTel/subagent/unexposed tool code; renamed 54 numbered sprint tests |
+| **2026-12-02 Audit Remediation** | Phases 1–3 (`2026-12-03`) | **DONE** | Closed MCP WS/SSE redirect SSRF (`N-1`), fail-closed `permissions.json` (`H-10`), hook SHA-256 & script trust (`H-12`), `#` bash parser parity (`H-13`), `C-2` residual `SAFE_COMMANDS`/`sed`/`tar`, file-safety parity (`N-2`), universal secret redaction (`H-15`/`M-3`/`M-4`/`M-10`), `H-1`/`H-3`/`H-8`/`M-6` orchestration fixes, macOS SBPL `$HOME` deny-by-default (`H-11`), cross-session `guardrails` isolation (`N-9`), offline test probe isolation, CI & docs sync |
+| **Open Backlog** | Windows sandbox & live GPU eval | **OPEN** | Native Windows sandbox backend (AppContainer/JobObject) + Linux `bwrap` live CI + live Ollama 32K / NVIDIA NIM multi-file benchmark (requires explicit live-provider opt-in) |
 
 ---
 
 ## Tier 0 — Critical Breakages (Live TUI, Graph Core, Tools, Inference & Trust Boundaries)
 
 ### `TASK-01`: Fix Textual 8.1.0 Mixin `@on(...)` Dispatch & CLI Flag Propagation in TUI
-- **Addresses:** `ARCH-C1`, `ARCH-C10`, [`SPEC §2.1`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md), [`SPEC §6.1`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md)
+- **Addresses:** `ARCH-C1`, `ARCH-C10`, [`SPEC §2.1`](SPEC.md), [`SPEC §6.1`](SPEC.md)
 - **Complexity:** Medium | **Impact:** **Critical** (unblocks the entire live Textual TUI)
 - **Files & Symbols:**
   - `tui/tui_src/ui/app.py` (`AgentApp.__init__`, mixin handler registration)
@@ -60,7 +56,7 @@ for the authoritative PASS/FAIL state and remaining gaps.
   - Add headless `app.run_test()` integration test in `tests/unit/test_tui_pilot_suite.py` that posts messages via `app.post_message(...)` and submits text via UI widgets (not direct `await app.handle_*` calls).
 
 ### `TASK-02`: Fix `AgentState.history` Exponential Duplication, Infinite `agent_loop`, Cancellation, Deletions & `_verified_file_hashes`
-- **Addresses:** `ARCH-C2`, `ARCH-C3`, `ARCH-C7`, `ARCH-C8`, `ARCH-C9`, `Workflow Reliability §6.1–6.2`, [`SPEC §3.1–3.4`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md)
+- **Addresses:** `ARCH-C2`, `ARCH-C3`, `ARCH-C7`, `ARCH-C8`, `ARCH-C9`, `Workflow Reliability §6.1–6.2`, [`SPEC §3.1–3.4`](SPEC.md)
 - **Complexity:** Medium–High | **Impact:** **Critical** (restores deterministic graph execution & rollback integrity)
 - **Files & Symbols:**
   - `src/core/orchestration/graph/state.py` (`_AgentStateSpec`, `merge_or_replace_list`, `replace_state_list`)
@@ -83,7 +79,7 @@ for the authoritative PASS/FAIL state and remaining gaps.
   - Tests verify budget exhaustion terminates without `GraphRecursionError`, cancelled runs roll back via `finalize`, `delete_file` commits instead of restoring, `_verified_file_hashes` persists across nodes, and `commit_step()` deletes snapshot files from disk.
 
 ### `TASK-03`: Repair Core Tools (`list_dir`, `GrepContract`, `GeneratePatchContract`) & Unify `example_registry()`
-- **Addresses:** `ARCH-C4`, `ARCH-C5`, `ARCH-C6`, [`SPEC §4.1`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md)
+- **Addresses:** `ARCH-C4`, `ARCH-C5`, `ARCH-C6`, [`SPEC §4.1`](SPEC.md)
 - **Complexity:** Medium | **Impact:** **Critical** (unblocks repository exploration and pipeline tool calls)
 - **Files & Symbols:**
   - `src/tools/_file_io.py` (`list_dir`)
@@ -102,7 +98,7 @@ for the authoritative PASS/FAIL state and remaining gaps.
   - `Orchestrator.execute_tool("list_files", ...)` returns populated entries; `Orchestrator.execute_tool("grep", ...)` succeeds on files & directories; `Orchestrator.execute_tool("generate_patch", ...)` succeeds; `example_registry()` hides `alias_only` schemas and validates args via `__tool_meta__`.
 
 ### `TASK-04`: Close Trust-Boundary, Hook, Remote-MCP & Shell Sandbox Bypasses
-- **Addresses:** `SEC-H1`, `SEC-H2`, `SEC-H3`, `SEC-H4`, `SEC-H5`, `SEC-H15`, [`SPEC §2.2`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md), [`SPEC §4.3`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md)
+- **Addresses:** `SEC-H1`, `SEC-H2`, `SEC-H3`, `SEC-H4`, `SEC-H5`, `SEC-H15`, [`SPEC §2.2`](SPEC.md), [`SPEC §4.3`](SPEC.md)
 - **Complexity:** Medium | **Impact:** **Critical** (eliminates untrusted workspace RCE, permission escalation & shell bypasses)
 - **Files & Symbols:**
   - `src/main.py` (`_parse_args`, `load_project_settings` application lines ~1041–1075)
@@ -120,7 +116,7 @@ for the authoritative PASS/FAIL state and remaining gaps.
   - Regression tests verify `--untrusted` ignores workspace `permissionMode: "allow"`, skips `.codingAgent/hooks/`, and blocks unapproved `http`/`sse`/`ws` workspace MCP servers; tests verify `env python3 -c` and `xargs python3 -Bc` are blocked and non-tier3 `bash` respects `PermissionPolicy`.
 
 ### `TASK-05`: Fix `CircuitBreaker` State Mutation, Streaming Error Masking & `auto_compactor` Pairing
-- **Addresses:** `ARCH-C11`, `ARCH-C12`, `ARCH-C13`, [`SPEC §5.1`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md), [`SPEC §5.3`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md)
+- **Addresses:** `ARCH-C11`, `ARCH-C12`, `ARCH-C13`, [`SPEC §5.1`](SPEC.md), [`SPEC §5.3`](SPEC.md)
 - **Complexity:** Medium | **Impact:** **Critical** (fixes provider lockups, silent stream failures & HTTP 400s)
 - **Files & Symbols:**
   - `src/core/inference/llm_manager.py` (`CircuitBreaker._current_state`, `is_open`, `allow_request`)
@@ -138,7 +134,7 @@ for the authoritative PASS/FAIL state and remaining gaps.
 ## Tier 1 — High-Risk Safety, Sandbox, Memory, Server & Bridge Fixes
 
 ### `TASK-06`: Harden `sandbox.py` Process-Group Kills & Eliminate Unsandboxed Fallbacks
-- **Addresses:** `SEC-H8`, `SEC-H9`, [`SPEC §4.3`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md)
+- **Addresses:** `SEC-H8`, `SEC-H9`, [`SPEC §4.3`](SPEC.md)
 - **Complexity:** Medium | **Impact:** **High**
 - **Files:** `src/tools/sandbox.py`, `src/tools/lint_dispatch.py`, `src/tools/verification_tools.py`, `src/core/orchestration/tool_execution_pipeline.py`
 - **Steps:**
@@ -148,7 +144,7 @@ for the authoritative PASS/FAIL state and remaining gaps.
   4. Remove `except Exception` unsandboxed `subprocess.run()` fallbacks in `lint_dispatch.py:68` and `verification_tools.py:57`, and route `tool_execution_pipeline.py` JS/TS checks (`node --check`, `tsc`) through `run_sandboxed()`.
 
 ### `TASK-07`: Standardize Pre-Write Guardrails, Binary/Atomic Writes, Subagent Isolation & SSRF
-- **Addresses:** `SEC-H10`, `SEC-H11`, `SEC-H12`, `SEC-H13`, [`SPEC §4.2–4.3`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md)
+- **Addresses:** `SEC-H10`, `SEC-H11`, `SEC-H12`, `SEC-H13`, [`SPEC §4.2–4.3`](SPEC.md)
 - **Complexity:** Medium–High | **Impact:** **High**
 - **Files:** `src/tools/_edit_tools.py`, `src/tools/ast_tools.py`, `src/tools/lsp_tools.py`, `src/tools/git_tools.py`, `src/tools/patch_tools.py`, `src/tools/_file_io.py`, `src/core/orchestration/workspace_guard.py`, `src/core/orchestration/tool_execution_pipeline.py`, `src/tools/subagent_tools.py`, `src/tools/subagent_payloads.py`, `src/tools/web_tools.py`, `src/core/orchestration/remote_skills.py`, `src/core/orchestration/rollback_manager.py`
 - **Steps:**
@@ -158,7 +154,7 @@ for the authoritative PASS/FAIL state and remaining gaps.
   4. Preserve binary bytes (base64) in `RollbackManager` instead of corrupting binaries with `errors="replace"`.
 
 ### `TASK-08`: Harden Plan Mode, Approval Node, Safe JSON Checkpointing & Multi-Turn `MessageManager` Sync
-- **Addresses:** `SEC-H6`, `Workflow Reliability §6.3–6.7`, [`SPEC §3.3–3.4`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md)
+- **Addresses:** `SEC-H6`, `Workflow Reliability §6.3–6.7`, [`SPEC §3.3–3.4`](SPEC.md)
 - **Complexity:** Medium–High | **Impact:** **High**
 - **Files:** `src/core/orchestration/plan_mode.py`, `approval_node.py`, `frontier_loop_node.py`, `graph/checkpoint_saver.py`, `inference_loop.py`, `inference_loop_responses.py`, `message_manager.py`, `orchestrator_config_reload.py`, `orchestrator.py`, `approval_gate.py`, `completion_contract.py`
 - **Steps:**
@@ -169,7 +165,7 @@ for the authoritative PASS/FAIL state and remaining gaps.
   5. Fix `orchestrator_config_reload._on_config_reloaded` to re-apply `_ACTIVE_CONTEXT.filter_registry` and `set_orchestrator` on the swapped registry. Fix `approval_gate.wait_async` `assert` crash and `CompletionContract` `"result": None` crash.
 
 ### `TASK-09`: Fix Streaming Decoders, Adapters, Tokenizer Safety, Session Stores & `GUILogger` Stdout
-- **Addresses:** `SEC-H7`, `Workflow Reliability §6.9`, `Memory §9`, `Usability §11.3`, [`SPEC §2.1, §5.1, §5.3`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md)
+- **Addresses:** `SEC-H7`, `Workflow Reliability §6.9`, `Memory §9`, `Usability §11.3`, [`SPEC §2.1, §5.1, §5.3`](SPEC.md)
 - **Complexity:** Medium–High | **Impact:** **High**
 - **Files:** `src/core/inference/tokenizer.py`, `streaming.py`, `adapters/anthropic_adapter.py`, `adapters/ollama_adapter.py`, `src/core/memory/sqlite_store_collaborators.py`, `sqlite_session_store.py`, `jsonl_session_store.py`, `memory_tools.py`, `src/core/logger.py`
 - **Steps:**
@@ -180,7 +176,7 @@ for the authoritative PASS/FAIL state and remaining gaps.
   5. Route `GUILogger` output to `sys.stderr` so `--output-format json|raw|stream` stdout stays clean JSON/text.
 
 ### `TASK-10`: Fix TUI Bridge Contracts (`ModelRouting`, Bash Tier-3, Subagent Double-Prompt, Console Thread Safety, Escaping & CSS)
-- **Addresses:** `SEC-H16`, `Rich Markup §5`, `Thread Safety §6`, `Session §8`, `CSS §8.11`, [`SPEC §6.1`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md)
+- **Addresses:** `SEC-H16`, `Rich Markup §5`, `Thread Safety §6`, `Session §8`, `CSS §8.11`, [`SPEC §6.1`](SPEC.md)
 - **Complexity:** Medium–High | **Impact:** **High**
 - **Files:** `tui/tui_src/ui/core_bridge.py`, `_bridge_tools.py`, `_bridge_subscriptions.py`, `_app_message_handlers_mixin.py`, `_app_tool_handlers_mixin.py`, `_app_status_handlers_mixin.py`, `_app_session_mixin.py`, `_app_slash_commands_mixin.py`, `components/{console.py,chat_mixin.py,stream_view.py,todo_list.py,subagent_progress.py,thinking.py}`, `screens/{session_screen.py,session_list.py,subagent_detail.py}`, `logging.py`, `styles/app.tcss`, `src/core/messaging/event_types.py`, `src/core/orchestration/event_bus.py`
 - **Steps:**
@@ -192,7 +188,7 @@ for the authoritative PASS/FAIL state and remaining gaps.
   6. Fix `#mcp_status_chip` / `#subagent_footer_chip` CSS in `app.tcss` and `_finalize_stream` `StreamView` orphan tracking + `_flush_lock` safety.
 
 ### `TASK-11`: Secure HTTP/WebSocket Server, Hydrate `POST /task`, Fix `atexit` Leak & Harden Scheduler
-- **Addresses:** `SEC-H14`, `Missing Capabilities §5.2–5.3`, [`SPEC §6.2`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md)
+- **Addresses:** `SEC-H14`, `Missing Capabilities §5.2–5.3`, [`SPEC §6.2`](SPEC.md)
 - **Complexity:** Medium–High | **Impact:** **High**
 - **Files:** `src/server/{app.py,server_config.py,task_endpoints.py,websocket_handler.py,sse_adapter.py,metrics.py}`, `src/core/orchestration/orchestrator_bootstrap.py`, `orchestrator_scheduler.py`, `src/core/scheduler/worker.py`
 - **Steps:**
@@ -206,7 +202,7 @@ for the authoritative PASS/FAIL state and remaining gaps.
 ## Tier 2 — Local-AI Competitive Gaps & Performance Architecture
 
 ### `TASK-12`: Forward `num_ctx` & `kv_cache_quant` to Local Engines, Recalibrate `KVCacheGovernor` & Add Native `MLX` / `llama-server` Support
-- **Addresses:** Ecosystem Gaps (Apple Silicon MLX prefill speedup, Ollama `num_ctx` silent 2K/4K truncation, `KVCacheGovernor` false turn-1 overflow), [`SPEC §5.1`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md)
+- **Addresses:** Ecosystem Gaps (Apple Silicon MLX prefill speedup, Ollama `num_ctx` silent 2K/4K truncation, `KVCacheGovernor` false turn-1 overflow), [`SPEC §5.1`](SPEC.md)
 - **Complexity:** Medium | **Impact:** **High** (dramatically improves local LLM speed & reliability)
 - **Files:** `src/core/inference/adapters/ollama_adapter.py`, `lm_studio_adapter.py`, `openai_compat_adapter.py`, new `mlx_adapter.py` (or `llama_server` config), `runtime_profile.py`, `kv_cache_governor.py`, `hardware_capability_profile.py`, `frontier_loop_node.py`
 - **Steps:**
@@ -215,7 +211,7 @@ for the authoritative PASS/FAIL state and remaining gaps.
   3. Add first-class `mlx_lm` / `llama-server` provider presets and auto-discovery (`http://localhost:8080/v1`, MLX prefill/context telemetry).
 
 ### `TASK-13`: Fix Prompt-Cache Boundary, Dynamic System Budgeting & `ContextController` Relevance Pruning
-- **Addresses:** Performance §12.1–12.2, Context §2, [`SPEC §5.2`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md)
+- **Addresses:** Performance §12.1–12.2, Context §2, [`SPEC §5.2`](SPEC.md)
 - **Complexity:** Medium | **Impact:** **High** (unlocks Anthropic ephemeral caching & stops context-window overruns)
 - **Files:** `src/core/context/{static_prompt_parts.py,context_builder.py,context_controller.py,retrieved_snippets.py,prompt_blocks.py,prompt_cache.py,sanitization.py,message_assembly.py}`
 - **Steps:**
@@ -225,7 +221,7 @@ for the authoritative PASS/FAIL state and remaining gaps.
   4. Harden `sanitization.py` against XML closing-tag spoofing (`</task>`, `</system>`, `</available_tools>`) and invisible Unicode; bound `_STATIC_PROMPT_CACHE` and include parameter schemas in `tools_key`.
 
 ### `TASK-14`: Align Local Prompt Templates & Role Mappings with Live Flat Toolsets
-- **Addresses:** Usability §11.1, Architecture §1, [`SPEC §5.2`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md)
+- **Addresses:** Usability §11.1, Architecture §1, [`SPEC §5.2`](SPEC.md)
 - **Complexity:** Low–Medium | **Impact:** **High** (eliminates hallucinated tool names on 9B–35B local models)
 - **Files:** `src/core/prompts/templates/{local-small.md,local-medium.md,openai-frontier.md}`, `src/config/agent-brain/identity/{LAWS.md,SOUL.md}`, `src/config/agent-brain/roles/*.md`, `src/config/agent-brain/skills/*.md`, `src/config/toolsets/loader.py`
 - **Steps:**
@@ -235,7 +231,7 @@ for the authoritative PASS/FAIL state and remaining gaps.
   4. Add a CI assertion checking that every tool name referenced in prompt templates exists in `build_registry()`.
 
 ### `TASK-15`: Wire Live `LSPClient` `didChange` Sync, Fix `VectorStore` Embeddings & Upgrade `SymbolGraph` RepoMaps
-- **Addresses:** Repository Awareness §8, Competitive Gap (vs. `Aider` RepoMap & `OpenCode` LSP), [`SPEC §5.3`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md)
+- **Addresses:** Repository Awareness §8, Competitive Gap (vs. `Aider` RepoMap & `OpenCode` LSP), [`SPEC §5.3`](SPEC.md)
 - **Complexity:** Medium–High | **Impact:** **High**
 - **Files:** `src/core/indexing/{lsp_client.py,lsp_manager.py,lsp_context.py,repo_indexer.py,symbol_graph.py,vector_store.py}`
 - **Steps:**
@@ -244,7 +240,7 @@ for the authoritative PASS/FAIL state and remaining gaps.
   3. Lock `repo_indexer.refresh_file_in_index()`; replace `SymbolGraph.rebuild_index` $O(N^2)$ saves and unpruned `rglob("*")` with `walk_language_files` + single batch save, normalize paths, and feed PageRank/call-graph context into planning/retrieval.
 
 ### `TASK-16`: Repair or Retire Broken Track 1 `capability_tools.py` Dispatchers & Unblock Offloadable UI I/O
-- **Addresses:** Tool System §7.1–7.5, UI Blocking §7, Config Drift §11.2, [`SPEC §2.2, §4.1, §6.1`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md)
+- **Addresses:** Tool System §7.1–7.5, UI Blocking §7, Config Drift §11.2, [`SPEC §2.2, §4.1, §6.1`](SPEC.md)
 - **Complexity:** Medium | **Impact:** **Medium–High**
 - **Files:** `src/tools/{capability_tools.py,_tool.py,_bash_exec.py}`, `src/cli/{doctor_cmd.py,status_cmd.py,mcp_cmd.py,diff_cmd.py,skill_cmd.py}`, `src/main.py`, `tui/tui_src/ui/{app.py,config_writer.py,components/chat_mixin.py,screens/session_screen.py,screens/session_list.py}`
 - **Steps:**
@@ -253,7 +249,7 @@ for the authoritative PASS/FAIL state and remaining gaps.
   3. Unify `.codingAgent/config.json` vs `settings.json` resolution, fix `init` hook env docs (`TOOL_ARGS_JSON`), fix `doctor` `LiteLLM` classification + `[CONFIGURED]`/`[NO CREDENTIALS]` labels, fix `skill export` path traversal + YAML serialization, fix TUI `/new`/`/fork`/`/rename`/Revert `git_sha`, and unify `prefs.json` vs `providers.json`.
 
 ### `TASK-17`: Upgrade Evaluation Harnesses, Fix `OtelExporter`/`tracer.py` & Restore Sandbox CI Gate
-- **Addresses:** Evaluation §10, Observability §13.1, CI & Testing Gaps, [`SPEC §7`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md)
+- **Addresses:** Evaluation §10, Observability §13.1, CI & Testing Gaps, [`SPEC §7`](SPEC.md)
 - **Complexity:** Medium | **Impact:** **High**
 - **Files:** `src/core/evaluation/{scenario_evaluator.py,swebench.py,regression.py,cli.py,compare.py}`, `src/core/observability/otel_exporter.py`, `src/core/telemetry/tracer.py`, `tests/conftest.py`, `.github/workflows/ci.yml`, `pytest.ini`
 - **Steps:**
@@ -275,7 +271,7 @@ for the authoritative PASS/FAIL state and remaining gaps.
   - Remove unused TUI files/stubs: `commands/registry.py`, `components/{inline_tool.py,cards.py,history_input.py}`, `screens/probe_results.py`, `tui_src/ui/main.py`, `tui_src/{config,core}/*`, dead `config_writer.py` helpers, and stale `tests/_ci_artifacts*` + orphaned `__pycache__` directories.
 
 ### `TASK-19` *(PARTIAL — remaining local/26B+ gates folded into `TASK-41`)*: Live-Provider & Medium-Model Evaluation Gate Verification
-- **Addresses:** Rollout Gates (`2026-10-09-engineering-audit.md`), [`SPEC §7`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md)
+- **Addresses:** Rollout Gates (`2026-10-09-engineering-audit.md`), [`SPEC §7`](SPEC.md)
 - **Complexity:** High | **Impact:** **High (Pre-Release Validation)**
 - **Steps:**
   1. Run live evaluation suites against representative local weights (`qwen3.5:9b`, `gemma-4-26b-a4b`, `qwen3.5:27b`) via Ollama/LM Studio/MLX after Tiers 0–2 complete.
@@ -301,7 +297,7 @@ Build a **unique, local-first engineering coding agent** that is **lean, predict
 
 ### Mandatory Development Principles, Rules & Verification Protocol (MUST FOLLOW)
 
-Every task in Tier 4 (`TASK-20`–`TASK-27`) and all future feature work MUST enforce these non-negotiable engineering rules alongside [`docs/SPEC.md`](file:///Users/tann200/PycharmProjects/CodingAgent/docs/SPEC.md) and [`AGENTS.md`](file:///Users/tann200/PycharmProjects/CodingAgent/AGENTS.md):
+Every task in Tier 4 (`TASK-20`–`TASK-27`) and all future feature work MUST enforce these non-negotiable engineering rules alongside [`docs/SPEC.md`](SPEC.md) and [`AGENTS.md`](file:///Users/tann200/PycharmProjects/CodingAgent/AGENTS.md):
 
 #### A. Architecture & Complexity-Control Rules ("No Over-Engineering")
 1. **One Authoritative Source of Truth:** Never introduce a second tool registry, second session backend, second snapshot store, second event bus, or second config file for the same concern. Always consolidate into the single canonical implementation before adding capability.

@@ -276,17 +276,25 @@ class McpSseClient:
             timeout=_INITIALIZE_TIMEOUT,
         )
         logger.debug("McpSseClient[%s]: initialize result: %s", self.name, result)
-        # Send initialized notification (no response expected)
+        # Send initialized notification (no response expected); never follow
+        # redirects so Authorization headers cannot be leaked to foreign hosts.
         try:
             assert self._session is not None
-            await self._session.post(
+            async with self._session.post(
                 f"{self.url}/message",
                 json={
                     "jsonrpc": _JSONRPC_VERSION,
                     "method": "notifications/initialized",
                     "params": {},
                 },
-            )
+                allow_redirects=False,
+            ) as resp:
+                if isinstance(getattr(resp, "status", None), int) and 300 <= resp.status < 400:
+                    raise PermissionError(
+                        f"McpSseClient[{self.name}]: blocked HTTP redirect ({resp.status}) on notifications/initialized"
+                    )
+        except PermissionError:
+            raise
         except Exception:
             pass  # notification failure is non-fatal
 

@@ -657,18 +657,33 @@ class OpenAICompatibleAdapter(LLMClient):
         except Exception:
             pass
 
+        try:
+            from src.core.security.redaction import redact_data, redact_secrets
+
+            safe_body = redact_data(body)
+            if isinstance(safe_body, str) and len(safe_body) > 4000:
+                safe_body = safe_body[:4000] + "... [truncated]"
+            safe_user_message = (
+                redact_secrets(user_message) if isinstance(user_message, str) else user_message
+            )
+        except Exception:
+            safe_body = "[provider error body redacted]"
+            safe_user_message = (
+                "[provider error message redacted]" if user_message else None
+            )
+
         meta = {
             "error": "http_error",
             "status_code": getattr(resp, "status_code", None),
-            "body": body,
+            "body": safe_body,
         }
         if _context_overflow:
             meta["context_overflow"] = True
         result: Dict[str, Any] = {"meta": meta}
         if _context_overflow:
             result["context_overflow"] = True
-        if user_message:
-            result.update({"user_message": user_message, "suggestions": suggestions})
+        if safe_user_message:
+            result.update({"user_message": safe_user_message, "suggestions": suggestions})
         return result
 
     def _chat_internal(

@@ -245,7 +245,7 @@ def _save_todo(workdir: str, steps: List[Dict[str, Any]]) -> None:
 
         # Success — prune old backups
         _prune_backups(json_path)
-    _prune_backups(md_path)
+        _prune_backups(md_path)
 
 
 def _get_orchestrator() -> Optional[Any]:

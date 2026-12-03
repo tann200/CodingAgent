@@ -553,8 +553,9 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
         run_state["outcome"] = "complete"
     elif not need_verify:
         if prev_recoveries < recovery_limit:
+            run_state["recoveries"] = prev_recoveries + 1
             run_state["status"] = "recovering"
-            run_state["outcome"] = "recover"
+            run_state["outcome"] = "continue"
         else:
             run_state["status"] = "failed"
             run_state["outcome"] = "failed"

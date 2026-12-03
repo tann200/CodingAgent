@@ -724,6 +724,12 @@ def delete_file(
     if guard_result.get("status") == "error":
         return {"path": path, "status": "error", "error": guard_result.get("error")}
 
+    from src.tools._workspace_guard import check_file_safety
+
+    safety_err = check_file_safety(path, workdir=workdir, for_write=True)
+    if safety_err is not None:
+        return {"path": path, **safety_err}
+
     try:
         p = _safe_resolve(path, workdir)
         if p.resolve() == workdir_resolved:
@@ -738,13 +744,17 @@ def delete_file(
         except PermissionError as _pe:
             return {"path": path, "status": "error", "error": str(_pe)}
 
-        # Read-before-write guardrail: deletion is destructive
+        # Read-before-write guardrail: deletion is destructive (fail closed)
         try:
             rbw = _check_read_before_write(str(p))
             if rbw:
                 return {"path": str(p), "status": "error", **rbw}
-        except Exception:
-            pass
+        except Exception as _rbw_exc:
+            return {
+                "path": str(p),
+                "status": "error",
+                "error": f"Read-before-write check failed closed: {_rbw_exc}",
+            }
 
         if not p.exists():
             return {"path": str(p), "status": "not_found"}
@@ -847,6 +857,13 @@ def rename_file(
     if guard_dst.get("status") == "error":
         return {"path": resolved_dst, "status": "error", "error": guard_dst.get("error")}
 
+    from src.tools._workspace_guard import check_file_safety
+
+    for _cand in (resolved_src, resolved_dst):
+        _safety_err = check_file_safety(_cand, workdir=workdir, for_write=True)
+        if _safety_err is not None:
+            return {"path": _cand, **_safety_err}
+
     try:
         src_resolved = _safe_resolve(resolved_src, workdir)
         dst_resolved = _safe_resolve(resolved_dst, workdir)
@@ -870,13 +887,16 @@ def rename_file(
     if not src_resolved.exists():
         return {"path": str(src_resolved), "status": "not_found"}
 
-    # Read-before-write guardrail: rename is destructive on the source file
+    # Read-before-write guardrail: rename is destructive on the source file (fail closed)
     try:
         rbw = _check_read_before_write(str(src_resolved))
         if rbw:
             return {"status": "error", **rbw}
-    except Exception:
-        pass
+    except Exception as _rbw_exc:
+        return {
+            "status": "error",
+            "error": f"Read-before-write check failed closed: {_rbw_exc}",
+        }
 
     try:
         # Reject overwrite if destination exists (safety guard)

@@ -85,7 +85,9 @@ class TestTask04HooksAndEnvScrubbing:
         res = runner.run_pre("read_file", {"path": "a.py"})
         assert res.allowed is True
 
-        trusted_runner = ToolHookRunner(working_dir=tmp_path, trusted=True)
+        trusted_runner = ToolHookRunner(
+            working_dir=tmp_path, trusted=True, require_hash_trust=False
+        )
         trusted_res = trusted_runner.run_pre("read_file", {"path": "a.py"})
         assert trusted_res.allowed is False
 

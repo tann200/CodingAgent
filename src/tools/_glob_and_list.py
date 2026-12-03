@@ -63,6 +63,11 @@ def list_dir(path: str = ".", workdir: Path | None = None) -> Dict[str, Any]:
     """List all files and subdirectories located within the specified directory path."""
     if workdir is None:
         workdir = Path.cwd()
+    from src.tools._workspace_guard import check_file_safety
+
+    safety_err = check_file_safety(path, workdir=workdir, for_write=False)
+    if safety_err is not None:
+        return safety_err
     p = _safe_resolve(path, workdir)
     if not p.exists():
         return {"path": str(p), "status": "error", "error": f"Path not found: {path}"}
@@ -73,6 +78,8 @@ def list_dir(path: str = ".", workdir: Path | None = None) -> Dict[str, Any]:
         if child.name in _OS_JUNK:
             continue
         if _is_secret_path(child):
+            continue
+        if check_file_safety(str(child), workdir=workdir, for_write=False) is not None:
             continue
         items.append({"name": child.name, "is_dir": child.is_dir()})
     try:
@@ -92,11 +99,15 @@ def read_file_chunk(
     """Read a specific line range or chunk from a file."""
     if workdir is None:
         workdir = Path.cwd()
+    from src.tools._workspace_guard import check_file_safety
+
+    lex_safety_err = check_file_safety(path, workdir=workdir, for_write=False)
+    if lex_safety_err is not None:
+        return lex_safety_err
+
     p = _safe_resolve(path, workdir)
     if not p.exists():
         return {"path": str(p), "status": "not_found"}
-
-    from src.tools._workspace_guard import check_file_safety
 
     safety_err = check_file_safety(str(p), workdir=workdir, for_write=False)
     if safety_err is not None:
@@ -229,11 +240,15 @@ def tail_log_file(
     """Read the last N lines of a file. Useful for inspecting log files."""
     if workdir is None:
         workdir = Path.cwd()
+    from src.tools._workspace_guard import check_file_safety
+
+    lex_safety_err = check_file_safety(path, workdir=workdir, for_write=False)
+    if lex_safety_err is not None:
+        return lex_safety_err
+
     p = _safe_resolve(path, workdir)
     if not p.exists():
         return {"path": str(p), "status": "not_found"}
-
-    from src.tools._workspace_guard import check_file_safety
 
     safety_err = check_file_safety(str(p), workdir=workdir, for_write=False)
     if safety_err is not None:
@@ -318,6 +333,11 @@ def create_directory(path: str, workdir: Path | None = None) -> Dict[str, Any]:
     """Create a directory and all necessary parents."""
     if workdir is None:
         workdir = Path.cwd()
+    from src.tools._workspace_guard import check_file_safety
+
+    safety_err = check_file_safety(path, workdir=workdir, for_write=True)
+    if safety_err is not None:
+        return {"path": path, **safety_err}
     try:
         p = _safe_resolve(path, workdir)
     except (PermissionError, ValueError) as exc:
@@ -361,11 +381,15 @@ def read_file_bytes(
     if workdir is None:
         workdir = Path.cwd()
 
+    from src.tools._workspace_guard import check_file_safety
+
+    lex_safety_err = check_file_safety(path, workdir=workdir, for_write=False)
+    if lex_safety_err is not None:
+        return lex_safety_err
+
     p = _safe_resolve(path, workdir)
     if not p.exists():
         return {"path": str(p), "status": "not_found"}
-
-    from src.tools._workspace_guard import check_file_safety
 
     safety_err = check_file_safety(str(p), workdir=workdir, for_write=False)
     if safety_err is not None:
@@ -393,18 +417,33 @@ def read_file_bytes(
         with p.open("rb") as _fh:
             data = _fh.read(mb)
 
-        from src.core.security.redaction import contains_secrets
-
         try:
-            decoded_text = data.decode("utf-8", errors="ignore")
-            if contains_secrets(decoded_text):
+            from src.core.security.redaction import contains_secrets
+
+            # Decode with both UTF-8 and Latin-1 (plus UTF-16 when NUL bytes appear)
+            # so interleaved invalid bytes or UTF-16 text cannot evade secret checks.
+            _candidates = [
+                data.decode("utf-8", errors="replace"),
+                data.decode("latin-1", errors="replace"),
+            ]
+            if b"\x00" in data[:1024]:
+                for _enc in ("utf-16-le", "utf-16-be"):
+                    try:
+                        _candidates.append(data.decode(_enc, errors="ignore"))
+                    except Exception:
+                        pass
+            if any(contains_secrets(_txt) for _txt in _candidates):
                 return {
                     "path": str(p),
                     "status": "error",
                     "error": "Cannot read raw bytes of file containing credentials/secrets; use read_file for redacted text",
                 }
-        except Exception:
-            pass
+        except Exception as _sec_exc:
+            return {
+                "path": str(p),
+                "status": "error",
+                "error": f"Secret scanning failed closed for raw byte read: {_sec_exc}",
+            }
 
         return {
             "path": str(p),

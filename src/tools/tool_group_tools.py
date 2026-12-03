@@ -1,7 +1,7 @@
 """On-demand optional tool-group loader (TASK-44, inspired by haze loadToolGroup).
 
 Keeps default flat toolsets lean while allowing frontier/standard sessions to
-unlock specialist tool groups (``git-write``, ``memory``, ``ast``) on demand
+unlock optional specialist tool groups (currently ``git-write``) on demand
 at zero idle schema cost.
 """
 

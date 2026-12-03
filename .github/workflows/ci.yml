@@ -15,12 +15,20 @@ on:
         required: false
         default: 'false'
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CI: "true"
 
 jobs:
   quality:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python
@@ -49,13 +57,11 @@ jobs:
               print('project.requires-python not set in pyproject.toml')
               sys.exit(1)
 
-          # Require that 3.11 is present in the spec (and recommend pinning to <3.12)
+          # Require that 3.11 is present in the spec
           if '3.11' not in str(spec):
               print(f"project.requires-python ('{spec}') does not include Python 3.11. CI requires Python 3.11.")
               sys.exit(1)
 
-          if '<3.12' not in str(spec) and '==3.11' not in str(spec):
-              print(f"Warning: project.requires-python is '{spec}'. Recommended: '>=3.11,<3.12' to lock to 3.11.x")
           print('pyproject Python requirement OK:', spec)
           PY
       - name: Assert TUI single source tree (no redundant tui/src)
@@ -80,6 +86,7 @@ jobs:
 
   unit-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python
@@ -127,6 +134,7 @@ jobs:
 
   platform-smoke:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -160,6 +168,7 @@ jobs:
 
   integration-mock:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: unit-tests
     steps:
       - uses: actions/checkout@v4
@@ -177,6 +186,7 @@ jobs:
 
   integration-real:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: unit-tests
     steps:
       - uses: actions/checkout@v4
@@ -194,6 +204,7 @@ jobs:
 
   e2e-mock:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: unit-tests
     steps:
       - uses: actions/checkout@v4
@@ -211,6 +222,7 @@ jobs:
 
   benchmarks:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main' }}
     needs: unit-tests
     steps:
@@ -229,6 +241,7 @@ jobs:
 
   acceptance:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: unit-tests
     steps:
       - uses: actions/checkout@v4
@@ -246,6 +259,7 @@ jobs:
 
   live-provider-checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     if: ${{ github.event_name == 'schedule' || github.event.inputs.run_integration == 'true' }}
     needs: unit-tests
     steps:

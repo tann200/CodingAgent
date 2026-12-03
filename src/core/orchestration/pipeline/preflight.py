@@ -55,10 +55,10 @@ def _check_read_before_write(
         eff_wd = get_effective_workdir(orch) or Path(".")
         target = Path(eff_wd) / path_arg
         resolved_path = str(target.resolve())
-        from src.tools.guardrails import _get_ctx_read_files, _global_lock, _global_read_files
+        from src.tools.guardrails import _get_ctx_read_files, _global_lock
 
         with _global_lock:
-            in_guardrails = (resolved_path in _global_read_files) or (resolved_path in _get_ctx_read_files())
+            in_guardrails = resolved_path in _get_ctx_read_files()
         if in_guardrails:
             orch._session_read_files.add(resolved_path)
 

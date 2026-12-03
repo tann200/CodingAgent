@@ -247,6 +247,9 @@ def split_shell_segments(cmd: str) -> Tuple[List[List[str]], List[str]]:
     lexer = shlex.shlex(cmd, posix=True, punctuation_chars=";&|<>\n\r")
     lexer.whitespace = " \t"
     lexer.whitespace_split = True
+    # Match shlex.split(comments=False): never silently truncate `# ...` text
+    # so approval canonicalization and execution tokenization stay identical.
+    lexer.commenters = ""
     raw_tokens = list(lexer)
 
     segments: List[List[str]] = []

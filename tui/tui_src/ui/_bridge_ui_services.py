@@ -869,7 +869,7 @@ class BridgeUiServicesMixin(AgentBridgeProtocol):
         )
         return mod.GitWorktreeManager(workdir)
 
-    # ── Reasoning, advisor, and side queries ───────────────────────────────
+    # ── Reasoning effort and model routing ─────────────────────────────────
 
     @staticmethod
     def reasoning_status() -> tuple[str, int | None]:
@@ -890,6 +890,49 @@ class BridgeUiServicesMixin(AgentBridgeProtocol):
         )
         resolved = mod.set_active_reasoning_effort(value)
         return str(resolved.value), mod.reasoning_budget_tokens(resolved)
+
+    @staticmethod
+    def redact_secrets(text: str) -> str:
+        mod = _load_backend_module(
+            "src.core.security.redaction",
+            "src/core/security/redaction.py",
+        )
+        return str(mod.redact_secrets(text))
+
+    @staticmethod
+    def build_doctor_markup(workdir: Any) -> str:
+        from types import SimpleNamespace
+
+        mod = _load_backend_module(
+            "src.cli.doctor_cmd",
+            "src/cli/doctor_cmd.py",
+        )
+        args = SimpleNamespace(
+            workdir=workdir,
+            provider=None,
+            model=None,
+            endpoint=None,
+            validate_tools=False,
+            json=False,
+        )
+        diag = mod.build_doctor_diagnosis(args)
+        return str(mod.format_doctor_tui_markup(diag))
+
+    @staticmethod
+    def list_all_skills(workdir: Any) -> list[dict[str, Any]]:
+        mod = _load_backend_module(
+            "src.cli.skill_cmd",
+            "src/cli/skill_cmd.py",
+        )
+        return list(mod.list_all_skills(workdir=workdir))
+
+    @staticmethod
+    def get_skill_metadata(skill_name: str, workdir: Any) -> Any:
+        mod = _load_backend_module(
+            "src.cli.skill_cmd",
+            "src/cli/skill_cmd.py",
+        )
+        return mod.get_skill_metadata(skill_name, workdir=workdir)
 
     def publish_model_routing(
         self, provider: str, selected: str, available_models: list[str]

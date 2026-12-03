@@ -28,9 +28,9 @@ def publish_model_response(
         try:
             from src.core.security.redaction import redact_data
             redacted = redact_data(extra)
-            payload_extra = redacted if isinstance(redacted, dict) else dict(extra)
+            payload_extra = redacted if isinstance(redacted, dict) else {"redacted": True}
         except Exception:
-            payload_extra = dict(extra)
+            payload_extra = {"redacted": True}
     try:
         if event_bus and hasattr(event_bus, "publish"):
             event_bus.publish_typed(
@@ -75,22 +75,40 @@ def with_telemetry(func: Callable) -> Callable:
                     f"completion_tokens={c_tokens}"
                 )
 
+                # M-9: Do not publish a premature 0-token ModelResponse for an
+                # unconsumed streaming handle; llm_manager emits the real
+                # post-stream ModelResponse once token counts are known.
+                raw_handle = response.get("raw")
+                is_unconsumed_stream = (
+                    p_tokens == 0
+                    and c_tokens == 0
+                    and raw_handle is not None
+                    and (
+                        hasattr(raw_handle, "iter_lines")
+                        or (
+                            hasattr(raw_handle, "__iter__")
+                            and not isinstance(raw_handle, (dict, list, str, bytes))
+                        )
+                    )
+                )
+
                 # Attempt to publish event if provider manager is accessible
-                try:
-                    if _get_event_bus is not None:
-                        bus = _get_event_bus()
-                        if bus:
-                            publish_model_response(
-                                bus,
-                                provider,
-                                model,
-                                p_tokens,
-                                c_tokens,
-                                p_tokens + c_tokens,
-                                latency,
-                            )
-                except Exception:
-                    pass
+                if not is_unconsumed_stream:
+                    try:
+                        if _get_event_bus is not None:
+                            bus = _get_event_bus()
+                            if bus:
+                                publish_model_response(
+                                    bus,
+                                    provider,
+                                    model,
+                                    p_tokens,
+                                    c_tokens,
+                                    p_tokens + c_tokens,
+                                    latency,
+                                )
+                    except Exception:
+                        pass
 
             return response
         except Exception as e:
@@ -99,7 +117,7 @@ def with_telemetry(func: Callable) -> Callable:
                 from src.core.security.redaction import redact_secrets
                 safe_err = redact_secrets(str(e))
             except Exception:
-                safe_err = str(e)
+                safe_err = f"{type(e).__name__} (details redacted)"
             logger.error(
                 f"[LLM Telemetry] FAILED provider={getattr(self, 'name', 'unknown')} "
                 f"latency={latency:.2f}s error={safe_err}"

@@ -204,8 +204,18 @@ def checkout_repo(instance: SWEBenchInstance, dest: Path) -> Path:
     else:
         clone_url = f"https://github.com/{raw_repo}"
     repo_dir = dest / "repo"
+    # M-12: Disable git hooks, fsmonitor, smudge/process filters, and ext protocol
+    # so untrusted benchmark repositories cannot execute code on clone/checkout.
+    _git_safe = [
+        "git",
+        "-c", "core.hooksPath=/dev/null",
+        "-c", "core.fsmonitor=false",
+        "-c", "filter.lfs.smudge=",
+        "-c", "filter.lfs.process=",
+        "-c", "protocol.ext.allow=never",
+    ]
     subprocess.run(
-        ["git", "clone", "--quiet", "--", str(clone_url), str(repo_dir)],
+        [*_git_safe, "clone", "--quiet", "--", str(clone_url), str(repo_dir)],
         check=True,
         capture_output=True,
         text=True,
@@ -213,7 +223,7 @@ def checkout_repo(instance: SWEBenchInstance, dest: Path) -> Path:
         timeout=_GIT_TIMEOUT_S,
     )
     subprocess.run(
-        ["git", "checkout", "--quiet", base_commit],
+        [*_git_safe, "checkout", "--quiet", base_commit],
         check=True,
         capture_output=True,
         text=True,
@@ -244,8 +254,16 @@ def _extract_patch(repo_dir: Path) -> Tuple[str, Optional[str]]:
         ":(exclude).pytest_cache",
         ":(exclude).ruff_cache",
     ]
+    _git_safe = [
+        "git",
+        "-c", "core.hooksPath=/dev/null",
+        "-c", "core.fsmonitor=false",
+        "-c", "filter.lfs.smudge=",
+        "-c", "filter.lfs.process=",
+        "-c", "protocol.ext.allow=never",
+    ]
     staged = subprocess.run(
-        ["git", "add", "-N", "--", ".", *exclusions],
+        [*_git_safe, "add", "-N", "--", ".", *exclusions],
         capture_output=True,
         text=True,
         cwd=str(repo_dir),
@@ -254,7 +272,7 @@ def _extract_patch(repo_dir: Path) -> Tuple[str, Optional[str]]:
     if staged.returncode != 0:
         return "", staged.stderr
     diff = subprocess.run(
-        ["git", "diff", "--binary", "HEAD", "--", ".", *exclusions],
+        [*_git_safe, "diff", "--binary", "HEAD", "--", ".", *exclusions],
         capture_output=True,
         text=True,
         cwd=str(repo_dir),
@@ -273,7 +291,15 @@ def _apply_test_patch(repo_dir: Path, test_patch: Optional[str]) -> Optional[str
     patch_file.write_text(test_patch, encoding="utf-8")
     try:
         subprocess.run(
-            ["git", "apply", "--whitespace=nowarn", "--", str(patch_file.name)],
+            [
+                "git",
+                "-c", "core.hooksPath=/dev/null",
+                "-c", "core.fsmonitor=false",
+                "-c", "filter.lfs.smudge=",
+                "-c", "filter.lfs.process=",
+                "-c", "protocol.ext.allow=never",
+                "apply", "--whitespace=nowarn", "--", str(patch_file.name),
+            ],
             capture_output=True,
             text=True,
             cwd=str(repo_dir),

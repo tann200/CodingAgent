@@ -154,6 +154,11 @@ def _attach_streamed_turn_metadata(
         target["prompt_tokens"] = p_tok
         target["completion_tokens"] = c_tok
         target["total_tokens"] = p_tok + c_tok
+        target["usage"] = {
+            "prompt_tokens": p_tok,
+            "completion_tokens": c_tok,
+            "total_tokens": p_tok + c_tok,
+        }
         if "cache_creation_input_tokens" in usage:
             target["cache_creation_input_tokens"] = int(
                 usage["cache_creation_input_tokens"] or 0
@@ -281,7 +286,7 @@ async def call_adapter_with_fallbacks(
                     ):
                         from src.core.inference.streaming import consume_generator_stream
 
-                        _prov_name = str(getattr(adapter, "name", None) or result.get("provider") or "").strip().lower()
+                        _prov_name = str(result.get("provider") or getattr(adapter, "name", None) or "").strip().lower()
                         return await run_with_correlation(
                             loop,
                             None,
@@ -355,7 +360,7 @@ async def call_adapter_with_fallbacks(
                     ):
                         from src.core.inference.streaming import consume_generator_stream
 
-                        _prov_name = str(getattr(adapter, "name", None) or result.get("provider") or "").strip().lower()
+                        _prov_name = str(result.get("provider") or getattr(adapter, "name", None) or "").strip().lower()
                         return await run_with_correlation(
                             loop,
                             None,

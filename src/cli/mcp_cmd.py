@@ -161,10 +161,8 @@ def _status_servers(workdir: str, as_json: bool, live: bool) -> int:
     return 0
 
 
-def _confirm(args: Any, *, legacy_allowed: bool = False) -> bool:
+def _confirm(args: Any) -> bool:
     if bool(getattr(args, "dry_run", False)) or bool(getattr(args, "yes", False)):
-        return True
-    if legacy_allowed:
         return True
     if sys.stdin.isatty():
         try:
@@ -366,33 +364,7 @@ def _add_server(workdir: str, args: Any) -> int:
         print(f"Error: {secret_error}", file=sys.stderr)
         return 1
 
-    has_policy_flags = any(
-        extras.get(key)
-        for key in (
-            "url",
-            "transport",
-            "scope",
-            "toolsets",
-            "expose",
-            "bearer_token_env_var",
-            "env_names",
-            "test",
-            "dry_run",
-            "json",
-        )
-    ) or bool(
-        extras.get("read_only")
-        or getattr(args, "url", None)
-        or getattr(args, "transport", None)
-        or getattr(args, "scope", None)
-        or getattr(args, "toolsets", None)
-        or getattr(args, "expose", None)
-        or getattr(args, "read_only", False)
-        or getattr(args, "bearer_token_env_var", None)
-        or getattr(args, "env_name", None)
-    )
-    legacy_plain = bool(command) and not has_policy_flags
-    if not _confirm(args, legacy_allowed=legacy_plain):
+    if not _confirm(args):
         return 2
 
     if getattr(args, "dry_run", False) or extras.get("dry_run"):

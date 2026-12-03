@@ -234,13 +234,18 @@ def get_lsp_diagnostics_block(
             ]
             if not relevant:
                 continue
-            # Try to make path relative to workdir for readability
+            # Try to make path relative to workdir for readability (handling
+            # percent-encoded URIs and macOS /var -> /private/var symlinks).
+            from urllib.parse import unquote, urlparse
+
+            parsed_uri = urlparse(uri)
+            raw_path = unquote(parsed_uri.path) if parsed_uri.scheme == "file" else uri.replace("file://", "")
             try:
                 display_path = str(
-                    Path(uri.replace("file://", "")).relative_to(workdir)
+                    Path(raw_path).resolve().relative_to(Path(workdir).resolve())
                 )
             except ValueError:
-                display_path = uri.replace("file://", "")
+                display_path = raw_path
 
             file_lines: List[str] = []
             for d in relevant[:_MAX_DIAG_PER_FILE]:

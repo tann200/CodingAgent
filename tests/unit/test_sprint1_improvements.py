@@ -294,35 +294,30 @@ class TestOptionalModuleGracefulDiscovery:
 
 
 class TestDebugLogPath:
-    """Verify _dbg() in src/main.py writes to tempdir, not repo root."""
+    """Verify _dbg() in src/main.py writes redacted logs to private data dir, not repo root."""
 
-    def test_dbg_writes_to_tempdir(self, tmp_path, monkeypatch):
-        # Import _dbg from src.main
+    def test_dbg_writes_to_private_data_dir_redacted(self, tmp_path, monkeypatch):
         import src.main as main_mod
 
-        # Ensure the env var is set
         monkeypatch.setenv("CODING_AGENT_DEBUG", "1")
+        monkeypatch.setattr("src.core.paths.get_data_dir", lambda: tmp_path)
 
-        # Patch tempfile.gettempdir to return our tmp_path
-        with patch("tempfile.gettempdir", return_value=str(tmp_path)):
-            # Re-import to pick up patched gettempdir isn't needed;
-            # _dbg calls gettempdir() at call time.
-            main_mod._dbg("test message from test")
+        main_mod._dbg("test message with secret sk-1234567890abcdefghijklmnop")
 
-        log_path = tmp_path / "codingagent_debug_main.log"
+        log_path = tmp_path / "debug_main.log"
         assert log_path.exists(), f"Debug log not written to {log_path}"
-        content = log_path.read_text()
-        assert "test message from test" in content
+        content = log_path.read_text(encoding="utf-8")
+        assert "test message with secret" in content
+        assert "sk-1234567890abcdefghijklmnop" not in content
 
     def test_dbg_does_not_write_to_repo_root(self, tmp_path, monkeypatch):
         """The repo root must NOT get a log file."""
         import src.main as main_mod
 
         monkeypatch.setenv("CODING_AGENT_DEBUG", "1")
+        monkeypatch.setattr("src.core.paths.get_data_dir", lambda: tmp_path)
 
-        # We patch gettempdir to a known temp path
-        with patch("tempfile.gettempdir", return_value=str(tmp_path)):
-            main_mod._dbg("another message")
+        main_mod._dbg("another message")
 
         # The old repo-root path must not exist
         repo_root = Path(__file__).parents[2]  # tests/unit/../../ = project root

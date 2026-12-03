@@ -129,9 +129,7 @@ def _inject_confined_workdir(orch: Any, fn: Any, args: dict) -> tuple[Optional[D
         def _is_confined(p: Any) -> bool:
             try:
                 resolved = Path(p).resolve()
-                return resolved == target_workdir or str(resolved).startswith(
-                    str(target_workdir) + "/"
-                )
+                return resolved == target_workdir or resolved.is_relative_to(target_workdir)
             except Exception:
                 return False
 
@@ -206,8 +204,9 @@ def _dispatch_tool_call(
 
                 if loop is not None and loop.is_running():
                     with _cf.ThreadPoolExecutor(max_workers=1) as pool:
+                        inner_ctx = contextvars.copy_context()
                         return pool.submit(
-                            asyncio.run, cast(Coroutine[Any, Any, Any], rv)
+                            inner_ctx.run, asyncio.run, cast(Coroutine[Any, Any, Any], rv)
                         ).result()
                 return asyncio.run(cast(Coroutine[Any, Any, Any], rv))
             return rv
@@ -238,7 +237,24 @@ def _dispatch_tool_call(
 
             def _timed_tool_worker(fn_target: Any, fn_args: dict) -> Any:
                 worker_tid_holder.append(threading.get_ident())
-                return _run_tool_callable(fn_target, fn_args)
+                worker_orch_tok = None
+                try:
+                    from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
+
+                    if _ACTIVE_ORCHESTRATOR_VAR.get(None) is None:
+                        worker_orch_tok = _ACTIVE_ORCHESTRATOR_VAR.set(orch)
+                except Exception:
+                    worker_orch_tok = None
+                try:
+                    return _run_tool_callable(fn_target, fn_args)
+                finally:
+                    if worker_orch_tok is not None:
+                        try:
+                            from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
+
+                            _ACTIVE_ORCHESTRATOR_VAR.reset(worker_orch_tok)
+                        except Exception:
+                            pass
 
             try:
                 ctx = contextvars.copy_context()
@@ -291,14 +307,25 @@ def _handle_tool_execution_error(
 ) -> Dict[str, Any]:
     """Record error telemetry/session state and return a structured error dict."""
     try:
+        from src.core.security.redaction import redact_data, redact_secrets
+
+        safe_err = redact_secrets(str(exc))
+        raw_args = {k: str(v) if isinstance(v, Path) else v for k, v in args.items()}
+        redacted_args = redact_data(raw_args)
+        safe_args = redacted_args if isinstance(redacted_args, dict) else {}
+    except Exception:
+        safe_err = f"{type(exc).__name__} (details redacted)"
+        safe_args = {}
+
+    try:
         orch.event_bus.publish_typed(
             ToolExecuteError(
                 session_update="tool_call_update",
                 tool_call_id=tool_call_id,
                 title=name,
                 status="failed",
-                content=[{"type": "text", "text": str(exc)}],
-                error=str(exc),
+                content=[{"type": "text", "text": safe_err}],
+                error=safe_err,
                 workdir=str(orch.working_dir),
             )
         )
@@ -306,12 +333,11 @@ def _handle_tool_execution_error(
         pass
 
     try:
-        safe_args = {k: str(v) if isinstance(v, Path) else v for k, v in args.items()}
         orch.session_store.add_tool_call(
             session_id=getattr(orch, "_current_task_id", None),
             tool_name=name,
             args=safe_args,
-            result={"error": str(exc)},
+            result={"error": safe_err},
             success=False,
         )
     except Exception:
@@ -327,8 +353,8 @@ def _handle_tool_execution_error(
         if store is not None and hasattr(store, "add_mistake"):
             store.add_mistake(
                 session_id=getattr(orch, "_current_task_id", None) or "unknown",
-                summary=f"tool {name} raised {type(exc).__name__}: {str(exc)[:100]}",
-                context=str(exc)[:400],
+                summary=f"tool {name} raised {type(exc).__name__}: {safe_err[:100]}",
+                context=safe_err[:400],
                 tool=name,
             )
     except Exception:
@@ -341,4 +367,4 @@ def _handle_tool_execution_error(
     except Exception:
         error_code = "system.unknown"
 
-    return {"ok": False, "error": str(exc), "error_code": error_code}
+    return {"ok": False, "error": safe_err, "error_code": error_code}

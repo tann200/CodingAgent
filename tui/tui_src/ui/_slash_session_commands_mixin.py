@@ -99,8 +99,8 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
                 else:
                     lines = ["[bold]Configured MCP servers:[/]"]
                     for s in servers:
-                        name = s.get("name", "?")
-                        cmd = " ".join(s.get("cmd", [])) or "(no cmd)"
+                        name = escape(str(s.get("name", "?")))
+                        cmd = escape(" ".join(s.get("cmd", [])) or "(no cmd)")
                         auto = (
                             "auto" if s.get("auto_register_tools", True) else "manual"
                         )
@@ -111,11 +111,15 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
 
             elif subcmd == "add":
                 tokens = rest.split()
-                skip_confirm = "--yes" in tokens
+                if "--yes" in tokens:
+                    self.notify(
+                        "Interactive /mcp add always requires confirmation; ignoring --yes.",
+                        severity="warning",
+                    )
                 parts = [token for token in tokens if token != "--yes"]
                 if len(parts) < 2:
                     self.notify(
-                        "Usage: /mcp add <name> <cmd> [args…] [--yes]",
+                        "Usage: /mcp add <name> <cmd> [args…]",
                         severity="warning",
                     )
                     return
@@ -148,63 +152,60 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
                     await self._mount_chat_widget(w)
                     self.notify(f"MCP server '{new_name}' added")
 
-                if skip_confirm:
-                    await _write_server()
-                else:
-                    from textual.containers import Container
-                    from textual.screen import ModalScreen
-                    class _McpAddConfirmScreen(ModalScreen):
-                        DEFAULT_CSS = """
-                        _McpAddConfirmScreen { align: center middle; }
-                        #_mcp_add_dlg {
-                            background: $surface; border: tall $primary;
-                            padding: 1 2; width: 64; height: auto;
-                        }
-                        #_mcp_add_msg { margin-bottom: 1; }
-                        #_mcp_add_btns { align: right middle; height: auto; }
-                        Button { margin-left: 1; }
-                        """
+                from textual.containers import Container
+                from textual.screen import ModalScreen
+                class _McpAddConfirmScreen(ModalScreen):
+                    DEFAULT_CSS = """
+                    _McpAddConfirmScreen { align: center middle; }
+                    #_mcp_add_dlg {
+                        background: $surface; border: tall $primary;
+                        padding: 1 2; width: 64; height: auto;
+                    }
+                    #_mcp_add_msg { margin-bottom: 1; }
+                    #_mcp_add_btns { align: right middle; height: auto; }
+                    Button { margin-left: 1; }
+                    """
 
-                        def __init__(self, name: str, cmd, workdir: str) -> None:
-                            super().__init__()
-                            self._message = (
-                                "Add and trust this MCP server for this workspace?\n\n"
-                                f"Server: {name}\n"
-                                f"Command: {' '.join(cmd)}\n"
-                                f"Workspace: {workdir}\n\n"
-                                "It will be eligible to start on the next session."
+                    def __init__(self, name: str, cmd, workdir: str) -> None:
+                        super().__init__()
+                        self._message = (
+                            "Add and trust this MCP server for this workspace?\n\n"
+                            f"Server: {name}\n"
+                            f"Command: {' '.join(cmd)}\n"
+                            f"Workspace: {workdir}\n\n"
+                            "It will be eligible to start on the next session."
+                        )
+
+                    def compose(self):
+                        with Container(id="_mcp_add_dlg"):
+                            yield Static(
+                                self._message, id="_mcp_add_msg", markup=False
                             )
-
-                        def compose(self):
-                            with Container(id="_mcp_add_dlg"):
-                                yield Static(
-                                    self._message, id="_mcp_add_msg", markup=False
+                            with Horizontal(id="_mcp_add_btns"):
+                                yield Button(
+                                    "Trust and add", id="btn_yes", variant="warning"
                                 )
-                                with Horizontal(id="_mcp_add_btns"):
-                                    yield Button(
-                                        "Trust and add", id="btn_yes", variant="warning"
-                                    )
-                                    yield Button(
-                                        "Cancel", id="btn_no", variant="default"
-                                    )
+                                yield Button(
+                                    "Cancel", id="btn_no", variant="default"
+                                )
 
-                        def on_button_pressed(self, event):
-                            self.dismiss(event.button.id == "btn_yes")
+                    def on_button_pressed(self, event):
+                        self.dismiss(event.button.id == "btn_yes")
 
-                        def on_key(self, event):
-                            if event.key == "escape":
-                                self.dismiss(False)
-                                event.prevent_default()
+                    def on_key(self, event):
+                        if event.key == "escape":
+                            self.dismiss(False)
+                            event.prevent_default()
 
-                    async def _after_confirm(confirmed):
-                        if confirmed:
-                            await _write_server()
-                        else:
-                            self.notify("MCP server add cancelled")
+                async def _after_confirm(confirmed):
+                    if confirmed:
+                        await _write_server()
+                    else:
+                        self.notify("MCP server add cancelled")
 
-                    self.push_screen(
-                        _McpAddConfirmScreen(new_name, new_cmd, _wdir), _after_confirm
-                    )
+                self.push_screen(
+                    _McpAddConfirmScreen(new_name, new_cmd, _wdir), _after_confirm
+                )
 
             elif subcmd == "status":
                 chip = self.query_one("#mcp_status_chip", Static)
@@ -254,7 +255,7 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
                                 else "manual"
                             )
                             lines.append(f"  • [bold]{sname}[/] — {cmd}  [{auto}]")
-                lines.append(f"\n  Status chip: {chip_text}")
+                lines.append(f"\n  Status chip: {escape(str(chip_text))}")
                 text = "\n".join(lines)
                 w = Static(text, classes="system_msg", markup=True)
                 await self._mount_chat_widget(w)
@@ -303,8 +304,10 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
             if not diff_text or not diff_text.strip():
                 diff_text = "(no changes since last snapshot)"
 
+            from rich.markup import escape as _escape
+
             w = Static(
-                f"[bold]Working-directory diff[/]\n{diff_text}",
+                f"[bold]Working-directory diff[/]\n{_escape(diff_text)}",
                 classes="system_msg",
                 markup=True,
             )
@@ -378,7 +381,9 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
                 role, content = "unknown", str(msg)
             lines.append(f"**{role.upper()}**\n\n{content}\n\n---\n")
 
-        md_text = "\n".join(lines)
+        from ._bridge_ui_services import BridgeUiServicesMixin
+
+        md_text = BridgeUiServicesMixin.redact_secrets("\n".join(lines))
 
         copied = False
         try:
@@ -547,16 +552,18 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
                 w = Static("No worktrees registered", classes="system_msg")
             else:
                 lines = []
+                from rich.markup import escape as _escape
+
                 for entry in registered:
-                    path = entry.get("worktree", "?")
-                    head = entry.get("HEAD", "?")[:8]
-                    branch = entry.get("branch") or (
+                    path = _escape(str(entry.get("worktree", "?")))
+                    head = _escape(str(entry.get("HEAD", "?"))[:8])
+                    branch = _escape(str(entry.get("branch") or (
                         "detached" if entry.get("detached") else "?"
-                    )
+                    )))
                     marker = (
-                        " [agent]" if path in (str(v) for v in active.values()) else ""
+                        " [agent]" if entry.get("worktree", "?") in (str(v) for v in active.values()) else ""
                     )
-                    lines.append(f"  {path}  {head}  [{branch}]{marker}")
+                    lines.append(f"  {path}  {head}  \\[{branch}]{marker}")
                 w = Static(
                     "[bold]Worktrees:[/]\n" + "\n".join(lines),
                     classes="system_msg",
@@ -592,16 +599,20 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
                 except Exception:
                     pass
 
+                from rich.markup import escape as _escape
+
                 w = Static(
                     f"[bold #22c55e]✓ Worktree created & switched[/]\n"
-                    f"  task_id: {task_id}\n"
-                    f"  path:    {wt_path}",
+                    f"  task_id: {_escape(str(task_id))}\n"
+                    f"  path:    {_escape(str(wt_path))}",
                     classes="system_msg",
                     markup=True,
                 )
             except Exception as exc:
+                from rich.markup import escape as _escape
+
                 w = Static(
-                    f"[bold #ff5555]✗ Worktree create failed:[/] {exc}",
+                    f"[bold #ff5555]✗ Worktree create failed:[/] {_escape(str(exc))}",
                     classes="system_msg",
                     markup=True,
                 )
@@ -638,12 +649,16 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
                     except Exception:
                         pass
 
+                from rich.markup import escape as _escape
+
                 msg = (
-                    f"[bold #22c55e]✓ Worktree removed:[/] {task_id}"
-                    + (f" (switched back to {parent_dir})" if is_current else "")
+                    f"[bold #22c55e]✓ Worktree removed:[/] {_escape(str(task_id))}"
+                    + (f" (switched back to {_escape(str(parent_dir))})" if is_current else "")
                 )
             else:
-                msg = f"[dim]No worktree found for task_id: {task_id}[/]"
+                from rich.markup import escape as _escape
+
+                msg = f"[dim]No worktree found for task_id: {_escape(str(task_id))}[/]"
 
             await self._mount_chat_widget(
                 Static(msg, classes="system_msg", markup=True)

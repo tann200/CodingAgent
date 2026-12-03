@@ -48,23 +48,31 @@ def _get_ctx_read_files() -> Set[str]:
 def mark_file_read(path: str) -> None:
     """Mark a file as read. Called by read_file/read_file_chunk on success.
 
-    Updates both the ContextVar set and the global session set so that
-    subsequent write calls from any thread can verify the read.
+    When running inside an Orchestrator (``_ACTIVE_ORCHESTRATOR_VAR`` set),
+    tracks reads strictly on that orchestrator's ``_session_read_files`` set
+    to prevent cross-session bleed. Falls back to the ContextVar + global set
+    for standalone direct tool invocations.
 
     Args:
         path: The resolved absolute path of the file that was read.
     """
     p = str(path)
-    _get_ctx_read_files().add(p)
+    active_orch = _ACTIVE_ORCHESTRATOR_VAR.get(None)
+    orch_reads = getattr(active_orch, "_session_read_files", None) if active_orch is not None else None
     with _global_lock:
-        _global_read_files.add(p)
+        if isinstance(orch_reads, set):
+            orch_reads.add(p)
+        else:
+            _get_ctx_read_files().add(p)
+            _global_read_files.add(p)
 
 
 def check_read_before_write(path: str, workdir: Optional[str] = None) -> Dict[str, Any]:
     """Check that a file was read before allowing a write.
 
-    Checks both the ContextVar set and the global session set so that
-    cross-thread tool calls are handled correctly on Python 3.11+.
+    When running inside an Orchestrator, checks only that orchestrator's
+    ``_session_read_files`` (no cross-session bleed). Otherwise checks the
+    ContextVar and global sets under ``_global_lock``.
 
     Args:
         path: The path of the file to write (resolved or relative).
@@ -77,15 +85,18 @@ def check_read_before_write(path: str, workdir: Optional[str] = None) -> Dict[st
         p = str((Path(workdir) / path).resolve())
     else:
         p = str(Path(path).resolve())
-    in_context = p in _get_ctx_read_files()
-    # LOW-1 fix: perform the existence check and global-set membership test
-    # together inside the lock so a concurrent write_file call cannot sneak
-    # through between the two reads.
+
+    active_orch = _ACTIVE_ORCHESTRATOR_VAR.get(None)
+    orch_reads = getattr(active_orch, "_session_read_files", None) if active_orch is not None else None
+    # Perform existence check and set membership together inside _global_lock.
     with _global_lock:
-        in_global = p in _global_read_files
+        if isinstance(orch_reads, set):
+            was_read = (p in orch_reads) or (p in _get_ctx_read_files())
+        else:
+            was_read = (p in _get_ctx_read_files()) or (p in _global_read_files)
         file_exists = Path(p).exists()
     # Allow new files (doesn't exist yet — no read possible)
-    if file_exists and not (in_context or in_global):
+    if file_exists and not was_read:
         return {
             "error": (
                 f"File '{p}' has not been read in this session. "
@@ -99,6 +110,11 @@ def check_read_before_write(path: str, workdir: Optional[str] = None) -> Dict[st
 def reset_guardrail_state() -> None:
     """Reset read-tracking state. Called by Orchestrator.start_new_task()."""
     # BUG-FIX: acquire lock before clearing to prevent race with mark_file_read
+    active_orch = _ACTIVE_ORCHESTRATOR_VAR.get(None)
+    orch_reads = getattr(active_orch, "_session_read_files", None) if active_orch is not None else None
     with _global_lock:
         _read_files_var.set(set())
-        _global_read_files.clear()
+        if isinstance(orch_reads, set):
+            orch_reads.clear()
+        else:
+            _global_read_files.clear()

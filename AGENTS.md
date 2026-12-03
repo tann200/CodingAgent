@@ -20,9 +20,10 @@
 ## Development Commands
 
 ```bash
-python -m pytest tests/unit -q -p no:logging
-python -m pytest tests/integration -q -p no:logging -m "not real_llm and not lmstudio and not ollama"
+python -m pytest tests/unit tests/integration tests/integration_real tests/acceptance tests/e2e \
+  -p no:logging -m "not real_llm and not lmstudio and not ollama" --timeout=60 -o addopts='' -q --tb=short
 python -m ruff check src tests tui --select=E,F,W --ignore=E501
+python -m ruff check src tests tui --isolated --select=F821 --no-cache
 python -m mypy src tui/tui_src --ignore-missing-imports --follow-imports=silent --disable-error-code=import-untyped --no-error-summary
 ```
 
@@ -30,35 +31,34 @@ Run focused tests for every changed module. Do not require a live provider for o
 
 ## Architecture Rules
 
-- Keep `src/main.py` as the dispatch boundary. Keep Textual UI code under `tui/` and do not import UI modules into core orchestration.
+- Keep `src/main.py` as the dispatch boundary. Keep Textual UI code under `tui/` and do not import UI modules into core orchestration; TUI presentation modules must talk to backend/CLI services only through `AgentBridge` / `BridgeUiServicesMixin`.
 - Model-controlled calls must go through `Orchestrator.execute_tool()` and `tool_execution_pipeline.py`. Do not call registered tool functions or `ToolRegistry.call()` from a new agent integration.
 - New mutating tools require explicit permission metadata, workspace confinement, read-before-write behavior where applicable, input validation, audit/trace events, and rollback behavior or an explicit non-revertible contract.
 - New shell paths must use the shared bash security and sandbox facilities. Do not add raw `subprocess` execution for model-generated input.
 - Preserve cancellation, timeout, token-budget, and loop-limit behavior in graph changes.
-- Use typed event definitions in `src/core/messaging/` for cross-component communication rather than direct UI or server coupling.
+- Use typed event definitions in `src/core/messaging/` for cross-component communication rather than direct UI coupling.
 - Treat provider responses, repository content, memory, web/MCP content, and hook output as untrusted input.
 
 ## Security Rules
 
 - Never commit or log API keys, OAuth tokens, passwords, credentials, private keys, or raw sensitive tool output.
-- Do not put secrets into prompts, session stores, execution traces, telemetry, exports, or HTTP responses.
+- Do not put secrets into prompts, session stores, execution traces, logs, or exports.
 - Fail closed when a permission, sandbox, validation, or workspace-boundary dependency cannot enforce its contract.
-- Do not broaden server exposure without authentication, a workdir allowlist, bounded queues, and tests.
-- Revalidate redirect targets for any network-fetch implementation; validate both initial and final destinations.
+- Revalidate or block redirect targets for any network-fetch or remote MCP client implementation; validate both initial and final destinations.
 
 ## Documentation Rules
 
 - Update `README.md` when installation, commands, configuration, or operational safety changes.
 - Update `ARCHITECTURE.md` when a runtime path, component boundary, graph selection, persistence mechanism, or trust boundary changes.
-- Update `docs/audit/2026-10-09-engineering-audit.md` only when resolving or reassessing an audit item; include source evidence and tests.
+- Update the latest audit report (`docs/audit/2026-12-02-full-engineering-audit.md` or newer) only when resolving or reassessing an audit item; include source evidence and tests.
 - Keep documentation factual. State limitations rather than presenting unfinished or disabled systems as available capabilities.
 
 ## Current High-Risk Areas
 
-- The full plan/step/debug graph is disabled; the live non-lite path uses a frontier loop.
-- Shell sandboxing fails closed by default; unconfined opt-out requires explicit override.
-- Evidence-based completion contracts guard completion, but prompt classification must remain robust against adversarial inputs.
-- Server task workdirs enforce approved roots, but authentication and session isolation must be maintained.
-- Read paths and traces require careful secret handling.
+- All model tiers run the unified 6-stage `AgentRunner` loop (`initialize -> agent_loop -> [approval | verify | compact | finalize]`).
+- Shell sandboxing fails closed by default; unconfined opt-out requires explicit override (`CODINGAGENT_SANDBOX_ALLOW_UNENFORCED=1`). macOS SBPL and Windows isolation remain high-attention areas.
+- Evidence-based completion contracts and revision-bound `ValidationDebtTracker` guard completion, but prompt classification and verifier receipts must remain robust against adversarial inputs.
+- Outbound MCP clients (`stdio`, `http`, `sse`, `ws`) and web fetch paths require strict SSRF, redirect, and nonce-envelope containment.
+- Read paths, logs, CLI/TUI exports, and traces require strict fail-closed secret redaction.
 
 Any change in these areas needs focused regression coverage and a review of the audit report.

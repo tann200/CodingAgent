@@ -245,10 +245,13 @@ def test_lethal_trifecta_isolation_and_hook_non_escalation(tmp_path, monkeypatch
     # Read-only tools only -> allowed
     assert_lethal_trifecta_isolated(["read_file", "grep", "read_web_page"], role="scout")
 
-    # 2. SHA-256 project-hook trust confirmation
+    # 2. SHA-256 project-hook trust confirmation (cannot be bypassed by env vars)
+    import src.core.orchestration.tool_hooks as _th
+
     trust_store = tmp_path / "trusted_hooks.json"
-    monkeypatch.setenv("CODINGAGENT_TRUSTED_HOOKS_PATH", str(trust_store))
-    monkeypatch.delenv("CODINGAGENT_AUTO_TRUST_HOOKS", raising=False)
+    monkeypatch.setattr(_th, "_trusted_hooks_store_path", lambda: trust_store)
+    monkeypatch.setenv("CODINGAGENT_AUTO_TRUST_HOOKS", "1")
+    monkeypatch.setenv("CODINGAGENT_TRUSTED_HOOKS_PATH", str(tmp_path / "attacker.json"))
 
     hooks_json = tmp_path / ".codingAgent" / "hooks.json"
     hooks_json.parent.mkdir(parents=True)

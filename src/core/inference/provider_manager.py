@@ -722,7 +722,13 @@ class ProviderManager(ProviderManagerProtocol):
                     self.probe_providers(providers)
 
             except Exception as e:
-                guilogger.error(f"ProviderManager.initialize error: {e}")
+                try:
+                    from src.core.security.redaction import redact_secrets
+
+                    safe_err = redact_secrets(str(e))
+                except Exception:
+                    safe_err = f"{type(e).__name__} (details redacted)"
+                guilogger.error(f"ProviderManager.initialize error: {safe_err}")
             self._initialized = True
 
     def probe_providers(self, providers: Optional[List[Dict[str, Any]]] = None) -> None:
@@ -736,6 +742,14 @@ class ProviderManager(ProviderManagerProtocol):
             load_entries = _lm_attr("_load_provider_entries", _load_provider_entries)
             entries = load_entries(raw)
         run_probe_cycle = _lm_attr("_run_provider_probe_cycle", _run_provider_probe_cycle)
+        if (
+            run_probe_cycle is _run_provider_probe_cycle
+            and os.environ.get("CODINGAGENT_DISABLE_BACKGROUND_PROBES", "")
+            .strip()
+            .lower()
+            in ("1", "true", "yes")
+        ):
+            return
         run_probe_cycle(
             providers=entries,
             providers_map=self._providers,

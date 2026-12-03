@@ -108,9 +108,13 @@ def _ensure_repo_index(working_dir: str) -> None:
             from src.core.indexing.repo_indexer import index_repository
             from src.core.io_utils import is_private_mode
 
-            index_repository(resolved, incremental=True)
-            if not is_private_mode():
+            if is_private_mode():
+                # Avoid repeatedly re-parsing the entire repository every turn
+                # when private mode suppresses disk persistence.
                 _INDEXED_WORKDIRS[resolved] = rev
+                return
+            index_repository(resolved, incremental=True)
+            _INDEXED_WORKDIRS[resolved] = rev
             logger.info("repo_context: repository indexed (%s)", resolved)
         except Exception as exc:
             logger.debug("repo_context: repo indexing skipped (non-critical): %s", exc)

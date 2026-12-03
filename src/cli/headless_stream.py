@@ -82,6 +82,8 @@ class StreamJsonEmitter:
         self._turn = 0
 
     def emit(self, event_type: str, **fields: Any) -> Dict[str, Any]:
+        from src.core.security.redaction import redact_data
+
         record: Dict[str, Any] = {
             "type": event_type,
             "ts": round(time.time(), 3),
@@ -90,7 +92,7 @@ class StreamJsonEmitter:
             if isinstance(v, str):
                 record[k] = redact_secrets(v)
             else:
-                record[k] = v
+                record[k] = redact_data(v)
         line = json.dumps(record, ensure_ascii=False, default=str)
         self._stream.write(line + "\n")
         self._stream.flush()

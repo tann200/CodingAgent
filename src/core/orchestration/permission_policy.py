@@ -122,16 +122,18 @@ class PermissionRule:
 
     @classmethod
     def from_dict(cls, data: Dict[str, object]) -> "PermissionRule":
+        if not isinstance(data, dict):
+            raise ValueError("PermissionRule must be a JSON object")
         pattern = str(data.get("pattern", "*"))
-        raw_behavior = data.get("behavior", "allow")
+        raw_behavior = data.get("behavior", "deny")
         try:
             behavior = Behavior(str(raw_behavior).lower())
         except ValueError:
             logger.warning(
-                "PermissionRule: unknown behavior %r; defaulting to 'allow'",
+                "PermissionRule: unknown behavior %r; failing closed to 'deny'",
                 raw_behavior,
             )
-            behavior = Behavior.ALLOW
+            behavior = Behavior.DENY
         return cls(pattern=pattern, behavior=behavior)
 
 
@@ -265,8 +267,13 @@ class PermissionPolicy:
             try:
                 if cli_context.blocks(tool_name):
                     return Behavior.DENY
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(
+                    "PermissionPolicy.combined_check: cli_context.blocks(%r) failed (%s); failing closed to DENY",
+                    tool_name,
+                    exc,
+                )
+                return Behavior.DENY
 
         return policy_behavior
 
@@ -300,24 +307,27 @@ class PermissionPolicy:
             default = Behavior(str(raw_default).lower())
         except ValueError:
             logger.warning(
-                "PermissionPolicy.from_dict: unknown default_behavior %r; using 'allow'",
+                "PermissionPolicy.from_dict: unknown default_behavior %r; failing closed to 'deny'",
                 raw_default,
             )
-            default = Behavior.ALLOW
+            default = Behavior.DENY
         raw_rules = data.get("rules", [])
         if not isinstance(raw_rules, list):
             logger.warning(
-                "PermissionPolicy.from_dict: 'rules' must be a list; ignoring"
+                "PermissionPolicy.from_dict: 'rules' must be a list; failing closed to 'deny'"
             )
-            raw_rules = []
+            return cls(rules=[], default_behavior=Behavior.DENY)
         rules: List[PermissionRule] = []
         for item in raw_rules:
             try:
                 rules.append(PermissionRule.from_dict(item))  # type: ignore[arg-type]
             except Exception as exc:
                 logger.warning(
-                    "PermissionPolicy.from_dict: skipping bad rule %r: %s", item, exc
+                    "PermissionPolicy.from_dict: malformed rule %r (%s); failing closed to 'deny'",
+                    item,
+                    exc,
                 )
+                return cls(rules=[], default_behavior=Behavior.DENY)
         return cls(rules=rules, default_behavior=default)
 
     @classmethod
@@ -343,6 +353,8 @@ class PermissionPolicy:
             ]
 
         If the file does not exist, an empty (permissive) policy is returned.
+        If the file exists but cannot be read or parsed, a fail-closed DENY
+        policy is returned so corruption never weakens permission rules.
         """
         if path is None:
             path = get_permissions_path()
@@ -355,8 +367,12 @@ class PermissionPolicy:
             raw = path.read_text(encoding="utf-8")
             data = json.loads(raw)
         except Exception as exc:
-            logger.warning("PermissionPolicy.load: failed to read %s: %s", path, exc)
-            return cls()
+            logger.warning(
+                "PermissionPolicy.load: failed to read %s (%s); failing closed to DENY",
+                path,
+                exc,
+            )
+            return cls(default_behavior=Behavior.DENY)
 
         if isinstance(data, list):
             # Bare array of rules — no top-level wrapper.
@@ -366,8 +382,12 @@ class PermissionPolicy:
                     rules.append(PermissionRule.from_dict(item))
                 except Exception as exc:
                     logger.warning(
-                        "PermissionPolicy.load: skipping bad rule %r: %s", item, exc
+                        "PermissionPolicy.load: malformed rule %r in %s (%s); failing closed to DENY",
+                        item,
+                        path,
+                        exc,
                     )
+                    return cls(default_behavior=Behavior.DENY)
             return cls(rules=rules)
 
         if isinstance(data, dict):
@@ -375,18 +395,18 @@ class PermissionPolicy:
                 return cls.from_dict(data)
             except Exception as exc:
                 logger.warning(
-                    "PermissionPolicy.load: failed to parse policy from %s: %s; using empty policy",
+                    "PermissionPolicy.load: failed to parse policy from %s (%s); failing closed to DENY",
                     path,
                     exc,
                 )
-                return cls()
+                return cls(default_behavior=Behavior.DENY)
 
         logger.warning(
-            "PermissionPolicy.load: unexpected JSON type %s in %s; using empty policy",
+            "PermissionPolicy.load: unexpected JSON type %s in %s; failing closed to DENY",
             type(data).__name__,
             path,
         )
-        return cls()
+        return cls(default_behavior=Behavior.DENY)
 
     def save(self, path: Optional[Path] = None) -> None:
         """Persist this policy to *path* as JSON."""
@@ -521,9 +541,10 @@ def get_permission_policy() -> PermissionPolicy:
     global _POLICY
     if _POLICY is None:
         loaded = PermissionPolicy.load()
-        # If the file was absent (empty policy), use the default policy so
+        # If the file was absent (empty open policy), use the default policy so
         # that doom_loop is always hard-denied even without user config.
-        if len(loaded) == 0:
+        # Preserve a fail-closed DENY policy loaded from a corrupted file.
+        if len(loaded) == 0 and loaded._default == Behavior.ALLOW:
             _POLICY = make_default_policy()
         else:
             _POLICY = loaded

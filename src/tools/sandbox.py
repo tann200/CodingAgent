@@ -36,6 +36,7 @@ from __future__ import annotations
 import logging
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -57,12 +58,44 @@ _SANDBOX_SECRET_ENV_TOKENS = (
 )
 
 
+_URL_CREDENTIAL_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]+:[^/\s@]+@")
+_SECRET_VALUE_PREFIXES = (
+    "sk-",
+    "ghp_",
+    "gho_",
+    "ghu_",
+    "ghs_",
+    "ghr_",
+    "github_pat_",
+    "AKIA",
+    "ASIA",
+    "xoxb-",
+    "xoxp-",
+    "AIza",
+    "nvapi-",
+    "gsk_",
+    "glpat-",
+    "-----BEGIN ",
+)
+
+
+def _value_looks_secret(val: str) -> bool:
+    if not val:
+        return False
+    if _URL_CREDENTIAL_RE.search(val):
+        return True
+    stripped = val.strip()
+    return any(stripped.startswith(pref) for pref in _SECRET_VALUE_PREFIXES)
+
+
 def _scrub_sandbox_env(raw_env: Mapping[str, str]) -> Dict[str, str]:
     """Return a copy of *raw_env* with secret/credential variables removed."""
     out: Dict[str, str] = {}
     for k, v in raw_env.items():
         ku = k.upper()
         if ku.endswith("_KEY") or any(tok in ku for tok in _SANDBOX_SECRET_ENV_TOKENS):
+            continue
+        if isinstance(v, str) and _value_looks_secret(v):
             continue
         out[k] = v
     return out
@@ -389,12 +422,79 @@ def _build_sandbox_exc_profile(
         if Path(d).exists():
             lines.append(f'(allow file-read* (subpath "{d}"))')
 
+    # H-11: Deny reads of host $HOME by default so arbitrary personal files
+    # (~/Documents, ~/.zshrc, ~/.codingagent, browser profiles, other repos)
+    # are not exposed under `(allow default)`. Re-allow strictly:
+    #   - file-read-metadata on literal ancestor dirs needed to traverse to cwd
+    #   - file-read* on cwd, private_tmp, and active Python toolchain prefixes
+    #     when they reside inside $HOME.
+    home_dir = Path.home()
+    try:
+        home_res = home_dir.resolve()
+    except Exception:
+        home_res = home_dir
+    cwd_res = cwd.resolve()
+    if cwd_res != home_res:
+        home_deny_paths: List[str] = [str(home_res)]
+        if str(home_dir) != str(home_res):
+            home_deny_paths.append(str(home_dir))
+        lines += ["", ";; ---- deny host $HOME reads by default (H-11) ----"]
+        lines.append("(deny file-read*")
+        for hp in home_deny_paths:
+            lines.append(f'    (subpath "{_sbpl_escape(hp)}")')
+        lines.append(")")
+
+        # Allow stat/traverse metadata on literal ancestor directories of cwd
+        # (and private_tmp / active python prefixes) inside $HOME.
+        meta_literals: List[str] = []
+        read_subpaths: List[str] = [str(cwd_res)]
+        if private_tmp is not None:
+            read_subpaths.append(str(private_tmp.resolve()))
+        for py_root in (
+            sys.prefix,
+            sys.base_prefix,
+            sys.exec_prefix,
+            str(Path(sys.executable).resolve().parent.parent),
+        ):
+            try:
+                pr = Path(py_root).resolve()
+                if pr.exists() and pr.is_relative_to(home_res):
+                    s_pr = str(pr)
+                    if s_pr not in read_subpaths:
+                        read_subpaths.append(s_pr)
+            except Exception:
+                continue
+
+        for target_str in read_subpaths:
+            try:
+                tp = Path(target_str).resolve()
+                if tp.is_relative_to(home_res):
+                    cur = tp.parent
+                    while True:
+                        sc = str(cur)
+                        if sc not in meta_literals:
+                            meta_literals.append(sc)
+                        if cur == home_res or cur == cur.parent:
+                            break
+                        cur = cur.parent
+            except Exception:
+                continue
+
+        if meta_literals:
+            lines.append("(allow file-read-metadata")
+            for ml in meta_literals:
+                lines.append(f'    (literal "{_sbpl_escape(ml)}")')
+            lines.append(")")
+        lines.append("(allow file-read*")
+        for rp in read_subpaths:
+            lines.append(f'    (subpath "{_sbpl_escape(rp)}")')
+        lines.append(")")
+
     # TASK-31: SBPL uses last-match-wins — deny credential dirs AFTER broad allows,
     # and place explicit --sandbox-expose allows AFTER the deny block.
     masked_dirs, exposed_dirs = _resolve_masked_credential_dirs(
         cwd, sandbox_expose=sandbox_expose, only_existing=False
     )
-    home_dir = Path.home()
     masked_files = [home_dir / rel for rel in _MASKED_HOME_FILES]
     if masked_dirs or masked_files:
         lines += ["", ";; ---- mask host credential directories & dotfiles (last-match-wins) ----"]
@@ -613,6 +713,8 @@ def _run_subprocess_proc_group(
 
     if os.name == "posix" and "start_new_session" not in exec_kwargs:
         exec_kwargs["start_new_session"] = True
+    elif os.name == "nt" and "creationflags" not in exec_kwargs:
+        exec_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
 
     _reg_proc: Any = None
     _unreg_proc: Any = None
@@ -651,6 +753,16 @@ def _run_subprocess_proc_group(
                 except Exception:
                     pass
         else:
+            if os.name == "nt":
+                try:
+                    _ORIG_SUBPROCESS_RUN(
+                        ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                        capture_output=True,
+                        timeout=3.0,
+                        check=False,
+                    )
+                except Exception:
+                    pass
             try:
                 proc.kill()
             except Exception:

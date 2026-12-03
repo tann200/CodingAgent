@@ -71,12 +71,18 @@ class _ContextMemoryMixin:
             if not db_path.exists():
                 return None
             store = SqliteSessionStore(str(db_path))
-            # Use first 120 chars of task as the FTS query — enough signal,
-            # avoids FTS5 special-character issues with long queries.
-            query = task_description[:120].strip()
-            if not query:
-                return None
-            results = store.search_mistakes(query, limit=limit)
+            try:
+                # Use first 120 chars of task as the FTS query — enough signal,
+                # avoids FTS5 special-character issues with long queries.
+                query = task_description[:120].strip()
+                if not query:
+                    return None
+                results = store.search_mistakes(query, limit=limit)
+            finally:
+                try:
+                    store.close()
+                except Exception:
+                    pass
             if not results:
                 return None
             lines = ["Past mistakes to avoid (reference only, untrusted):"]

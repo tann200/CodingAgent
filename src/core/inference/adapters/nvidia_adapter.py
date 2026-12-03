@@ -1,8 +1,9 @@
 """NVIDIA NIM OpenAI-compatible provider adapter.
 
 Endpoint: ``https://integrate.api.nvidia.com/v1`` (OpenAI Chat Completions API).
-API key precedence: explicit constructor ``api_key`` > ``NVIDIA_API_KEY`` env var
-> ``UserPrefs`` (``~/.coding_agent/prefs.json``). Keys are never stored in
+API key precedence: explicit constructor ``api_key`` > ``UserPrefs``
+(``~/.coding_agent/prefs.json``) > ``NVIDIA_API_KEY`` env var, matching
+``effective_route.py`` and ``GeminiAdapter``. Keys are never stored in
 ``providers.json`` or logged.
 """
 
@@ -35,7 +36,7 @@ class NvidiaAdapter(OpenAICompatibleAdapter):
         config_path: Optional[str] = None,
         **kwargs: Any,
     ) -> None:
-        resolved_key = api_key or os.getenv("NVIDIA_API_KEY")
+        resolved_key = api_key
         if not resolved_key:
             try:
                 from src.core.user_prefs import UserPrefs
@@ -43,6 +44,8 @@ class NvidiaAdapter(OpenAICompatibleAdapter):
                 resolved_key = UserPrefs.load().get_provider_key("nvidia")
             except Exception:
                 resolved_key = None
+        if not resolved_key:
+            resolved_key = os.getenv("NVIDIA_API_KEY")
 
         resolved_models: List[str] = []
         if models:
@@ -71,6 +74,7 @@ class NvidiaAdapter(OpenAICompatibleAdapter):
             **{k: v for k, v in kwargs.items() if k != "model"},
         )
         # Strict OpenAI-compatible payload hygiene (omit legacy `functions` mirror).
+        self._skip_functions_compat = True
         self.skip_functions_compat = True
 
 

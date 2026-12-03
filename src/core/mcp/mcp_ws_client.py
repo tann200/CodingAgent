@@ -113,12 +113,34 @@ class McpWsClient:
 
         # Annotate as Any so static analyzers don't attempt to resolve aiohttp
         # symbols when aiohttp is not installed in the analysis environment.
-        session: Any = aiohttp.ClientSession(headers=self._extra_headers)
+        trace_configs: List[Any] = []
+        trace_cls = getattr(aiohttp, "TraceConfig", None)
+        if trace_cls is not None:
+            trace_cfg = trace_cls()
+
+            async def _block_redirect(
+                _session: Any, _ctx: Any, params: Any
+            ) -> None:
+                status = getattr(getattr(params, "response", None), "status", "3xx")
+                raise PermissionError(
+                    f"McpWsClient[{self.name}]: blocked HTTP redirect ({status}) during WebSocket handshake"
+                )
+
+            trace_cfg.on_request_redirect.append(_block_redirect)
+            trace_configs.append(trace_cfg)
+
+        session_kwargs: Dict[str, Any] = {"headers": self._extra_headers}
+        if trace_configs:
+            session_kwargs["trace_configs"] = trace_configs
+        session: Any = aiohttp.ClientSession(**session_kwargs)
         self._session = session
         try:
             # Use the local `session` variable to help static analyzers infer the
             # non-Optional ClientSession type before calling ws_connect.
             self._ws = await session.ws_connect(self.url)
+        except PermissionError:
+            await self._cleanup()
+            raise
         except Exception as exc:
             await self._cleanup()
             raise RuntimeError(

@@ -83,7 +83,7 @@ def consume_sse_stream(
             if chunk is None:
                 _fail("malformed SSE data line: expected a JSON object")
                 break
-            if "error" in chunk or chunk.get("type") == "error":
+            if chunk.get("error") or chunk.get("type") == "error":
                 _fail("Provider reported an error during the stream")
                 break
             # Anthropic streams terminate with `event: message_stop` /

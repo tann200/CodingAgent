@@ -170,6 +170,45 @@ def _build_loop_exit_response(
 ) -> Optional[Dict[str, Any]]:
     """Build early-return payloads for cancellation and loop-detected exits."""
     if cancel_event and hasattr(cancel_event, "is_set") and cancel_event.is_set():
+        # H-3 / P3: Rollback failure on a cancelled run MUST surface as failed /
+        # recovery-required rather than a clean cancellation, preserving
+        # quality_report, errors, and residual file metadata for CLI & receipts.
+        state_map = final_state if isinstance(final_state, dict) else {}
+        qr = state_map.get("quality_report")
+        qr_dict = qr if isinstance(qr, dict) else {}
+        ver = state_map.get("verification")
+        ver_dict = ver if isinstance(ver, dict) else {}
+        errors = list(state_map.get("errors") or [])
+        residual = list(state_map.get("settlement_residual_files") or [])
+        settlement = str(
+            qr_dict.get("settlement") or ver_dict.get("settlement") or ""
+        ).strip().lower()
+        rollback_failed = (
+            settlement == "rollback_failed"
+            or "settlement_rollback_failed" in errors
+            or bool(residual)
+        )
+        if rollback_failed:
+            guilogger.error(
+                "Orchestrator: Task canceled with rollback_failed; returning failed recovery-required response"
+            )
+            payload: Dict[str, Any] = {
+                "ok": False,
+                "status": "failed",
+                "error": "settlement_rollback_failed",
+                "errors": errors or ["settlement_rollback_failed"],
+                "assistant_message": (
+                    "[red]✗ Task canceled, but rollback failed. Manual recovery is required.[/red]"
+                ),
+                "canceled": True,
+                "cancelled": True,
+            }
+            if qr_dict:
+                payload["quality_report"] = qr_dict
+            if residual:
+                payload["settlement_residual_files"] = residual
+            return payload
+
         guilogger.info("Orchestrator: Task was canceled, returning cancel response")
         return {
             "ok": False,

@@ -142,8 +142,9 @@ def test_stream_json_emitter_sanitizes_events_and_enforces_exit_codes(
     assert lines[-1]["status"] == "complete"
     assert lines[-1]["usage"] == {"input_tokens": 100, "output_tokens": 25}
 
-    # Exit code contract: 0 strictly on complete
-    assert exit_code_for_status(classify_headless_status({"assistant_message": "ok"})) == 0
+    # Exit code contract: 0 strictly on explicit complete / ok=True (H-1 fail-closed)
+    assert exit_code_for_status(classify_headless_status({"ok": True, "assistant_message": "ok"})) == 0
+    assert exit_code_for_status(classify_headless_status({"assistant_message": "ok"})) == 1
     assert exit_code_for_status(classify_headless_status({"error": "boom"})) == 1
     assert exit_code_for_status(classify_headless_status({"cancelled": True})) == 130
 

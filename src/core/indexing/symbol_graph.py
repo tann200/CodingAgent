@@ -132,8 +132,8 @@ class SymbolGraph:
         for symbol in index["symbols"]:
             node = self.nodes.get(symbol["file_path"])
             kind = symbol["symbol_type"]
-            if node and kind in ("class", "function"):
-                group = "classes" if kind == "class" else "functions"
+            if node and kind in ("class", "struct", "impl", "interface", "trait", "enum", "function", "method"):
+                group = "functions" if kind in ("function", "method") else "classes"
                 node["symbols"][group].append({
                     "name": symbol["symbol_name"], "line": symbol.get("start_line"),
                 })

@@ -351,7 +351,7 @@ async def execute_raw_tool(
     if t_name == "bash" and t_args.get("run_in_background") and isinstance(res, dict):
         if res.get("ok") is not False and res.get("status") != "error":
             setattr(orchestrator, "_has_background_tasks", True)
-    if t_name in ("bash", "run_tests", "run_linter") and isinstance(res, dict):
+    if t_name in ("bash", "run_tests", "run_linter", "run_js_tests", "run_ts_check", "run_eslint") and isinstance(res, dict):
         raw_inner = res.get("result")
         inner: Dict[str, Any] = raw_inner if isinstance(raw_inner, dict) else res
         cmd_str = str(inner.get("command") or (t_args.get("command") if t_name == "bash" else "") or "")

@@ -147,39 +147,36 @@ class AnthropicAdapter(OpenAICompatibleAdapter):
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _preprocess_messages(  # type: ignore[override]
+    def _preprocess_messages(
         messages: List[Dict[str, Any]],
+        *,
+        preserve_reasoning_content: bool = False,
     ) -> List[Dict[str, Any]]:
         """Split system prompt on the dynamic-boundary sentinel and wire cache_control.
 
-        The Anthropic Messages API accepts ``system`` as an array of content
-        blocks rather than a plain string.  This method converts any system
-        message whose content contains ``SYSTEM_PROMPT_DYNAMIC_BOUNDARY`` into
-        two blocks:
-
-        1. Static block  — everything before the sentinel.
-           ``cache_control: {"type": "ephemeral"}`` is attached so Anthropic
-           caches this block across turns (prompt caching).
-        2. Dynamic block — everything after the sentinel.
-           No ``cache_control`` so it is re-evaluated every turn.
-
-        When the sentinel is absent the system message is left as a plain
-        string (OpenAI-compat wire format still works for Anthropic).
+        Preserves base OpenAICompatibleAdapter message hygiene (type guard,
+        fallback sentinel, reasoning_content stripping, and sentinel removal on
+        non-system messages) while converting split system prompts into
+        Anthropic content-block arrays with ``cache_control``.
         """
         try:
             from src.core.context.context_builder import (  # type: ignore[import]
                 SYSTEM_PROMPT_DYNAMIC_BOUNDARY,
             )
         except Exception:
-            return messages
+            SYSTEM_PROMPT_DYNAMIC_BOUNDARY = "__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__"
 
         out: List[Dict[str, Any]] = []
         for msg in messages:
-            if msg.get("role") == "system" and isinstance(msg.get("content"), str):
-                content: str = msg["content"]
+            if not isinstance(msg, dict):
+                continue
+            cleaned = dict(msg)
+            if not preserve_reasoning_content:
+                cleaned.pop("reasoning_content", None)
+
+            if cleaned.get("role") == "system" and isinstance(cleaned.get("content"), str):
+                content: str = cleaned["content"]
                 if SYSTEM_PROMPT_DYNAMIC_BOUNDARY in content:
-                    # Split into static (before sentinel) and dynamic (after sentinel).
-                    # The sentinel is surrounded by "\n\n" joins in the builder.
                     parts = content.split(SYSTEM_PROMPT_DYNAMIC_BOUNDARY, maxsplit=1)
                     static_text = parts[0].strip()
                     dynamic_text = parts[1].strip() if len(parts) > 1 else ""
@@ -191,8 +188,6 @@ class AnthropicAdapter(OpenAICompatibleAdapter):
                             "type": "text",
                             "text": static_text,
                         }
-                        # Only attach cache_control when the static block is
-                        # large enough for Anthropic's caching to be effective.
                         if len(static_text) >= _MIN_STATIC_CHARS_FOR_CACHE:
                             static_block["cache_control"] = {"type": "ephemeral"}
                         blocks.append(static_block)
@@ -201,13 +196,16 @@ class AnthropicAdapter(OpenAICompatibleAdapter):
                         blocks.append({"type": "text", "text": dynamic_text})
 
                     if blocks:
-                        out.append({**msg, "content": blocks})
+                        cleaned["content"] = blocks
+                        out.append(cleaned)
                         continue
+                    cleaned["content"] = content.replace(SYSTEM_PROMPT_DYNAMIC_BOUNDARY, "")
+            elif isinstance(cleaned.get("content"), str) and SYSTEM_PROMPT_DYNAMIC_BOUNDARY in cleaned["content"]:
+                cleaned["content"] = cleaned["content"].replace(
+                    f"\n\n{SYSTEM_PROMPT_DYNAMIC_BOUNDARY}\n\n", "\n\n"
+                ).replace(SYSTEM_PROMPT_DYNAMIC_BOUNDARY, "")
 
-                    # Degenerate case: sentinel present but no content —
-                    # fall through to the plain-string path below.
-
-            out.append(msg)
+            out.append(cleaned)
         return out
 
     # ------------------------------------------------------------------

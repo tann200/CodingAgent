@@ -248,6 +248,7 @@ def run_go_verification(workdir: Path, run_full_suite: bool, is_cancelled: Calla
     out["go_vet"] = {
         "status": "ok" if proc.returncode == 0 else "fail",
         "command": "go vet ./...",
+        "sandbox_enforced": getattr(proc, "sandbox_enforced", False) is True,
         "returncode": proc.returncode,
         "stdout": (proc.stdout or "")[-1200:],
         "error": (proc.stderr or "")[-1500:] if proc.returncode != 0 else "",

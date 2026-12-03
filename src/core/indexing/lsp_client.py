@@ -673,9 +673,12 @@ class LSPClient:
                     content = path.read_text(encoding="utf-8", errors="replace")
                     ext = path.suffix.lstrip(".").lower()
                     lang_map = {
-                        "py": "python", "js": "javascript", "ts": "typescript",
-                        "rs": "rust", "go": "go", "java": "java", "c": "c",
-                        "cpp": "cpp", "json": "json", "html": "html",
+                        "py": "python", "js": "javascript", "mjs": "javascript", "cjs": "javascript",
+                        "jsx": "javascriptreact", "ts": "typescript", "tsx": "typescriptreact",
+                        "rs": "rust", "go": "go", "java": "java", "c": "c", "h": "c",
+                        "cpp": "cpp", "hpp": "cpp", "rb": "ruby", "php": "php",
+                        "kt": "kotlin", "cs": "csharp", "swift": "swift",
+                        "json": "json", "html": "html",
                     }
                     language_id = lang_map.get(ext, "plaintext")
                     await self._notify(

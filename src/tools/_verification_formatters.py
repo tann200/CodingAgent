@@ -141,7 +141,9 @@ def run_ts_check(workdir: str) -> Dict[str, Any]:
         errors = _parse_tsc_output(stdout)
         return {
             "status": "ok" if proc.returncode == 0 else "fail",
+            "command": " ".join(cmd),
             "returncode": proc.returncode,
+            "sandbox_enforced": getattr(proc, "sandbox_enforced", False) is True,
             "error_count": len(errors),
             "errors": errors,
             "summary": stdout[-2000:],
@@ -194,7 +196,9 @@ def run_eslint(workdir: str, paths: Optional[List[str]] = None) -> Dict[str, Any
         warning_count = sum(1 for e in errors if e.get("severity") == "warning")
         return {
             "status": "ok" if proc.returncode == 0 else "fail",
+            "command": " ".join(cmd),
             "returncode": proc.returncode,
+            "sandbox_enforced": getattr(proc, "sandbox_enforced", False) is True,
             "error_count": error_count,
             "warning_count": warning_count,
             "errors": errors,

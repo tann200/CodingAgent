@@ -549,7 +549,13 @@ def _run_clippy(workdir: str) -> Dict[str, Any]:
                 )
         except Exception:
             continue
-    return {"status": "ok" if proc.returncode == 0 else "fail", "errors": errors}
+    return {
+        "status": "ok" if proc.returncode == 0 else "fail",
+        "command": "cargo clippy --message-format=json",
+        "returncode": proc.returncode,
+        "sandbox_enforced": getattr(proc, "sandbox_enforced", False) is True,
+        "errors": errors,
+    }
 
 
 def _run_go_vet(workdir: str) -> Dict[str, Any]:

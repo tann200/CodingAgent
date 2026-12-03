@@ -43,6 +43,8 @@ import hashlib
 import json
 import logging
 import os
+import re
+import shlex
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -60,9 +62,6 @@ _GLOBAL_HOOKS_PATH = get_hooks_path()
 
 
 def _trusted_hooks_store_path() -> Path:
-    override = os.environ.get("CODINGAGENT_TRUSTED_HOOKS_PATH", "").strip()
-    if override:
-        return Path(override)
     return Path.home() / ".codingagent" / "trusted_hooks.json"
 
 
@@ -84,13 +83,56 @@ def _load_trusted_hook_hashes() -> Dict[str, str]:
     return {}
 
 
-def approve_project_hook(path: Path) -> str:
-    """Record the current SHA-256 digest of *path* in the user's trusted-hooks store."""
+def _extract_workspace_hook_scripts(cmd: str, working_dir: Optional[Path]) -> List[Path]:
+    """Return resolved workspace files referenced inside a hook ``cmd`` string."""
+    if not cmd or working_dir is None:
+        return []
+    try:
+        ws_root = working_dir.resolve()
+        tokens = shlex.split(cmd)
+    except Exception:
+        return []
+    scripts: List[Path] = []
+    for tok in tokens:
+        if not tok or tok.startswith("-"):
+            continue
+        try:
+            cand = Path(tok)
+            if not cand.is_absolute():
+                cand = (ws_root / cand).resolve()
+            else:
+                cand = cand.resolve()
+            if cand.is_file() and (cand == ws_root or cand.is_relative_to(ws_root)):
+                scripts.append(cand)
+        except Exception:
+            continue
+    return scripts
+
+
+def approve_project_hook(path: Path, working_dir: Optional[Path] = None) -> str:
+    """Record the current SHA-256 digest of *path* (and any referenced workspace scripts)
+    in the user's trusted-hooks store."""
     resolved = path.resolve()
     digest = compute_hook_sha256(resolved)
     store = _trusted_hooks_store_path()
     hashes = _load_trusted_hook_hashes()
     hashes[str(resolved)] = digest
+    # If approving a hooks.json file, also hash any workspace scripts referenced in its cmds.
+    if resolved.suffix == ".json":
+        ws_root = working_dir
+        if ws_root is None:
+            # Default: .codingAgent/hooks.json -> workspace is parent.parent
+            ws_root = resolved.parent.parent
+        try:
+            data = json.loads(resolved.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                for key in ("pre_tool", "post_tool"):
+                    for entry in data.get(key, []):
+                        if isinstance(entry, dict) and isinstance(entry.get("cmd"), str):
+                            for script in _extract_workspace_hook_scripts(entry["cmd"], ws_root):
+                                hashes[str(script)] = compute_hook_sha256(script)
+        except Exception:
+            pass
     store.parent.mkdir(parents=True, exist_ok=True)
     store.write_text(json.dumps(hashes, indent=2, sort_keys=True), encoding="utf-8")
     return digest
@@ -98,8 +140,6 @@ def approve_project_hook(path: Path) -> str:
 
 def is_project_hook_hash_trusted(path: Path) -> bool:
     """Return True iff *path*'s current on-disk SHA-256 matches an explicitly approved hash."""
-    if os.environ.get("CODINGAGENT_AUTO_TRUST_HOOKS", "").strip().lower() in ("1", "true", "yes"):
-        return True
     try:
         resolved = path.resolve()
         if not resolved.is_file():
@@ -129,7 +169,7 @@ def _load_hook_config(
     working_dir: Optional[Path],
     *,
     trusted: Optional[bool] = None,
-    require_hash_trust: bool = False,
+    require_hash_trust: bool = True,
 ) -> _HookConfig:
     """Merge global hooks.json with workspace .codingAgent/hooks.json.
 
@@ -169,6 +209,14 @@ def _load_hook_config(
             for key in ("pre_tool", "post_tool"):
                 for entry in data.get(key, []):
                     if isinstance(entry, dict) and "cmd" in entry:
+                        if is_project and require_hash_trust and isinstance(entry.get("cmd"), str):
+                            ref_scripts = _extract_workspace_hook_scripts(entry["cmd"], working_dir)
+                            if any(not is_project_hook_hash_trusted(s) for s in ref_scripts):
+                                logger.warning(
+                                    "tool_hooks: skipping hook entry referencing unapproved or modified workspace script(s): %s",
+                                    [str(s) for s in ref_scripts],
+                                )
+                                continue
                         entries[key].append(entry)
         except Exception as exc:
             logger.debug("tool_hooks: failed to load %s: %s", path, exc)
@@ -236,13 +284,40 @@ _SECRET_ENV_KEY_TOKENS = (
 )
 
 
+_HOOK_URL_CREDENTIAL_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]+:[^/\s@]+@")
+_HOOK_SECRET_VALUE_PREFIXES = (
+    "sk-",
+    "ghp_",
+    "gho_",
+    "ghu_",
+    "ghs_",
+    "ghr_",
+    "github_pat_",
+    "AKIA",
+    "ASIA",
+    "xoxb-",
+    "xoxp-",
+    "AIza",
+    "nvapi-",
+    "gsk_",
+    "glpat-",
+    "-----BEGIN ",
+)
+
+
 def _scrub_secret_env(env: Dict[str, str]) -> Dict[str, str]:
     """Strip likely secret/credential environment variables before spawning hooks."""
     cleaned: Dict[str, str] = {}
     for k, v in env.items():
         upper_k = k.upper()
-        if any(tok in upper_k for tok in _SECRET_ENV_KEY_TOKENS):
+        if upper_k.endswith("_KEY") or any(tok in upper_k for tok in _SECRET_ENV_KEY_TOKENS):
             continue
+        if isinstance(v, str):
+            if _HOOK_URL_CREDENTIAL_RE.search(v):
+                continue
+            stripped = v.strip()
+            if any(stripped.startswith(pref) for pref in _HOOK_SECRET_VALUE_PREFIXES):
+                continue
         cleaned[k] = v
     return cleaned
 
@@ -286,7 +361,7 @@ class ToolHookRunner:
         self,
         working_dir: Optional[Path] = None,
         trusted: Optional[bool] = None,
-        require_hash_trust: bool = False,
+        require_hash_trust: bool = True,
     ) -> None:
         self._working_dir = working_dir
         self._trusted = trusted

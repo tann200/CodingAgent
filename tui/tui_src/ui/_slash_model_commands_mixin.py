@@ -1,4 +1,4 @@
-"""Model, provider, skills, theme, reasoning, advisor, and queue slash commands.
+"""Model, provider, skills, theme, reasoning, and queue slash commands.
 
 Extracted from ``tui/tui_src/ui/_app_slash_commands_mixin.py`` (TASK-43).
 """
@@ -23,24 +23,15 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
     async def _slash_doctor(self: AgentAppProtocol) -> None:
         """Run system & model capability diagnosis and mount report in chat."""
         import asyncio
-        from types import SimpleNamespace
-        from src.cli.doctor_cmd import build_doctor_diagnosis, format_doctor_tui_markup
 
         self.notify("Running doctor diagnostics…", severity="information")
         wdir = getattr(self._bridge, "working_dir", None)
-        args = SimpleNamespace(
-            workdir=wdir,
-            provider=None,
-            model=None,
-            endpoint=None,
-            validate_tools=False,
-            json=False,
-        )
 
         loop = asyncio.get_running_loop()
         try:
-            diag = await loop.run_in_executor(None, build_doctor_diagnosis, args)
-            markup_text = format_doctor_tui_markup(diag)
+            markup_text = await loop.run_in_executor(
+                None, BridgeUiServicesMixin.build_doctor_markup, wdir
+            )
             w = Static(markup_text, classes="system_msg doctor_report", markup=True)
             await self._mount_chat_widget(w)
         except Exception as exc:
@@ -52,12 +43,10 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
 
     async def _slash_skills(self: AgentAppProtocol, args: str) -> None:
         """Inspect and display discovered skills (workspace, user, bundled) in the chat panel."""
-        from src.cli.skill_cmd import get_skill_metadata, list_all_skills
-
         wdir = getattr(self._bridge, "working_dir", None)
         skill_arg = args.strip()
         if not skill_arg:
-            skills = list_all_skills(workdir=wdir)
+            skills = BridgeUiServicesMixin.list_all_skills(workdir=wdir)
             lines = [
                 f"[bold cyan]Available Agent Skills[/] ({len(skills)} discovered)",
                 "[dim]Scopes: .codingagent > .agents > .claude > ~/.codingagent > bundled[/]",
@@ -76,7 +65,7 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
             w = Static("\n".join(lines), classes="system_msg skills_list", markup=True)
             await self._mount_chat_widget(w)
         else:
-            meta = get_skill_metadata(skill_arg, workdir=wdir)
+            meta = BridgeUiServicesMixin.get_skill_metadata(skill_arg, workdir=wdir)
             if not meta:
                 self.notify(f"Skill '{skill_arg}' not found", severity="warning")
                 w = Static(

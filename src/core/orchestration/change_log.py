@@ -216,8 +216,13 @@ def _append_entry(target: Path, entry: Mapping[str, Any]) -> None:
         from src.core.security.redaction import redact_data
 
         entry = redact_data(dict(entry))
-    except Exception:
-        pass
+    except Exception as _red_err:
+        logger.warning(
+            "change_log: secret redaction failed closed (skipping append for %s): %s",
+            target,
+            _red_err,
+        )
+        return
     line = json.dumps(entry, default=str)
     with _JOURNAL_LOCK:
         try:

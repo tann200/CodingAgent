@@ -559,11 +559,17 @@ class McpServerManager:
                         st.tool_count = count
 
             except Exception as exc:  # noqa: BLE001
+                try:
+                    from src.core.security.redaction import redact_secrets
+
+                    safe_err = redact_secrets(str(exc))
+                except Exception:
+                    safe_err = f"{type(exc).__name__} (details redacted)"
                 with self._lock:
                     st.connected = False
-                    st.last_error = str(exc)
+                    st.last_error = safe_err
                     st.needs_auth = self._is_auth_error(st.last_error)
-                logger.warning("mcp manager: server %s failed to start: %s", name, exc)
+                logger.warning("mcp manager: server %s failed to start: %s", name, safe_err)
 
             self._publish_status()
 

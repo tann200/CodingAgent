@@ -132,7 +132,7 @@ SAFE_COMMANDS: set[str] = {
     "date",
     "which",
     "tree",
-    "sort",
+    # NOTE: 'sort' intentionally omitted — -o writes files and GNU --compress-program executes arbitrary commands.
     "uniq",
     # NOTE: 'awk' intentionally omitted from SAFE_COMMANDS — supports system() and arbitrary file I/O.
     # NOTE: 'sed' intentionally not auto-allowed: GNU sed 'e' executes commands
@@ -161,12 +161,10 @@ SAFE_COMMANDS: set[str] = {
     "ldd",
     # macOS-specific
     "sw_vers",
-    "defaults",
+    # NOTE: 'defaults', 'codesign', 'plutil' intentionally omitted — support write/sign/convert mutations.
     "system_profiler",
     "otool",
-    "codesign",
     "xcode-select",
-    "plutil",
     "pbpaste",
     # path / archive inspection
     "realpath",
@@ -182,7 +180,7 @@ SAFE_COMMANDS: set[str] = {
     "sha256sum",
     "md5",
     "shasum",
-    "less",
+    # NOTE: 'less' intentionally omitted — -o/-O writes arbitrary files.
     "more",
     "column",
     "cut",

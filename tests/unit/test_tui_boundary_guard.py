@@ -5,8 +5,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-_BACKEND_PREFIXES = ("src.core", "src.tools", "src.inference")
-_BACKEND_PATH_MARKERS = ("src/core/", "src/tools/", "src/inference/")
+_BACKEND_PREFIXES = ("src.core", "src.tools", "src.inference", "src.cli")
+_BACKEND_PATH_MARKERS = ("src/core/", "src/tools/", "src/inference/", "src/cli/")
 
 # Only bridge implementation modules may talk to backend packages directly.
 # Presentation modules use AgentBridge/BridgeUiServicesMixin adapters instead.

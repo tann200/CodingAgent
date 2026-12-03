@@ -130,7 +130,10 @@ def _check_permission_mode_guard(orch: Any, name: str, args: Optional[dict] = No
                 if (
                     name == "bash" and active_val == "workspace_write" and is_autonomous()
                     and isinstance(args, dict)
-                    and autonomous_command_allowed(args.get("command", ""), workdir=getattr(orch, "working_dir", None))
+                    and autonomous_command_allowed(
+                        args.get("command", ""),
+                        workdir=args.get("workdir") or get_effective_workdir(orch),
+                    )
                 ):
                     return None
                 return {"ok": False, "error": f"Tool '{name}' requires '{tool_val}' permission but active permission mode is '{active_val}'."}
@@ -162,8 +165,13 @@ def _check_workdir_confinement(
 
         if get_tool_permission(name) in (PermissionLevel.DANGER, PermissionLevel.PROMPT):
             needs_gate = True
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning(
+            "pipeline/permissions: get_tool_permission(%r) failed (%s); failing closed to needs_gate=True",
+            name,
+            exc,
+        )
+        needs_gate = True
 
     workdir = get_effective_workdir(orch)
     if workdir is None:
@@ -177,9 +185,7 @@ def _check_workdir_confinement(
     def _inside(path_value: Any) -> bool:
         try:
             resolved = Path(path_value).resolve()
-            return resolved == workdir_path or str(resolved).startswith(
-                str(workdir_path) + "/"
-            )
+            return resolved == workdir_path or resolved.is_relative_to(workdir_path)
         except Exception:
             return False
 
@@ -205,19 +211,11 @@ def _check_agent_permission_override(
             active_agent = getattr(orch, "active_agent", None)
         global_policy = getattr(orch, "permission_policy", None)
         if global_policy is None:
-            try:
-                from src.core.orchestration.permission_policy import (
-                    get_permission_policy,
-                )
+            from src.core.orchestration.permission_policy import (
+                get_permission_policy,
+            )
 
-                global_policy = get_permission_policy()
-            except Exception as exc:
-                guilogger.warning(
-                    "tool_execution_pipeline: permission policy unavailable "
-                    "(continuing without global rules): %s",
-                    exc,
-                )
-                global_policy = None
+            global_policy = get_permission_policy()
         merged_policy = (
             active_agent.get_merged_policy(global_policy)
             if active_agent is not None
@@ -296,7 +294,7 @@ def _run_permission_gate(
             if name == "bash":
                 if _tc.autonomous_command_allowed(
                     args.get("command", ""),
-                    workdir=getattr(orch, "working_dir", None),
+                    workdir=args.get("workdir") or get_effective_workdir(orch),
                 ):
                     return None
             elif _tc.autonomous_approval_allowed(name):
@@ -338,7 +336,8 @@ def _run_permission_gate(
             from src.tools.command_approval import compute_bash_action_digest
 
             _gate_digest = compute_bash_action_digest(
-                args.get("command", ""), workdir=getattr(orch, "working_dir", None)
+                args.get("command", ""),
+                workdir=args.get("workdir") or get_effective_workdir(orch),
             )
         else:
             _gate_digest = compute_action_digest(name, _gate_args)

@@ -423,7 +423,7 @@ def classify_terminal_outcome(
         if qr and not checks_map and ver_cov not in ("skipped", "disabled", "passed"):
             return "blocked"
 
-    if status in _SUCCESS_STATUSES or (not status and result.get("ok") is not False):
+    if status in _SUCCESS_STATUSES or (not status and result.get("ok") is True):
         return "success"
     return "blocked"
 

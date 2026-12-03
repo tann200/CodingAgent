@@ -36,14 +36,24 @@ from src.cli.init_cmd import (  # noqa: E402
 def _dbg(msg: str) -> None:
     if os.getenv("CODINGAGENT_DEBUG") or os.getenv("CODING_AGENT_DEBUG"):
         try:
-            print(msg, file=sys.stderr, flush=True)
+            from src.core.security.redaction import redact_secrets
+
+            safe_msg = redact_secrets(str(msg))
+        except Exception:
+            safe_msg = "[debug message redacted]"
+        try:
+            print(safe_msg, file=sys.stderr, flush=True)
         except Exception:
             pass
         try:
-            import tempfile
-            p = os.path.join(tempfile.gettempdir(), "codingagent_debug_main.log")
-            with open(p, "a", encoding="utf-8") as f:
-                f.write(msg + "\n")
+            from src.core.paths import get_data_dir
+
+            log_dir = get_data_dir()
+            log_dir.mkdir(parents=True, exist_ok=True)
+            log_path = log_dir / "debug_main.log"
+            fd = os.open(str(log_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as f:
+                f.write(safe_msg + "\n")
         except Exception:
             pass
 

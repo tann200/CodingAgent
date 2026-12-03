@@ -123,25 +123,32 @@ def run_agent_once_impl(
         except Exception:
             pass
 
-    # Phase 4: consume the single confirmed escalation for this run. The
-    # override is run-scoped and removed in the finally block below.
-    _escalation_run_id = str(sid or "")
+    # Phase 4: consume the single confirmed escalation for this run. If the CLI
+    # runner already consumed and installed `_model_escalation_run_override`,
+    # reuse it instead of consuming the budget a second time under a different
+    # run_id (H-8). The override is run-scoped and removed in the finally block.
+    _escalation_run_id = str(
+        getattr(orch, "_current_task_id", None)
+        or getattr(orch, "session_id", None)
+        or ""
+    )
     if not _escalation_run_id:
         import uuid as _uuid
 
         _escalation_run_id = _uuid.uuid4().hex[:8]
-    try:
-        from src.core.inference.model_escalation import consume_escalation_budget
+    if not getattr(orch, "_model_escalation_run_override", None):
+        try:
+            from src.core.inference.model_escalation import consume_escalation_budget
 
-        _esc_override = consume_escalation_budget(
-            orch,
-            _escalation_run_id,
-            str(getattr(orch, "session_id", "") or ""),
-        )
-        if _esc_override is not None:
-            setattr(orch, "_model_escalation_run_override", _esc_override)
-    except Exception:
-        _esc_override = None
+            _esc_override = consume_escalation_budget(
+                orch,
+                _escalation_run_id,
+                str(getattr(orch, "session_id", "") or ""),
+            )
+            if _esc_override is not None:
+                setattr(orch, "_model_escalation_run_override", _esc_override)
+        except Exception:
+            _esc_override = None
     _has_run_escalation = bool(getattr(orch, "_model_escalation_run_override", None))
 
     # F16: Reset session read-file tracking at the start of each new task so reads
@@ -261,6 +268,9 @@ def _run_agent_once_with_runtime(
     if cancel_event and hasattr(cancel_event, "is_set") and cancel_event.is_set():
         return {
             "ok": False,
+            "status": "cancelled",
+            "cancelled": True,
+            "canceled": True,
             "error": "canceled_before_start",
             "assistant_message": "Task was canceled before starting.",
         }
@@ -452,6 +462,7 @@ def _run_agent_once_with_runtime(
         )
         return {
             "ok": False,
+            "status": "failed",
             "error": f"max_turns limit reached ({_turn_count}/{_max_turns}).",
             "assistant_message": (
                 f"Task aborted: the maximum number of turns ({_max_turns}) has been "

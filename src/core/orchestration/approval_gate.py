@@ -112,11 +112,9 @@ class _GateRegistry:
     def _matches(
         binding: _GateBinding, session_id: str, action_digest: str
     ) -> bool:
-        # Reject only an explicit *different* session. An empty session on the
-        # resolution keeps legacy callers (including worker threads where
-        # ContextVars do not propagate) working, while an explicit foreign
-        # session cannot release a gate it does not own.
-        if binding.session_id and session_id and binding.session_id != session_id:
+        # A session-bound gate requires the exact same session_id; an empty or
+        # foreign session cannot release a bound gate.
+        if binding.session_id and binding.session_id != session_id:
             return False
         # A digest-bound gate is stricter: the exact action digest is required.
         # Omitting it must not silently approve a different action.

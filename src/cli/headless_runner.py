@@ -152,7 +152,9 @@ def run_headless(
             print(f"[SESSION] Failed to load session: {_sess_err}", file=_sys.stderr)
 
     if resume_session and _messages is None:
-        _msg = f"Session '{resume_session}' not found or could not be loaded"
+        from src.core.security.redaction import redact_secrets
+
+        _msg = redact_secrets(f"Session '{resume_session}' not found or could not be loaded")
         if output_format == "stream-json":
             from src.cli.headless_stream import StreamJsonEmitter
 
@@ -304,12 +306,14 @@ def run_headless(
             _ndjson_emitter.attach(orch.event_bus)
 
         if _streaming_active:
+            from src.core.security.redaction import redact_secrets as _redact_stream
+
             def _on_stream_chunk(payload: dict) -> None:
                 nonlocal _stream_had_output
                 chunk = payload.get("chunk", "") if isinstance(payload, dict) else str(payload)
                 is_reasoning = payload.get("is_reasoning", False) if isinstance(payload, dict) else False
                 if chunk and not is_reasoning:
-                    _sys.stdout.write(chunk)
+                    _sys.stdout.write(_redact_stream(str(chunk)))
                     _sys.stdout.flush()
                     _stream_had_output = True
 
@@ -330,6 +334,20 @@ def run_headless(
                 tools={},
             )
         finally:
+            try:
+                if hasattr(orch, "_model_escalation_run_override"):
+                    delattr(orch, "_model_escalation_run_override")
+            except Exception:
+                try:
+                    setattr(orch, "_model_escalation_run_override", None)
+                except Exception:
+                    pass
+            try:
+                from src.core.inference.model_escalation import reset_to_defaults as _reset_esc
+
+                _reset_esc()
+            except Exception:
+                pass
             if _run_override_restore is not None:
                 _pm_r, _prev_ov, _mut_adapter, _prev_m = _run_override_restore
                 try:
@@ -395,6 +413,8 @@ def run_headless(
             "output_tokens": _output_tokens,
         }
 
+        from src.core.security.redaction import redact_data, redact_secrets
+
         if dry_run and output_format not in ("json", "stream-json"):
             dry_calls = result.get("dry_run_intercepted", [])
             if dry_calls:
@@ -403,7 +423,7 @@ def run_headless(
                 for entry in dry_calls:
                     print(
                         f"  {entry.get('would_call', entry.get('tool', '?'))}"
-                        f"({_json.dumps(entry.get('args', {}), ensure_ascii=False)})"
+                        f"({_json.dumps(redact_data(entry.get('args', {})), ensure_ascii=False, default=str)})"
                     )
                 print()
 
@@ -418,8 +438,6 @@ def run_headless(
             )
             return exit_code_for_status(_headless_status)
         if output_format == "json":
-            from src.core.security.redaction import redact_data
-
             out_payload = dict(result)
             out_payload.setdefault("type", "result")
             out_payload.setdefault("status", _headless_status)
@@ -432,7 +450,7 @@ def run_headless(
             print(_json.dumps(redact_data(out_payload), ensure_ascii=False, default=str))
             return exit_code_for_status(_headless_status)
         elif output_format == "raw":
-            print(result.get("assistant_message", ""))
+            print(redact_secrets(str(result.get("assistant_message", "") or "")))
         elif output_format == "stream":
             # Chunks already printed incrementally; ensure trailing newline if
             # any output was written and the last chunk didn't end with one.
@@ -441,20 +459,26 @@ def run_headless(
                 _sys.stdout.flush()
             else:
                 # Fallback: no chunks arrived (non-streaming provider), print full message
-                print(result.get("assistant_message", ""))
+                print(redact_secrets(str(result.get("assistant_message", "") or "")))
         else:
             # pretty / text
-            msg = result.get("assistant_message", "")
-            summary = result.get("work_summary", "")
+            msg = redact_secrets(str(result.get("assistant_message", "") or ""))
+            summary = redact_secrets(str(result.get("work_summary", "") or ""))
             print(msg)
             if summary:
                 print("\n---")
                 print(summary)
             if isinstance(_receipt, dict) and _receipt.get("summary_line"):
-                print(f"\n[{_receipt['summary_line']}]")
+                print(f"\n[{redact_secrets(str(_receipt['summary_line']))}]")
         return exit_code_for_status(_headless_status)
     except Exception as exc:
-        (dbg_fn or (lambda _m: None))(f"[src.main] headless run failed: {exc}")
+        try:
+            from src.core.security.redaction import redact_secrets as _redact_exc
+
+            safe_exc = _redact_exc(str(exc))
+        except Exception:
+            safe_exc = f"{type(exc).__name__} (details redacted)"
+        (dbg_fn or (lambda _m: None))(f"[src.main] headless run failed: {safe_exc}")
         if output_format == "stream-json":
             from src.cli.headless_stream import StreamJsonEmitter
 
@@ -462,13 +486,13 @@ def run_headless(
                 status="failed",
                 result_text="",
                 usage={},
-                error=str(exc),
+                error=safe_exc,
             )
         elif output_format == "json":
             import json as _json
 
-            print(_json.dumps({"type": "result", "status": "failed", "result": "", "usage": {}, "error": str(exc)}))
+            print(_json.dumps({"type": "result", "status": "failed", "result": "", "usage": {}, "error": safe_exc}))
         else:
-            print(f"Error: {exc}", file=_sys.stderr)
+            print(f"Error: {safe_exc}", file=_sys.stderr)
         return 1
 

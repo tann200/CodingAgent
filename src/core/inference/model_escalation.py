@@ -125,6 +125,10 @@ def consume_escalation_budget(
         return None
     if orchestrator is None or not run_id:
         return None
+    # Prevent double consumption when an active run override is already installed
+    # on this orchestrator (even if a downstream caller supplies a different id).
+    if getattr(orchestrator, "_model_escalation_run_override", None):
+        return None
 
     state = getattr(orchestrator, "_model_escalation_state", None)
     if not isinstance(state, ModelEscalationState) or state.run_id != run_id:

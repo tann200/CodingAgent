@@ -291,10 +291,19 @@ class TestMcpSubcommand:
         assert "unsafe" in capsys.readouterr().err
 
     def test_mcp_add_writes_config(self, tmp_path, capsys):
+        # Headless non-TTY mutation without --yes fails closed (exit 2)
         assert (
             mcp_cmd.run_mcp(
                 _parse_args(
                     ["mcp", "--workdir", str(tmp_path), "add", "my_srv", "npx", "-y", "@x/mcp"]
+                )
+            )
+            == 2
+        )
+        assert (
+            mcp_cmd.run_mcp(
+                _parse_args(
+                    ["mcp", "--workdir", str(tmp_path), "add", "my_srv", "npx", "-y", "@x/mcp", "--yes"]
                 )
             )
             == 0
@@ -308,7 +317,7 @@ class TestMcpSubcommand:
         assert (
             mcp_cmd.run_mcp(
                 _parse_args(
-                    ["mcp", "--workdir", str(tmp_path), "add", "my_srv", "npx", "-y", "@x/mcp"]
+                    ["mcp", "--workdir", str(tmp_path), "add", "my_srv", "npx", "-y", "@x/mcp", "--yes"]
                 )
             )
             == 0
@@ -419,7 +428,7 @@ class TestHeadlessRouting:
             working_dir = str(tmp_path)
 
             def run_agent_once(self, **kw):
-                return {"assistant_message": "ok", "work_summary": ""}
+                return {"ok": True, "status": "completed", "assistant_message": "ok", "work_summary": ""}
 
         monkeypatch.setattr(orch_mod, "Orchestrator", lambda **k: FakeOrch())
 

@@ -280,6 +280,24 @@ def configure_tools_config():
         pass
 
 
+@pytest.fixture(autouse=True)
+def _isolate_offline_provider_probes(request, monkeypatch):
+    """Prevent unsolicited host network/loopback provider probes during offline tests.
+
+    Tests marked ``real_llm``, ``ollama``, or ``lmstudio`` keep live probing enabled.
+    Tests that explicitly call ``ProviderManager.probe_providers()`` directly also
+    continue to run normally.
+    """
+    if any(
+        request.node.get_closest_marker(m) is not None
+        for m in ("real_llm", "ollama", "lmstudio")
+    ):
+        yield
+        return
+    monkeypatch.setenv("CODINGAGENT_DISABLE_BACKGROUND_PROBES", "1")
+    yield
+
+
 @pytest.fixture(autouse=True, scope="session")
 def _protect_providers_json():
     """Preserve src/config/providers.json across test runs."""
