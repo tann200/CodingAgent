@@ -8,6 +8,7 @@ kernel denies unprivileged user namespaces.
 
 from __future__ import annotations
 
+import os
 import platform
 import shutil
 import socket
@@ -47,26 +48,35 @@ pytestmark = pytest.mark.skipif(
 def test_bwrap_denies_write_outside_working_dir(tmp_path: Path) -> None:
     approved = tmp_path / "approved"
     approved.mkdir()
-    outside = tmp_path / "outside.txt"
+    outside_tmp = tmp_path / "outside_tmp.txt"
+    outside_home = Path.home() / f".codingagent_bwrap_escape_{os.getpid()}.txt"
+    outside_home.unlink(missing_ok=True)
     code = (
         "from pathlib import Path; import sys; "
         "Path('inside.txt').write_text('ok'); "
-        "Path(sys.argv[1]).write_text('escape')"
+        "Path(sys.argv[1]).write_text('ephemeral-tmp'); "
+        "Path(sys.argv[2]).write_text('escape-home')"
     )
 
-    result = run_sandboxed(
-        [sys.executable, "-c", code, str(outside)],
-        cwd=approved,
-        timeout=20.0,
-        sandbox_level="workspace",
-        capture_output=True,
-        text=True,
-    )
+    try:
+        result = run_sandboxed(
+            [sys.executable, "-c", code, str(outside_tmp), str(outside_home)],
+            cwd=approved,
+            timeout=20.0,
+            sandbox_level="workspace",
+            capture_output=True,
+            text=True,
+        )
 
-    assert (approved / "inside.txt").read_text(encoding="utf-8") == "ok"
-    assert not outside.exists()
-    assert result.returncode != 0
-    assert getattr(result, "sandbox_enforced", False) is True
+        assert (approved / "inside.txt").read_text(encoding="utf-8") == "ok"
+        # /tmp inside bwrap is an ephemeral private tmpfs, so writes there never
+        # touch the host filesystem; writes outside /tmp & cwd fail with non-zero exit.
+        assert not outside_tmp.exists()
+        assert not outside_home.exists()
+        assert result.returncode != 0
+        assert getattr(result, "sandbox_enforced", False) is True
+    finally:
+        outside_home.unlink(missing_ok=True)
 
 
 def test_bwrap_denies_network_when_not_requested(tmp_path: Path) -> None:
