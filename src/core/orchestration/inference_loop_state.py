@@ -112,6 +112,15 @@ def build_initial_state(
 
     tool_limit = int(wf_cfg.tool_limit) if wf_cfg else 30
     max_turns_cfg = int(wf_cfg.max_turns) if wf_cfg else 50
+    # tool_limit caps the number of tool *schemas* exposed in the prompt (e.g. 10-13
+    # for compact local models); max_tool_calls caps total tool *invocations* per run
+    # and must not be starved down to the prompt schema count on multi-file tasks.
+    explicit_max_calls = getattr(wf_cfg, "max_tool_calls", None) if wf_cfg else None
+    max_tool_calls = (
+        int(explicit_max_calls)
+        if explicit_max_calls is not None
+        else max(max_turns_cfg * 2, tool_limit, 30)
+    )
     context_limit = int(wf_cfg.context_limit) if wf_cfg else 16384
     use_verification = bool(wf_cfg.use_verification) if wf_cfg else True
     use_replan = bool(wf_cfg.use_replan) if wf_cfg else True
@@ -153,7 +162,7 @@ def build_initial_state(
         "verification_passed": None,
         "verification_result": None,
         "tool_call_count": 0,
-        "max_tool_calls": tool_limit,
+        "max_tool_calls": max_tool_calls,
         "tool_limit": tool_limit,
         "max_turns": max_turns_cfg,
         "context_limit": context_limit,

@@ -138,9 +138,33 @@ def test_initial_state_limits_and_capabilities_reflect_workflow_config():
         cancel_event=None,
     )
 
-    assert state["max_tool_calls"] == 12
+    # tool_limit is the prompt schema ceiling (12); max_tool_calls is the per-run
+    # invocation budget decoupled from schema count unless explicitly overridden.
     assert state["tool_limit"] == 12
+    assert state["max_tool_calls"] == 36
     assert state["max_turns"] == 18
+
+    # Explicit WorkflowConfig.max_tool_calls override is still respected verbatim.
+    orch.workflow_config = WorkflowConfig(
+        workflow_type=WorkflowType.SINGLE_LOOP,
+        context_limit=8192,
+        tool_limit=12,
+        max_turns=18,
+        thinking_mode=ThinkingMode.OFF,
+        use_verification=False,
+        use_replan=False,
+        use_vector_memory=False,
+        graph_type="single_loop",
+        max_tool_calls=25,
+    )
+    state_explicit = build_initial_state(
+        orch=orch,
+        prompt="Test task",
+        full_system_prompt="System instructions",
+        cancel_event=None,
+    )
+    assert state_explicit["max_tool_calls"] == 25
+    assert state_explicit["tool_limit"] == 12
     assert state["context_limit"] == 8192
     assert state["use_verification"] is False
     assert state["use_replan"] is False

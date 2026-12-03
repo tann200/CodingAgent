@@ -7,20 +7,17 @@
 - **Context window:** `num_ctx=32768` (after fixing the Ollama 4096 reload feedback loop below)
 - **Note on NVIDIA NIM:** `NVIDIA_API_KEY` is not configured on this macOS host; NVIDIA NIM validation should be run on a host with `NVIDIA_API_KEY` set.
 
-## Production Bug Caught & Fixed During Live Pilot
+## Production Bugs Caught & Fixed During Live Multi-File Runs
 
-During the first 3-task multi-file pilot (`tasks 1,2,3`), all three tasks hit a compaction storm (`compact_node: compaction limit exceeded (3 > 2) — routing to finalize`) followed by `rollback_step_transaction` undoing valid model edits.
+### 1. Ollama `num_ctx=4096` Reload Feedback Loop (`b7fb752`)
+During the initial 3-task pilot (`tasks 1,2,3`), all three tasks hit a compaction storm (`compact_node: compaction limit exceeded (3 > 2) — routing to finalize`) followed by `rollback_step_transaction` undoing valid edits.
+- **Root cause:** `src/config/providers.json` lacked `context_length` for `ollama`; startup/probe hooks recorded `4096` from `/api/ps`, and `resolve_ollama_num_ctx()` sent `options.num_ctx = 4096` on every subsequent request.
+- **Fix:** Added `"context_length": 32768` in `src/config/providers.json`, env override support (`CODINGAGENT_OLLAMA_NUM_CTX` / `OLLAMA_CONTEXT_LENGTH`) in `src/core/inference/adapters/_ollama_format.py`, and configured-`num_ctx` floor in `inference_loop.py` and `provider_probe.py`. Regression test: `tests/unit/test_local_engines_and_kv.py::test_ollama_num_ctx_env_override_and_probe_floor`.
 
-**Root cause:**
-1. `src/config/providers.json` did not define `context_length` for `ollama`.
-2. When Ollama happened to have `qwen3.5:9b` loaded at its server default (`context_length: 4096` in `/api/ps`), startup/probe hooks (`inference_loop.py` and `provider_probe.py`) recorded `set_active_context_length(4096, "ollama")`.
-3. `resolve_ollama_num_ctx()` fell back to `_load_active_context_length("ollama")` and sent `options.num_ctx = 4096` on every subsequent request, pinning Ollama to 4096 tokens instead of letting Ollama dynamically allocate 32768.
-
-**Fix:**
-- Set `"context_length": 32768` for `ollama` in `src/config/providers.json`.
-- Honored `CODINGAGENT_OLLAMA_NUM_CTX` / `OLLAMA_CONTEXT_LENGTH` overrides in `src/core/inference/adapters/_ollama_format.py`.
-- Preferred configured Ollama `num_ctx` over a smaller stale `/api/ps` value in `src/core/orchestration/inference_loop.py` and `src/core/inference/provider_probe.py`.
-- Added unit regression coverage in `tests/unit/test_local_engines_and_kv.py::test_ollama_num_ctx_env_override_and_probe_floor`.
+### 2. `max_tool_calls` Conflated with Prompt Schema Limit `tool_limit`
+Across the full 12-task run, 3 of the 6 failures (tasks 2, 6, and 10) hit `frontier_loop_node: tool budget exhausted (13/13), exiting loop` mid-repair, triggering step rollback on tasks 6 and 10.
+- **Root cause:** `src/core/orchestration/inference_loop_state.py:156` set `"max_tool_calls": tool_limit` (`13` for 9B compact models — which is the prompt tool-schema count ceiling, not the per-run invocation budget).
+- **Fix:** Added optional `WorkflowConfig.max_tool_calls` in `src/core/inference/workflow_selector.py` and decoupled `max_tool_calls` in `inference_loop_state.py` (`max(max_turns_cfg * 2, tool_limit, 30)` = `48` for 24-turn compact runs, while keeping prompt schema count `tool_limit=13` unchanged). Regression test: `tests/unit/test_workflow_authority.py::test_initial_state_limits_and_capabilities_reflect_workflow_config`.
 
 ## Live Results
 
@@ -37,22 +34,26 @@ Command:
 
 Result: **6 passed in 119.98s**.
 
-### 2. Multi-File Local Benchmark Pilot (`scripts/bench_multifile_local.py`, Tasks 1–3)
+### 2. Full 12-Task Multi-File Local Benchmark (`scripts/bench_multifile_local.py`, `qwen3.5:9b`, `timeout=240s`)
 
-Command:
-```bash
-.venv/bin/python scripts/bench_multifile_local.py \
-  --harness codingagent --provider ollama --model qwen3.5:9b \
-  --tasks 1,2,3 --timeout 240 --output /tmp/multifile_pilot_20261203.json
-```
+Executed in three batches (`1,2,3`, `4,5,6,7,8`, `9,10,11,12`) on Apple Silicon after the Ollama `num_ctx=32768` fix (before the `max_tool_calls` decoupling fix):
 
-| Task | Slug | Outcome | Elapsed | Notes |
-| --- | --- | --- | --- | --- |
-| 1 | `cross_module_tax_refactor` | **PASS** | 240.0s | All 4 files updated (`billing/pricing.py`, `billing/invoice.py`, `billing/cli.py`, `tests/test_billing.py`); hidden verification pytest 3/3 passed (CLI process hit wall timeout during finalization). |
-| 2 | `iso_date_utc_pipeline` | **FAIL** | 67.6s | Clean exit (`tool budget exhausted 13/13`); model used `.astimezone(timezone.utc)` on naive `datetime` (local UTC+2 offset -> `10:00:00Z` instead of `12:00:00Z`). |
-| 3 | `task_priority_feature` | **PASS** | 124.6s | Clean exit; all 3 source files updated (`tracker/models.py`, `tracker/repo.py`, `tracker/service.py`); hidden verification pytest 2/2 passed. |
+| # | Slug | Outcome | Elapsed | Changed Files | Root Cause / Notes |
+|---:|---|---:|---:|---:|---|
+| 1 | `cross_module_tax_refactor` | **PASS** | 240.0s | 4 | All 4 files updated; hidden verification 3/3 passed (CLI timed out during finalization). |
+| 2 | `iso_date_utc_pipeline` | **FAIL** | 67.6s | 2 | Hit `13/13` tool budget; model used naive `datetime.astimezone(timezone.utc)` (local UTC+2 offset). |
+| 3 | `task_priority_feature` | **PASS** | 124.6s | 3 | Clean exit; hidden verification 2/2 passed. |
+| 4 | `circular_import_break` | **PASS** | 99.4s | 3 | Clean exit; hidden verification 2/2 passed (`sec/models.py`, `sec/tokens.py`, `sec/users.py`). |
+| 5 | `circuit_breaker_half_open` | **FAIL** | 165.4s | 2 | Clean exit; model left `_probe_in_flight=True` after `record_failure()`. |
+| 6 | `config_deep_merge_env` | **FAIL** | 180.1s | 0 *(rolled back)* | Hit `13/13` tool budget & rolled back 4 edited files. *(Post-fix retest retained 3 edited files instead of rolling back at 13/13, hitting 240s wall timeout on Apple Silicon.)* |
+| 7 | `cursor_pagination_fix` | **FAIL** | 240.0s | 3 | Model called `base64.urlsafe_b64encode(...).rstrip("=")` on `bytes` instead of `b"="`. |
+| 8 | `token_bucket_rate_limiter` | **PASS** | 98.9s | 2 | Clean exit; hidden verification 2/2 passed. |
+| 9 | `markdown_table_splitter` | **FAIL** | 240.0s | 0 | Wall-clock timeout before edit commit on Apple Silicon. |
+| 10 | `dag_toposort_cycle_path` | **FAIL** | 150.0s | 0 *(rolled back)* | Hit `13/13` tool budget & rolled back 2 edited files. *(Post-fix retest edited files cleanly but model introduced an infinite loop during cycle traversal; `_grade_workspace` now catches 60s grade timeouts cleanly.)* |
+| 11 | `tagged_ttl_cache` | **PASS** | 113.0s | 2 | Clean exit; hidden verification 2/2 passed. |
+| 12 | `csv_stream_quarantine` | **PASS** | 77.3s | 3 | Clean exit; hidden verification 2/2 passed. |
 
-**Pilot score:** **2/3 passed** (up from 0/3 before the Ollama `num_ctx` fix).
+**Full 12-task local `qwen3.5:9b` score (Apple Silicon, 240s cap):** **6/12 passed (50%)** — genuine multi-file benchmark with real model errors (naive TZ, bytes vs str `.rstrip`, half-open probe leak, cycle loop) and real harness issues caught & fixed (`num_ctx=4096` storm, `max_tool_calls=13` starvation).
 
 ## Reproducing Full 12-Task Benchmark (Including Paired OpenCode / NVIDIA NIM)
 

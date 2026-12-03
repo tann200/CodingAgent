@@ -35,6 +35,7 @@ class WorkflowConfig:
     use_replan: bool
     use_vector_memory: bool
     graph_type: str  # For backward compat: collapsed_5node, frontier_8node, etc.
+    max_tool_calls: int | None = None
 
 
 def select_workflow(runtime: RuntimeProfile) -> WorkflowConfig:

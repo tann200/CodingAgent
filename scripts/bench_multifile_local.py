@@ -764,21 +764,29 @@ def _grade_workspace(task: MultiFileTask, ws: Path) -> dict:
     verify_file = ws / "tests" / "test_bench_verify_hidden.py"
     verify_file.write_text(task.verify_test, encoding="utf-8")
     try:
-        proc = subprocess.run(
-            [sys.executable, "-m", "pytest", "-q", "--tb=short"],
-            cwd=ws,
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
-        )
-        passed = proc.returncode == 0 and len(changed_files) > 0
-        return {
-            "passed": passed,
-            "returncode": proc.returncode,
-            "changed_files": changed_files,
-            "pytest_tail": (proc.stdout + "\n" + proc.stderr)[-600:].strip(),
-        }
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-m", "pytest", "-q", "--tb=short"],
+                cwd=ws,
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+            passed = proc.returncode == 0 and len(changed_files) > 0
+            return {
+                "passed": passed,
+                "returncode": proc.returncode,
+                "changed_files": changed_files,
+                "pytest_tail": (proc.stdout + "\n" + proc.stderr)[-600:].strip(),
+            }
+        except subprocess.TimeoutExpired:
+            return {
+                "passed": False,
+                "returncode": 124,
+                "changed_files": changed_files,
+                "pytest_tail": "GRADE_TIMEOUT (60s — likely infinite loop in edited code)",
+            }
     finally:
         verify_file.unlink(missing_ok=True)
 
