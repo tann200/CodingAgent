@@ -60,10 +60,11 @@ def test_bwrap_mounts_private_tmpfs_tmp(monkeypatch, tmp_path):
 
 
 def test_run_sandboxed_refuses_when_bwrap_missing_by_default(monkeypatch, tmp_path):
-    # Simulate bwrap and sandbox-exec not available, no opt-out set
+    # Simulate bwrap, sandbox-exec, and Windows Job Object not available, no opt-out set
     monkeypatch.setattr(sandbox, "_BWRAP_AVAILABLE", False, raising=False)
     monkeypatch.setattr(sandbox, "_bwrap_available", lambda: False)
     monkeypatch.setattr(sandbox, "_sandbox_exec_available", lambda: False)
+    monkeypatch.setattr("src.tools._sandbox_windows.windows_sandbox_available", lambda: False)
     monkeypatch.setattr(sandbox, "_allow_unenforced", lambda: False)
 
     import pytest
@@ -72,10 +73,11 @@ def test_run_sandboxed_refuses_when_bwrap_missing_by_default(monkeypatch, tmp_pa
 
 
 def test_run_sandboxed_fallback_when_bwrap_missing(monkeypatch, tmp_path):
-    # Simulate bwrap not available, but explicit opt-out is set
+    # Simulate no sandbox backend available, explicit opt-out is set
     monkeypatch.setattr(sandbox, "_BWRAP_AVAILABLE", False, raising=False)
     monkeypatch.setattr(sandbox, "_bwrap_available", lambda: False)
     monkeypatch.setattr(sandbox, "_sandbox_exec_available", lambda: False)
+    monkeypatch.setattr("src.tools._sandbox_windows.windows_sandbox_available", lambda: False)
     monkeypatch.setenv("CODINGAGENT_SANDBOX_ALLOW_UNENFORCED", "1")
     monkeypatch.setattr(sandbox, "_allow_unenforced", lambda: True)
 

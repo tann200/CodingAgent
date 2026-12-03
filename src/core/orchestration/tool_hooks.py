@@ -401,8 +401,9 @@ class ToolHookRunner:
                 import os as _os
 
                 _shell_path = "/bin/sh" if _os.name != "nt" else "cmd"
+                _shell_flag = "-c" if _os.name != "nt" else "/c"
                 proc = subprocess.run(
-                    [_shell_path, "-c", cmd],
+                    [_shell_path, _shell_flag, cmd],
                     capture_output=True,
                     text=True,
                     timeout=_PRE_HOOK_TIMEOUT,
@@ -455,8 +456,9 @@ class ToolHookRunner:
                 import os as _os
 
                 _shell_path = "/bin/sh" if _os.name != "nt" else "cmd"
+                _shell_flag = "-c" if _os.name != "nt" else "/c"
                 subprocess.run(
-                    [_shell_path, "-c", cmd],
+                    [_shell_path, _shell_flag, cmd],
                     capture_output=True,
                     text=True,
                     timeout=_POST_HOOK_TIMEOUT,
@@ -490,10 +492,11 @@ class ToolHookRunner:
             import os
 
             shell = "/bin/sh" if os.name != "nt" else "cmd"
+            shell_flag = "-c" if os.name != "nt" else "/c"
             try:
                 proc = await asyncio.create_subprocess_exec(
                     shell,
-                    "-c",
+                    shell_flag,
                     cmd,
                     env=env,
                     cwd=cwd,

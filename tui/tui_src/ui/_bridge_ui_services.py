@@ -916,7 +916,9 @@ class BridgeUiServicesMixin(AgentBridgeProtocol):
             json=False,
         )
         diag = mod.build_doctor_diagnosis(args)
-        return str(mod.format_doctor_tui_markup(diag))
+        from ._doctor_markup import format_doctor_tui_markup
+
+        return str(format_doctor_tui_markup(diag))
 
     @staticmethod
     def list_all_skills(workdir: Any) -> list[dict[str, Any]]:

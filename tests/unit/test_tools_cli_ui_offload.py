@@ -194,7 +194,9 @@ def test_doctor_classifies_litellm_and_cloud_credentials(monkeypatch):
     assert by_name["groq"]["status"] == "no_credentials"
     assert by_name["anthropic"]["status"] == "configured"
 
-    markup = doctor_cmd.format_doctor_tui_markup(diag)
+    from tui.tui_src.ui._doctor_markup import format_doctor_tui_markup
+
+    markup = format_doctor_tui_markup(diag)
     assert "[NO CREDENTIALS]" in markup
     assert "[CONFIGURED]" in markup
 

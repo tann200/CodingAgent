@@ -1,7 +1,7 @@
 """
 TODO tracking tool for the coding agent.
 
-Manages a human-readable TODO.md file at .agent-context/TODO.md so the user
+Manages a human-readable TODO.md file at .codingAgent/TODO.md so the user
 can see task progress in real time and the agent can track which steps are done.
 """
 
@@ -18,8 +18,6 @@ from typing import Any, Dict, List, Optional
 from src.tools._tool import tool, PermissionKind
 from src.tools.file_lock import FileLock as _FileLock
 from src.tools.tools_config import agent_context_path
-
-_metrics: Any = None
 
 logger = logging.getLogger(__name__)
 
@@ -309,11 +307,6 @@ def _notify_rbw_after_write(workdir: str) -> None:
     """
     try:
         _inc_rbw_metric("rbw_notify_attempts")
-        try:
-            if _metrics is not None:
-                _metrics.record_histogram("rbw.notify_event_ms", 1.0)
-        except Exception:
-            pass
         orch = _get_orchestrator()
         todo_md = _todo_path(workdir)
         todo_json = _todo_json_path(workdir)

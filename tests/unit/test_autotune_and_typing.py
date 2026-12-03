@@ -59,9 +59,9 @@ def test_detect_local_runtime_profile_selects_live_endpoint() -> None:
 def test_doctor_diagnosis_includes_local_autotune_and_renders_cleanly(capsys) -> None:
     from src.cli.doctor_cmd import (
         build_doctor_diagnosis,
-        format_doctor_tui_markup,
         run_doctor,
     )
+    from tui.tui_src.ui._doctor_markup import format_doctor_tui_markup
 
     fake_providers = [
         {

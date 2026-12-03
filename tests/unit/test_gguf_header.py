@@ -231,10 +231,11 @@ def test_refuses_symlinks_and_fifo_special_files(tmp_path: Path) -> None:
     with pytest.raises(GgufHeaderError, match="Cannot safely open"):
         read_gguf_header(link)
 
-    fifo = tmp_path / "pipe.gguf"
-    os.mkfifo(fifo)
-    with pytest.raises(GgufHeaderError, match="non-regular|Cannot safely open"):
-        read_gguf_header(fifo)
+    if hasattr(os, "mkfifo"):
+        fifo = tmp_path / "pipe.gguf"
+        os.mkfifo(fifo)
+        with pytest.raises(GgufHeaderError, match="non-regular|Cannot safely open"):
+            read_gguf_header(fifo)
 
 
 def test_memory_fit_16gb_32gb_and_oom_and_autotune_governor(tmp_path: Path) -> None:

@@ -55,14 +55,17 @@ class TestSandboxExecDetection:
 
 class TestSandboxExcProfile:
     def test_profile_contains_cwd(self):
-        profile = sbox._build_sandbox_exc_profile(Path("/tmp/testdir"), "workspace")
-        assert "/tmp/testdir" in profile
+        target = Path("/tmp/testdir")
+        profile = sbox._build_sandbox_exc_profile(target, "workspace")
+        assert sbox._sbpl_escape(str(target.resolve())) in profile
 
     def test_profile_denies_network(self):
         profile = sbox._build_sandbox_exc_profile(Path("/tmp/wd"), "workspace")
         assert "deny network" in profile
 
     def test_profile_allows_read_only_dirs(self):
+        if platform.system() == "Windows":
+            pytest.skip("macOS SBPL read-only POSIX system directories")
         profile = sbox._build_sandbox_exc_profile(Path("/tmp/wd"), "workspace")
         assert "usr" in profile.lower()
 
@@ -117,6 +120,7 @@ class TestRunSandboxedRouting:
     def test_refuses_to_run_by_default_when_all_unavailable(self):
         with patch.object(sbox, "_bwrap_available", return_value=False), \
              patch.object(sbox, "_sandbox_exec_available", return_value=False), \
+             patch("src.tools._sandbox_windows.windows_sandbox_available", return_value=False), \
              patch.object(sbox, "_allow_unenforced", return_value=False):
             with pytest.raises(RuntimeError, match="no sandbox backend is available"):
                 sbox.run_sandboxed(["echo", "hi"], cwd=Path("/tmp"))
@@ -125,6 +129,7 @@ class TestRunSandboxedRouting:
         with patch("src.tools.sandbox.subprocess.run", side_effect=_mock_success) as mock_run, \
              patch.object(sbox, "_bwrap_available", return_value=False), \
              patch.object(sbox, "_sandbox_exec_available", return_value=False), \
+             patch("src.tools._sandbox_windows.windows_sandbox_available", return_value=False), \
              patch.object(sbox, "_allow_unenforced", return_value=True):
             sbox.run_sandboxed(["echo", "hi"], cwd=Path("/tmp"))
             mock_run.assert_called_once()
@@ -151,5 +156,6 @@ class TestSandboxAvailable:
 
     def test_returns_false_when_none_available(self):
         with patch.object(sbox, "_bwrap_available", return_value=False), \
-             patch.object(sbox, "_sandbox_exec_available", return_value=False):
+             patch.object(sbox, "_sandbox_exec_available", return_value=False), \
+             patch("src.tools._sandbox_windows.windows_sandbox_available", return_value=False):
             assert sbox.sandbox_available() is False

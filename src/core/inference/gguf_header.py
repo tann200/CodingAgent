@@ -278,7 +278,9 @@ class _BoundedFdReader:
 def _open_regular_gguf(path: str | Path) -> Tuple[int, int]:
     """Open *path* safely using O_NOFOLLOW and verify it is a regular file."""
     p = Path(path)
-    flags = os.O_RDONLY
+    if p.is_symlink():
+        raise GgufHeaderError(f"Cannot safely open symlink GGUF file {p}")
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
     if hasattr(os, "O_NONBLOCK"):

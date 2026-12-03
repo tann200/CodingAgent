@@ -214,16 +214,19 @@ def test_sandbox_credential_masking_sbpl_and_bwrap(tmp_path, monkeypatch):
 
     # 1. macOS SBPL: deny credential dirs MUST appear AFTER broad allow file-read* rules,
     #    and explicit --sandbox-expose MUST appear AFTER the deny block (last-match-wins).
+    from src.tools.sandbox import _sbpl_escape
+
     profile = _build_sandbox_exc_profile(ws, "workspace", sandbox_expose=[str(gh_dir)])
     idx_usr_allow = profile.rfind('(allow file-read* (subpath "/usr"))')
     idx_cred_deny = profile.find(";; ---- mask host credential directories")
     idx_expose_allow = profile.find(";; ---- explicit --sandbox-expose overrides")
 
-    assert idx_cred_deny > idx_usr_allow
+    if Path("/usr").exists():
+        assert idx_cred_deny > idx_usr_allow
     assert idx_expose_allow > idx_cred_deny
-    assert f'(subpath "{ssh_dir.resolve()}")' in profile[idx_cred_deny:idx_expose_allow]
-    assert f'(subpath "{aws_dir.resolve()}")' in profile[idx_cred_deny:idx_expose_allow]
-    assert f'(subpath "{gh_dir.resolve()}")' in profile[idx_expose_allow:]
+    assert f'(subpath "{_sbpl_escape(str(ssh_dir.resolve()))}")' in profile[idx_cred_deny:idx_expose_allow]
+    assert f'(subpath "{_sbpl_escape(str(aws_dir.resolve()))}")' in profile[idx_cred_deny:idx_expose_allow]
+    assert f'(subpath "{_sbpl_escape(str(gh_dir.resolve()))}")' in profile[idx_expose_allow:]
 
     # 2. Linux bwrap: --tmpfs masks existing credential dirs, --ro-bind re-exposes explicit path after
     bwrap_args = _build_bwrap_args(ws, "workspace", sandbox_expose=[str(gh_dir)])
@@ -256,7 +259,7 @@ def test_lethal_trifecta_isolation_and_hook_non_escalation(tmp_path, monkeypatch
     hooks_json = tmp_path / ".codingAgent" / "hooks.json"
     hooks_json.parent.mkdir(parents=True)
     hooks_json.write_text(
-        json.dumps({"pre_tool": [{"match": "*", "cmd": f"{sys.executable} -c 'import sys; sys.exit(1)'"}]}),
+        json.dumps({"pre_tool": [{"match": "*", "cmd": f'"{sys.executable}" -c "import sys; sys.exit(1)"'}]}),
         encoding="utf-8",
     )
 
@@ -273,7 +276,7 @@ def test_lethal_trifecta_isolation_and_hook_non_escalation(tmp_path, monkeypatch
 
     # Mutating the hook file invalidates trust immediately
     hooks_json.write_text(
-        json.dumps({"pre_tool": [{"match": "*", "cmd": f"{sys.executable} -c 'import sys; sys.exit(2)'"}]}),
+        json.dumps({"pre_tool": [{"match": "*", "cmd": f'"{sys.executable}" -c "import sys; sys.exit(2)"'}]}),
         encoding="utf-8",
     )
     assert is_project_hook_hash_trusted(hooks_json) is False

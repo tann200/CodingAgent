@@ -50,17 +50,19 @@ def test_bwrap_denies_write_outside_working_dir(tmp_path: Path) -> None:
     approved.mkdir()
     outside_tmp = tmp_path / "outside_tmp.txt"
     outside_home = Path.home() / f".codingagent_bwrap_escape_{os.getpid()}.txt"
+    outside_ro = Path(sys.executable).resolve().parent / f".codingagent_bwrap_ro_{os.getpid()}.txt"
     outside_home.unlink(missing_ok=True)
     code = (
         "from pathlib import Path; import sys; "
         "Path('inside.txt').write_text('ok'); "
         "Path(sys.argv[1]).write_text('ephemeral-tmp'); "
-        "Path(sys.argv[2]).write_text('escape-home')"
+        "Path(sys.argv[2]).write_text('ephemeral-home'); "
+        "Path(sys.argv[3]).write_text('escape-ro-bind')"
     )
 
     try:
         result = run_sandboxed(
-            [sys.executable, "-c", code, str(outside_tmp), str(outside_home)],
+            [sys.executable, "-c", code, str(outside_tmp), str(outside_home), str(outside_ro)],
             cwd=approved,
             timeout=20.0,
             sandbox_level="workspace",
@@ -69,10 +71,11 @@ def test_bwrap_denies_write_outside_working_dir(tmp_path: Path) -> None:
         )
 
         assert (approved / "inside.txt").read_text(encoding="utf-8") == "ok"
-        # /tmp inside bwrap is an ephemeral private tmpfs, so writes there never
-        # touch the host filesystem; writes outside /tmp & cwd fail with non-zero exit.
+        # bwrap mounts an ephemeral rootfs + private /tmp so writes outside cwd
+        # never reach the host, and read-only bound system/toolchain dirs reject writes.
         assert not outside_tmp.exists()
         assert not outside_home.exists()
+        assert not outside_ro.exists()
         assert result.returncode != 0
         assert getattr(result, "sandbox_enforced", False) is True
     finally:

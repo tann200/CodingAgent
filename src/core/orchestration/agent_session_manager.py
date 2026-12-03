@@ -208,15 +208,6 @@ class AgentSessionManager:
             self._pending_p2p.clear()
         return messages
 
-    def publish_to_role(self, sender_id: str, role: AgentRole, payload: Any):
-        """Broadcast message to all agents of a specific role."""
-        from src.core.orchestration.event_bus import get_event_bus
-
-        eb = get_event_bus()
-        topic = f"agent.{role.value}.broadcast"
-
-        eb.publish(topic, {"from": sender_id, "role": role.value, "payload": payload})
-
     def publish_to_agent(self, sender_id: str, target_id: str, payload: Any):
         """Send direct message to specific agent."""
         from src.core.orchestration.event_bus import get_event_bus
