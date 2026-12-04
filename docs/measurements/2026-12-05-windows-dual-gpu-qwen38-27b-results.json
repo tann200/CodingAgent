@@ -1,0 +1,198 @@
+{
+  "codingagent": [
+    {
+      "id": 1,
+      "slug": "cross_module_tax_refactor",
+      "title": "Rename compute_total -> calculate_subtotal & thread tax_rate across 3 modules",
+      "exit_code": 124,
+      "elapsed_s": 240.0,
+      "stderr_tail": "TIMEOUT",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "billing/cli.py",
+        "billing/invoice.py",
+        "billing/pricing.py",
+        "tests/test_billing.py"
+      ],
+      "pytest_tail": "......                                                                   [100%]\n6 passed in 0.03s"
+    },
+    {
+      "id": 2,
+      "slug": "iso_date_utc_pipeline",
+      "title": "Fix UTC timezone normalization across parser, validator, and serializer",
+      "exit_code": 0,
+      "elapsed_s": 192.89,
+      "stderr_tail": "all_model: cid=1bc6fab1-c8ff-4afe-ab8f-ec04378817b1 provider='llama_server' model='qwen/qwen3.8-27b'\n[23:59:02] [DEBUG] commit_step_transaction: committed snapshot step_20261204_235719_101336\n[23:59:02] [INFO] Final state verified reads: []\n[23:59:03] [INFO] Graph execution completed in 0 rounds\n[23:59:03] [DEBUG] inference_loop: add_message (session='1295d74d', role=assistant, thread=MainThread)",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "dates/parser.py",
+        "dates/serializer.py",
+        "dates/validator.py",
+        "conftest.py"
+      ],
+      "pytest_tail": "..                                                                       [100%]\n2 passed in 0.03s"
+    },
+    {
+      "id": 3,
+      "slug": "task_priority_feature",
+      "title": "Add priority field, sorting, and filtering across model, repo, and query",
+      "exit_code": 124,
+      "elapsed_s": 240.0,
+      "stderr_tail": "TIMEOUT",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "tracker/models.py",
+        "tracker/repo.py",
+        "tracker/service.py",
+        "tests/__init__.py",
+        "verify_priority.py"
+      ],
+      "pytest_tail": "..                                                                       [100%]\n2 passed in 0.03s"
+    },
+    {
+      "id": 4,
+      "slug": "circular_import_break",
+      "title": "Break circular import between auth, users, and tokens while preserving APIs",
+      "exit_code": 0,
+      "elapsed_s": 155.45,
+      "stderr_tail": "all_model: cid=41ee34ea-259c-4239-a359-f279c8046747 provider='llama_server' model='qwen/qwen3.8-27b'\n[00:05:40] [DEBUG] commit_step_transaction: committed snapshot step_20261205_000413_538586\n[00:05:40] [INFO] Final state verified reads: []\n[00:05:40] [INFO] Graph execution completed in 0 rounds\n[00:05:40] [DEBUG] inference_loop: add_message (session='208fc066', role=assistant, thread=MainThread)",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "sec/tokens.py"
+      ],
+      "pytest_tail": "..                                                                       [100%]\n2 passed in 0.03s"
+    },
+    {
+      "id": 5,
+      "slug": "circuit_breaker_half_open",
+      "title": "Fix half-open probe leak & reset logic across breaker and client",
+      "exit_code": 124,
+      "elapsed_s": 240.0,
+      "stderr_tail": "TIMEOUT",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "net/breaker.py",
+        "net/client.py"
+      ],
+      "pytest_tail": "..                                                                       [100%]\n2 passed in 0.03s"
+    },
+    {
+      "id": 6,
+      "slug": "config_deep_merge_env",
+      "title": "Fix deep dict merge & boolean/int env coercion across config loader",
+      "exit_code": 124,
+      "elapsed_s": 240.0,
+      "stderr_tail": "TIMEOUT",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "cfg/coerce.py",
+        "cfg/loader.py",
+        "cfg/merge.py"
+      ],
+      "pytest_tail": "..                                                                       [100%]\n2 passed in 0.03s"
+    },
+    {
+      "id": 7,
+      "slug": "cursor_pagination_fix",
+      "title": "Fix cursor encoding, validation, and off-by-one paging across 3 modules",
+      "exit_code": 124,
+      "elapsed_s": 240.0,
+      "stderr_tail": "TIMEOUT",
+      "passed": false,
+      "returncode": 1,
+      "changed_files": [
+        "paging/api.py",
+        "paging/cursor.py",
+        "paging/store.py",
+        "_check_paging.py"
+      ],
+      "pytest_tail": "y_paging ______________________________\ntests\\test_bench_verify_hidden.py:7: in test_verify_paging\n    decode_cursor('not-valid-b64!!!')\npaging\\cursor.py:22: in decode_cursor\n    payload = base64.urlsafe_b64decode(token.encode(\"ascii\"), validate=True)\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE   TypeError: urlsafe_b64decode() got an unexpected keyword argument 'validate'\n=========================== short test summary info ===========================\nFAILED tests/test_bench_verify_hidden.py::test_verify_paging - TypeError: url...\n1 failed, 1 passed in 0.08s"
+    },
+    {
+      "id": 8,
+      "slug": "token_bucket_rate_limiter",
+      "title": "Fix token-bucket refill clamping & middleware 429 headers",
+      "exit_code": 124,
+      "elapsed_s": 240.0,
+      "stderr_tail": "TIMEOUT",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "ratelimit/bucket.py",
+        "ratelimit/middleware.py",
+        "_check_ratelimit.py",
+        "conftest.py"
+      ],
+      "pytest_tail": "..                                                                       [100%]\n2 passed in 0.03s"
+    },
+    {
+      "id": 9,
+      "slug": "markdown_table_splitter",
+      "title": "Fix inline-code & escaped pipe handling across markdown lexer and table parser",
+      "exit_code": 124,
+      "elapsed_s": 240.0,
+      "stderr_tail": "TIMEOUT",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "mdtable/lexer.py",
+        "mdtable/parser.py",
+        "_check_mdtable.py"
+      ],
+      "pytest_tail": "..                                                                       [100%]\n2 passed in 0.02s"
+    },
+    {
+      "id": 10,
+      "slug": "dag_toposort_cycle_path",
+      "title": "Add deterministic topological sort & explicit cycle error across graph and planner",
+      "exit_code": 124,
+      "elapsed_s": 240.0,
+      "stderr_tail": "TIMEOUT",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "dag/errors.py",
+        "dag/graph.py"
+      ],
+      "pytest_tail": "..                                                                       [100%]\n2 passed in 0.03s"
+    },
+    {
+      "id": 11,
+      "slug": "tagged_ttl_cache",
+      "title": "Add TTL expiration & tag-based invalidation across cache and service",
+      "exit_code": 124,
+      "elapsed_s": 240.0,
+      "stderr_tail": "TIMEOUT",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "caching/service.py",
+        "caching/store.py",
+        "_smoke.py"
+      ],
+      "pytest_tail": "..                                                                       [100%]\n2 passed in 0.02s"
+    },
+    {
+      "id": 12,
+      "slug": "csv_stream_quarantine",
+      "title": "Add malformed-row dead-letter quarantine across reader, aggregator, and report",
+      "exit_code": 124,
+      "elapsed_s": 240.0,
+      "stderr_tail": "TIMEOUT",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "etl/aggregator.py",
+        "etl/reader.py",
+        "etl/report.py"
+      ],
+      "pytest_tail": "..                                                                       [100%]\n2 passed in 0.03s"
+    }
+  ]
+}
