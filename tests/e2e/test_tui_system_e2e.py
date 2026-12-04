@@ -568,7 +568,7 @@ async def test_tui_e2e_real_settings_and_setup_screens_and_theme_persist(
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause(0.1)
 
-        # Real ctrl+s keybinding opens SettingsScreen
+        # Real ctrl+s keybinding opens SettingsScreen; edit a real base_url field and save
         await pilot.press("ctrl+s")
         opened_settings = await _wait_until(
             pilot, lambda: isinstance(app.screen, SettingsScreen), timeout=5.0
@@ -576,11 +576,27 @@ async def test_tui_e2e_real_settings_and_setup_screens_and_theme_persist(
         assert opened_settings, "ctrl+s should push real SettingsScreen"
         assert app.screen.query_one("#settings_box") is not None
         assert app.screen.query_one("#field_theme") is not None
+        from textual.widgets import Input as _Input
+
+        edited_pid: str | None = None
+        for inp in app.screen.query(_Input):
+            if (inp.id or "").startswith("baseurl_"):
+                inp.value = "http://127.0.0.1:11435"
+                edited_pid = (inp.id or "")[len("baseurl_") :]
+                break
         await pilot.click("#save_btn")
         closed_settings = await _wait_until(
             pilot, lambda: not isinstance(app.screen, SettingsScreen), timeout=5.0
         )
         assert closed_settings, "Clicking Save should dismiss SettingsScreen"
+        if edited_pid is not None:
+            saved_ok = await _wait_until(
+                pilot,
+                lambda: (data_dir / "prefs.json").exists()
+                and "11435" in (data_dir / "prefs.json").read_text(encoding="utf-8"),
+                timeout=5.0,
+            )
+            assert saved_ok, f"Expected SettingsScreen Save to persist {edited_pid} base_url to prefs.json"
 
         # Real /setup opens SetupScreen
         _submit_chat(app, "/setup")

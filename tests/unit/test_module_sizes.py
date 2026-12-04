@@ -19,7 +19,6 @@ _REPO_DEFAULT_LIMIT = 800
 _LEGACY_FILE_CEILINGS: dict[str, int] = {
     "src/tools/_bash_safety.py": 990,
     "src/core/inference/adapters/openai_compat_adapter.py": 985,
-    "tui/tui_src/ui/_bridge_ui_services.py": 960,
     "src/tools/_file_io.py": 935,
     "src/core/orchestration/rollback_manager.py": 925,
     "src/core/inference/adapters/ollama_adapter.py": 925,

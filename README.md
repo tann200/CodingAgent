@@ -151,7 +151,7 @@ The CI workflow defines the maintained quality (including TUI single-source tree
 - `src/main.py`: installed CLI entry point and TUI/headless dispatch.
 - `src/core/`: orchestration, graph workflows, providers, outbound MCP client, memory, indexing, evaluation, and configuration.
 - `src/tools/`: registered tool implementations and local safety helpers.
-- `tui/`: Textual UI and bridge to the core event bus. Presentation modules use `AgentBridge` / `BridgeUiServicesMixin`; static and dynamic guards allow only bridge implementation files to import backend packages directly.
+- `tui/`: Textual UI and per-session scoped bridge to the core event bus (`AgentBridge` / `BridgeUiServicesMixin` / `BridgeProviderServicesMixin`; static and dynamic guards allow only bridge implementation files to import backend packages directly). Includes docked keyboard-first approvals (`Alt+Y` allow, `Alt+A` always, `Alt+N` deny), priority `Shift+Tab` Plan Mode toggle, dynamic `CODINGAGENT_DATA_DIR` path resolution, and full-stack headless E2E coverage in `tests/e2e/test_tui_system_e2e.py`.
 - `src/config/`: providers, toolsets, roles, skills, formatters, and LSP configuration.
 - `tests/`: unit, integration, E2E, benchmark, acceptance, and real-provider test suites.
 - `docs/audit/`: audit instructions and the source-derived audit reports.

@@ -338,64 +338,38 @@ def _check_shell_flags(cmd_parts: list, first_cmd: str) -> Optional[Dict[str, An
                         return {"status": "error", "error": msg}
 
     if first_cmd == "sed":
+        _sed_has_expr = _sed_seen_pos = _sed_expect_expr = _sed_after_dd = False
         for _part in cmd_parts[1:]:
-            if (
-                _part == "-i"
-                or _part == "--in-place"
-                or _part.startswith("--in-place=")
-                or (
-                    _part.startswith("-")
-                    and not _part.startswith("--")
-                    and not _part.startswith("-e")
-                    and not _part.startswith("-f")
-                    and "i" in _part[1:]
-                )
-            ):
-                return {
-                    "status": "error",
-                    "error": "sed -i (in-place edit) is not allowed. Use edit_file or edit_file_atomic instead.",
-                }
-            if (
-                _part == "-f"
-                or _part == "--file"
-                or _part.startswith("--file=")
-                or (_part.startswith("-f") and len(_part) > 2)
-                or (
-                    _part.startswith("-")
-                    and not _part.startswith("--")
-                    and not _part.startswith("-e")
-                    and "f" in _part[1:]
-                )
-            ):
-                return {
-                    "status": "error",
-                    "error": "sed -f / --file (loading scripts from files) is not allowed.",
-                }
-            # Extract sed script expressions whether passed standalone or attached
-            # via `-e<expr>` / `--expression=<expr>`.
             _expr: Optional[str] = None
-            if _part.startswith("--expression="):
-                _expr = _part[len("--expression="):]
-            elif _part.startswith("-e") and len(_part) > 2:
-                _expr = _part[2:]
-            elif not _part.startswith("-"):
-                _expr = _part
+            if _sed_expect_expr:
+                _sed_expect_expr, _expr = False, _part
+            elif _sed_after_dd:
+                if not _sed_has_expr and not _sed_seen_pos:
+                    _sed_seen_pos, _expr = True, _part
+            elif _part == "--":
+                _sed_after_dd = True
+            else:
+                _is_short = _part.startswith("-") and not _part.startswith(("--", "-e", "-f"))
+                if _part in ("-i", "--in-place") or _part.startswith("--in-place=") or (_is_short and "i" in _part[1:]):
+                    return {"status": "error", "error": "sed -i (in-place edit) is not allowed. Use edit_file or edit_file_atomic instead."}
+                if _part in ("-f", "--file") or _part.startswith(("--file=", "-f")) or (_is_short and "f" in _part[1:]):
+                    return {"status": "error", "error": "sed -f / --file (loading scripts from files) is not allowed."}
+                if _part in ("-e", "--expression"):
+                    _sed_has_expr = _sed_expect_expr = True
+                elif _part.startswith("--expression="):
+                    _sed_has_expr, _expr = True, _part[len("--expression="):]
+                elif _part.startswith("-e") and len(_part) > 2:
+                    _sed_has_expr, _expr = True, _part[2:]
+                elif not _part.startswith("-") and not _sed_has_expr and not _sed_seen_pos:
+                    _sed_seen_pos, _expr = True, _part
             if _expr is not None:
-                _expr_stripped = _expr.strip().strip("'\"")
-                # Block GNU sed command-execution (`e`) and file-write (`w`/`W`)
-                # script commands, including `1e id`, `1 e id`, `{e id}`,
-                # `/re/e id`, `s/a/b/e`, `s/a/b/ep`, and `w`/`W file`.
+                _s = _expr.strip().strip("'\"")
                 if (
-                    _re.search(r"(?:^|[0-9,;${]\s*)(?:e|w|W)(?=\s|$|;|})", _expr_stripped)
-                    or _re.search(r"/[^/]*/\s*(?:e|w|W)(?=\s|$|;|})", _expr_stripped)
-                    or _re.search(
-                        r"s(.)(.*?)\1(.*?)\1[a-zA-Z]*[ewW]", _expr_stripped
-                    )
+                    _re.search(r"(?:^|[0-9,;${]\s*)(?:e|w|W)(?=\s|$|;|})", _s)
+                    or _re.search(r"/[^/]*/\s*(?:e|w|W)(?=\s|$|;|})", _s)
+                    or _re.search(r"s(.)(.*?)\1(.*?)\1[a-zA-Z]*[ewW]", _s)
                 ):
-                    return {
-                        "status": "error",
-                        "error": "sed 'e' (execute) and 'w'/'W' (write file) commands are not allowed.",
-                    }
+                    return {"status": "error", "error": "sed 'e' (execute) and 'w'/'W' (write file) commands are not allowed."}
     elif first_cmd == "tar":
         _tar_has_force_local = "--force-local" in cmd_parts[1:]
         for idx, part in enumerate(cmd_parts[1:]):

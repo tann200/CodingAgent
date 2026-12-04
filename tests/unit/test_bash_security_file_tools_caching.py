@@ -134,6 +134,31 @@ class TestBashBlocksSedInplaceTarExtractUnzip:
             assert result.get("requires_approval") is True
             assert "approval" in result.get("error", "").lower()
 
+    def test_sed_filepath_not_misclassified_as_script_and_dash_e_blocked(self):
+        """File paths containing /w or /e segments must not trigger sed script false positives,
+        while explicit -e and positional scripts with e/w commands remain blocked."""
+        from src.tools.file_tools import bash
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # Path intentionally crafted to contain `/sz/w` and `/e` segments
+            nested = Path(tmpdir) / "folders" / "sz" / "w8v_tmp" / "e"
+            nested.mkdir(parents=True)
+            p = nested / "f.txt"
+            p.write_text("hello")
+            ok_res = bash(f"sed 's/hello/world/g' {p}", workdir=Path(tmpdir))
+            assert ok_res.get("requires_approval") is True
+
+            # Multiple -e expressions with a dangerous second expression must still be blocked
+            bad_e = bash(f"sed -e 's/a/b/' -e '1e id' {p}", workdir=Path(tmpdir))
+            assert bad_e.get("status") == "error"
+            assert "not allowed" in bad_e.get("error", "").lower()
+
+            # Double-dash positional script with `w` command must still be blocked
+            bad_dd = bash(f"sed -- '1w /tmp/out' {p}", workdir=Path(tmpdir))
+            assert bad_dd.get("status") == "error"
+            assert "not allowed" in bad_dd.get("error", "").lower()
+
     def test_tar_extract_is_blocked(self):
         result = self._bash("tar -xf archive.tar")
         assert result["status"] == "error"
