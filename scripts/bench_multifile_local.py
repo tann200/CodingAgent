@@ -841,7 +841,20 @@ def _run_codingagent(
         text=True,
         timeout=timeout,
         check=False,
-        env={**os.environ, "CODINGAGENT_SANDBOX_ALLOW_UNENFORCED": os.environ.get("CODINGAGENT_SANDBOX_ALLOW_UNENFORCED", "0")},
+        env={
+            **os.environ,
+            "CODINGAGENT_SANDBOX_ALLOW_UNENFORCED": os.environ.get(
+                "CODINGAGENT_SANDBOX_ALLOW_UNENFORCED", "0"
+            ),
+            # Pin benchmark runs to the requested provider/model so quota/error
+            # conditions fail fast instead of silently rotating to another model.
+            "LLM_MANAGER_ENABLE_MODEL_FALLBACK": os.environ.get(
+                "LLM_MANAGER_ENABLE_MODEL_FALLBACK", "0"
+            ),
+            "LLM_PROVIDER_FALLBACK_ENABLED": os.environ.get(
+                "LLM_PROVIDER_FALLBACK_ENABLED", "0"
+            ),
+        },
     )
     elapsed = round(time.monotonic() - t0, 2)
     return {

@@ -23,7 +23,7 @@ class NvidiaAdapter(OpenAICompatibleAdapter):
     """Adapter for NVIDIA NIM hosted models (OpenAI-compatible API)."""
 
     BASE_URL = "https://integrate.api.nvidia.com/v1"
-    DEFAULT_MODEL = "qwen/qwen3-235b-a22b"
+    DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
     REQUIRES_API_KEY = True
     supports_native_tools = True
 

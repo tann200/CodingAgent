@@ -41,7 +41,7 @@ class TestGeminiAdapter:
             a = GeminiAdapter()
         assert a.name == "gemini"
         assert a.base_url == "https://generativelanguage.googleapis.com/v1beta/openai"
-        assert a.default_model == "gemini-3.6-flash"
+        assert a.default_model == "gemini-3.5-flash"
         assert a.supports_native_tools is True
         assert a.REQUIRES_API_KEY is True
         assert a.api_key is None

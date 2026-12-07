@@ -177,12 +177,13 @@ def test_autonomous_bash_denial_suggests_run_tests_for_test_commands(tmp_path: P
         tools_config.set_autonomous_approve(set())
         command_approval.set_autonomous_approve_commands({"pytest -q"})
 
-        # Test-like unapproved bash command gets actionable run_tests hint
+        # Test-like unapproved bash command gets actionable approved-command & run_tests hints
         res_pytest = orch.execute_tool(
             {"name": "bash", "arguments": {"command": "pytest tests/test_billing.py"}}
         )
         assert res_pytest["ok"] is False
         assert "--autonomous-approve-bash" in res_pytest["error"]
+        assert "pytest -q" in res_pytest["error"]
         assert "run_tests" in res_pytest["error"]
 
         # Non-test command without run_tests allowlisted stays concise (no run_tests hint)

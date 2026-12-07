@@ -351,32 +351,11 @@ async def execute_raw_tool(
     if t_name == "bash" and t_args.get("run_in_background") and isinstance(res, dict):
         if res.get("ok") is not False and res.get("status") != "error":
             setattr(orchestrator, "_has_background_tasks", True)
-    if t_name in ("bash", "run_tests", "run_linter", "run_js_tests", "run_ts_check", "run_eslint") and isinstance(res, dict):
-        raw_inner = res.get("result")
-        inner: Dict[str, Any] = raw_inner if isinstance(raw_inner, dict) else res
-        cmd_str = str(inner.get("command") or (t_args.get("command") if t_name == "bash" else "") or "")
-        if cmd_str:
-            raw_rc = inner.get("returncode")
-            if raw_rc is None:
-                raw_rc = inner.get("exit_code")
-            try:
-                exit_code = int(raw_rc) if raw_rc is not None else None
-            except (TypeError, ValueError):
-                exit_code = None
-            is_skipped = str(inner.get("status") or "").lower() == "skipped"
-            passed = (
-                bool(exit_code == 0)
-                if exit_code is not None
-                else bool(res.get("ok") is True and inner.get("status") in (None, "ok"))
-            )
-            debt.record_command(
-                cmd_str,
-                passed=passed,
-                exit_code=exit_code,
-                skipped=is_skipped,
-                sandbox_enforced=inner.get("sandbox_enforced") is True and res.get("ok") is not False,
-                started_at=started_at,
-            )
+    from src.core.orchestration.graph.validation_authority import (
+        record_tool_validation_outcome,
+    )
+
+    record_tool_validation_outcome(debt, t_name, t_args, res, started_at=started_at)
     return res
 
 

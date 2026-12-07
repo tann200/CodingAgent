@@ -38,13 +38,13 @@ _GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 _MODELS_URL = f"{_GEMINI_BASE_URL}/models"
 
 _DEFAULT_MODELS = [
-    "gemini-3.6-flash",
-    "gemini-3.8-flash",
     "gemini-3.5-flash",
     "gemini-3.5-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-3.6-flash",
+    "gemini-3.8-flash",
     "gemini-3.1-flash-lite",
     "gemini-3.1-pro-preview",
-    "gemini-2.5-flash",
     "gemma-4-31b-it",
     "gemma-4-26b-a4b-it",
 ]
@@ -72,7 +72,7 @@ class GeminiAdapter(OpenAICompatibleAdapter):
     """Adapter for Google Gemini via AI Studio's OpenAI-compatible API."""
 
     BASE_URL = _GEMINI_BASE_URL
-    DEFAULT_MODEL = "gemini-3.6-flash"
+    DEFAULT_MODEL = "gemini-3.5-flash"
 
     # Tells the TUI settings modal to show the API key entry UI.
     REQUIRES_API_KEY = True

@@ -145,3 +145,29 @@ def reset_to_defaults() -> None:
     global _AUTONOMOUS_APPROVE_COMMANDS
     with _lock:
         _AUTONOMOUS_APPROVE_COMMANDS = frozenset()
+
+
+def format_autonomous_bash_denial(
+    command: object, *, run_tests_allowed: bool = False
+) -> str:
+    """Build an actionable fail-closed error when autonomous bash is denied."""
+    msg = (
+        "Bash requires exact approval via --autonomous-approve-bash; "
+        "broad tool allowlists do not authorize shell execution."
+    )
+    approved = sorted(get_autonomous_approve_commands() | _env_commands())[:8]
+    if approved:
+        msg += (
+            " Approved exact bash commands for this session: "
+            + ", ".join(approved)
+            + "."
+        )
+    cmd_low = str(command or "").lower()
+    if run_tests_allowed or any(
+        tok in cmd_low for tok in ("pytest", "unittest", "python", "test")
+    ):
+        msg += (
+            " To run tests without shell approval, call the `run_tests` tool "
+            "directly (e.g. run_tests(workdir=...)) instead of retrying blocked bash commands."
+        )
+    return msg

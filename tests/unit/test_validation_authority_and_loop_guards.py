@@ -242,3 +242,66 @@ def test_hallucinated_tool_hint_plan_anchor_and_retry_temperature(tmp_path: Path
 
     assert cap_consecutive_invalid_turns(1) is False
     assert cap_consecutive_invalid_turns(2) is True
+
+
+def test_blocked_bash_denial_does_not_create_unpayable_validation_debt():
+    """Permission/approval/preflight denials must never record red->green debt."""
+    from src.core.orchestration.graph.validation_authority import (
+        ValidationDebtTracker,
+        record_tool_validation_outcome,
+    )
+
+    debt = ValidationDebtTracker()
+
+    # 1. Permission gate denial (no exit_code, ok=False) -> zero debt created
+    record_tool_validation_outcome(
+        debt,
+        "bash",
+        {"command": "python3 -m unittest test_calc.py"},
+        {
+            "ok": False,
+            "error": "Bash requires exact approval via --autonomous-approve-bash",
+        },
+        started_at=0,
+    )
+    assert debt.unpaid_debt() == []
+
+    # 2. Approval-required inner result (no exit_code) -> zero debt created
+    record_tool_validation_outcome(
+        debt,
+        "bash",
+        {"command": "pytest tests/test_billing.py"},
+        {
+            "ok": False,
+            "result": {"status": "error", "requires_approval": True, "error": "approval needed"},
+        },
+        started_at=0,
+    )
+    assert debt.unpaid_debt() == []
+
+    # 3. Genuine failing execution (returncode=1) -> DOES create red->green debt
+    record_tool_validation_outcome(
+        debt,
+        "bash",
+        {"command": "pytest -q"},
+        {
+            "ok": True,
+            "result": {"status": "error", "returncode": 1, "command": "pytest -q", "sandbox_enforced": True},
+        },
+        started_at=0,
+    )
+    assert debt.unpaid_debt() == ["pytest -q"]
+
+    # 4. After mutation + genuine passing sandboxed execution -> debt paid cleanly
+    debt.record_mutation()
+    record_tool_validation_outcome(
+        debt,
+        "bash",
+        {"command": "pytest -q"},
+        {
+            "ok": True,
+            "result": {"status": "ok", "returncode": 0, "command": "pytest -q", "sandbox_enforced": True},
+        },
+        started_at=debt.revision,
+    )
+    assert debt.unpaid_debt() == []

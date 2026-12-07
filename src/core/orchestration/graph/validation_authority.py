@@ -347,3 +347,63 @@ def get_or_create_debt_tracker(orch: Any) -> ValidationDebtTracker:
 def get_unpaid_validation_debt(orch: Any) -> List[str]:
     """Return unpaid debt for *orch*, surfacing lookup failures to callers."""
     return get_or_create_debt_tracker(orch).unpaid_debt()
+
+
+_VALIDATION_TOOL_NAMES = frozenset(
+    ("bash", "run_tests", "run_linter", "run_js_tests", "run_ts_check", "run_eslint")
+)
+
+
+def record_tool_validation_outcome(
+    debt: ValidationDebtTracker,
+    tool_name: str,
+    tool_args: Mapping[str, Any],
+    res: Any,
+    *,
+    started_at: int | None = None,
+) -> None:
+    """Record a validation tool result into *debt*, ignoring pre-execution denials.
+
+    Permission, preflight, approval, and sandbox-availability denials never ran
+    the command (``exit_code is None`` and ``status != "fail"``); recording them
+    would create permanent, unpayable red->green debt.
+    """
+    if tool_name not in _VALIDATION_TOOL_NAMES or not isinstance(res, dict):
+        return
+    raw_inner = res.get("result")
+    inner: Dict[str, Any] = raw_inner if isinstance(raw_inner, dict) else res
+    cmd_str = str(
+        inner.get("command") or (tool_args.get("command") if tool_name == "bash" else "") or ""
+    )
+    if not cmd_str:
+        return
+    raw_rc = inner.get("returncode")
+    if raw_rc is None:
+        raw_rc = inner.get("exit_code")
+    try:
+        exit_code = int(raw_rc) if raw_rc is not None else None
+    except (TypeError, ValueError):
+        exit_code = None
+
+    status_low = str(inner.get("status") or "").lower()
+    if (
+        exit_code is None
+        and (res.get("ok") is False or inner.get("requires_approval") is True)
+        and status_low != "fail"
+    ):
+        return
+
+    is_skipped = status_low == "skipped"
+    passed = (
+        bool(exit_code == 0)
+        if exit_code is not None
+        else bool(res.get("ok") is True and inner.get("status") in (None, "ok"))
+    )
+    debt.record_command(
+        cmd_str,
+        passed=passed,
+        exit_code=exit_code,
+        skipped=is_skipped,
+        sandbox_enforced=inner.get("sandbox_enforced") is True and res.get("ok") is not False,
+        started_at=started_at,
+    )
