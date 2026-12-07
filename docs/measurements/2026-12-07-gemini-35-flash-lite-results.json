@@ -1,0 +1,188 @@
+{
+  "codingagent": [
+    {
+      "id": 1,
+      "slug": "cross_module_tax_refactor",
+      "title": "Rename compute_total -> calculate_subtotal & thread tax_rate across 3 modules",
+      "exit_code": 0,
+      "elapsed_s": 100.36,
+      "stderr_tail": ".5-flash-lite'\nGeminiAdapter.chat attempt 1/3: status 503, retrying\nGeminiAdapter.chat attempt 2/3: status 429, retrying\n[20:57:05] [DEBUG] call_model: cid=3cc28815-5bb0-4023-ad10-907b746ffb38 provider='gemini' model='gemini-3.5-flash-lite'\n[20:57:06] [INFO] Graph execution completed in 0 rounds\n[20:57:06] [DEBUG] inference_loop: add_message (session='e92f0a40', role=assistant, thread=MainThread)",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "billing/cli.py",
+        "billing/invoice.py",
+        "billing/pricing.py",
+        "tests/test_billing.py"
+      ],
+      "pytest_tail": ".....                                                                    [100%]\n5 passed in 0.01s"
+    },
+    {
+      "id": 2,
+      "slug": "iso_date_utc_pipeline",
+      "title": "Fix UTC timezone normalization across parser, validator, and serializer",
+      "exit_code": 0,
+      "elapsed_s": 27.5,
+      "stderr_tail": "call_model: cid=6d245557-0d3e-4abd-a5a9-fa8433cc23ff provider='gemini' model='gemini-3.5-flash-lite'\n[20:57:34] [DEBUG] commit_step_transaction: committed snapshot step_20261207_205722_560401\n[20:57:34] [INFO] Final state verified reads: []\n[20:57:34] [INFO] Graph execution completed in 0 rounds\n[20:57:34] [DEBUG] inference_loop: add_message (session='b7c944f8', role=assistant, thread=MainThread)",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "dates/parser.py",
+        "dates/serializer.py"
+      ],
+      "pytest_tail": "..                                                                       [100%]\n2 passed in 0.01s"
+    },
+    {
+      "id": 3,
+      "slug": "task_priority_feature",
+      "title": "Add priority field, sorting, and filtering across model, repo, and query",
+      "exit_code": 124,
+      "elapsed_s": 120.0,
+      "stderr_tail": "TIMEOUT",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "tests/test_tracker.py",
+        "tracker/models.py",
+        "tracker/repo.py",
+        "tracker/service.py"
+      ],
+      "pytest_tail": ".....                                                                    [100%]\n5 passed in 0.01s"
+    },
+    {
+      "id": 4,
+      "slug": "circular_import_break",
+      "title": "Break circular import between auth, users, and tokens while preserving APIs",
+      "exit_code": 124,
+      "elapsed_s": 120.0,
+      "stderr_tail": "TIMEOUT",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "sec/tokens.py",
+        "sec/users.py",
+        "tests/test_sec.py"
+      ],
+      "pytest_tail": "...                                                                      [100%]\n3 passed in 0.01s"
+    },
+    {
+      "id": 5,
+      "slug": "circuit_breaker_half_open",
+      "title": "Fix half-open probe leak & reset logic across breaker and client",
+      "exit_code": 124,
+      "elapsed_s": 120.0,
+      "stderr_tail": "TIMEOUT",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "net/breaker.py",
+        "net/client.py",
+        "tests/test_net.py"
+      ],
+      "pytest_tail": "....                                                                     [100%]\n4 passed in 0.01s"
+    },
+    {
+      "id": 6,
+      "slug": "config_deep_merge_env",
+      "title": "Fix deep dict merge & boolean/int env coercion across config loader",
+      "exit_code": 0,
+      "elapsed_s": 91.73,
+      "stderr_tail": "commit_step_transaction: committed snapshot step_20261207_210405_524133\n[21:05:03] [INFO] Final state verified reads: []\n[21:05:03] [DEBUG] call_model: cid=609da76a-967a-4000-b44d-b94d7f79c4f1 provider='gemini' model='gemini-3.5-flash-lite'\n[21:05:09] [INFO] Graph execution completed in 0 rounds\n[21:05:09] [DEBUG] inference_loop: add_message (session='d2736156', role=assistant, thread=MainThread)",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "cfg/coerce.py",
+        "cfg/loader.py",
+        "cfg/merge.py"
+      ],
+      "pytest_tail": "..                                                                       [100%]\n2 passed in 0.00s"
+    },
+    {
+      "id": 7,
+      "slug": "cursor_pagination_fix",
+      "title": "Fix cursor encoding, validation, and off-by-one paging across 3 modules",
+      "exit_code": 1,
+      "elapsed_s": 119.08,
+      "stderr_tail": "ing primary call\n[21:07:08] [DEBUG] call_model: cid=a9517d65-5800-4e7e-b801-beb1060c2771 provider='gemini' model='gemini-3.5-flash-lite'\n[21:07:08] [WARNING] call_model: circuit breaker OPEN for provider 'gemini' \u2014 fast-failing primary call\n[21:07:08] [INFO] Graph execution completed in 0 rounds\n[21:07:08] [DEBUG] inference_loop: add_message (session='a930a45f', role=assistant, thread=MainThread)",
+      "passed": false,
+      "returncode": 1,
+      "changed_files": [],
+      "pytest_tail": "F.                                                                       [100%]\n=================================== FAILURES ===================================\n______________________________ test_verify_paging ______________________________\ntests/test_bench_verify_hidden.py:8: in test_verify_paging\n    with pytest.raises(ValueError):\nE   Failed: DID NOT RAISE <class 'ValueError'>\n=========================== short test summary info ============================\nFAILED tests/test_bench_verify_hidden.py::test_verify_paging - Failed: DID NO...\n1 failed, 1 passed in 0.03s"
+    },
+    {
+      "id": 8,
+      "slug": "token_bucket_rate_limiter",
+      "title": "Fix token-bucket refill clamping & middleware 429 headers",
+      "exit_code": 0,
+      "elapsed_s": 69.2,
+      "stderr_tail": "commit_step_transaction: committed snapshot step_20261207_210717_213315\n[21:08:14] [INFO] Final state verified reads: []\n[21:08:14] [DEBUG] call_model: cid=c2cc4ead-f7e5-45b5-97fa-1e0361e3d331 provider='gemini' model='gemini-3.5-flash-lite'\n[21:08:18] [INFO] Graph execution completed in 0 rounds\n[21:08:18] [DEBUG] inference_loop: add_message (session='91a93e2c', role=assistant, thread=MainThread)",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "ratelimit/bucket.py",
+        "ratelimit/middleware.py",
+        "tests/test_ratelimit.py"
+      ],
+      "pytest_tail": "...                                                                      [100%]\n3 passed in 0.01s"
+    },
+    {
+      "id": 9,
+      "slug": "markdown_table_splitter",
+      "title": "Fix inline-code & escaped pipe handling across markdown lexer and table parser",
+      "exit_code": 124,
+      "elapsed_s": 120.0,
+      "stderr_tail": "TIMEOUT",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "mdtable/lexer.py",
+        "tests/test_mdtable.py"
+      ],
+      "pytest_tail": "....                                                                     [100%]\n4 passed in 0.01s"
+    },
+    {
+      "id": 10,
+      "slug": "dag_toposort_cycle_path",
+      "title": "Add deterministic topological sort & explicit cycle error across graph and planner",
+      "exit_code": 0,
+      "elapsed_s": 87.95,
+      "stderr_tail": "commit_step_transaction: committed snapshot step_20261207_211036_501247\n[21:11:45] [INFO] Final state verified reads: []\n[21:11:45] [DEBUG] call_model: cid=0b9f48e2-f545-42ad-9f9f-2231d357b705 provider='gemini' model='gemini-3.5-flash-lite'\n[21:11:47] [INFO] Graph execution completed in 0 rounds\n[21:11:47] [DEBUG] inference_loop: add_message (session='52d2bc6c', role=assistant, thread=MainThread)",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "dag/errors.py",
+        "dag/graph.py",
+        "tests/test_dag.py"
+      ],
+      "pytest_tail": ".....                                                                    [100%]\n5 passed in 0.01s"
+    },
+    {
+      "id": 11,
+      "slug": "tagged_ttl_cache",
+      "title": "Add TTL expiration & tag-based invalidation across cache and service",
+      "exit_code": 0,
+      "elapsed_s": 73.68,
+      "stderr_tail": "1207_211154_129577\n[21:12:11] [INFO] Final state verified reads: []\n[21:12:11] [DEBUG] call_model: cid=966f7d9d-55b9-4b2e-b31b-46c9e861847e provider='gemini' model='gemini-3.5-flash-lite'\nGeminiAdapter.chat attempt 1/3: status 429, retrying\n[21:13:01] [INFO] Graph execution completed in 0 rounds\n[21:13:01] [DEBUG] inference_loop: add_message (session='c6a75f19', role=assistant, thread=MainThread)",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "caching/service.py",
+        "caching/store.py",
+        "tests/test_caching.py"
+      ],
+      "pytest_tail": ".....                                                                    [100%]\n5 passed in 0.01s"
+    },
+    {
+      "id": 12,
+      "slug": "csv_stream_quarantine",
+      "title": "Add malformed-row dead-letter quarantine across reader, aggregator, and report",
+      "exit_code": 124,
+      "elapsed_s": 120.0,
+      "stderr_tail": "TIMEOUT",
+      "passed": false,
+      "returncode": 1,
+      "changed_files": [],
+      "pytest_tail": "13: in test_verify_etl\n    agg = aggregate(lines)\n          ^^^^^^^^^^^^^^^^\netl/aggregator.py:5: in aggregate\n    for _, rec, _ in iter_records(lines):\netl/reader.py:6: in iter_records\n    yield idx, {'category': row['category'], 'amount': float(row['amount'])}, None\n                                                       ^^^^^^^^^^^^^^^^^^^^\nE   ValueError: could not convert string to float: 'notanumber'\n=========================== short test summary info ============================\nFAILED tests/test_bench_verify_hidden.py::test_verify_etl - ValueError: could...\n1 failed, 1 passed in 0.03s"
+    }
+  ]
+}
