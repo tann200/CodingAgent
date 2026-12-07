@@ -19,7 +19,7 @@ Configuration example in providers.json::
     {
         "name": "LiteLLM",
         "type": "litellm",
-        "base_url": "http://localhost:4000",
+        "base_url": "http://127.0.0.1:4000",
         "models": ["gpt-4o", "claude-3.5-sonnet", "llama-3.1-8b"],
         "active": false
     }
@@ -61,7 +61,7 @@ except Exception:  # pragma: no cover
     _is_reasoning_model = None  # type: ignore[assignment]
     _strip_thinking = None  # type: ignore[assignment]
 
-_DEFAULT_BASE_URL = "http://localhost:4000"
+_DEFAULT_BASE_URL = "http://127.0.0.1:4000"
 _DEFAULT_MODEL = "gpt-4o"
 
 

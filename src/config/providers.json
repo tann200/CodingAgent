@@ -2,7 +2,7 @@
   {
     "name": "lm_studio",
     "type": "lm_studio",
-    "base_url": "http://localhost:1234/v1",
+    "base_url": "http://127.0.0.1:1234/v1",
     "models": [
       "qwen/qwen3.5-9b",
       "gemma-4-26b-a4b-it",
@@ -23,7 +23,7 @@
   {
     "name": "ollama",
     "type": "ollama",
-    "base_url": "http://localhost:11434",
+    "base_url": "http://127.0.0.1:11434",
     "models": [
       "qwen3.5:9b",
       "qwen3.5:14b",
@@ -107,7 +107,7 @@
   {
     "name": "LiteLLM",
     "type": "litellm",
-    "base_url": "http://localhost:4000",
+    "base_url": "http://127.0.0.1:4000",
     "models": [],
     "supports_native_tools": true,
     "provider_supports_parallel_tools": true,
@@ -117,7 +117,7 @@
   {
     "name": "mlx_lm",
     "type": "mlx",
-    "base_url": "http://localhost:8080/v1",
+    "base_url": "http://127.0.0.1:8080/v1",
     "models": [],
     "supports_native_tools": true,
     "provider_supports_parallel_tools": false,
@@ -127,7 +127,7 @@
   {
     "name": "llama_server",
     "type": "llama_server",
-    "base_url": "http://localhost:8080/v1",
+    "base_url": "http://127.0.0.1:8080/v1",
     "models": [],
     "supports_native_tools": true,
     "provider_supports_parallel_tools": false,

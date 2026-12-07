@@ -283,7 +283,7 @@ class SettingsScreen(ModalScreen):
                                 )
                                 yield Input(
                                     value=current_url,
-                                    placeholder="http://localhost:1234/v1",
+                                    placeholder="http://127.0.0.1:1234/v1",
                                     id=f"baseurl_{dom_id}",
                                     classes="apikey_input",
                                 )
@@ -620,9 +620,11 @@ class ProviderConfigScreen(ModalScreen):
 
     # Default base URLs keyed by canonical provider id.
     _DEFAULT_URLS: dict = {
-        "lm_studio": "http://localhost:1234/v1",
-        "lmstudio": "http://localhost:1234/v1",
-        "ollama": "http://localhost:11434",
+        "lm_studio": "http://127.0.0.1:1234/v1",
+        "lmstudio": "http://127.0.0.1:1234/v1",
+        "ollama": "http://127.0.0.1:11434",
+        "llama_server": "http://127.0.0.1:8080/v1",
+        "mlx": "http://127.0.0.1:8080/v1",
     }
 
     def __init__(
@@ -647,7 +649,7 @@ class ProviderConfigScreen(ModalScreen):
                 yield Input(
                     value=self._initial_base_url,
                     id="base_url_input",
-                    placeholder="http://localhost:1234/v1",
+                    placeholder="http://127.0.0.1:1234/v1",
                 )
                 yield Label(
                     "[dim]No API key required for local providers.[/dim]",
@@ -670,7 +672,7 @@ class ProviderConfigScreen(ModalScreen):
             # Fall back to provider-specific default when left blank.
             if not base_url:
                 norm = self.provider_id.lower().replace("-", "_")
-                base_url = self._DEFAULT_URLS.get(norm, "http://localhost:1234/v1")
+                base_url = self._DEFAULT_URLS.get(norm, "http://127.0.0.1:1234/v1")
         else:
             key = self.query_one("#api_key_input", Input).value.strip()
             if not key:

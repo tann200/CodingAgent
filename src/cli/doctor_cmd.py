@@ -293,7 +293,7 @@ def diagnose_ollama_provider(
     endpoint_override: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Diagnose an Ollama endpoint."""
-    base_url = endpoint_override or provider_cfg.get("base_url") or "http://localhost:11434"
+    base_url = endpoint_override or provider_cfg.get("base_url") or "http://127.0.0.1:11434"
     clean_url = base_url.rstrip("/")
 
     diag: Dict[str, Any] = {
@@ -472,7 +472,7 @@ def diagnose_openai_compat_provider(
     endpoint_override: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Diagnose an OpenAI-compatible endpoint (LM Studio, vLLM, LocalAI)."""
-    base_url = endpoint_override or provider_cfg.get("base_url") or "http://localhost:1234/v1"
+    base_url = endpoint_override or provider_cfg.get("base_url") or "http://127.0.0.1:1234/v1"
     clean_url = base_url.rstrip("/")
 
     diag: Dict[str, Any] = {

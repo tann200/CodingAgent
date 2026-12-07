@@ -15,7 +15,7 @@ from typing import Any, Collection, Dict, List, Optional
 def build_base_variants(base_url: Optional[str]) -> List[str]:
     """Return deduplicated candidate Ollama base URLs."""
     if not base_url:
-        return ["http://localhost:11434"]
+        return ["http://127.0.0.1:11434"]
     b = base_url.rstrip("/")
     variants = [b]
     if b.endswith("/api"):

@@ -126,7 +126,7 @@ def test_mlx_and_llama_server_adapters_and_discovery(monkeypatch):
         "mlx-community/Qwen2.5-Coder-7B-4bit",
         {"num_ctx": 32768, "kv_cache_quant": "q8_0"},
     )
-    assert ep_mlx == "http://localhost:8080/v1/chat/completions"
+    assert ep_mlx == "http://127.0.0.1:8080/v1/chat/completions"
     assert p_mlx["kv_bits"] == 8
     assert p_mlx["max_kv_size"] == 32768
 
@@ -136,7 +136,7 @@ def test_mlx_and_llama_server_adapters_and_discovery(monkeypatch):
         "qwen2.5-coder.gguf",
         {"num_ctx": 32768, "kv_cache_quant": True},
     )
-    assert ep_llama == "http://localhost:8080/v1/chat/completions"
+    assert ep_llama == "http://127.0.0.1:8080/v1/chat/completions"
     assert p_llama["cache_prompt"] is True
     assert "num_ctx" not in p_llama and "kv_cache_quant" not in p_llama
 

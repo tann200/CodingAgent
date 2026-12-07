@@ -1,6 +1,6 @@
 """llama.cpp ``llama-server`` local OpenAI-compatible adapter.
 
-Connects to ``llama-server`` (default ``http://localhost:8080/v1``), enables
+Connects to ``llama-server`` (default ``http://127.0.0.1:8080/v1``), enables
 ``cache_prompt`` prefix reuse for multi-turn agent loops, and queries ``/props``
 to discover the live ``n_ctx`` window allocated on the server.
 """
@@ -19,7 +19,7 @@ _logger = logging.getLogger(__name__)
 
 
 def discover_llama_server(
-    base_url: str = "http://localhost:8080/v1",
+    base_url: str = "http://127.0.0.1:8080/v1",
     timeout: float = 2.0,
 ) -> Dict[str, Any]:
     """Probe a running ``llama-server`` instance (/props and /v1/models)."""
@@ -83,7 +83,7 @@ class LlamaServerAdapter(OpenAICompatibleAdapter):
         resolved_url = (
             base_url
             or os.getenv("LLAMA_SERVER_URL")
-            or "http://localhost:8080/v1"
+            or "http://127.0.0.1:8080/v1"
         )
         super().__init__(
             base_url=resolved_url,
@@ -97,7 +97,7 @@ class LlamaServerAdapter(OpenAICompatibleAdapter):
 
     def get_server_props(self, timeout: float = 2.0) -> Dict[str, Any]:
         """Fetch ``/props`` metadata from ``llama-server`` (including live ``n_ctx``)."""
-        return discover_llama_server(self.base_url or "http://localhost:8080/v1", timeout=timeout)
+        return discover_llama_server(self.base_url or "http://127.0.0.1:8080/v1", timeout=timeout)
 
     def get_loaded_context_length(self, model_name: str = "") -> int:
         """Return the live ``n_ctx`` allocated by ``llama-server``, or ``0``.

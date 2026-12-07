@@ -56,6 +56,15 @@ codingagent bench-diff baseline.json candidate.json --threshold 0.02
 python -m src.core.evaluation protocol-check --manifest protocol.json --results trials.json --json
 ```
 
+Local provider defaults (`lm_studio`, `ollama`, `llama_server`, `mlx_lm`, `litellm`) bind `127.0.0.1` instead of `localhost` to avoid Windows IPv6 (`::1`) connect-timeout stalls on IPv4-only local servers. On heterogeneous multi-GPU Windows/Linux hosts (e.g., an RTX 5070 Ti + RTX 5060 Ti with a ~2:1 bandwidth ratio), launch `llama-server` directly with tensor splitting matched to the GPU bandwidth ratio and point CodingAgent at `--provider llama_server` (`LLAMA_SERVER_URL=http://127.0.0.1:8080/v1`) for +25–36% higher decode throughput than an even 50/50 layer split (see [2026-12-05-windows-dual-gpu-qwen38-27b-benchmark.md](docs/measurements/2026-12-05-windows-dual-gpu-qwen38-27b-benchmark.md)):
+
+```bash
+llama-server -m /path/to/model.gguf --host 127.0.0.1 --port 8080 \
+  --ctx-size 32768 --parallel 1 --flash-attn on \
+  --split-mode tensor --tensor-split 67,33 --no-mmproj \
+  --cache-type-k f16 --cache-type-v f16
+```
+
 `protocol-check` is the offline SWE-bench comparison gate: it rejects a report
 unless frozen fixtures, identical runtime settings, a complete deterministic
 fault lane, exact observed pytest node IDs, and zero false success are present.

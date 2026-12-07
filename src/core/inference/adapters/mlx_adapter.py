@@ -1,7 +1,7 @@
 """MLX-LM local server adapter for Apple Silicon.
 
 Connects to ``mlx_lm.server`` (or MLX OpenAI-compatible endpoints) at
-``http://localhost:8080/v1`` by default, forwards MLX KV-cache / context hints
+``http://127.0.0.1:8080/v1`` by default, forwards MLX KV-cache / context hints
 cleanly, and exposes server discovery telemetry.
 """
 
@@ -19,7 +19,7 @@ _logger = logging.getLogger(__name__)
 
 
 def discover_mlx_server(
-    base_url: str = "http://localhost:8080/v1",
+    base_url: str = "http://127.0.0.1:8080/v1",
     timeout: float = 2.0,
 ) -> Dict[str, Any]:
     """Probe an MLX OpenAI-compatible server and return availability + models."""
@@ -62,7 +62,7 @@ class MlxAdapter(OpenAICompatibleAdapter):
             base_url
             or os.getenv("MLX_LM_URL")
             or os.getenv("MLX_BASE_URL")
-            or "http://localhost:8080/v1"
+            or "http://127.0.0.1:8080/v1"
         )
         super().__init__(
             base_url=resolved_url,

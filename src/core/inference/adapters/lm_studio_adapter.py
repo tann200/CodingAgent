@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import logging
 
@@ -21,9 +23,18 @@ from src.core.utils.strings import valid_str as _valid_str
 
 _logger = logging.getLogger(__name__)
 
+# Process-wide short-TTL cache for LM Studio `/api/v0/models` context probes,
+# keyed by (api_root, lowercased_target_model) -> (context_length, monotonic_ts).
+_CONTEXT_PROBE_CACHE: Dict[Tuple[str, str], Tuple[int, float]] = {}
+_CONTEXT_PROBE_CACHE_LOCK = threading.Lock()
+_CONTEXT_PROBE_CACHE_MAX_ENTRIES = 64
+
 
 class LmStudioAdapter(OpenAICompatibleAdapter):
     DEFAULT_TIMEOUT: float = 120.0
+    PROBE_TIMEOUT: float = 5.0
+    CONTEXT_PROBE_TTL_SECONDS: float = 45.0
+    CONTEXT_PROBE_NEGATIVE_TTL_SECONDS: float = 5.0
 
     def __init__(
         self,
@@ -196,7 +207,25 @@ class LmStudioAdapter(OpenAICompatibleAdapter):
     # LM Studio-specific context-window query (/api/v0/models)
     # ------------------------------------------------------------------
 
-    def get_loaded_context_length(self, model_name: str = "") -> int:
+    @classmethod
+    def clear_context_length_cache(cls) -> None:
+        """Clear cached ``/api/v0/models`` context-length probe entries."""
+        with _CONTEXT_PROBE_CACHE_LOCK:
+            _CONTEXT_PROBE_CACHE.clear()
+
+    def _get_probe_session(self) -> Any:
+        """Return a lazily-initialized reusable ``requests.Session`` for local probes."""
+        session = getattr(self, "_probe_session", None)
+        if session is None:
+            import requests as _requests
+
+            session = _requests.Session()
+            self._probe_session = session
+        return session
+
+    def get_loaded_context_length(
+        self, model_name: str = "", *, force_refresh: bool = False
+    ) -> int:
         """Return the loaded context length for *model_name* from LM Studio's
         native ``/api/v0/models`` endpoint.
 
@@ -205,10 +234,14 @@ class LmStudioAdapter(OpenAICompatibleAdapter):
         We prefer ``loaded_context_length`` for the active model because it
         reflects the real token budget available in the current session.
 
+        Results are cached per ``(api_root, target_model)`` for a short TTL
+        (``CONTEXT_PROBE_TTL_SECONDS`` for positive values,
+        ``CONTEXT_PROBE_NEGATIVE_TTL_SECONDS`` for misses/offline errors) and
+        re-use a persistent ``requests.Session`` to avoid repeated loopback
+        handshakes between turns.
+
         Returns 0 when the endpoint is unreachable or the model is not found.
         """
-        import requests as _requests
-
         if not self.base_url:
             return 0
         base = str(self.base_url).rstrip("/")
@@ -217,37 +250,57 @@ class LmStudioAdapter(OpenAICompatibleAdapter):
             api_root = base[:-3]
         else:
             api_root = base
-        url = f"{api_root}/api/v0/models"
-        try:
-            r = _requests.get(
-                url, headers=self._headers(), timeout=self.DEFAULT_TIMEOUT
-            )
-            if r.status_code != 200:
-                return 0
-            data = r.json()
-        except Exception:
-            return 0
-
-        items: list = []
-        if isinstance(data, dict):
-            items = data.get("data") or data.get("models") or []
-        elif isinstance(data, list):
-            items = data
-
         target = str(model_name or self.default_model or "").lower()
+        cache_key = (api_root, target)
+        now = time.monotonic()
+
+        if not force_refresh:
+            with _CONTEXT_PROBE_CACHE_LOCK:
+                cached = _CONTEXT_PROBE_CACHE.get(cache_key)
+                if cached is not None:
+                    cached_ctx, cached_ts = cached
+                    ttl = (
+                        self.CONTEXT_PROBE_TTL_SECONDS
+                        if cached_ctx > 0
+                        else self.CONTEXT_PROBE_NEGATIVE_TTL_SECONDS
+                    )
+                    if (now - cached_ts) < ttl:
+                        return cached_ctx
+
+        url = f"{api_root}/api/v0/models"
         best_ctx = 0
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            item_id = str(item.get("id") or item.get("name") or "").lower()
-            # Match if the target is a substring or equals the id
-            if target and target not in item_id and item_id not in target:
-                continue
-            loaded = item.get("loaded_context_length") or 0
-            max_ctx = item.get("max_context_length") or 0
-            ctx = loaded or max_ctx
-            if ctx > best_ctx:
-                best_ctx = ctx
+        try:
+            session = self._get_probe_session()
+            r = session.get(
+                url, headers=self._headers(), timeout=self.PROBE_TIMEOUT
+            )
+            if r.status_code == 200:
+                data = r.json()
+                items: list = []
+                if isinstance(data, dict):
+                    items = data.get("data") or data.get("models") or []
+                elif isinstance(data, list):
+                    items = data
+
+                for item in items:
+                    if not isinstance(item, dict):
+                        continue
+                    item_id = str(item.get("id") or item.get("name") or "").lower()
+                    # Match if the target is a substring or equals the id
+                    if target and target not in item_id and item_id not in target:
+                        continue
+                    loaded = item.get("loaded_context_length") or 0
+                    max_ctx = item.get("max_context_length") or 0
+                    ctx = loaded or max_ctx
+                    if ctx > best_ctx:
+                        best_ctx = ctx
+        except Exception:
+            best_ctx = 0
+
+        with _CONTEXT_PROBE_CACHE_LOCK:
+            if len(_CONTEXT_PROBE_CACHE) >= _CONTEXT_PROBE_CACHE_MAX_ENTRIES:
+                _CONTEXT_PROBE_CACHE.clear()
+            _CONTEXT_PROBE_CACHE[cache_key] = (best_ctx, time.monotonic())
         return best_ctx
 
     # ------------------------------------------------------------------

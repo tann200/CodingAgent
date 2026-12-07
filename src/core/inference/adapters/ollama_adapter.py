@@ -185,7 +185,7 @@ class OllamaAdapter(LLMClient):
         self.base_url = base_url or (
             self.provider.get("base_url")  # type: ignore[union-attr]
             if self.provider
-            else "http://localhost:11434/api"
+            else "http://127.0.0.1:11434/api"
         )
         self.api_key = api_key or (
             self.provider.get("api_key") if self.provider else None  # type: ignore[union-attr]
@@ -742,7 +742,7 @@ class OllamaAdapter(LLMClient):
         if model_name is None:
             raise ValueError("No model available for chat.")
         # TASK-39: Normalize bare root URL at request time (preserves self.base_url verbatim)
-        _root = (self.base_url or "http://localhost:11434/api").rstrip("/")
+        _root = (self.base_url or "http://127.0.0.1:11434/api").rstrip("/")
         _api_base = _root if (_root.endswith("/api") or _root.endswith("/v1")) else f"{_root}/api"
         url = f"{_api_base}/chat"
 

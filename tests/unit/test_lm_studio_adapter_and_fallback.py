@@ -160,3 +160,129 @@ def test_llm_manager_fallback(monkeypatch):
         with _llm_manager_mod._MODEL_CACHE_LOCK:
             _llm_manager_mod._MODEL_CACHE.pop("lm_studio", None)
             _llm_manager_mod._MODEL_CACHE_TIME.pop("lm_studio", None)
+
+
+def test_local_provider_defaults_use_ipv4_loopback():
+    """Bundled local providers and adapters default to 127.0.0.1 (avoids Windows ::1 stalls)."""
+    import json
+    from pathlib import Path
+    from src.core.inference.adapters._ollama_format import build_base_variants
+    from src.core.inference.adapters.litellm_adapter import _DEFAULT_BASE_URL
+    from src.core.inference.adapters.llama_server_adapter import LlamaServerAdapter
+    from src.core.inference.adapters.mlx_adapter import MlxAdapter
+    from src.core.inference.adapters.ollama_adapter import OllamaAdapter
+
+    providers_path = Path("src/config/providers.json")
+    providers = json.loads(providers_path.read_text(encoding="utf-8"))
+    local_types = {"lm_studio", "ollama", "litellm", "mlx", "llama_server"}
+    for entry in providers:
+        if str(entry.get("type", "")).lower() in local_types:
+            url = str(entry.get("base_url") or "")
+            assert url.startswith("http://127.0.0.1:"), f"Expected IPv4 loopback for {entry['name']}, got {url}"
+            assert "localhost" not in url
+
+    assert LlamaServerAdapter().base_url == "http://127.0.0.1:8080/v1"
+    assert MlxAdapter().base_url == "http://127.0.0.1:8080/v1"
+    assert _DEFAULT_BASE_URL == "http://127.0.0.1:4000"
+    assert build_base_variants(None) == ["http://127.0.0.1:11434"]
+    oa = OllamaAdapter(config_path="/nonexistent/providers.json", models=["qwen3.5:9b"])
+    assert oa.base_url and oa.base_url.startswith("http://127.0.0.1:11434")
+
+
+def test_lm_studio_context_probe_caches_by_url_and_model_and_reuses_session(monkeypatch):
+    """get_loaded_context_length caches per (api_root, model), reuses Session, and respects TTL."""
+    import src.core.inference.adapters.lm_studio_adapter as lma
+
+    LmStudioAdapter.clear_context_length_cache()
+    now_box = [1000.0]
+    monkeypatch.setattr(lma.time, "monotonic", lambda: now_box[0])
+
+    calls: list[tuple[str, float]] = []
+    sessions_created: list[object] = []
+
+    class FakeSession:
+        def __init__(self):
+            sessions_created.append(self)
+
+        def get(self, url, headers=None, timeout=None):
+            calls.append((url, timeout))
+            return make_response(
+                200,
+                {
+                    "data": [
+                        {"id": "qwen/qwen3.8-27b", "loaded_context_length": 32768},
+                        {"id": "gemma-4-e4b-it", "loaded_context_length": 16384},
+                    ]
+                },
+            )
+
+    with patch("requests.Session", FakeSession):
+        adapter = LmStudioAdapter(base_url="http://127.0.0.1:1234/v1", default_model="qwen/qwen3.8-27b")
+        try:
+            # First call hits network and caches result
+            assert adapter.get_loaded_context_length("qwen/qwen3.8-27b") == 32768
+            assert len(calls) == 1
+            assert calls[0] == ("http://127.0.0.1:1234/api/v0/models", adapter.PROBE_TIMEOUT)
+
+            # Second call within TTL hits cache (no extra HTTP probe)
+            now_box[0] += 10.0
+            assert adapter.get_loaded_context_length("qwen/qwen3.8-27b") == 32768
+            assert len(calls) == 1
+
+            # Different model key misses cache and reuses the same Session
+            assert adapter.get_loaded_context_length("gemma-4-e4b-it") == 16384
+            assert len(calls) == 2
+            assert len(sessions_created) == 1
+
+            # force_refresh bypasses cache
+            assert adapter.get_loaded_context_length("qwen/qwen3.8-27b", force_refresh=True) == 32768
+            assert len(calls) == 3
+
+            # After TTL expires, refetches cleanly
+            now_box[0] += adapter.CONTEXT_PROBE_TTL_SECONDS + 1.0
+            assert adapter.get_loaded_context_length("qwen/qwen3.8-27b") == 32768
+            assert len(calls) == 4
+            assert len(sessions_created) == 1
+        finally:
+            LmStudioAdapter.clear_context_length_cache()
+
+
+def test_lm_studio_context_probe_uses_short_negative_ttl_on_error(monkeypatch):
+    """Offline/error probes are cached briefly (negative TTL) and recover once server comes up."""
+    import src.core.inference.adapters.lm_studio_adapter as lma
+
+    LmStudioAdapter.clear_context_length_cache()
+    now_box = [2000.0]
+    monkeypatch.setattr(lma.time, "monotonic", lambda: now_box[0])
+
+    online = [False]
+    call_count = [0]
+
+    class FakeSession:
+        def get(self, url, headers=None, timeout=None):
+            call_count[0] += 1
+            if not online[0]:
+                raise ConnectionError("connection refused")
+            return make_response(
+                200,
+                {"data": [{"id": "qwen/qwen3.8-27b", "loaded_context_length": 32768}]},
+            )
+
+    with patch("requests.Session", FakeSession):
+        adapter = LmStudioAdapter(base_url="http://127.0.0.1:1234/v1", default_model="qwen/qwen3.8-27b")
+        try:
+            assert adapter.get_loaded_context_length() == 0
+            assert call_count[0] == 1
+
+            # Immediate retry within negative TTL does not hammer the stopped server
+            now_box[0] += 1.0
+            assert adapter.get_loaded_context_length() == 0
+            assert call_count[0] == 1
+
+            # Once negative TTL elapses and server is online, probe recovers
+            online[0] = True
+            now_box[0] += adapter.CONTEXT_PROBE_NEGATIVE_TTL_SECONDS + 1.0
+            assert adapter.get_loaded_context_length() == 32768
+            assert call_count[0] == 2
+        finally:
+            LmStudioAdapter.clear_context_length_cache()

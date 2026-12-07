@@ -43,7 +43,7 @@ class TestLiteLLMAdapter:
 
         with patch("src.core.user_prefs.UserPrefs.load", side_effect=Exception):
             a = LiteLLMAdapter()
-        assert a.base_url is not None and "localhost:4000" in a.base_url
+        assert a.base_url is not None and "127.0.0.1:4000" in a.base_url
 
     def test_custom_base_url(self):
         from src.core.inference.adapters.litellm_adapter import LiteLLMAdapter
