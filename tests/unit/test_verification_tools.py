@@ -85,6 +85,63 @@ class TestRunTests:
         assert result is not None
         assert "status" in result
 
+    def test_run_tests_uses_sys_executable_and_scrubbed_pythonpath(
+        self, tmp_path, monkeypatch
+    ):
+        """run_tests prefers sys.executable -m pytest and prepends workdir to scrubbed PYTHONPATH."""
+        import os
+        import subprocess
+        import sys
+        from src.tools import verification_tools
+
+        captured: dict = {}
+
+        def _fake_run(cmd, **kwargs):
+            captured["cmd"] = list(cmd)
+            captured["env"] = dict(kwargs.get("env") or {})
+            captured["cwd"] = kwargs.get("cwd")
+            return subprocess.CompletedProcess(
+                args=cmd, returncode=0, stdout="1 passed in 0.05s\n", stderr=""
+            )
+
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-secret-value-should-be-scrubbed")
+        monkeypatch.setenv("PYTHONPATH", "/existing/lib")
+        monkeypatch.setattr(verification_tools, "_run_subprocess", _fake_run)
+
+        result = verification_tools.run_tests(str(tmp_path))
+
+        assert result["status"] == "ok"
+        assert captured["cmd"][:3] == [sys.executable, "-m", "pytest"]
+        pypath_parts = captured["env"]["PYTHONPATH"].split(os.pathsep)
+        assert pypath_parts[0] == str(tmp_path)
+        assert "/existing/lib" in pypath_parts
+        assert "OPENAI_API_KEY" not in captured["env"]
+
+    def test_run_tests_imports_top_level_package_without_conftest(
+        self, tmp_path, monkeypatch
+    ):
+        """Fresh workdirs without conftest.py or pyproject.toml can import top-level packages."""
+        from src.tools.verification_tools import run_tests
+
+        monkeypatch.setenv("CODINGAGENT_SANDBOX_ALLOW_UNENFORCED", "1")
+
+        pkg = tmp_path / "billing"
+        pkg.mkdir()
+        (pkg / "__init__.py").write_text("", encoding="utf-8")
+        (pkg / "calc.py").write_text("def add_tax(x):\n    return x * 1.1\n", encoding="utf-8")
+
+        tests_dir = tmp_path / "tests"
+        tests_dir.mkdir()
+        (tests_dir / "test_billing.py").write_text(
+            "from billing.calc import add_tax\n\ndef test_add_tax():\n    assert round(add_tax(10), 2) == 11.0\n",
+            encoding="utf-8",
+        )
+
+        result = run_tests(str(tmp_path))
+        assert result["status"] == "ok", result
+        assert result["passed"] == 1
+        assert result["failed"] == 0
+
 
 class TestParsePytestSummary:
     """Unit tests for _parse_pytest_summary (pure function, no subprocess)."""

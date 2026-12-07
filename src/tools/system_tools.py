@@ -271,6 +271,9 @@ def grep(
             ):
                 continue
             try:
+                with p.open("rb") as bfh:
+                    if b"\x00" in bfh.read(8192):
+                        continue
                 with p.open("r", encoding="utf-8", errors="ignore") as fh:
                     file_lines = fh.readlines()
                 if search_path.is_file():

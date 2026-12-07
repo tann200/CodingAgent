@@ -302,12 +302,28 @@ def _run_permission_gate(
         except Exception:
             pass
         if name == "bash":
+            _err_msg = (
+                "Bash requires exact approval via --autonomous-approve-bash; "
+                "broad tool allowlists do not authorize shell execution."
+            )
+            _cmd_low = str(args.get("command", "") or "").lower()
+            _run_tests_allowed = False
+            try:
+                from src.tools import tools_config as _tc2
+
+                _run_tests_allowed = bool(_tc2.autonomous_approval_allowed("run_tests"))
+            except Exception:
+                _run_tests_allowed = False
+            if _run_tests_allowed or any(
+                tok in _cmd_low for tok in ("pytest", "unittest", "python", "test")
+            ):
+                _err_msg += (
+                    " To run tests without shell approval, call the `run_tests` tool "
+                    "directly (e.g. run_tests(workdir=...)) instead of retrying blocked bash commands."
+                )
             return {
                 "ok": False,
-                "error": (
-                    "Bash requires exact approval via --autonomous-approve-bash; "
-                    "broad tool allowlists do not authorize shell execution."
-                ),
+                "error": _err_msg,
             }
         return {
             "ok": False,

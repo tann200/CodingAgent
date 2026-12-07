@@ -370,3 +370,36 @@ def run_formatter(file_path: str, timeout: float = 15.0) -> bool:
     except Exception as exc:
         _logger.debug("formatter: unexpected error running %s: %s", cmd[0], exc)
         return False
+
+
+def _resolve_pytest_command_and_env(
+    workdir: str,
+) -> tuple[Optional[List[str]], Dict[str, str]]:
+    """Build pytest base command and scrubbed env with workdir on PYTHONPATH.
+
+    Prefers ``sys.executable -m pytest`` over a bare ``pytest`` script so Python
+    always places ``cwd`` on ``sys.path[0]`` (critical in fresh workdirs without
+    ``conftest.py`` / ``pyproject.toml``, especially on Windows) and stays inside
+    the active virtual environment.
+    """
+    import importlib.util as _ilu
+    import shutil as _shutil
+    import sys as _sys
+
+    if _ilu.find_spec("pytest") is not None:
+        base_pytest_cmd: Optional[List[str]] = [_sys.executable, "-m", "pytest"]
+    else:
+        pytest_bin = _shutil.which("pytest")
+        base_pytest_cmd = [pytest_bin] if pytest_bin else None
+
+    from src.tools.sandbox import _scrub_sandbox_env
+
+    test_env = _scrub_sandbox_env(os.environ)
+    existing_pypath = test_env.get("PYTHONPATH", "")
+    if existing_pypath:
+        parts = existing_pypath.split(os.pathsep)
+        if workdir not in parts:
+            test_env["PYTHONPATH"] = f"{workdir}{os.pathsep}{existing_pypath}"
+    else:
+        test_env["PYTHONPATH"] = workdir
+    return base_pytest_cmd, test_env

@@ -160,3 +160,49 @@ def test_workspace_write_allows_exact_autonomous_bash_and_blocks_others(tmp_path
         tools_config.set_autonomous(prev_auto)
         command_approval.reset_to_defaults()
         tools_config.set_active_permission_mode(prev_mode)
+
+
+def test_autonomous_bash_denial_suggests_run_tests_for_test_commands(tmp_path: Path):
+    """Unapproved test-like bash calls in autonomous mode fail closed with a run_tests hint."""
+    from src.core.orchestration.orchestrator import Orchestrator
+    from src.tools import tools_config
+
+    orch = Orchestrator(working_dir=str(tmp_path))
+    prev_auto = tools_config.is_autonomous()
+    prev_approve = set(tools_config.get_autonomous_approve())
+    prev_mode = tools_config.get_active_permission_mode()
+    try:
+        tools_config.set_autonomous(True)
+        tools_config.set_active_permission_mode(tools_config.PermissionLevel.DANGER)
+        tools_config.set_autonomous_approve(set())
+        command_approval.set_autonomous_approve_commands({"pytest -q"})
+
+        # Test-like unapproved bash command gets actionable run_tests hint
+        res_pytest = orch.execute_tool(
+            {"name": "bash", "arguments": {"command": "pytest tests/test_billing.py"}}
+        )
+        assert res_pytest["ok"] is False
+        assert "--autonomous-approve-bash" in res_pytest["error"]
+        assert "run_tests" in res_pytest["error"]
+
+        # Non-test command without run_tests allowlisted stays concise (no run_tests hint)
+        res_other = orch.execute_tool(
+            {"name": "bash", "arguments": {"command": "git status --short"}}
+        )
+        assert res_other["ok"] is False
+        assert "--autonomous-approve-bash" in res_other["error"]
+        assert "run_tests" not in res_other["error"]
+
+        # When run_tests is allowlisted, denied bash includes the run_tests hint
+        tools_config.set_autonomous_approve({"run_tests"})
+        res_with_allow = orch.execute_tool(
+            {"name": "bash", "arguments": {"command": "git status --short"}}
+        )
+        assert res_with_allow["ok"] is False
+        assert "run_tests" in res_with_allow["error"]
+    finally:
+        tools_config.set_autonomous(prev_auto)
+        tools_config.set_autonomous_approve(prev_approve)
+        tools_config.set_active_permission_mode(prev_mode)
+        command_approval.reset_to_defaults()
+        orch.close()

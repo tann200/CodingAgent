@@ -189,6 +189,31 @@ def test_grep_excludes_internal_codingagent_dir_and_binary_files(tmp_path):
     assert not any(p.endswith("blob.bin") for p in paths)
 
 
+def test_grep_python_fallback_excludes_internal_dir_and_binary_files(tmp_path, monkeypatch):
+    from src.tools import system_tools
+
+    (tmp_path / "app.py").write_text("def compute_total(x):\n    return x\n", encoding="utf-8")
+    internal = tmp_path / ".codingAgent" / "snapshots"
+    internal.mkdir(parents=True)
+    (internal / "backup.py").write_text("def compute_total(x):\n    return x\n", encoding="utf-8")
+    (tmp_path / "blob.bin").write_bytes(b"\x00\x01compute_total\x00\x02")
+
+    def _raise_missing(*_args, **_kwargs):
+        raise FileNotFoundError("no rg/grep binary")
+
+    from src.tools import sandbox as sandbox_mod
+
+    monkeypatch.setattr(sandbox_mod, "run_sandboxed", _raise_missing)
+    res = system_tools.grep("compute_total", path=".", workdir=tmp_path)
+    assert res.get("ok") is True
+    payload = res.get("output") or res.get("result") or {}
+    matches = payload.get("matches") or []
+    paths = [m.get("file_path", "") for m in matches]
+    assert any(p.endswith("app.py") for p in paths)
+    assert not any(".codingAgent" in p for p in paths)
+    assert not any(p.endswith("blob.bin") for p in paths)
+
+
 def test_openai_compat_build_payload_strips_internal_orchestration_kwargs():
     from src.core.inference.adapters.gemini_adapter import GeminiAdapter
 

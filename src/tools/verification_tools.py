@@ -6,7 +6,7 @@ import shutil
 import shlex
 import os
 import re
-import sys
+import sys  # noqa: F401
 import time
 
 try:
@@ -21,6 +21,7 @@ from src.tools._verification_formatters import (  # noqa: F401
     _load_config,
     _parse_eslint_compact,
     _parse_tsc_output,
+    _resolve_pytest_command_and_env,
     format_file,
     run_eslint,
     run_formatter,
@@ -113,15 +114,9 @@ def run_tests(
     except ValueError as e:
         return {"status": "error", "error": str(e)}
     try:
-        pytest_bin = shutil.which("pytest")
-        if pytest_bin:
-            base_pytest_cmd = [pytest_bin]
-        else:
-            import importlib.util as _ilu
-
-            if _ilu.find_spec("pytest") is None:
-                return {"status": "skipped", "reason": "pytest not installed"}
-            base_pytest_cmd = [sys.executable, "-m", "pytest"]
+        base_pytest_cmd, test_env = _resolve_pytest_command_and_env(workdir)
+        if base_pytest_cmd is None:
+            return {"status": "skipped", "reason": "pytest not installed"}
 
         cmd = [*base_pytest_cmd, "-v", "--tb=short"]
 
@@ -131,6 +126,7 @@ def run_tests(
             proc = _run_subprocess(
                 cmd,
                 cwd=workdir,
+                env=test_env,
                 capture_output=True,
                 text=True,
                 check=False,
@@ -157,6 +153,7 @@ def run_tests(
                 proc = _run_subprocess(
                     cmd,
                     cwd=workdir,
+                    env=test_env,
                     capture_output=True,
                     text=True,
                     check=False,
@@ -180,7 +177,13 @@ def run_tests(
             cmd.append(workdir)
 
         proc = _run_subprocess(
-            cmd, cwd=workdir, capture_output=True, text=True, check=False, timeout=120
+            cmd,
+            cwd=workdir,
+            env=test_env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=120,
         )
 
         stdout = proc.stdout
