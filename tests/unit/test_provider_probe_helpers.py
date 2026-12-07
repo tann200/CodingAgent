@@ -37,12 +37,46 @@ def test_should_probe_provider_skips_inactive_non_local():
         )
         is False
     )
+    # Inactive cloud providers with remote HTTPS base_url must NOT be probed.
+    assert (
+        should_probe_provider(
+            provider_config={
+                "type": "nvidia",
+                "base_url": "https://integrate.api.nvidia.com/v1",
+                "active": False,
+            },
+            canonical_provider=lambda value: str(value),
+        )
+        is False
+    )
+    assert (
+        should_probe_provider(
+            provider_config={
+                "type": "gemini",
+                "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+                "active": False,
+            },
+            canonical_provider=lambda value: str(value),
+        )
+        is False
+    )
 
 
 def test_should_probe_provider_keeps_inactive_local_provider():
     assert (
         should_probe_provider(
             provider_config={"type": "lm_studio", "active": False},
+            canonical_provider=lambda value: str(value),
+        )
+        is True
+    )
+    assert (
+        should_probe_provider(
+            provider_config={
+                "type": "custom",
+                "base_url": "http://127.0.0.1:8080/v1",
+                "active": False,
+            },
             canonical_provider=lambda value: str(value),
         )
         is True

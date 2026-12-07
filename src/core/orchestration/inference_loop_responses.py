@@ -68,42 +68,54 @@ def _sync_msg_mgr_with_final_history(orch: Any, final_state: Dict[str, Any]) -> 
     lock = getattr(orch.msg_mgr, "_lock", None)
 
     def _apply() -> None:
-        msgs_before = list(orch.msg_mgr.messages)
-        msg_count_before = len(msgs_before)
-
-        # Detect compaction through the shared marker parser so every producer
-        # (auto, LLM, graph, MessageManager, legacy snapshots) is recognized.
+        # Graph execution already managed compaction via compact_node; syncing
+        # final_state back into MessageManager must never fire a post-commit LLM
+        # compaction call via compact_callback (which wastes turns/quota and can
+        # stall headless exits on 429 retries).
+        orig_compact_cb = getattr(orch.msg_mgr, "compact_callback", None)
+        has_compact_cb = hasattr(orch.msg_mgr, "compact_callback")
+        if has_compact_cb:
+            orch.msg_mgr.compact_callback = None
         try:
-            from src.core.memory.compaction_marker import (
-                is_compaction_summary,
-                migrate_history,
-            )
+            msgs_before = list(orch.msg_mgr.messages)
+            msg_count_before = len(msgs_before)
 
-            normalized_history = migrate_history(final_history)
-            is_compacted = len(normalized_history) <= msg_count_before and any(
-                is_compaction_summary(turn) for turn in normalized_history[:2]
-            )
-        except Exception:
-            normalized_history = final_history
-            is_compacted = len(final_history) < msg_count_before
+            # Detect compaction through the shared marker parser so every producer
+            # (auto, LLM, graph, MessageManager, legacy snapshots) is recognized.
+            try:
+                from src.core.memory.compaction_marker import (
+                    is_compaction_summary,
+                    migrate_history,
+                )
 
-        if is_compacted:
-            if hasattr(orch.msg_mgr, "clear"):
-                orch.msg_mgr.clear()
-            else:
-                orch.msg_mgr.messages.clear()
-            for turn in normalized_history:
+                normalized_history = migrate_history(final_history)
+                is_compacted = len(normalized_history) <= msg_count_before and any(
+                    is_compaction_summary(turn) for turn in normalized_history[:2]
+                )
+            except Exception:
+                normalized_history = final_history
+                is_compacted = len(final_history) < msg_count_before
+
+            if is_compacted:
+                if hasattr(orch.msg_mgr, "clear"):
+                    orch.msg_mgr.clear()
+                else:
+                    orch.msg_mgr.messages.clear()
+                for turn in normalized_history:
+                    extras = {k: turn[k] for k in ("tool_calls", "tool_call_id", "name") if k in turn and turn[k] is not None}
+                    orch.msg_mgr.append(turn.get("role", "user"), turn.get("content", ""), **extras)
+                return
+
+            if len(normalized_history) <= msg_count_before:
+                return
+
+            new_turns = normalized_history[msg_count_before:]
+            for turn in new_turns:
                 extras = {k: turn[k] for k in ("tool_calls", "tool_call_id", "name") if k in turn and turn[k] is not None}
                 orch.msg_mgr.append(turn.get("role", "user"), turn.get("content", ""), **extras)
-            return
-
-        if len(normalized_history) <= msg_count_before:
-            return
-
-        new_turns = normalized_history[msg_count_before:]
-        for turn in new_turns:
-            extras = {k: turn[k] for k in ("tool_calls", "tool_call_id", "name") if k in turn and turn[k] is not None}
-            orch.msg_mgr.append(turn.get("role", "user"), turn.get("content", ""), **extras)
+        finally:
+            if has_compact_cb:
+                orch.msg_mgr.compact_callback = orig_compact_cb
 
     if lock is not None:
         with lock:

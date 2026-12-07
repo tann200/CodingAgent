@@ -13,11 +13,27 @@ def should_probe_provider(
     if not provider_config:
         return True
 
-    is_local = bool(
-        provider_config.get("base_url")
-        or canonical_provider(provider_config.get("type") or "")
-        in {"lm_studio", "ollama", "openai_compat", "local"}
-    )
+    from urllib.parse import urlparse
+
+    base_url = str(provider_config.get("base_url") or "").strip()
+    host = ""
+    if base_url:
+        try:
+            host = (urlparse(base_url).hostname or "").lower()
+        except Exception:
+            host = ""
+    is_loopback = host in {"127.0.0.1", "localhost", "::1", "0.0.0.0"}
+    ptype = canonical_provider(provider_config.get("type") or "")
+    is_local = is_loopback or ptype in {
+        "lm_studio",
+        "ollama",
+        "openai_compat",
+        "local",
+        "llama_server",
+        "mlx",
+        "mlx_lm",
+        "litellm",
+    }
     if provider_config.get("active") is False and not is_local:
         return False
     return True

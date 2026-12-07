@@ -254,3 +254,33 @@ class TestDistillerRicherFormat:
         assert "# Files Modified" in task_state
         assert "# Errors Resolved" in task_state
 
+
+def test_sync_msg_mgr_with_final_history_never_fires_compact_callback():
+    """Post-commit history sync must not invoke synchronous LLM compact_callback."""
+    from types import SimpleNamespace
+    from src.core.orchestration.inference_loop_responses import (
+        _sync_msg_mgr_with_final_history,
+    )
+
+    callback_calls = []
+
+    def _boom_callback(msgs):
+        callback_calls.append(msgs)
+        return "unexpected llm summary"
+
+    mgr = MessageManager(max_tokens=100, compact_callback=_boom_callback)
+    mgr.append("user", "initial task")
+    orch = SimpleNamespace(msg_mgr=mgr)
+
+    large_history = [
+        {"role": "user", "content": "initial task"},
+        {"role": "assistant", "content": "working " * 200},
+        {"role": "user", "content": "tool output " * 200},
+        {"role": "assistant", "content": "final answer"},
+    ]
+    _sync_msg_mgr_with_final_history(orch, {"history": large_history})
+
+    assert callback_calls == []
+    assert mgr.compact_callback is _boom_callback
+    assert any("final answer" in str(m.get("content", "")) for m in mgr.messages)
+
