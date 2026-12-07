@@ -57,8 +57,6 @@ from src.core.messaging.event_types import (
     UsageTurnSummary, UsageBudgetExceeded,
     # File system
     FileModified, FileDeleted, FileDiffPreview, RepoChangeRecorded,
-    # Scheduler
-    SchedulerDistillRequest, SchedulerDistillCompleted,
     # MCP
     McpServerStatus, McpToolsListChanged,
     # Config
@@ -122,8 +120,6 @@ __all__ = [
     "UsageTurnSummary", "UsageBudgetExceeded",
     # File system
     "FileModified", "FileDeleted", "FileDiffPreview", "RepoChangeRecorded",
-    # Scheduler
-    "SchedulerDistillRequest", "SchedulerDistillCompleted",
     # MCP
     "McpServerStatus", "McpToolsListChanged",
     # Config

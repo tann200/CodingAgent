@@ -23,7 +23,6 @@ def build_graph_state_base(
     current_plan: Optional[list[Any]] = None,
     current_step: int = 0,
     parent_session_id: Optional[str] = None,
-    delegation_depth: int = 0,
     override_model: Optional[str] = None,
     current_role: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -43,10 +42,7 @@ def build_graph_state_base(
         "plan_validation": None,
         "verification_result": None,
         "evaluation_result": None,
-        "delegations": [],
-        "delegation_results": None,
         "parent_session_id": parent_session_id,
-        "delegation_depth": delegation_depth,
         "override_model": override_model,
         "current_role": current_role,
     }
@@ -124,7 +120,6 @@ def build_initial_state(
     context_limit = int(wf_cfg.context_limit) if wf_cfg else 16384
     use_verification = bool(wf_cfg.use_verification) if wf_cfg else True
     use_replan = bool(wf_cfg.use_replan) if wf_cfg else True
-    use_vector_memory = bool(wf_cfg.use_vector_memory) if wf_cfg else False
     wf_type = str(wf_cfg.workflow_type.value) if wf_cfg else "capable_loop"
     thinking_mode = (
         str(getattr(wf_cfg.thinking_mode, "value", wf_cfg.thinking_mode))
@@ -141,7 +136,6 @@ def build_initial_state(
             history=orch.msg_mgr.messages,
             verified_reads=list(orch._session_read_files),
             parent_session_id=None,
-            delegation_depth=0,
         ),
         "active_role": role_name,
         "deterministic": getattr(orch, "deterministic", False),
@@ -168,7 +162,6 @@ def build_initial_state(
         "context_limit": context_limit,
         "use_verification": use_verification,
         "use_replan": use_replan,
-        "use_vector_memory": use_vector_memory,
         "workflow_type": wf_type,
         "thinking_mode": thinking_mode,
         "workflow_config": wf_cfg,
@@ -194,9 +187,7 @@ def build_initial_state(
         "_should_distill": None,
         "_force_compact": None,
         "_budget_compaction": None,
-        "_p2p_context": None,
         "action_failed": None,
-        "delegation_depth": 0,
         "evaluation_result": None,
         "last_tool_name": None,
         "no_plan_fail_count": 0,
@@ -205,7 +196,6 @@ def build_initial_state(
         "planned_action": None,
         "replan_required": None,
         "step_retry_counts": {},
-        "task_history": None,
         "snapshots": [],
         "agent_mode": None,
         "parent_session_id": None,

@@ -33,7 +33,6 @@ class WorkflowConfig:
     thinking_mode: ThinkingMode
     use_verification: bool
     use_replan: bool
-    use_vector_memory: bool
     graph_type: str  # For backward compat: collapsed_5node, frontier_8node, etc.
     max_tool_calls: int | None = None
 
@@ -64,7 +63,6 @@ def select_workflow(runtime: RuntimeProfile) -> WorkflowConfig:
             thinking_mode=ThinkingMode.OFF,
             use_verification=False,
             use_replan=False,
-            use_vector_memory=False,
             graph_type="single_loop",  # For compat with existing graph builder
         )
     else:
@@ -76,7 +74,6 @@ def select_workflow(runtime: RuntimeProfile) -> WorkflowConfig:
             thinking_mode=runtime.thinking_mode,
             use_verification=runtime.use_verification,
             use_replan=runtime.use_replan,
-            use_vector_memory=runtime.use_vector_memory,
             graph_type="capable_loop",
         )
 

@@ -146,7 +146,6 @@ class TestModelTiersAndRuntimePolicy2026:
             thinking_mode=ThinkingMode.OFF,
             use_verification=False,
             use_replan=True,
-            use_vector_memory=False,
             graph_type="canonical_6node",
         )
         orch = SimpleNamespace(workflow_config=wf, deterministic=False)

@@ -6,10 +6,7 @@ from pathlib import Path
 from typing import Any, Dict, Mapping
 
 from src.core.orchestration.graph.nodes.deletion_verification import verify_deletion
-from src.core.orchestration.graph.nodes.node_utils import (
-    _resolve_orchestrator,
-    span_node as _span_node,
-)
+from src.core.orchestration.graph.nodes.node_utils import _resolve_orchestrator
 from src.core.orchestration.graph.nodes.verification_helpers import (
     build_deferred_rollback_feedback,
     check_targeted_python_syntax,
@@ -69,9 +66,8 @@ _WRITE_TOOLS_ALWAYS_VERIFY = {
 
 
 async def verification_node(state: StateLike, config: RunnerConfig) -> Dict[str, Any]:
-    """Thin OTel-span wrapper — delegates to _verification_node_impl."""
-    with _span_node("verification", {"step": state.get("current_step", 0)}):
-        return await _verification_node_impl(state, config)
+    """Run post-edit verification checks and record structured evidence."""
+    return await _verification_node_impl(state, config)
 
 
 async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dict[str, Any]:

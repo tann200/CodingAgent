@@ -33,8 +33,11 @@ def test_delete_session_removes_all_records(tmp_path: Path) -> None:
     snap_id = store.save_snapshot(sid, '{"task": "do test"}')
     assert snap_id is not None
 
-    # Register a child session
-    store.register_child_session(sid, "child-session-1", role="coder", task="subtask")
+    # Seed a legacy child-session row directly to verify cascade cleanup
+    store._execute_write(
+        "INSERT INTO session_children (parent_session_id, child_session_id, role, task) VALUES (?, ?, ?, ?)",
+        (sid, "child-session-1", "coder", "subtask"),
+    )
 
     # Verify data exists before delete
     assert len(store.get_messages(sid)) == 2
@@ -44,7 +47,7 @@ def test_delete_session_removes_all_records(tmp_path: Path) -> None:
     conn = store._get_connection()
     assert conn.execute("SELECT COUNT(*) as cnt FROM mistakes WHERE session_id=?", (sid,)).fetchone()["cnt"] >= 1
     assert store.get_snapshot(sid, snap_id) is not None
-    assert len(store.get_child_sessions(sid)) == 1
+    assert conn.execute("SELECT COUNT(*) as cnt FROM session_children WHERE parent_session_id=?", (sid,)).fetchone()["cnt"] == 1
 
     # Perform delete
     deleted_count = store.delete_session(sid)
@@ -57,7 +60,7 @@ def test_delete_session_removes_all_records(tmp_path: Path) -> None:
     assert len(store.get_decisions(sid)) == 0
     assert conn.execute("SELECT COUNT(*) as cnt FROM mistakes WHERE session_id=?", (sid,)).fetchone()["cnt"] == 0
     assert store.get_snapshot(sid, snap_id) is None
-    assert len(store.get_child_sessions(sid)) == 0
+    assert conn.execute("SELECT COUNT(*) as cnt FROM session_children WHERE parent_session_id=?", (sid,)).fetchone()["cnt"] == 0
 
     # Raw check on snapshot_rows
     conn = store._get_connection()

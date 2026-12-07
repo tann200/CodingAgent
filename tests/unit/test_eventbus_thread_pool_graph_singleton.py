@@ -346,36 +346,24 @@ class TestRunAgentOncePropagatesDebugAndRetryCounters:
     """F7/H9: debug_attempts and related fields must survive across graph rounds."""
 
     def test_debug_fields_present_in_state_init(self):
-        """Orchestrator run_agent_once must not drop debug_attempts across rounds.
+        """Orchestrator run_agent_once initial state must include debug/retry budget fields.
 
-        SCAN3-1 fix: the round-loop reconstruction now uses {**final_state} to
-        preserve ALL state fields implicitly, rather than an explicit allowlist.
-        We verify the new approach is in place and that debug-budget fields from
-        the initial_state construction are still present in the source.
+        AgentRunner now executes a single self-contained graph invocation without
+        outer multi-round state reconstruction; verify the initial state builder
+        initializes all debug-budget and retry counters explicitly.
         """
         import inspect
-        from src.core.orchestration import orchestrator as orc_module
-        import src.core.orchestration.inference_loop as inference_loop_mod
+        import src.core.orchestration.inference_loop_state as state_mod
 
-        # Phase E: body moved to inference_loop; check either module
-        source = inspect.getsource(
-            orc_module.Orchestrator.run_agent_once
-        ) + inspect.getsource(inference_loop_mod)
-        # The SCAN3-1 fix uses **final_state to propagate everything implicitly.
-        assert "**final_state" in source, (
-            "SCAN3-1 fix: round-loop reconstruction must spread final_state "
-            "to preserve all state fields across rounds"
-        )
-        # Key debug-budget fields are still explicitly initialised in initial_state
-        # (before the first graph round) — verify they're still in scope.
-        assert "debug_attempts" in source, (
+        source = inspect.getsource(state_mod)
+        assert '"debug_attempts"' in source, (
             "debug_attempts must be initialised in run_agent_once initial_state"
         )
-        assert "max_debug_attempts" in source, "max_debug_attempts must be initialised"
-        assert "total_debug_attempts" in source, (
+        assert '"max_debug_attempts"' in source, "max_debug_attempts must be initialised"
+        assert '"total_debug_attempts"' in source, (
             "total_debug_attempts must be initialised"
         )
-        assert "step_retry_counts" in source, "step_retry_counts must be propagated"
+        assert '"step_retry_counts"' in source, "step_retry_counts must be initialised"
 
 
 # ---------------------------------------------------------------------------

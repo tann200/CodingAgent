@@ -53,20 +53,19 @@ class TierConfig:
     """Behavioral settings per model tier — replaces ``AgentModeSettings``.
 
     These drive context budget, thinking mode, and pipeline-stage toggles
-    (verification, replan, vector memory) that differ by tier.
+    (verification, replan) that differ by tier.
     """
     context_tokens: int
     thinking_mode: str  # "off" | "auto" | "on"
     verification: bool
     replan: bool
-    vector_memory: bool
 
 
 _TIER_CONFIGS: dict[ModelTier, TierConfig] = {
-    ModelTier.SMALL: TierConfig(16384, "off", False, False, False),
-    ModelTier.MEDIUM: TierConfig(32768, "auto", True, True, True),
-    ModelTier.LARGE: TierConfig(65536, "auto", True, True, True),
-    ModelTier.FRONTIER: TierConfig(128000, "on", True, True, True),
+    ModelTier.SMALL: TierConfig(16384, "off", False, False),
+    ModelTier.MEDIUM: TierConfig(32768, "auto", True, True),
+    ModelTier.LARGE: TierConfig(65536, "auto", True, True),
+    ModelTier.FRONTIER: TierConfig(128000, "on", True, True),
 }
 
 

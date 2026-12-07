@@ -46,7 +46,6 @@ class RuntimeProfile:
 
     use_verification: bool
     use_replan: bool
-    use_vector_memory: bool
 
     kv_cache_quant: bool = False
     compaction_threshold: float = 0.8
@@ -104,13 +103,11 @@ def merge_profiles(
         max_turns = min(24, model_profile.max_turns)
         use_verification = True
         use_replan = True
-        use_vector_memory = False
     else:
         tool_limit = min(get_tool_limit(model_tier), model_profile.tool_limit)
         max_turns = min(get_max_turns(model_tier), model_profile.max_turns)
         use_verification = tc.verification
         use_replan = tc.replan
-        use_vector_memory = tc.vector_memory
 
     thinking_mode = ThinkingMode(tc.thinking_mode)
     if model_profile.thinking_mode == ThinkingMode.OFF:
@@ -126,7 +123,6 @@ def merge_profiles(
         thinking_mode=thinking_mode,
         use_verification=use_verification,
         use_replan=use_replan,
-        use_vector_memory=use_vector_memory,
         kv_cache_quant=hardware_profile.vram_gb <= 16,
         compaction_threshold=0.72 if model_tier == ModelTier.SMALL else 0.80,
     )

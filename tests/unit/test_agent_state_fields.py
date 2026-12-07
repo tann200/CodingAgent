@@ -22,7 +22,6 @@ class TestAgentStateFieldsExist:
             "planned_action",
             "plan_validation",
             "plan_enforce_warnings",
-            "task_history",
             "runtime",
             "run",
             "pending_action",
@@ -47,6 +46,12 @@ class TestAgentStateFieldsExist:
             "call_graph",
             "test_map",
             "key_symbols",
+            "use_vector_memory",
+            "task_history",
+            "delegations",
+            "delegation_results",
+            "delegation_depth",
+            "_p2p_context",
         ]
         present = [f for f in retired_fields if f in annotations]
         assert present == [], f"Legacy 12-node fields should be retired: {present}"
@@ -75,7 +80,6 @@ class TestAgentStateDictConstructible:
             "planned_action": {"name": "read_file", "arguments": {"path": "a.py"}},
             "plan_validation": {"valid": True, "warnings": []},
             "plan_enforce_warnings": False,
-            "task_history": [],
             "runtime": {},
             "run": {},
             "pending_action": None,
@@ -87,4 +91,3 @@ class TestAgentStateDictConstructible:
         assert state["planned_action"]["name"] == "read_file"  # type: ignore[index]
         assert state["plan_validation"]["valid"] is True  # type: ignore[index]
         assert state["plan_enforce_warnings"] is False
-        assert state["task_history"] == []

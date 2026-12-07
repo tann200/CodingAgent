@@ -43,9 +43,12 @@ class TestRollbackBinaryAndPrivateIntegrity:
         mgr = RollbackManager(str(tmp_path))
         snap_id = mgr.snapshot_files(["readme.txt", "logo.bin"])
 
-        # Commit text_file -> triggers _persist_snapshot_disk for remaining logo.bin
-        committed = mgr.commit_files(["readme.txt"], snapshot_id=snap_id)
-        assert "readme.txt" in committed
+        # Selective rollback of text_file triggers _persist_snapshot_disk for remaining logo.bin
+        text_file.write_text("changed", encoding="utf-8")
+        partial = mgr.rollback(snapshot_id=snap_id, paths=["readme.txt"])
+        assert partial["ok"] is True
+        assert "readme.txt" in partial["restored_files"]
+        assert text_file.read_text(encoding="utf-8") == "hello"
 
         # Corrupt binary file and reload a fresh manager from disk
         bin_file.write_bytes(b"CORRUPTED")

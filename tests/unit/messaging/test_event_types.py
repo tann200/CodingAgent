@@ -210,9 +210,6 @@ from src.core.messaging.event_types import (
     RetrySucceeded,
     # Role
     RoleTransition,
-    # Scheduler
-    SchedulerDistillCompleted,
-    SchedulerDistillRequest,
     # Session
     SessionCreated,
     SessionFilesChanged,
@@ -803,22 +800,6 @@ class TestFileSystem:
 # UC-SC — Scheduler
 # ---------------------------------------------------------------------------
 
-class TestScheduler:
-    """Use-cases: UC-SC-01, UC-SC-02"""
-
-    def test_uc_sc_01_distill_request(self):
-        """UC-SC-01: Background distillation worker triggered."""
-        ts = time.time()
-        e = SchedulerDistillRequest(source="scheduler", time=ts)
-        assert e.source == "scheduler"
-        assert e.time == ts
-
-    def test_uc_sc_02_distill_completed(self):
-        """UC-SC-02: Scheduler notified that memory is fresh."""
-        e = SchedulerDistillCompleted(source="scheduler")
-        assert e.source == "scheduler"
-
-
 # ---------------------------------------------------------------------------
 # UC-MC — MCP
 # ---------------------------------------------------------------------------
@@ -1008,8 +989,6 @@ class TestSerialisation:
         FileModified(path="a.py", tool="write_file", workdir="/repo"),
         FileDeleted(path="b.py", workdir="/repo"),
         FileDiffPreview(path="a.py", diff="--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new"),
-        SchedulerDistillRequest(source="scheduler", time=1.0),
-        SchedulerDistillCompleted(source="scheduler"),
         McpServerStatus(running=True, count=1),
         McpToolsListChanged(server="mcp", params={}),
         ConfigReloaded(changed_paths=["c.json"]),

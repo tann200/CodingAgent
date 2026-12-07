@@ -270,8 +270,6 @@ _EVENT_IMPORT_PATHS: Dict[str, Tuple[str, str, Optional[Dict[str, str]]]] = {
     "file.deleted": ("src.core.messaging.event_types", "FileDeleted", None),
     "file.diff.preview": ("src.core.messaging.event_types", "FileDiffPreview", None),
     "repo.change.recorded": ("src.core.messaging.event_types", "RepoChangeRecorded", None),
-    "scheduler.distill_request": ("src.core.messaging.event_types", "SchedulerDistillRequest", None),
-    "scheduler.distill_completed": ("src.core.messaging.event_types", "SchedulerDistillCompleted", None),
     "mcp.server.status": ("src.core.messaging.event_types", "McpServerStatus", None),
     "mcp.tools.list_changed": ("src.core.messaging.event_types", "McpToolsListChanged", None),
     "config.reloaded": ("src.core.messaging.event_types", "ConfigReloaded", None),

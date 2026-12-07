@@ -11,10 +11,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, Mapping
 
-from src.core.orchestration.graph.nodes.node_utils import (
-    _resolve_orchestrator,
-    span_node as _span_node,
-)
+from src.core.orchestration.graph.nodes.node_utils import _resolve_orchestrator
 from src.core.orchestration.graph.policy import (
     create_run_state,
     create_runtime_state,
@@ -26,9 +23,8 @@ logger = logging.getLogger(__name__)
 
 
 async def initialize_node(state: StateLike, config: RunnerConfig) -> Dict[str, Any]:
-    """Thin OTel-span wrapper — delegates to _initialize_node_impl."""
-    with _span_node("initialize", {"turn": state.get("turn_count", 0)}):
-        return await _initialize_node_impl(state, config)
+    """Initialize run-level state before entering the agent loop."""
+    return await _initialize_node_impl(state, config)
 
 
 async def _initialize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[str, Any]:

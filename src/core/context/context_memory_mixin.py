@@ -133,41 +133,13 @@ class _ContextMemoryMixin:
     # ------------------------------------------------------------------
 
     def inject_prior_session_memories(self, task: str, limit: int = 3) -> str:
-        """Search the VectorStore for summaries from prior sessions relevant to *task*.
+        """Return a formatted ``<prior_context>`` XML block from the frozen memory snapshot.
 
-        Returns a formatted ``<prior_context>`` XML block (suitable for
-        inclusion in the system prompt) or an empty string when no memories
-        are available or the VectorStore is not configured.
-
-        Called by ``perception_node`` on round 0 so that long-running projects
-        can benefit from accumulated session summaries without the LLM having
-        to ask for them explicitly.
-
-        Args:
-            task:   The current task description (used as the search query).
-            limit:  Maximum number of memory results to include.
+        Returns an empty string when no frozen memory snapshot is available or
+        when security scanning flags the content as untrusted.
         """
         lines: List[str] = []
 
-        # Optional test-injected VectorStore shim (production uses frozen memory snapshot)
-        _vs_cls = _cb_attr('_VectorStore', None)
-        if _vs_cls is not None:
-            try:
-                _ws_root = self._agent_context_dir.parent
-                _vs = _vs_cls(workdir=str(_ws_root))
-                for r in _vs.search_memories(query=task, limit=limit) or []:
-                    text_str = str(r.get("text") or r.get("content") or r)[:250]
-                    from src.core.memory.security import scan_memory_content
-
-                    if scan_memory_content(text_str) is not None:
-                        continue
-                    safe_entry = (
-                        text_str.replace("</prior_context>", "&lt;/prior_context&gt;")
-                        .replace("</frozen_memory>", "&lt;/frozen_memory&gt;")
-                    )
-                    lines.append(f"- {redact_secrets(safe_entry)}")
-            except Exception as exc:
-                logger.debug("context_builder: prior memory retrieval failed: %s", exc)
         # Use frozen snapshot for system prompt stability (prompt caching)
         _get_mem_fn = _cb_attr('get_memory_for_prompt', _default_get_memory_for_prompt)
         _mem_snapshot = _get_mem_fn()

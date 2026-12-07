@@ -15,7 +15,6 @@ def _make_session_rows(store: SessionStore, sid: str) -> dict:
     store.add_error(sid, "TypeError", "boom", {"ctx": 1})
     store.add_plan(sid, '["step"]', "active")
     store.add_decision(sid, "decide", "because")
-    store.register_child_session(sid, "child1", role="assistant", task="subtask")
 
     summary = {
         "messages": [m["content"] for m in store.get_messages(sid)],
@@ -23,7 +22,6 @@ def _make_session_rows(store: SessionStore, sid: str) -> dict:
         "errors": [e["error_type"] for e in store.get_errors(sid)],
         "plans": [p["plan"] for p in store.get_plans(sid)],
         "decisions": [d["decision"] for d in store.get_decisions(sid)],
-        "children": [c["child_session_id"] for c in store.get_child_sessions(sid)],
     }
     return summary
 
@@ -59,9 +57,6 @@ def test_save_snapshot_and_revert_restores_all_tables(tmp_path: Path) -> None:
     after_decs = [d["decision"] for d in store.get_decisions(sid)]
     assert after_decs == before["decisions"]
 
-    after_children = [c["child_session_id"] for c in store.get_child_sessions(sid)]
-    assert after_children == before["children"]
-
 
 def test_fork_session_copies_snapshot_rows_and_fork_can_revert(tmp_path: Path) -> None:
     store = SessionStore(workdir=str(tmp_path))
@@ -88,6 +83,3 @@ def test_fork_session_copies_snapshot_rows_and_fork_can_revert(tmp_path: Path) -
     assert [e["error_type"] for e in store.get_errors(fk)] == before["errors"]
     assert [p["plan"] for p in store.get_plans(fk)] == before["plans"]
     assert [d["decision"] for d in store.get_decisions(fk)] == before["decisions"]
-    assert [c["child_session_id"] for c in store.get_child_sessions(fk)] == before[
-        "children"
-    ]

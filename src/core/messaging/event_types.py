@@ -29,7 +29,6 @@ Events are grouped by domain:
   - Role                 (RoleTransition)
   - Retry                (RetryAttempt, RetrySucceeded, RetryFailed)
   - Task                 (TaskQueueUpdated, TaskTurnLimit)
-  - Scheduler            (SchedulerDistillRequest, SchedulerDistillCompleted)
   - MCP                  (McpServerStatus, McpToolsListChanged)
   - Config               (ConfigReloaded, SystemSettings)
   - Orchestrator         (OrchestratorStartup, OrchestratorModelsCheckStarted,
@@ -651,23 +650,6 @@ class RepoChangeRecorded(Event):
     reason: str
     workdir: str
     bytes_after: int = 0
-
-
-# ---------------------------------------------------------------------------
-# Scheduler
-# ---------------------------------------------------------------------------
-
-@dataclass
-class SchedulerDistillRequest(Event):
-    """Published when the scheduler requests memory distillation."""
-    source: str
-    time: float
-
-
-@dataclass
-class SchedulerDistillCompleted(Event):
-    """Published when distillation has completed."""
-    source: str
 
 
 # ---------------------------------------------------------------------------

@@ -550,67 +550,6 @@ class RollbackManager:
             "failed_files": failed_files,
         }
 
-    def rollback_files(
-        self,
-        paths: List[str],
-        snapshot_id: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """Surgically roll back specific files in a snapshot graph (SPEC-P4.1)."""
-        return self.rollback(snapshot_id=snapshot_id, paths=paths)
-
-    def commit_files(
-        self,
-        paths: List[str],
-        snapshot_id: Optional[str] = None,
-    ) -> List[str]:
-        """Commit specific files from a snapshot graph (SPEC-P4.1), keeping others."""
-        snapshot_id = snapshot_id or self.current_snapshot
-        if not snapshot_id:
-            return []
-        if snapshot_id not in self.snapshots:
-            snapshot_file = self.snapshot_dir / f"{snapshot_id}.json"
-            if snapshot_file.exists():
-                try:
-                    data = json.loads(snapshot_file.read_text())
-                    self.snapshots[snapshot_id] = [
-                        _snapshot_from_dict(f) for f in data.get("files", [])
-                    ]
-                except Exception:
-                    return []
-            else:
-                return []
-
-        all_snaps = self.snapshots.get(snapshot_id, [])
-        norm_targets = set()
-        for p in paths:
-            try:
-                norm_targets.add(self._normalize_rel_path(safe_resolve(p, self.workdir)))
-            except Exception:
-                norm_targets.add(str(p))
-
-        committed: List[str] = []
-        remaining: List[FileSnapshot] = []
-        for s in all_snaps:
-            if s.path in norm_targets or any(
-                s.path.endswith("/" + t.lstrip("/")) for t in norm_targets if t
-            ):
-                committed.append(s.path)
-            else:
-                remaining.append(s)
-
-        if remaining:
-            self.snapshots[snapshot_id] = remaining
-            self._persist_snapshot_disk(snapshot_id, remaining)
-        else:
-            self.snapshots.pop(snapshot_id, None)
-            snapshot_file = self.snapshot_dir / f"{snapshot_id}.json"
-            if snapshot_file.exists():
-                try:
-                    snapshot_file.unlink()
-                except Exception:
-                    pass
-        return committed
-
     def _persist_snapshot_disk(self, snapshot_id: str, snapshots: List[FileSnapshot]) -> bool:
         """Helper to write snapshot data to disk atomically (preserving binary encoding)."""
         if getattr(self, "private", False):

@@ -74,8 +74,6 @@ try:
 except Exception:
     _get_context_budget = None  # type: ignore[assignment]
 
-_VectorStore: Any = None
-
 try:
     from src.core.inference.thinking_utils import (
         is_reasoning_model as _is_reasoning_model,

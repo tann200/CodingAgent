@@ -30,7 +30,6 @@ from src.core.memory.sqlite_store_queries import (
     build_message_search_sql,
     count_summary_fields,
     extract_session_ids,
-    map_child_session_rows,
     map_error_rows,
     map_like_search_rows,
     map_mistake_rows,
@@ -730,26 +729,6 @@ class SqliteSessionStore:
             agent_context_dir=getattr(self, "_agent_context_dir", None),
             max_entries=max_entries,
         )
-
-    def register_child_session(
-        self,
-        parent_session_id: str,
-        child_session_id: str,
-        role: Optional[str] = None,
-        task: Optional[str] = None,
-    ) -> None:
-        self._execute_write(
-            "INSERT INTO session_children (parent_session_id, child_session_id, role, task) VALUES (?, ?, ?, ?)",
-            (parent_session_id or "unknown", child_session_id, role, task),
-        )
-
-    def get_child_sessions(self, parent_session_id: str) -> List[Dict[str, Any]]:
-        conn = self._get_connection()
-        rows = conn.execute(
-            "SELECT parent_session_id, child_session_id, role, task FROM session_children WHERE parent_session_id=? ORDER BY created_at",
-            (parent_session_id or "unknown",),
-        ).fetchall()
-        return map_child_session_rows(rows)
 
     def list_sessions(self) -> List[str]:
         conn = self._get_connection()

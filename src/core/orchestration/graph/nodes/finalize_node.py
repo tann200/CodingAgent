@@ -15,10 +15,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List
 
-from src.core.orchestration.graph.nodes.node_utils import (
-    _resolve_orchestrator,
-    span_node as _span_node,
-)
+from src.core.orchestration.graph.nodes.node_utils import _resolve_orchestrator
 from src.core.orchestration.graph.state import RunnerConfig, StateLike, replace_state_list
 from src.core.orchestration.orchestrator_helpers import list_step_transaction_files_impl
 from src.core.orchestration.graph.quality_report import build_quality_report
@@ -134,9 +131,8 @@ def _finalize_memory_sync(state: StateLike) -> Dict[str, Any]:
 
 
 async def finalize_node(state: StateLike, config: RunnerConfig) -> Dict[str, Any]:
-    """Thin OTel-span wrapper — delegates to _finalize_node_impl."""
-    with _span_node("finalize", {"turn": state.get("turn_count", 0)}):
-        return await _finalize_node_impl(state, config)
+    """Settle transactions and assemble final quality report."""
+    return await _finalize_node_impl(state, config)
 
 
 def list_step_transaction_paths(orchestrator: Any) -> List[str]:

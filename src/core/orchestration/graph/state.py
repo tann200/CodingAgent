@@ -172,7 +172,6 @@ class _AgentStateSpec(TypedDict, total=False):
     context_limit: int | None
     use_verification: bool | None
     use_replan: bool | None
-    use_vector_memory: bool | None
     workflow_type: str | None
     thinking_mode: str | None
     workflow_config: Any | None
@@ -180,7 +179,6 @@ class _AgentStateSpec(TypedDict, total=False):
     # ── Conversation history ───────────────────────────────────────────────
     history: Annotated[List[Dict[str, Any]], merge_or_replace_list]
     verified_reads: Annotated[List[str], merge_or_replace_list]
-    task_history: List[Dict[str, Any]] | None
     errors: List[str]
 
     # ── Plan & step ────────────────────────────────────────────────────────
@@ -236,11 +234,6 @@ class _AgentStateSpec(TypedDict, total=False):
     analyst_findings: str | None
     repo_summary_data: str | None
 
-    # ── Delegation ─────────────────────────────────────────────────────────
-    delegation_results: Dict[str, Any] | None
-    delegations: List[Dict[str, Any]] | None
-    delegation_depth: int | None
-
     # ── Memory / distillation ──────────────────────────────────────────────
     _should_distill: bool | None
     _force_compact: bool | None
@@ -252,7 +245,6 @@ class _AgentStateSpec(TypedDict, total=False):
     session_cost_usd: float | None
 
     # ── Internal / private ─────────────────────────────────────────────────
-    _p2p_context: List[Dict[str, Any]] | None
     _write_queue: List[Dict[str, Any]] | None
     _agent_session_manager: Any | None
     _context_controller: Any | None
@@ -285,7 +277,6 @@ else:
 _INT_OR_NONE_FIELDS: tuple[str, ...] = (
     "rounds",
     "current_step",
-    "delegation_depth",
     "debug_attempts",
     "max_debug_attempts",
     "total_debug_attempts",

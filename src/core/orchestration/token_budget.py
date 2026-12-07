@@ -131,12 +131,7 @@ class TokenBudgetMonitor:
         """
         history = state.get("history", [])
 
-        raw_tokens = sum(self._estimate_tokens(m) for m in history)
-
-        p2p_context = state.get("_p2p_context", [])
-        p2p_tokens = sum(self._estimate_tokens(m) for m in p2p_context)
-
-        total_raw = raw_tokens + p2p_tokens
+        total_raw = sum(self._estimate_tokens(m) for m in history)
 
         session_id = state.get("session_id", "default")
 
@@ -200,8 +195,7 @@ class TokenBudgetMonitor:
         logger.info(
             f"TokenBudget: raw={total_raw}/{max_tokens} "
             f"({total_raw / max_tokens:.1%}), "
-            f"history={len(history)} msgs, "
-            f"p2p={p2p_tokens} tokens"
+            f"history={len(history)} msgs"
         )
 
         budget = self.get_budget(session_id)

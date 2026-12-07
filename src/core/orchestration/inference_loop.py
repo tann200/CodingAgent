@@ -75,8 +75,6 @@ def _try_save_thread_state(orch: Any, state: Dict[str, Any]) -> None:
 # "plan_enforce_warnings": False
 # "original_task": prompt
 # "agent_mode": None
-# "**final_state" is still used by round-state reconstruction in
-# inference_loop_rounds._prepare_next_round_state().
 # ---------------------------------------------------------------------------
 # run_agent_once_impl
 # ---------------------------------------------------------------------------

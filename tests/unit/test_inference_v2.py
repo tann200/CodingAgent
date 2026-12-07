@@ -144,7 +144,6 @@ class TestWorkflowSelector:
         assert workflow.workflow_type == WorkflowType.SINGLE_LOOP
         assert workflow.use_verification is False
         assert workflow.use_replan is False
-        assert workflow.use_vector_memory is False
 
     def test_capable_loop_for_medium_model(self):
         workflow = select_workflow_from_names("gemma-4-26b-a4b", "rtx5070ti-16g")

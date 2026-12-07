@@ -1,14 +1,9 @@
-import contextlib
 import logging
 from typing import Mapping, Any, Optional
 
 from src.core.messaging.event_types import ProviderLimit
 
 logger = logging.getLogger(__name__)
-
-def span_node(name: str, attributes: "dict | None" = None):
-    """No-op node span context manager."""
-    return contextlib.nullcontext()
 
 
 def _resolve_orchestrator(state: Mapping[str, Any], config: Any) -> Any:

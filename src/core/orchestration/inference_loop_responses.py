@@ -324,12 +324,6 @@ def _build_success_response(orch: Any, final_state: Dict[str, Any]) -> Dict[str,
         assistant_msgs, tool_results, last_tool_name
     )
 
-    delegation_results = final_state.get("delegation_results") if final_state else None
-    if delegation_results:
-        guilogger.info(
-            f"run_agent_once: delegation_results keys={list(delegation_results.keys())}"
-        )
-
     from src.core.orchestration.task_receipt import (
         TaskLifecycleClock,
         build_task_receipt,
@@ -368,7 +362,6 @@ def _build_success_response(orch: Any, final_state: Dict[str, Any]) -> Dict[str,
     response: Dict[str, Any] = {
         "assistant_message": assistant_message.strip(),
         "work_summary": work_summary,
-        "delegation_results": delegation_results or {},
         "dry_run_intercepted": list(getattr(orch, "_dry_run_log", [])),
     }
     if final_state and final_state.get("quality_report"):

@@ -15,10 +15,7 @@ import logging
 from typing import Any, Dict, Mapping
 
 from src.core.messaging.event_types import PlanRequested
-from src.core.orchestration.graph.nodes.node_utils import (
-    _resolve_orchestrator,
-    span_node as _span_node,
-)
+from src.core.orchestration.graph.nodes.node_utils import _resolve_orchestrator
 from src.core.orchestration.graph.policy import compute_action_digest
 from src.core.orchestration.graph.state import RunnerConfig, StateLike
 
@@ -123,9 +120,8 @@ async def _wait_for_user(state: StateLike, config: RunnerConfig) -> Dict[str, An
 
 
 async def approval_node(state: StateLike, config: RunnerConfig) -> Dict[str, Any]:
-    """Thin OTel-span wrapper — delegates to _approval_node_impl."""
-    with _span_node("approval", {"step": state.get("current_step", 0)}):
-        return await _approval_node_impl(state, config)
+    """Suspend and verify human approval for pending gated actions."""
+    return await _approval_node_impl(state, config)
 
 
 async def _approval_node_impl(state: StateLike, config: RunnerConfig) -> Dict[str, Any]:

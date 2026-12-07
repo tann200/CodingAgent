@@ -3,7 +3,7 @@
 Verifies that WorkflowConfig is the authoritative configuration source for:
 1. Runtime graph compilation and tier selection (single_loop vs capable_loop).
 2. Runtime state limits (tool_limit, max_turns, context_limit).
-3. Runtime capabilities (use_verification, use_replan, use_vector_memory).
+3. Runtime capabilities (use_verification, use_replan).
 4. Exit routing for verification and replan bypasses when disabled.
 """
 
@@ -37,7 +37,6 @@ def test_resolve_workflow_config_respects_explicit_orchestrator_config():
         thinking_mode=ThinkingMode.OFF,
         use_verification=False,
         use_replan=False,
-        use_vector_memory=False,
         graph_type="single_loop",
     )
     orch = MagicMock()
@@ -79,7 +78,6 @@ def test_graph_builder_tier_driven_by_workflow_config():
         thinking_mode=ThinkingMode.OFF,
         use_verification=False,
         use_replan=False,
-        use_vector_memory=False,
         graph_type="single_loop",
     )
     with patch(
@@ -99,7 +97,6 @@ def test_graph_builder_tier_for_capable_loop():
         thinking_mode=ThinkingMode.ON,
         use_verification=True,
         use_replan=True,
-        use_vector_memory=True,
         graph_type="capable_loop",
     )
     # Mock model classify to return "frontier"
@@ -127,7 +124,6 @@ def test_initial_state_limits_and_capabilities_reflect_workflow_config():
         thinking_mode=ThinkingMode.OFF,
         use_verification=False,
         use_replan=False,
-        use_vector_memory=False,
         graph_type="single_loop",
     )
 
@@ -153,7 +149,6 @@ def test_initial_state_limits_and_capabilities_reflect_workflow_config():
         thinking_mode=ThinkingMode.OFF,
         use_verification=False,
         use_replan=False,
-        use_vector_memory=False,
         graph_type="single_loop",
         max_tool_calls=25,
     )
@@ -168,7 +163,6 @@ def test_initial_state_limits_and_capabilities_reflect_workflow_config():
     assert state["context_limit"] == 8192
     assert state["use_verification"] is False
     assert state["use_replan"] is False
-    assert state["use_vector_memory"] is False
     assert state["workflow_type"] == "single_loop"
     assert state["thinking_mode"] == "off"
 

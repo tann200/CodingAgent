@@ -16,7 +16,6 @@ import json
 import logging
 from typing import Any, Dict, List, Mapping
 
-from src.core.orchestration.graph.nodes.node_utils import span_node as _span_node
 from src.core.orchestration.graph.nodes.tool_output_truncation import prune_tool_outputs
 from src.core.orchestration.graph.state import RunnerConfig, StateLike, replace_state_list
 
@@ -216,9 +215,8 @@ def compact_history_atomic(
 
 
 async def compact_node(state: StateLike, config: RunnerConfig) -> Dict[str, Any]:
-    """Thin OTel-span wrapper — delegates to _compact_node_impl."""
-    with _span_node("compact", {"turn": state.get("turn_count", 0)}):
-        return await _compact_node_impl(state, config)
+    """Compact conversation history when context pressure exceeds threshold."""
+    return await _compact_node_impl(state, config)
 
 
 async def _compact_node_impl(state: StateLike, config: RunnerConfig) -> Dict[str, Any]:
