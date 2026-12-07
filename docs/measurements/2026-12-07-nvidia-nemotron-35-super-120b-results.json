@@ -1,0 +1,197 @@
+{
+  "codingagent": [
+    {
+      "id": 1,
+      "slug": "cross_module_tax_refactor",
+      "title": "Rename compute_total -> calculate_subtotal & thread tax_rate across 3 modules",
+      "exit_code": 0,
+      "elapsed_s": 36.46,
+      "stderr_tail": "1fa3cdb-42e6-433e-aef6-d9e90127d2b4 provider='nvidia' model='nvidia/nemotron-3.5-super-vl-120b-a12b'\n[22:51:20] [DEBUG] commit_step_transaction: committed snapshot step_20261207_225053_166974\n[22:51:20] [INFO] Final state verified reads: []\n[22:51:20] [INFO] Graph execution completed in 0 rounds\n[22:51:20] [DEBUG] inference_loop: add_message (session='df4f9c32', role=assistant, thread=MainThread)",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "billing/cli.py",
+        "billing/invoice.py",
+        "billing/pricing.py",
+        "tests/test_billing.py"
+      ],
+      "pytest_tail": "...                                                                      [100%]\n3 passed in 0.01s"
+    },
+    {
+      "id": 2,
+      "slug": "iso_date_utc_pipeline",
+      "title": "Fix UTC timezone normalization across parser, validator, and serializer",
+      "exit_code": 0,
+      "elapsed_s": 75.54,
+      "stderr_tail": "9c9d59c-c2de-4b5f-aafe-cebebdc9333d provider='nvidia' model='nvidia/nemotron-3.5-super-vl-120b-a12b'\n[22:52:36] [DEBUG] commit_step_transaction: committed snapshot step_20261207_225132_670396\n[22:52:36] [INFO] Final state verified reads: []\n[22:52:36] [INFO] Graph execution completed in 0 rounds\n[22:52:36] [DEBUG] inference_loop: add_message (session='598700f6', role=assistant, thread=MainThread)",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "dates/parser.py",
+        "dates/serializer.py",
+        "dates/validator.py",
+        "verify_dates.py"
+      ],
+      "pytest_tail": "..                                                                       [100%]\n2 passed in 0.01s"
+    },
+    {
+      "id": 3,
+      "slug": "task_priority_feature",
+      "title": "Add priority field, sorting, and filtering across model, repo, and query",
+      "exit_code": 0,
+      "elapsed_s": 18.86,
+      "stderr_tail": "3c6e338-2735-486f-bba3-345987c3688e provider='nvidia' model='nvidia/nemotron-3.5-super-vl-120b-a12b'\n[22:52:56] [DEBUG] commit_step_transaction: committed snapshot step_20261207_225246_415882\n[22:52:56] [INFO] Final state verified reads: []\n[22:52:56] [INFO] Graph execution completed in 0 rounds\n[22:52:56] [DEBUG] inference_loop: add_message (session='3e33696a', role=assistant, thread=MainThread)",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "tracker/models.py",
+        "tracker/repo.py",
+        "tracker/service.py"
+      ],
+      "pytest_tail": "..                                                                       [100%]\n2 passed in 0.01s"
+    },
+    {
+      "id": 4,
+      "slug": "circular_import_break",
+      "title": "Break circular import between auth, users, and tokens while preserving APIs",
+      "exit_code": 0,
+      "elapsed_s": 90.67,
+      "stderr_tail": "584f3d2-411d-42a5-ad57-f0332970ed4d provider='nvidia' model='nvidia/nemotron-3.5-super-vl-120b-a12b'\n[22:54:27] [DEBUG] commit_step_transaction: committed snapshot step_20261207_225306_082656\n[22:54:27] [INFO] Final state verified reads: []\n[22:54:27] [INFO] Graph execution completed in 0 rounds\n[22:54:27] [DEBUG] inference_loop: add_message (session='ae0a9854', role=assistant, thread=MainThread)",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "sec/auth.py",
+        "sec/tokens.py",
+        "sec/users.py",
+        "sec/types.py",
+        "test_circular.py"
+      ],
+      "pytest_tail": ".......                                                                  [100%]\n7 passed in 0.01s"
+    },
+    {
+      "id": 5,
+      "slug": "circuit_breaker_half_open",
+      "title": "Fix half-open probe leak & reset logic across breaker and client",
+      "exit_code": 0,
+      "elapsed_s": 24.22,
+      "stderr_tail": "79bbbcb-47ee-447c-82c6-6e7aba6b946a provider='nvidia' model='nvidia/nemotron-3.5-super-vl-120b-a12b'\n[22:54:52] [DEBUG] commit_step_transaction: committed snapshot step_20261207_225443_562229\n[22:54:52] [INFO] Final state verified reads: []\n[22:54:52] [INFO] Graph execution completed in 0 rounds\n[22:54:52] [DEBUG] inference_loop: add_message (session='c216e410', role=assistant, thread=MainThread)",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "net/breaker.py",
+        "net/client.py"
+      ],
+      "pytest_tail": "..                                                                       [100%]\n2 passed in 0.01s"
+    },
+    {
+      "id": 6,
+      "slug": "config_deep_merge_env",
+      "title": "Fix deep dict merge & boolean/int env coercion across config loader",
+      "exit_code": 0,
+      "elapsed_s": 25.82,
+      "stderr_tail": "7048bdc-72b2-4d76-8a54-474bdd144579 provider='nvidia' model='nvidia/nemotron-3.5-super-vl-120b-a12b'\n[22:55:18] [DEBUG] commit_step_transaction: committed snapshot step_20261207_225455_246469\n[22:55:18] [INFO] Final state verified reads: []\n[22:55:18] [INFO] Graph execution completed in 0 rounds\n[22:55:18] [DEBUG] inference_loop: add_message (session='bade33c7', role=assistant, thread=MainThread)",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "cfg/coerce.py",
+        "cfg/loader.py",
+        "cfg/merge.py"
+      ],
+      "pytest_tail": "..                                                                       [100%]\n2 passed in 0.01s"
+    },
+    {
+      "id": 7,
+      "slug": "cursor_pagination_fix",
+      "title": "Fix cursor encoding, validation, and off-by-one paging across 3 modules",
+      "exit_code": 0,
+      "elapsed_s": 59.94,
+      "stderr_tail": "b45c103-b40c-4a10-8830-3e36084f062a provider='nvidia' model='nvidia/nemotron-3.5-super-vl-120b-a12b'\n[22:56:19] [DEBUG] commit_step_transaction: committed snapshot step_20261207_225521_081178\n[22:56:19] [INFO] Final state verified reads: []\n[22:56:19] [INFO] Graph execution completed in 0 rounds\n[22:56:19] [DEBUG] inference_loop: add_message (session='18c61d5b', role=assistant, thread=MainThread)",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "paging/api.py",
+        "paging/cursor.py",
+        "paging/store.py"
+      ],
+      "pytest_tail": "..                                                                       [100%]\n2 passed in 0.01s"
+    },
+    {
+      "id": 8,
+      "slug": "token_bucket_rate_limiter",
+      "title": "Fix token-bucket refill clamping & middleware 429 headers",
+      "exit_code": 0,
+      "elapsed_s": 46.13,
+      "stderr_tail": "6eb5867-98e2-44b9-adac-376864c6a61b provider='nvidia' model='nvidia/nemotron-3.5-super-vl-120b-a12b'\n[22:57:05] [DEBUG] commit_step_transaction: committed snapshot step_20261207_225644_819809\n[22:57:05] [INFO] Final state verified reads: []\n[22:57:05] [INFO] Graph execution completed in 0 rounds\n[22:57:05] [DEBUG] inference_loop: add_message (session='6f1de21e', role=assistant, thread=MainThread)",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "ratelimit/bucket.py",
+        "ratelimit/middleware.py"
+      ],
+      "pytest_tail": "..                                                                       [100%]\n2 passed in 0.01s"
+    },
+    {
+      "id": 9,
+      "slug": "markdown_table_splitter",
+      "title": "Fix inline-code & escaped pipe handling across markdown lexer and table parser",
+      "exit_code": 0,
+      "elapsed_s": 54.74,
+      "stderr_tail": "67185ff-ddc6-4721-96ed-55594374268b provider='nvidia' model='nvidia/nemotron-3.5-super-vl-120b-a12b'\n[22:58:01] [DEBUG] commit_step_transaction: committed snapshot step_20261207_225730_200635\n[22:58:01] [INFO] Final state verified reads: []\n[22:58:01] [INFO] Graph execution completed in 0 rounds\n[22:58:01] [DEBUG] inference_loop: add_message (session='652b6a8b', role=assistant, thread=MainThread)",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "mdtable/lexer.py",
+        "mdtable/parser.py",
+        "mdtable/test_verify.py"
+      ],
+      "pytest_tail": "..                                                                       [100%]\n2 passed in 0.01s"
+    },
+    {
+      "id": 10,
+      "slug": "dag_toposort_cycle_path",
+      "title": "Add deterministic topological sort & explicit cycle error across graph and planner",
+      "exit_code": 0,
+      "elapsed_s": 46.08,
+      "stderr_tail": "a0e728b-d720-4890-a7a1-9a0fc5622395 provider='nvidia' model='nvidia/nemotron-3.5-super-vl-120b-a12b'\n[22:58:47] [DEBUG] commit_step_transaction: committed snapshot step_20261207_225804_839530\n[22:58:47] [INFO] Final state verified reads: []\n[22:58:47] [INFO] Graph execution completed in 0 rounds\n[22:58:47] [DEBUG] inference_loop: add_message (session='f0d6a599', role=assistant, thread=MainThread)",
+      "passed": false,
+      "returncode": 1,
+      "changed_files": [
+        "dag/errors.py",
+        "dag/graph.py",
+        "dag/planner.py"
+      ],
+      "pytest_tail": "_____________ test_verify_dag ________________________________\ntests/test_bench_verify_hidden.py:9: in test_verify_dag\n    build_execution_order({'a': ['b'], 'b': ['c'], 'c': ['a']})\ndag/planner.py:5: in build_execution_order\n    return topo_sort(tasks)\n           ^^^^^^^^^^^^^^^^\ndag/graph.py:43: in topo_sort\n    raise CycleError(cycle)\n          ^^^^^^^^^^\nE   NameError: name 'CycleError' is not defined\n=========================== short test summary info ============================\nFAILED tests/test_bench_verify_hidden.py::test_verify_dag - NameError: name '...\n1 failed, 1 passed in 0.03s"
+    },
+    {
+      "id": 11,
+      "slug": "tagged_ttl_cache",
+      "title": "Add TTL expiration & tag-based invalidation across cache and service",
+      "exit_code": 0,
+      "elapsed_s": 37.38,
+      "stderr_tail": "beffd23-99c0-47cd-b5a9-8119c54dcdfc provider='nvidia' model='nvidia/nemotron-3.5-super-vl-120b-a12b'\n[22:59:25] [DEBUG] commit_step_transaction: committed snapshot step_20261207_225859_273329\n[22:59:25] [INFO] Final state verified reads: []\n[22:59:25] [INFO] Graph execution completed in 0 rounds\n[22:59:25] [DEBUG] inference_loop: add_message (session='938e3cc2', role=assistant, thread=MainThread)",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "caching/service.py",
+        "caching/store.py"
+      ],
+      "pytest_tail": "..                                                                       [100%]\n2 passed in 0.01s"
+    },
+    {
+      "id": 12,
+      "slug": "csv_stream_quarantine",
+      "title": "Add malformed-row dead-letter quarantine across reader, aggregator, and report",
+      "exit_code": 0,
+      "elapsed_s": 27.68,
+      "stderr_tail": "7d78b13-44fc-4bd7-bd91-9207f2ff9bc4 provider='nvidia' model='nvidia/nemotron-3.5-super-vl-120b-a12b'\n[22:59:53] [DEBUG] commit_step_transaction: committed snapshot step_20261207_225929_148116\n[22:59:53] [INFO] Final state verified reads: []\n[22:59:53] [INFO] Graph execution completed in 0 rounds\n[22:59:54] [DEBUG] inference_loop: add_message (session='17cba200', role=assistant, thread=MainThread)",
+      "passed": true,
+      "returncode": 0,
+      "changed_files": [
+        "etl/aggregator.py",
+        "etl/reader.py",
+        "etl/report.py"
+      ],
+      "pytest_tail": "..                                                                       [100%]\n2 passed in 0.01s"
+    }
+  ]
+}
