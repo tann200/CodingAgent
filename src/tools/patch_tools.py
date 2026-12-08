@@ -56,11 +56,15 @@ def generate_patch(
         except PermissionError as pe:
             return {"status": "error", "error": str(pe)}
         from src.core.security.redaction import is_secret_path, redact_secrets
+        from src.tools._workspace_guard import check_file_safety
         if is_secret_path(p):
             return {
                 "status": "error",
                 "error": f"Access denied: '{p.name}' is a protected secret file.",
             }
+        safety_err = check_file_safety(p, workdir=workdir, for_write=False)
+        if safety_err is not None:
+            return {"status": "error", "error": safety_err}
         if not p.exists():
             return {"status": "error", "error": "file not found"}
         from src.tools._file_io import _is_binary_file

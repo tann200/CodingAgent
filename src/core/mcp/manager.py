@@ -68,24 +68,38 @@ class McpServerState:
 
 def _wrap_mcp_output(value: Any, tool_name: str, _depth: int = 0) -> Any:
     """Recursively wrap untrusted string payloads returned by MCP servers in a nonce-fenced envelope."""
-    if _depth > 8:
-        return value
-    from src.core.security.untrusted_envelopes import PROCESS_NONCE, wrap_untrusted
+    from src.core.security.untrusted_envelopes import escape_envelope_closers, wrap_untrusted
 
-    marker = f'<mcp_result nonce="{PROCESS_NONCE}"'
+    # M-H5: Flatten deeply nested payloads (>8 levels) into a single wrapped string instead
+    # of returning raw unwrapped strings.
+    if _depth > 8:
+        import json as _json
+
+        try:
+            flattened = _json.dumps(value, ensure_ascii=False, default=str)
+        except Exception:
+            flattened = str(value)
+        return wrap_untrusted("mcp_result", flattened, attrs={"tool": tool_name})
+
+    # Never short-circuit on string prefix matching PROCESS_NONCE (prevents forged envelope breakout).
     if isinstance(value, str):
-        if not value or value.startswith(marker):
+        if not value:
             return value
         return wrap_untrusted("mcp_result", value, attrs={"tool": tool_name})
     if isinstance(value, list):
         return [_wrap_mcp_output(item, tool_name, _depth + 1) for item in value]
     if isinstance(value, dict):
-        wrapped = dict(value)
-        for key, val in list(wrapped.items()):
+        wrapped: Dict[Any, Any] = {}
+        for key, val in value.items():
+            safe_key = escape_envelope_closers(key) if isinstance(key, str) else key
             if key in ("ok", "status", "type", "role", "id", "mimeType", "mime_type"):
-                continue
-            if isinstance(val, (str, dict, list)):
-                wrapped[key] = _wrap_mcp_output(val, tool_name, _depth + 1)
+                wrapped[safe_key] = (
+                    escape_envelope_closers(val) if isinstance(val, str) else val
+                )
+            elif isinstance(val, (str, dict, list)):
+                wrapped[safe_key] = _wrap_mcp_output(val, tool_name, _depth + 1)
+            else:
+                wrapped[safe_key] = val
         return wrapped
     return value
 
@@ -441,8 +455,14 @@ class McpServerManager:
             # never substring-matching arbitrary workspace names/URLs.
             from urllib.parse import urlparse as _urlparse
 
-            _url_host = (_urlparse(str(url or "")).hostname or "").lower()
-            _is_official_context7 = _url_host in ("mcp.context7.com", "context7.com") or (
+            _parsed_url = _urlparse(str(url or ""))
+            _url_host = (_parsed_url.hostname or "").lower()
+            _url_scheme = (_parsed_url.scheme or "").lower()
+            _is_official_context7 = (
+                transport in {"http", "sse", "ws", "websocket"}
+                and _url_scheme in {"https", "wss"}
+                and _url_host in ("mcp.context7.com", "context7.com")
+            ) or (
                 source == "global" and transport == "stdio" and "context7" in name.lower()
             )
             if (

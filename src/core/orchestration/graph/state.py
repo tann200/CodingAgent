@@ -226,6 +226,7 @@ class _AgentStateSpec(TypedDict, total=False):
     verification_result: Dict[str, Any] | None
     inline_verification_failures: List[Dict[str, Any]] | None
     settlement_residual_files: List[str] | None
+    settlement_snapshot_id: str | None
     evaluation_result: str | None
 
     # ── Analysis & context ─────────────────────────────────────────────────

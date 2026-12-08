@@ -305,17 +305,52 @@ def run_headless(
             _ndjson_emitter = StreamJsonEmitter(_sys.stdout)
             _ndjson_emitter.attach(orch.event_bus)
 
+        import re as _re_stream
+
+        _stream_buf = ""
+        _STREAM_OVERLAP = 96
+        _SECRET_HOLD_RE = _re_stream.compile(
+            r"(?:sk-|gh[pousr]_|github_pat_|AKIA|ASIA|AIza|xox[a-zA-Z]-|nvapi-|gsk_|hf_|glpat-|npm_|pypi-|pplx-|eyJ|Bearer\s|Basic\s|-----BEGIN|\b(?:password|passwd|secret|api[_-]?key|token)\s*[:=])\S*$",
+            _re_stream.IGNORECASE,
+        )
+        _redact_stream_fn: Optional[Callable[[str], str]] = None
+
+        def _flush_stream_buffer(*, final: bool = False) -> None:
+            nonlocal _stream_buf, _stream_had_output
+            if not _stream_buf or _redact_stream_fn is None:
+                return
+            redacted = _redact_stream_fn(_stream_buf)
+            if final:
+                _sys.stdout.write(redacted)
+                _sys.stdout.flush()
+                _stream_had_output = True
+                _stream_buf = ""
+                return
+            m = _SECRET_HOLD_RE.search(redacted)
+            if m is not None and len(redacted) - m.start() < _STREAM_OVERLAP:
+                emit, _stream_buf = redacted[: m.start()], redacted[m.start() :]
+                if emit:
+                    _sys.stdout.write(emit)
+                    _sys.stdout.flush()
+                    _stream_had_output = True
+                return
+            _sys.stdout.write(redacted)
+            _sys.stdout.flush()
+            _stream_had_output = True
+            _stream_buf = ""
+
         if _streaming_active:
             from src.core.security.redaction import redact_secrets as _redact_stream
 
+            _redact_stream_fn = _redact_stream
+
             def _on_stream_chunk(payload: dict) -> None:
-                nonlocal _stream_had_output
+                nonlocal _stream_buf
                 chunk = payload.get("chunk", "") if isinstance(payload, dict) else str(payload)
                 is_reasoning = payload.get("is_reasoning", False) if isinstance(payload, dict) else False
                 if chunk and not is_reasoning:
-                    _sys.stdout.write(_redact_stream(str(chunk)))
-                    _sys.stdout.flush()
-                    _stream_had_output = True
+                    _stream_buf += str(chunk)
+                    _flush_stream_buffer(final=False)
 
             orch.event_bus.subscribe("response.stream_chunk", _on_stream_chunk)
 
@@ -334,6 +369,7 @@ def run_headless(
                 tools={},
             )
         finally:
+            _flush_stream_buffer(final=True)
             try:
                 if hasattr(orch, "_model_escalation_run_override"):
                     delattr(orch, "_model_escalation_run_override")

@@ -26,7 +26,15 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, Literal, Optional
 
-from src.tools._tool import PermissionKind, ok, tool
+from src.tools._tool import PermissionKind, ok as _raw_ok, tool
+
+
+def ok(output: Any = "", **extra: Any) -> Dict[str, Any]:
+    if isinstance(output, str) and output:
+        from src.core.security.redaction import redact_secrets
+
+        output = redact_secrets(output)
+    return _raw_ok(output, **extra)
 
 logger = logging.getLogger(__name__)
 
@@ -375,6 +383,7 @@ async def lsp_rename(
 
                 from src.tools._file_io import _pre_write_check
                 from src.tools._edit_tools import _atomic_write
+                from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
 
                 checked_path, pre_err = _pre_write_check(
                     str(resolved_path),
@@ -388,6 +397,22 @@ async def lsp_rename(
                         (pre_err or {}).get("error"),
                     )
                     continue
+
+                active_orch = _ACTIVE_ORCHESTRATOR_VAR.get(None)
+                if active_orch is not None:
+                    aff = getattr(active_orch, "_affected_files", None) or []
+                    if aff:
+                        rel_p = str(resolved_path.relative_to(workdir_path)).replace("\\", "/")
+                        norm_aff = {str((workdir_path / str(a)).resolve().relative_to(workdir_path)).replace("\\", "/") for a in aff}
+                        if rel_p not in norm_aff:
+                            logger.warning("lsp_rename: %s outside _affected_files scope, skipping", rel_p)
+                            continue
+                    rb = getattr(active_orch, "rollback_manager", None)
+                    if rb is not None and hasattr(rb, "snapshot_files"):
+                        try:
+                            rb.snapshot_files([str(resolved_path)])
+                        except Exception:
+                            pass
 
                 content = file_path.read_text(encoding="utf-8")
                 lines = content.splitlines(keepends=True)
@@ -407,7 +432,15 @@ async def lsp_rename(
                     if sl == el and sl < len(lines):
                         line_str = lines[sl]
                         lines[sl] = line_str[:sc] + new_text + line_str[ec:]
-                _atomic_write(file_path, "".join(lines))
+                new_content = "".join(lines)
+                _atomic_write(file_path, new_content)
+                if active_orch is not None:
+                    cl = getattr(active_orch, "change_log", None)
+                    if cl is not None and hasattr(cl, "record"):
+                        try:
+                            cl.record(str(resolved_path), content, new_content, tool="lsp_rename")
+                        except Exception:
+                            pass
                 total_edits += len(text_edits)
                 edited_files.append(str(file_path))
             except Exception as file_exc:

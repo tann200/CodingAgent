@@ -9,61 +9,24 @@ import base64
 import hashlib
 import json
 import logging
-import shutil
 import os
-from pathlib import Path
-from typing import Dict, Any, List, Optional
+import shutil
 from datetime import datetime
-from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
+from src.core.orchestration._rollback_helpers import (
+    FileSnapshot,
+    _chmod_private,
+    _is_safe_snapshot_target,
+    _read_snapshot_payload,
+    _snapshot_from_dict,
+    _snapshot_to_dict,
+    _validate_snapshot_id,
+)
 from src.tools._path_utils import safe_resolve
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass
-class FileSnapshot:
-    """Represents a snapshot of a file at a point in time."""
-
-    path: str
-    content: Optional[str] = None
-    timestamp: str = ""
-    checksum: str = ""
-    exists: bool = True
-    encoding: str = "utf-8"
-
-
-def _read_snapshot_payload(path: Path) -> tuple[str, str, bytes]:
-    """Read *path* preserving binary bytes as base64 or UTF-8 text."""
-    raw = path.read_bytes()
-    if b"\x00" in raw:
-        return base64.b64encode(raw).decode("ascii"), "base64", raw
-    try:
-        return raw.decode("utf-8"), "utf-8", raw
-    except UnicodeDecodeError:
-        return base64.b64encode(raw).decode("ascii"), "base64", raw
-
-
-def _snapshot_to_dict(s: FileSnapshot) -> Dict[str, Any]:
-    return {
-        "path": s.path,
-        "content": s.content,
-        "timestamp": s.timestamp,
-        "checksum": s.checksum,
-        "exists": s.exists,
-        "encoding": getattr(s, "encoding", "utf-8"),
-    }
-
-
-def _snapshot_from_dict(f: Dict[str, Any]) -> FileSnapshot:
-    return FileSnapshot(
-        path=f["path"],
-        content=f.get("content"),
-        timestamp=f.get("timestamp", ""),
-        checksum=f.get("checksum", ""),
-        exists=f.get("exists", True if f.get("content") is not None else False),
-        encoding=f.get("encoding", "utf-8"),
-    )
 
 
 class RollbackManager:
@@ -137,6 +100,9 @@ class RollbackManager:
                 )
                 for entry_name in dirnames + sorted(filenames):
                     child = Path(root_str) / entry_name
+                    if not _is_safe_snapshot_target(child, self.workdir):
+                        logger.debug("Skipping unsafe/symlink/secret child in snapshot: %s", child)
+                        continue
                     try:
                         rel_p = str(child.relative_to(self.workdir))
                     except Exception:
@@ -153,10 +119,11 @@ class RollbackManager:
                         )
                     elif child.is_file():
                         try:
-                            if child.stat().st_size > self._MAX_SNAPSHOT_FILE_BYTES:
+                            st = child.stat()
+                            if st.st_size > self._MAX_SNAPSHOT_FILE_BYTES:
                                 logger.debug(
                                     "Skipping oversized file in snapshot (%d bytes): %s",
-                                    child.stat().st_size,
+                                    st.st_size,
                                     rel_p,
                                 )
                                 continue
@@ -169,6 +136,7 @@ class RollbackManager:
                                     checksum=hashlib.sha256(child_raw).hexdigest()[:16],
                                     exists=True,
                                     encoding=child_enc,
+                                    mode=st.st_mode & 0o777,
                                 )
                             )
                         except Exception as err:
@@ -200,19 +168,32 @@ class RollbackManager:
         Returns:
             Snapshot ID
         """
-        snapshot_id = snapshot_id or datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        snapshot_id = _validate_snapshot_id(
+            snapshot_id or datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        )
         self.current_snapshot = snapshot_id
 
         snapshots: List[FileSnapshot] = []
         seen_paths: set[str] = set()
 
         for file_path in file_paths:
+            raw_candidate = (
+                Path(file_path)
+                if Path(file_path).is_absolute()
+                else self.workdir / file_path
+            )
+            if raw_candidate.is_symlink():
+                logger.warning(f"snapshot_files: symlink '{file_path}' skipped")
+                continue
             try:
                 path = safe_resolve(file_path, self.workdir)
             except (PermissionError, ValueError):
                 logger.warning(
                     f"snapshot_files: path '{file_path}' escapes workspace — skipping"
                 )
+                continue
+            if path.exists() and not _is_safe_snapshot_target(path, self.workdir):
+                logger.warning(f"snapshot_files: unsafe/secret path '{file_path}' skipped")
                 continue
             norm_path = self._normalize_rel_path(path)
             if norm_path in seen_paths:
@@ -247,6 +228,7 @@ class RollbackManager:
                 continue
 
             try:
+                st_mode = path.stat().st_mode & 0o777
                 content, enc, raw_bytes = _read_snapshot_payload(path)
                 snapshots.append(
                     FileSnapshot(
@@ -256,6 +238,7 @@ class RollbackManager:
                         checksum=hashlib.sha256(raw_bytes).hexdigest()[:16],
                         exists=True,
                         encoding=enc,
+                        mode=st_mode,
                     )
                 )
             except Exception as e:
@@ -290,6 +273,7 @@ class RollbackManager:
                 )
                 ok = atomic_write_json(snapshot_file, snapshot_data, logger=logger)
                 if ok:
+                    _chmod_private(snapshot_file)
                     logger.info(
                         "Created snapshot %s with %d files", snapshot_id, len(snapshots)
                     )
@@ -380,6 +364,10 @@ class RollbackManager:
             Status of rollback operation
         """
         snapshot_id = snapshot_id or self.current_snapshot
+        try:
+            snapshot_id = _validate_snapshot_id(snapshot_id)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
 
         if not snapshot_id or snapshot_id not in self.snapshots:
             # Try to load from disk
@@ -403,11 +391,7 @@ class RollbackManager:
                 except Exception:
                     norm_targets.add(str(p))
             def _path_matches_targets(snap_path: str, targets: set[str]) -> bool:
-                if snap_path in targets:
-                    return True
-                return any(
-                    snap_path.endswith("/" + t.lstrip("/")) for t in targets if t
-                )
+                return snap_path in targets
 
             snapshots = [
                 s for s in all_snapshots if _path_matches_targets(s.path, norm_targets)
@@ -498,10 +482,17 @@ class RollbackManager:
                                     os.fsync(tf.fileno())
                                 except Exception:
                                     pass
-                        try:
-                            shutil.move(tmpf, str(file_path))
-                        except Exception:
-                            os.replace(tmpf, str(file_path))
+                        if file_path.is_dir():
+                            raise IsADirectoryError(
+                                f"Cannot restore regular file over directory: {snap.path}"
+                            )
+                        os.replace(tmpf, str(file_path))
+                        tmpf = None
+                        if getattr(snap, "mode", None) is not None:
+                            try:
+                                os.chmod(file_path, int(snap.mode))  # type: ignore[arg-type]
+                            except OSError:
+                                pass
                         restored_files.append(snap.path)
                     except Exception:
                         try:
@@ -509,6 +500,11 @@ class RollbackManager:
                                 os.close(fd)
                         except Exception:
                             pass
+                        if tmpf and os.path.exists(tmpf):
+                            try:
+                                os.unlink(tmpf)
+                            except OSError:
+                                pass
                         raise
                 except Exception as e:
                     logger.error(f"Failed to restore {snap.path}: {e}")
@@ -584,11 +580,23 @@ class RollbackManager:
             True if the file was added, False if skipped or snapshot not found.
         """
         try:
+            snapshot_id = _validate_snapshot_id(snapshot_id)
+        except ValueError:
+            logger.warning("append_to_snapshot: invalid snapshot_id %r", snapshot_id)
+            return False
+        raw_candidate = (
+            Path(file_path) if Path(file_path).is_absolute() else self.workdir / file_path
+        )
+        if raw_candidate.is_symlink():
+            return False
+        try:
             path = safe_resolve(file_path, self.workdir)
         except (PermissionError, ValueError):
             logger.warning(
                 f"append_to_snapshot: path '{file_path}' escapes workspace — skipping"
             )
+            return False
+        if path.exists() and not _is_safe_snapshot_target(path, self.workdir):
             return False
         # Load snapshot from memory or disk; create empty if first append
         if snapshot_id not in self.snapshots:
@@ -644,6 +652,7 @@ class RollbackManager:
                     existing_paths.add(child_snap.path)
         else:
             try:
+                st_mode = path.stat().st_mode & 0o777
                 content, enc, raw_bytes = _read_snapshot_payload(path)
                 self.snapshots[snapshot_id].append(
                     FileSnapshot(
@@ -653,6 +662,7 @@ class RollbackManager:
                         checksum=hashlib.sha256(raw_bytes).hexdigest()[:16],
                         exists=True,
                         encoding=enc,
+                        mode=st_mode,
                     )
                 )
             except Exception as e:
@@ -681,6 +691,8 @@ class RollbackManager:
                         snapshot_file,
                     )
                     ok = atomic_write_json(snapshot_file, snapshot_data, logger=logger)
+                    if ok:
+                        _chmod_private(snapshot_file)
                     if not ok:
                         # mkstemp fallback for append persistence
                         fd = None
@@ -799,6 +811,10 @@ class RollbackManager:
 
     def delete_snapshot(self, snapshot_id: str) -> bool:
         """Delete a snapshot."""
+        try:
+            snapshot_id = _validate_snapshot_id(snapshot_id)
+        except ValueError:
+            return False
         snapshot_file = self.snapshot_dir / f"{snapshot_id}.json"
 
         if snapshot_file.exists():

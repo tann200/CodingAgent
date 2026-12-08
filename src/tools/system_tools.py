@@ -203,7 +203,11 @@ def grep(
                         break
             raw_lines = []
             for raw_line in raw.splitlines():
-                line_p = Path(raw_line.split(":", 1)[0])
+                if raw_line.strip() == "--":
+                    continue
+                # R-H7: Handle BOTH match lines (`path:lineno:text`) and context lines (`path-lineno-text`)
+                _path_part = re.split(r"[:-]\d+[:-]", raw_line, maxsplit=1)[0]
+                line_p = Path(_path_part)
                 if is_secret_path(line_p):
                     continue
                 if include and not (
@@ -260,6 +264,10 @@ def grep(
         candidates = _iter_candidates()
         for p in candidates:
             if not p.is_file():
+                continue
+            try:
+                _safe_resolve(str(p), workdir)
+            except (PermissionError, ValueError):
                 continue
             if is_secret_path(p) or is_git_internals_path(p, for_write=False):
                 continue

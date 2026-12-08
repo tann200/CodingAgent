@@ -139,6 +139,7 @@ def append_task_message(
     built_messages: List[Dict[str, Any]],
     truncated_conversation: Sequence[Mapping[str, Any]],
     task_prompt_content: str,
+    use_native_tools: bool = False,
 ) -> List[Dict[str, Any]]:
     messages = list(built_messages)
     messages.extend(dict(message) for message in truncated_conversation)
@@ -161,8 +162,11 @@ def append_task_message(
 
     last_message = messages[-1]
     if "<task>" not in str(last_message.get("content", "")):
-        last_message["content"] = (
-            f"<task>\n{last_message['content']}\n</task>\n\n"
-            "Execute the next action using JSON function calling format."
-        )
+        if use_native_tools:
+            last_message["content"] = f"<task>\n{last_message['content']}\n</task>"
+        else:
+            last_message["content"] = (
+                f"<task>\n{last_message['content']}\n</task>\n\n"
+                "Execute the next action using JSON function calling format."
+            )
     return messages

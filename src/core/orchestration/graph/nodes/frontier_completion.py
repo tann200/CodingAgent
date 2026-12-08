@@ -314,15 +314,11 @@ def handle_no_tool_completion(
     }
 
 
-_TRANSIENT_CONTRACT_ERRORS = frozenset(
-    {
-        "unverified_text_only_completion",
-        "unverified_mutation_missing",
-        "inline_verification_failed",
-        "empty_response",
-        "unverified_completion",
-    }
-)
+_TRANSIENT_CONTRACT_ERRORS = frozenset({
+    "unverified_text_only_completion", "unverified_mutation_missing", "inline_verification_failed",
+    "empty_response", "unverified_completion", "unpaid_red_green_validation_debt",
+    "missing_named_deliverable", "mutation_failed", "empty_inspection",
+})
 
 
 def clear_transient_contract_errors(errors: list) -> list:

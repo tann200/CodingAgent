@@ -429,12 +429,16 @@ def read_file_bytes(
                 data.decode("utf-8", errors="replace"),
                 data.decode("latin-1", errors="replace"),
             ]
-            if b"\x00" in data[:1024]:
+            if b"\x00" in data:
+                import re as _re
+
                 for _enc in ("utf-16-le", "utf-16-be"):
-                    try:
-                        _candidates.append(data.decode(_enc, errors="ignore"))
-                    except Exception:
-                        pass
+                    for _offset in (0, 1):
+                        try:
+                            _dec = data[_offset:].decode(_enc, errors="ignore")
+                            _candidates.append(_re.sub(r"[^\x20-\x7e\r\n\t]", " ", _dec))
+                        except Exception:
+                            pass
             if any(contains_secrets(_txt) for _txt in _candidates):
                 return {
                     "path": str(p),

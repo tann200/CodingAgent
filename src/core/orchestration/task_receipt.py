@@ -609,8 +609,15 @@ def can_fast_exit_after_verified_pass(
             )
 
             info = classify_shell_validation(cmd)
+            stages = info.get("stages") or []
             is_passing_check = (
-                is_validation_command(cmd) and info.get("authority") == "confirmed"
+                info.get("authority") == "confirmed"
+                and bool(stages)
+                and any(
+                    is_validation_command(st)
+                    and not st.strip().startswith(("echo ", "printf ", "grep ", "rg ", "cat "))
+                    for st in stages
+                )
             )
     if not is_passing_check:
         return False

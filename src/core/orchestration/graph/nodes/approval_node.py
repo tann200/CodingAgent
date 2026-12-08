@@ -128,6 +128,21 @@ async def _approval_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
     """Handle action approval and validation."""
     logger.info("=== approval_node START ===")
     run_state = dict(state.get("run") or {})
+    orchestrator_early = _resolve_orchestrator(state, config)
+    cancel_event = state.get("cancel_event") or (
+        getattr(orchestrator_early, "cancel_event", None) if orchestrator_early else None
+    )
+    if cancel_event is not None and hasattr(cancel_event, "is_set") and cancel_event.is_set() is True:
+        run_state["status"] = "cancelled"
+        run_state["outcome"] = "cancelled"
+        return {
+            "run": run_state,
+            "next_action": None,
+            "pending_action": None,
+            "awaiting_plan_approval": False,
+            "awaiting_user_input": False,
+            "plan_mode_approved": False,
+        }
     pending_action = state.get("pending_action")
 
     # Invariant: Cannot approve an empty action or empty plan

@@ -63,6 +63,9 @@ def is_model_visible_mcp(entry: Any) -> bool:
     ).strip().lower()
     if exposure in {"hidden", "none", "off"}:
         return False
+    # M-H6: Respect explicit policy allowlist exclusion even when exposure is direct/deferred.
+    if entry.get("allowlisted") is False:
+        return False
     if entry.get("allowlisted") is True:
         return True
     return exposure in {"direct", "deferred", "codemode"}

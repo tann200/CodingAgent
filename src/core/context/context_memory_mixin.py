@@ -106,15 +106,11 @@ class _ContextMemoryMixin:
                     )
                     continue
 
+                from src.core.security.untrusted_envelopes import escape_envelope_closers
+
                 tool_tag = f" [{r['tool']}]" if r.get("tool") else ""
-                clean_sum = (
-                    summary_text.replace("</prior_context>", "&lt;/prior_context&gt;")
-                    .replace("</frozen_memory>", "&lt;/frozen_memory&gt;")
-                )
-                clean_ctx = (
-                    context_text.replace("</prior_context>", "&lt;/prior_context&gt;")
-                    .replace("</frozen_memory>", "&lt;/frozen_memory&gt;")
-                )
+                clean_sum = escape_envelope_closers(summary_text)
+                clean_ctx = escape_envelope_closers(context_text)
                 lines.append(f"- {redact_secrets(clean_sum)}{tool_tag}")
                 if context_text:
                     lines.append(f"  context: {redact_secrets(clean_ctx[:200])}")
@@ -148,9 +144,14 @@ class _ContextMemoryMixin:
                 from src.core.memory.security import scan_memory_content
 
                 if scan_memory_content(_mem_snapshot) is None:
-                    safe_snapshot = (
-                        _mem_snapshot.replace("</prior_context>", "&lt;/prior_context&gt;")
-                        .replace("</frozen_memory>", "&lt;/frozen_memory&gt;")
+                    import re as _re
+                    from src.core.security.untrusted_envelopes import escape_envelope_closers
+
+                    safe_snapshot = _re.sub(
+                        r"<\s*/\s*(prior_context|frozen_memory)\s*>",
+                        r"&lt;/\1&gt;",
+                        escape_envelope_closers(_mem_snapshot).replace("<\\/prior_context>", "</prior_context>").replace("<\\/frozen_memory>", "</frozen_memory>"),
+                        flags=_re.IGNORECASE,
                     )
                     lines.append("")
                     lines.append(redact_secrets(safe_snapshot))

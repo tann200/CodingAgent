@@ -113,8 +113,9 @@ class _GateRegistry:
         binding: _GateBinding, session_id: str, action_digest: str
     ) -> bool:
         # A session-bound gate requires the exact same session_id; an empty or
-        # foreign session cannot release a bound gate.
-        if binding.session_id and binding.session_id != session_id:
+        # foreign session cannot release a bound gate, and a foreign session
+        # cannot claim an unbound gate.
+        if binding.session_id != session_id:
             return False
         # A digest-bound gate is stricter: the exact action digest is required.
         # Omitting it must not silently approve a different action.

@@ -363,12 +363,15 @@ class ChatDisplayMixin(AgentAppProtocol):
         except Exception:
             return text
 
+        def _fail_closed_secret_path(path: object) -> bool:
+            return True
+
         try:
             from .._bridge_ui_services import BridgeUiServicesMixin
 
             _is_secret_path = BridgeUiServicesMixin.is_secret_path
         except Exception:
-            _is_secret_path = None  # type: ignore[assignment]
+            _is_secret_path = _fail_closed_secret_path
 
         def _is_git_internal(p: Path) -> bool:
             parts = [part.lower() for part in p.parts]
@@ -377,19 +380,30 @@ class ChatDisplayMixin(AgentAppProtocol):
         def _replace(m: re.Match) -> str:
             rel = m.group(1)
             try:
-                target = (wd / rel).resolve()
+                raw_target = wd / rel
+                target = raw_target.resolve()
                 if not target.is_relative_to(wd):
                     return m.group(0)
-                if _is_git_internal(target) or (
-                    _is_secret_path is not None and (_is_secret_path(rel) or _is_secret_path(target))
-                ):
+                if _is_git_internal(target) or _is_secret_path(rel) or _is_secret_path(target):
                     try:
                         self.notify(f"Blocked secret/protected @file reference: {rel}", severity="warning")
                     except Exception:
                         pass
                     return m.group(0)
                 if target.is_file():
+                    try:
+                        st = target.stat()
+                        if st.st_nlink > 1:
+                            return m.group(0)
+                    except OSError:
+                        return m.group(0)
                     content = target.read_text(errors="replace")[:_AT_FILE_MAX_CHARS]
+                    try:
+                        from .._bridge_ui_services import BridgeUiServicesMixin
+
+                        content = BridgeUiServicesMixin.redact_secrets(content)
+                    except Exception:
+                        return m.group(0)
                     return f"<file: {rel}>\n{content}\n</file>"
             except Exception:
                 pass

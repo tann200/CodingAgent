@@ -94,8 +94,11 @@ def _on_config_reloaded(orch: Any, changed_paths: Optional[set]) -> None:
                 if _wd_str:
                     try:
                         from src.core.config_loader import get_project_tool_overrides
+                        from src.core.orchestration.deferred_init import is_trusted as _is_ws_trusted
 
-                        _tool_overrides = get_project_tool_overrides(_wd_str)
+                        _tool_overrides = get_project_tool_overrides(
+                            _wd_str, trusted=_is_ws_trusted(orch)
+                        )
                         for _tool_name, _enabled in _tool_overrides.items():
                             if not _enabled:
                                 try:

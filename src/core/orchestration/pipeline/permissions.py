@@ -151,9 +151,6 @@ def _check_workdir_confinement(
     permission_required_tools: Optional[Collection[str]] = None,
 ) -> bool:
     """Return True when the tool call requires explicit approval."""
-    if name == "ask_user":
-        return False
-
     req_tools = (
         PERMISSION_REQUIRED_TOOLS
         if permission_required_tools is None
@@ -173,30 +170,25 @@ def _check_workdir_confinement(
         )
         needs_gate = True
 
-    workdir = get_effective_workdir(orch)
-    if workdir is None:
-        return needs_gate
-
-    try:
-        workdir_path = Path(workdir).resolve()
-    except Exception:
-        return needs_gate
-
-    def _inside(path_value: Any) -> bool:
-        try:
-            resolved = Path(path_value).resolve()
-            return resolved == workdir_path or resolved.is_relative_to(workdir_path)
-        except Exception:
-            return False
-
-    for wd_key in ("workdir", "working_dir"):
-        if wd_key in args and args[wd_key] and not _inside(args[wd_key]):
-            return True
-
-    if name == "delete_file":
+    if _has_external_workdir(orch, args) or name == "delete_file":
         return True
-
     return needs_gate
+
+
+def _has_external_workdir(orch: Any, args: dict) -> bool:
+    workdir = get_effective_workdir(orch)
+    if not workdir:
+        return False
+    try:
+        wd_path = Path(workdir).resolve()
+        for k in ("workdir", "working_dir"):
+            if k in args and args[k]:
+                rp = Path(args[k]).resolve()
+                if rp != wd_path and not rp.is_relative_to(wd_path):
+                    return True
+    except Exception:
+        return False
+    return False
 
 
 def _check_agent_permission_override(
@@ -326,7 +318,7 @@ def _run_permission_gate(
             ),
         }
 
-    if matched_rule is not None and matched_rule.behavior == Behavior.ALLOW and name != "delete_file":
+    if matched_rule is not None and matched_rule.behavior == Behavior.ALLOW and name != "delete_file" and not _has_external_workdir(orch, args):
         return None
 
     _pipe_mod = sys.modules.get("src.core.orchestration.tool_execution_pipeline")
@@ -338,8 +330,9 @@ def _run_permission_gate(
     gate_event = None
     try:
         from src.core.orchestration.graph.policy import compute_action_digest
+        from src.core.security.redaction import redact_data as _redact_gate
 
-        _gate_args = {k: str(v)[:200] for k, v in args.items() if k != "content"}
+        _display_args = _redact_gate({k: str(v)[:200] for k, v in args.items() if k != "content"})
         if name == "bash":
             from src.tools.command_approval import compute_bash_action_digest
 
@@ -348,12 +341,16 @@ def _run_permission_gate(
                 workdir=args.get("workdir") or get_effective_workdir(orch),
             )
         else:
-            _gate_digest = compute_action_digest(name, _gate_args)
-        gate_event = _reg_gate(tool_call_id, action_digest=_gate_digest)
+            _gate_digest = compute_action_digest(name, args)
+        _gate_sid = str(getattr(orch, "_current_task_id", None) or getattr(orch, "session_id", None) or "")
+        try:
+            gate_event = _reg_gate(tool_call_id, session_id=_gate_sid, action_digest=_gate_digest)
+        except TypeError:
+            gate_event = _reg_gate(tool_call_id, action_digest=_gate_digest)
         orch.event_bus.publish_typed(
             ToolPermissionRequired(
                 tool=name,
-                args=_gate_args,
+                args=_display_args,
                 tool_id=tool_call_id,
                 action_digest=_gate_digest,
             )
@@ -374,7 +371,10 @@ def _run_permission_gate(
 
     denied = True
     try:
-        denied = bool(_is_denied(tool_call_id, action_digest=_gate_digest))
+        try:
+            denied = bool(_is_denied(tool_call_id, session_id=_gate_sid, action_digest=_gate_digest))
+        except TypeError:
+            denied = bool(_is_denied(tool_call_id, action_digest=_gate_digest))
     except Exception:
         denied = True
 

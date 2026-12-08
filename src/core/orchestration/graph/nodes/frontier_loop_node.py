@@ -306,6 +306,8 @@ async def frontier_loop_node(
             cancelled = True
             break
         turns_taken += 1
+        if orchestrator is not None and hasattr(orchestrator, "_read_dedup_cache") and hasattr(orchestrator._read_dedup_cache, "begin_turn"):
+            orchestrator._read_dedup_cache.begin_turn(prev_run_turns + turns_taken)
         history = drain_operator_injections(state, orchestrator, history)
 
         if tool_call_count >= max_tool_calls:
@@ -452,6 +454,7 @@ async def frontier_loop_node(
                         "unverified_text_only_completion",
                         "unverified_mutation_missing",
                         "missing_named_deliverable",
+                        "unpaid_red_green_validation_debt",
                         "empty_response",
                         "empty_inspection",
                         "mutation_failed",
@@ -478,7 +481,8 @@ async def frontier_loop_node(
             setattr(orchestrator, "_incomplete_nudge_retries", 0)
         for tc in tool_calls:
             tool_name, _ = _normalize_tool_call(tc)
-            if tool_name and tool_name in _MODIFYING_TOOL_NAMES:
+            # O-C4: Count only file-mutating tools here (shell mutations are tracked via mod_files)
+            if tool_name and tool_name in _MODIFYING_TOOL_NAMES and tool_name not in ("bash", "run_bash", "execute_bash", "run_command", "execute_command"):
                 mutating_tool_calls_count += 1
 
         if _loop_cancelled():

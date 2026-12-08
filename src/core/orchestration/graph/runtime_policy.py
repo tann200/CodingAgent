@@ -153,7 +153,7 @@ COMPACT_RUNTIME_POLICY = ModelRuntimePolicy(
     verification_mode="targeted",
     use_verification=True,
     readonly_parallelism=True,
-    max_parallel_reads=2,
+    max_parallel_reads=3,
     thinking_enabled=True,
     compaction_trigger_ratio=0.72,
     compaction_target_ratio=0.45,
@@ -173,7 +173,7 @@ STANDARD_RUNTIME_POLICY = ModelRuntimePolicy(
     verification_mode="targeted",
     use_verification=True,
     readonly_parallelism=True,
-    max_parallel_reads=3,
+    max_parallel_reads=5,
     thinking_enabled=True,
     compaction_trigger_ratio=0.78,
     compaction_target_ratio=0.50,
@@ -193,7 +193,7 @@ FRONTIER_RUNTIME_POLICY = ModelRuntimePolicy(
     verification_mode="full",
     use_verification=True,
     readonly_parallelism=True,
-    max_parallel_reads=5,
+    max_parallel_reads=6,
     thinking_enabled=True,
     compaction_trigger_ratio=0.80,
     compaction_target_ratio=0.50,
@@ -600,17 +600,11 @@ def _is_git_workspace(workdir: Any) -> bool:
 
 
 def _is_lsp_available(workdir: Any = None) -> bool:
-    """Return True when at least one configured LSP server binary is available on PATH."""
+    """Return True when a configured LSP server binary exists for a language in *workdir*."""
     try:
-        from src.core.indexing.lsp_manager import _find_cmd, _load_server_config
+        from src.core.indexing.lsp_manager import has_available_server_for_workspace
 
-        cfg = _load_server_config()
-        if not isinstance(cfg, Mapping):
-            return False
-        return any(
-            isinstance(entry, Mapping) and _find_cmd(dict(entry)) is not None
-            for entry in cfg.values()
-        )
+        return has_available_server_for_workspace(workdir)
     except Exception:
         return False
 
@@ -640,13 +634,27 @@ def _has_evicted_tool_outputs(orchestrator: Any = None) -> bool:
 
 
 def _is_conditionally_active_tool(tool_name: str, orchestrator: Any) -> bool:
-    """Gate situational tools (`git_read`, `lsp`, `read_tool_output`) on live session/workspace state."""
-    if tool_name == "git_read":
+    """Gate situational tools (`git_read`, `load_tool_group`, `lsp`, `read_tool_output`, `ask_user`)."""
+    if tool_name in ("git_read", "load_tool_group"):
         return _is_git_workspace(getattr(orchestrator, "working_dir", None))
     if tool_name == "lsp":
         return _is_lsp_available(getattr(orchestrator, "working_dir", None))
     if tool_name == "read_tool_output":
         return _has_evicted_tool_outputs(orchestrator)
+    if tool_name == "ask_user":
+        try:
+            from src.tools.tools_config import is_autonomous
+            if is_autonomous():
+                return False
+            bus = getattr(orchestrator, "event_bus", None)
+            if bus is None and not hasattr(orchestrator, "execute_tool"):
+                return True
+            if bus is None:
+                from src.core.orchestration.event_bus import get_event_bus
+                bus = get_event_bus()
+            return bool(bus.has_subscribers("agent.waiting_for_user"))
+        except Exception:
+            return False
     return True
 
 
@@ -740,7 +748,7 @@ def resolve_effective_tool_schemas(
 
             mcp_names: List[str] = []
             if hasattr(reg, "get") and callable(reg.get):
-                for n in registered:
+                for n in sorted(registered):
                     if n in base_names or n in dynamic_extras:
                         continue
                     entry = reg.get(n) or {}
@@ -753,25 +761,19 @@ def resolve_effective_tool_schemas(
 
             mcp_cap = mcp_tool_limit(policy_tier_str)
             if len(mcp_names) > mcp_cap:
-                logger.info(
-                    "Visible MCP tools capped at %d for %s (%d registered)",
-                    mcp_cap,
-                    policy_tier_str,
-                    len(mcp_names),
-                )
+                logger.info("Visible MCP tools capped at %d for %s (%d registered)", mcp_cap, policy_tier_str, len(mcp_names))
                 mcp_names = mcp_names[:mcp_cap]
 
-            candidate_names = prioritize_tool_names(
-                base_names, [*dynamic_extras, *mcp_names]
-            )
+            candidate_names = prioritize_tool_names(base_names, [*dynamic_extras, *mcp_names])
             if candidate_names:
                 eff_limit = effective_tool_limit(policy_tier_str, tool_limit)
-                bounded_names: List[str] = []
-                for name in candidate_names:
-                    if name not in bounded_names:
-                        bounded_names.append(name)
-                    if len(bounded_names) >= eff_limit:
-                        break
+                selected_set = set(list(dict.fromkeys(candidate_names))[:eff_limit])
+                # Preserve KV-cache prefix: baseline tools stay in YAML order; extras tail-append.
+                bounded_names: List[str] = [
+                    *(n for n in base_names if n in selected_set),
+                    *(n for n in dynamic_extras if n in selected_set),
+                    *(n for n in mcp_names if n in selected_set),
+                ]
                 from src.core.orchestration.pipeline.permissions import assert_lethal_trifecta_isolated
 
                 assert_lethal_trifecta_isolated(

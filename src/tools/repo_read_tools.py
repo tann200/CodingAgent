@@ -566,10 +566,31 @@ def find_symbol(name: str, workdir: str) -> Dict[str, Any]:
 
     index_path = agent_context_path(Path(workdir)) / "repo_index.json"
     if not index_path.exists():
-        return {
-            "status": "error",
-            "error": "Repo index not found. Run initialize_repo_intelligence first.",
-        }
+        # In-memory AST fallback (works in --private mode and fresh repos without disk index)
+        import ast
+        from src.core.security.redaction import is_secret_path
+
+        base = Path(workdir).resolve()
+        results: list[dict[str, Any]] = []
+        for py_file in base.rglob("*.py"):
+            if any(part in {".git", ".venv", "venv", "node_modules", "__pycache__"} for part in py_file.parts):
+                continue
+            if py_file.is_symlink() or is_secret_path(py_file):
+                continue
+            try:
+                tree = ast.parse(py_file.read_text(encoding="utf-8", errors="ignore"))
+                rel = str(py_file.resolve().relative_to(base))
+                for node in ast.walk(tree):
+                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == name:
+                        results.append({
+                            "symbol_name": node.name,
+                            "symbol_type": "class" if isinstance(node, ast.ClassDef) else "function",
+                            "file_path": rel,
+                            "start_line": getattr(node, "lineno", 1),
+                        })
+            except Exception:
+                continue
+        return {"status": "ok", "results": results, "source": "ast_fallback"}
 
     with open(index_path, "r", encoding="utf-8") as f:
         repo_index = json.load(f)
@@ -591,7 +612,7 @@ def find_references(name: str, workdir: str) -> Dict[str, Any]:
         if not index_path.exists():
             return {
                 "status": "error",
-                "error": "Repo index not found. Run initialize_repo_intelligence first.",
+                "error": "Repo index not found. Use `grep` or `lsp(action='references')` instead.",
             }
         with open(index_path, "r", encoding="utf-8") as f:
             repo_index = json.load(f)

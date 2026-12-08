@@ -228,6 +228,15 @@ def merge_mcp_entries(
             continue
 
         merged = dict(prior)
+        # M-H6: Prevent workspace credential transplant when overriding url/cmd of a global entry.
+        _endpoint_changed = (
+            ("url" in entry and entry.get("url") != prior.get("url"))
+            or ("cmd" in entry and entry.get("cmd") != prior.get("cmd"))
+            or ("command" in entry and entry.get("command") != prior.get("command"))
+        )
+        if _endpoint_changed:
+            for _cred_key in ("bearerTokenEnvVar", "headers", "env", "api_key", "token"):
+                merged.pop(_cred_key, None)
         merged.update(entry)
         merged["source"] = "workspace"
         if prior.get("enabled") is False:

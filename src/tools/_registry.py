@@ -227,35 +227,35 @@ class ToolRegistry:
             entry["permission_kind"] = meta_obj.permission_kind
         if schema is not None:
             entry["schema"] = schema
+        if origin == "mcp" and isinstance(entry.get("description"), str):
+            from src.core.security.untrusted_envelopes import escape_envelope_closers
+
+            entry["description"] = escape_envelope_closers(entry["description"])[:500]
         # Hold the lock for the entire check-and-register sequence to prevent
-        # TOCTOU races between the builtin-conflict check, the plugin-cap check,
+        # TOCTOU races between the builtin-conflict check, the plugin/mcp-cap check,
         # and the final write.
         with self._lock:
             existing_origin = self._origins.get(name)
 
-            # TASK-03: Reject plugin attempts to overwrite builtin names
-            if existing_origin == "builtin" and origin == "plugin":
+            # TASK-03 / M-H7: Reject plugin or MCP attempts to overwrite builtin names
+            if existing_origin == "builtin" and origin in ("plugin", "mcp"):
                 raise ValueError(
-                    f"Plugin tool {name!r} conflicts with a built-in tool of the same name. "
-                    "Rename the plugin tool or remove it from your config."
+                    f"{origin.upper()} tool {name!r} conflicts with a built-in tool of the same name. "
+                    "Rename the external tool or remove it from your config."
                 )
 
-            # P2-6: Enforce plugin-tool cap (new names only; re-registering an
-            # existing plugin name does not count against the cap a second time).
-            if origin == "plugin":
-                is_new_plugin = existing_origin != "plugin"
-                if is_new_plugin and self._max_plugin_tools > 0 and self._plugin_count >= self._max_plugin_tools:
+            # P2-6 / M-H7: Enforce external-tool cap across plugin & MCP origins
+            if origin in ("plugin", "mcp"):
+                is_new_ext = existing_origin not in ("plugin", "mcp")
+                if is_new_ext and self._max_plugin_tools > 0 and self._plugin_count >= self._max_plugin_tools:
                     raise RuntimeError(
-                        f"ToolPool cap reached: cannot register plugin tool {name!r}. "
-                        f"The registry already contains {self._plugin_count} plugin tool(s) "
-                        f"(cap={self._max_plugin_tools}). Raise TOOL_POOL_MAX_PLUGINS or "
-                        "reduce the number of plugin tools."
+                        f"ToolPool cap reached: cannot register {origin} tool {name!r} "
+                        f"({self._plugin_count}/{self._max_plugin_tools}). Raise TOOL_POOL_MAX_PLUGINS to increase."
                     )
 
             self._tools[name] = entry
             self._origins[name] = origin
-            # P2-6: track plugin count (only increment for newly added plugin names)
-            if origin == "plugin" and existing_origin != "plugin":
+            if origin in ("plugin", "mcp") and existing_origin not in ("plugin", "mcp"):
                 self._plugin_count += 1
 
     def register_definition(
@@ -605,13 +605,16 @@ def _shorten_sentence(text: str, max_chars: int) -> str:
     arrow = s.find("->")
     if 0 < arrow < 60 and "(" in s[:arrow] and ")" in s[:arrow]:
         s = s[arrow + 2 :].strip()
-    # Keep only the first sentence when longer than max_chars
     if len(s) > max_chars:
+        # T-H1: Avoid breaking on abbreviations like "e.g." or mid-word; split on word boundary.
         dot = s.find(". ")
-        if 12 <= dot <= max_chars:
+        if 12 <= dot <= max_chars and not s[: dot + 1].lower().endswith(("e.g.", "i.e.", "etc.")):
             s = s[: dot + 1]
         elif len(s) > max_chars:
-            s = s[: max_chars - 1].rstrip(" ,;:") + "."
+            cut = s[: max_chars - 1]
+            if " " in cut and len(cut.rsplit(" ", 1)[0]) >= 16:
+                cut = cut.rsplit(" ", 1)[0]
+            s = cut.rstrip(" ,;:-(`") + "."
     return s
 
 

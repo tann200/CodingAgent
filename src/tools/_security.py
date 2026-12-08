@@ -158,14 +158,14 @@ SAFE_COMMANDS: set[str] = {
     "nm",
     "objdump",
     "readelf",
-    "ldd",
     # macOS-specific
     "sw_vers",
     # NOTE: 'defaults', 'codesign', 'plutil' intentionally omitted — support write/sign/convert mutations.
     "system_profiler",
     "otool",
     "xcode-select",
-    "pbpaste",
+    # NOTE: 'pbpaste' intentionally omitted — leaks host clipboard secrets.
+    # NOTE: 'ldd' intentionally omitted — on Linux glibc can execute untrusted ELF PT_INTERP.
     # path / archive inspection
     "realpath",
     "basename",
@@ -180,8 +180,7 @@ SAFE_COMMANDS: set[str] = {
     "sha256sum",
     "md5",
     "shasum",
-    # NOTE: 'less' intentionally omitted — -o/-O writes arbitrary files.
-    "more",
+    # NOTE: 'less' and 'more' intentionally omitted — macOS 'more' is hardlinked to 'less' (-o/-O writes files).
     "column",
     "cut",
     "tr",

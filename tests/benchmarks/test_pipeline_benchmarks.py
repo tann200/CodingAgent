@@ -114,6 +114,7 @@ class TestTokenEfficiencyAndParallelWavesBenchmark:
     def test_compact_vs_frontier_toolset_token_efficiency(self):
         """compact-flat (10 tools) must reduce tool schema size by >= 40% vs frontier-flat (17 tools)."""
         workdir = _make_workdir()
+        (workdir / ".git").mkdir()
         orch = _make_orchestrator(workdir)
 
         from src.core.orchestration.graph.runtime_policy import (
@@ -128,8 +129,8 @@ class TestTokenEfficiencyAndParallelWavesBenchmark:
         assert len(compact_schemas) <= COMPACT_RUNTIME_POLICY.tool_limit, (
             f"Expected <= {COMPACT_RUNTIME_POLICY.tool_limit} tools for compact-flat, got {len(compact_schemas)}"
         )
-        assert 15 <= len(frontier_schemas) <= FRONTIER_RUNTIME_POLICY.tool_limit, (
-            f"Expected 15..{FRONTIER_RUNTIME_POLICY.tool_limit} tools for frontier-flat, got {len(frontier_schemas)}"
+        assert 14 <= len(frontier_schemas) <= FRONTIER_RUNTIME_POLICY.tool_limit, (
+            f"Expected 14..{FRONTIER_RUNTIME_POLICY.tool_limit} tools for frontier-flat, got {len(frontier_schemas)}"
         )
 
         compact_bytes = len(json.dumps(compact_schemas))

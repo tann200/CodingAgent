@@ -273,6 +273,11 @@ class McpHttpClient:
             if "text/event-stream" in content_type:
                 data = await self._handle_sse(response)
             else:
+                raw_bytes = getattr(response, "content", b"")
+                if isinstance(raw_bytes, (bytes, bytearray)) and len(raw_bytes) > 10 * 1024 * 1024:
+                    raise ValueError(
+                        f"McpHttpClient: response exceeded 10 MiB limit ({len(raw_bytes)} bytes)"
+                    )
                 data = response.json()
 
             if isinstance(data, dict):
@@ -294,7 +299,11 @@ class McpHttpClient:
 
         async def _consume_sse():
             nonlocal rpc_envelope
+            total_bytes = 0
             async for line in response.aiter_lines():
+                total_bytes += len(line.encode("utf-8", errors="ignore"))
+                if total_bytes > 10 * 1024 * 1024:
+                    raise ValueError("McpHttpClient: SSE stream exceeded 10 MiB limit")
                 line = line.strip()
                 if line.startswith("data:"):
                     data = line[5:].strip()

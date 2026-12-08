@@ -37,11 +37,13 @@ def _run_git(args: list[str], workdir: Path, timeout: int = 30) -> Dict[str, Any
             timeout=timeout,
             network=False,
         )
+        from src.core.security.redaction import redact_secrets
+
         if proc.returncode == 0:
-            return {"status": "ok", "output": proc.stdout.strip()}
+            return {"status": "ok", "output": redact_secrets(proc.stdout.strip())}
         return {
             "status": "error",
-            "error": (proc.stderr.strip() or proc.stdout.strip()),
+            "error": redact_secrets(proc.stderr.strip() or proc.stdout.strip()),
             "returncode": proc.returncode,
         }
     except FileNotFoundError:
@@ -183,6 +185,17 @@ def git_commit(
         return {"status": "error", "error": "Commit message must not be empty."}
 
     if add_all:
+        from src.core.security.redaction import is_secret_path
+
+        pre_status = _run_git(["status", "--porcelain"], workdir)
+        if pre_status["status"] == "ok":
+            for ln in pre_status["output"].splitlines():
+                rel = ln[3:].strip().strip('"') if len(ln) > 3 else ""
+                if rel and is_secret_path(rel):
+                    return {
+                        "status": "error",
+                        "error": f"Refusing git_commit(add_all=True): would stage protected secret path '{rel}'.",
+                    }
         add_result = _run_git(["add", "-A"], workdir)
         if add_result["status"] != "ok":
             return add_result
@@ -249,6 +262,11 @@ def git_restore(
         return {"status": "error", "error": str(exc)}
     if pre_err is not None or checked_path is None:
         return pre_err or {"status": "error", "error": "Pre-write check failed"}
+    if checked_path.is_dir():
+        return {
+            "status": "error",
+            "error": "git_restore only supports restoring individual files, not directories (prevents bypassing protected/deny_write guards).",
+        }
     args = ["restore"]
     if staged:
         args.append("--staged")

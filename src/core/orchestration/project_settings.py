@@ -172,6 +172,16 @@ def load_project_settings(
     for path in _candidate_settings_files_for_workdir(base):
         _add_path(path)
 
+    if trusted is None:
+        try:
+            from src.core.config_loader import _workspace_config_is_trusted
+
+            effective_trusted = _workspace_config_is_trusted()
+        except Exception:
+            effective_trusted = False
+    else:
+        effective_trusted = bool(trusted)
+
     for path in resolved:
         if not path.exists():
             continue
@@ -183,7 +193,7 @@ def load_project_settings(
                     "project_settings: %s is not a JSON object, skipping", path
                 )
                 continue
-            if trusted is False:
+            if not effective_trusted:
                 data = {
                     k: v for k, v in data.items() if k not in _UNTRUSTED_SETTINGS_KEYS
                 }

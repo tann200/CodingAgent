@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import shlex
 import shutil
@@ -200,19 +201,30 @@ def checkout_repo(instance: SWEBenchInstance, dest: Path) -> Path:
         clone_url = raw_repo
         if raw_repo.startswith("file://"):
             clone_url = raw_repo[len("file://"):]
+            if "://" in clone_url or "::" in clone_url:
+                raise ValueError(f"Rejected nested protocol in file:// repo spec: {raw_repo!r}")
         clone_url = _validate_git_arg(clone_url, "clone_url")
     else:
         clone_url = f"https://github.com/{raw_repo}"
     repo_dir = dest / "repo"
-    # M-12: Disable git hooks, fsmonitor, smudge/process filters, and ext protocol
-    # so untrusted benchmark repositories cannot execute code on clone/checkout.
+    # M-12 / S-C7: Disable git hooks, fsmonitor, ext-diff, textconv, filters,
+    # sshCommand, credential helpers, and non-https/file protocols, with scrubbed env.
+    from src.tools.sandbox import _scrub_sandbox_env
+    _safe_env = _scrub_sandbox_env(os.environ)
+    _safe_env["GIT_CONFIG_GLOBAL"] = os.devnull
+    _safe_env["GIT_CONFIG_NOSYSTEM"] = "1"
+    _safe_env["GIT_TERMINAL_PROMPT"] = "0"
     _git_safe = [
         "git",
         "-c", "core.hooksPath=/dev/null",
         "-c", "core.fsmonitor=false",
+        "-c", "core.sshCommand=false",
+        "-c", "credential.helper=",
+        "-c", "diff.external=",
         "-c", "filter.lfs.smudge=",
         "-c", "filter.lfs.process=",
         "-c", "protocol.ext.allow=never",
+        "-c", "protocol.ssh.allow=never",
     ]
     subprocess.run(
         [*_git_safe, "clone", "--quiet", "--", str(clone_url), str(repo_dir)],
@@ -220,6 +232,7 @@ def checkout_repo(instance: SWEBenchInstance, dest: Path) -> Path:
         capture_output=True,
         text=True,
         cwd=str(dest),
+        env=_safe_env,
         timeout=_GIT_TIMEOUT_S,
     )
     subprocess.run(
@@ -228,6 +241,7 @@ def checkout_repo(instance: SWEBenchInstance, dest: Path) -> Path:
         capture_output=True,
         text=True,
         cwd=str(repo_dir),
+        env=_safe_env,
         timeout=_GIT_TIMEOUT_S,
     )
     return repo_dir
@@ -254,10 +268,15 @@ def _extract_patch(repo_dir: Path) -> Tuple[str, Optional[str]]:
         ":(exclude).pytest_cache",
         ":(exclude).ruff_cache",
     ]
+    from src.tools.sandbox import _scrub_sandbox_env
+    _safe_env = _scrub_sandbox_env(os.environ)
+    _safe_env["GIT_CONFIG_GLOBAL"] = os.devnull
+    _safe_env["GIT_CONFIG_NOSYSTEM"] = "1"
     _git_safe = [
         "git",
         "-c", "core.hooksPath=/dev/null",
         "-c", "core.fsmonitor=false",
+        "-c", "diff.external=",
         "-c", "filter.lfs.smudge=",
         "-c", "filter.lfs.process=",
         "-c", "protocol.ext.allow=never",
@@ -267,15 +286,17 @@ def _extract_patch(repo_dir: Path) -> Tuple[str, Optional[str]]:
         capture_output=True,
         text=True,
         cwd=str(repo_dir),
+        env=_safe_env,
         timeout=_GIT_TIMEOUT_S,
     )
     if staged.returncode != 0:
         return "", staged.stderr
     diff = subprocess.run(
-        [*_git_safe, "diff", "--binary", "HEAD", "--", ".", *exclusions],
+        [*_git_safe, "diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD", "--", ".", *exclusions],
         capture_output=True,
         text=True,
         cwd=str(repo_dir),
+        env=_safe_env,
         timeout=_GIT_TIMEOUT_S,
     )
     if diff.returncode != 0:
@@ -288,13 +309,27 @@ def _apply_test_patch(repo_dir: Path, test_patch: Optional[str]) -> Optional[str
     if not test_patch or not test_patch.strip():
         return None
     patch_file = repo_dir / "_swebench_test_patch.diff"
-    patch_file.write_text(test_patch, encoding="utf-8")
+    # S-C8: Never follow an agent-planted symlink at _swebench_test_patch.diff.
+    if patch_file.is_symlink():
+        patch_file.unlink()
+    fd = os.open(
+        str(patch_file),
+        os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0),
+        0o600,
+    )
+    with os.fdopen(fd, "w", encoding="utf-8") as _pf:
+        _pf.write(test_patch)
+    from src.tools.sandbox import _scrub_sandbox_env
+    _safe_env = _scrub_sandbox_env(os.environ)
+    _safe_env["GIT_CONFIG_GLOBAL"] = os.devnull
+    _safe_env["GIT_CONFIG_NOSYSTEM"] = "1"
     try:
         subprocess.run(
             [
                 "git",
                 "-c", "core.hooksPath=/dev/null",
                 "-c", "core.fsmonitor=false",
+                "-c", "diff.external=",
                 "-c", "filter.lfs.smudge=",
                 "-c", "filter.lfs.process=",
                 "-c", "protocol.ext.allow=never",
@@ -303,6 +338,7 @@ def _apply_test_patch(repo_dir: Path, test_patch: Optional[str]) -> Optional[str
             capture_output=True,
             text=True,
             cwd=str(repo_dir),
+            env=_safe_env,
             check=True,
             timeout=_GIT_TIMEOUT_S,
         )
@@ -335,10 +371,10 @@ def _run_tests(
                 tokens.insert(2, "-rA")
             command = shlex.join(tokens)
     else:
-        test_ids = list(dict.fromkeys(instance.fail_to_pass + instance.pass_to_pass))
+        test_ids = [t for t in dict.fromkeys(instance.fail_to_pass + instance.pass_to_pass) if t and not str(t).startswith("-")]
         command = "pytest -v -rA --no-header --tb=short"
         if test_ids:
-            command += " " + " ".join(shlex.quote(t) for t in test_ids)
+            command += " -- " + " ".join(shlex.quote(t) for t in test_ids)
     result = run_eval_command(
         command,
         cwd=repo_dir,
@@ -444,8 +480,9 @@ class SWEBenchRunner:
         agent_factory: Any,
     ) -> Dict[str, Any]:
         start_iso = _now_iso()
+        ws_root = self.workdir.resolve()
         run_dir = (self.workdir / instance.instance_id).resolve()
-        if not run_dir.is_relative_to(self.workdir.resolve()):
+        if run_dir == ws_root or not run_dir.is_relative_to(ws_root):
             raise ValueError(f"Invalid instance_id path traversal: {instance.instance_id}")
         if run_dir.exists():
             shutil.rmtree(run_dir)

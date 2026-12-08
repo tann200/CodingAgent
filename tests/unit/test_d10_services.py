@@ -284,8 +284,11 @@ class TestMCPConfigSchema:
         # Default config has no servers configured
         assert isinstance(servers, list)
 
-    def test_get_mcp_config_workspace_override(self, tmp_path):
+    def test_get_mcp_config_workspace_override(self, tmp_path, monkeypatch):
+        from src.core import config_loader
         from src.core.config_loader import get_mcp_config
+
+        monkeypatch.setattr(config_loader, "_workspace_config_is_trusted", lambda _wd=None: True)
 
         agent_dir = tmp_path / ".codingAgent"
         agent_dir.mkdir(parents=True)

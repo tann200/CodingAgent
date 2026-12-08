@@ -95,6 +95,8 @@ _CANONICAL_VERIFY_KEYS = frozenset(
         "modified_files",
         "history",
         "_verified_file_hashes",
+        "settlement_residual_files",
+        "settlement_snapshot_id",
     }
 )
 

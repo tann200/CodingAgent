@@ -223,6 +223,19 @@ async def _compact_node_impl(state: StateLike, config: RunnerConfig) -> Dict[str
     """TurnGroup-atomic deterministic history reduction."""
     logger.info("=== compact_node START ===")
     run_state = dict(state.get("run") or {})
+    cancel_event = state.get("cancel_event")
+    if cancel_event is None:
+        try:
+            from src.core.orchestration.graph.nodes.node_utils import _resolve_orchestrator
+
+            _o = _resolve_orchestrator(state, config)
+            cancel_event = getattr(_o, "cancel_event", None) if _o else None
+        except Exception:
+            cancel_event = None
+    if cancel_event is not None and hasattr(cancel_event, "is_set") and cancel_event.is_set() is True:
+        run_state["status"] = "cancelled"
+        run_state["outcome"] = "cancelled"
+        return {"run": run_state, "_budget_compaction": False, "_should_distill": False}
     runtime_state = dict(state.get("runtime") or {})
     policy = dict(runtime_state.get("policy") or {})
 
@@ -282,5 +295,6 @@ async def _compact_node_impl(state: StateLike, config: RunnerConfig) -> Dict[str
         "quality_handoff": "resume",
         "errors": errors,
         "_budget_compaction": False,
+        "_should_distill": False,
         "_compacted_history": compacted,
     }

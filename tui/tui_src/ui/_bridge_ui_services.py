@@ -210,7 +210,8 @@ class BridgeUiServicesMixin(BridgeProviderServicesMixin, AgentBridgeProtocol):
             )
             return bool(mod.is_secret_path(path))
         except Exception:
-            return False
+            # Fail closed: treat path as secret if redaction module fails to load.
+            return True
 
     @staticmethod
     def allow_always(tool_name: str) -> bool:
@@ -227,6 +228,13 @@ class BridgeUiServicesMixin(BridgeProviderServicesMixin, AgentBridgeProtocol):
             return True
         except Exception:
             return False
+
+    @staticmethod
+    def redact_secrets(text: str) -> str:
+        mod = _load_backend_module(
+            "src.core.security.redaction", "src/core/security/redaction.py"
+        )
+        return str(mod.redact_secrets(text))
 
     # ── Session snapshots ──────────────────────────────────────────────────
 
@@ -499,14 +507,6 @@ class BridgeUiServicesMixin(BridgeProviderServicesMixin, AgentBridgeProtocol):
         )
         resolved = mod.set_active_reasoning_effort(value)
         return str(resolved.value), mod.reasoning_budget_tokens(resolved)
-
-    @staticmethod
-    def redact_secrets(text: str) -> str:
-        mod = _load_backend_module(
-            "src.core.security.redaction",
-            "src/core/security/redaction.py",
-        )
-        return str(mod.redact_secrets(text))
 
     @staticmethod
     def build_doctor_markup(workdir: Any) -> str:

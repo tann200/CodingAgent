@@ -194,8 +194,13 @@ def run_agent_once_impl(
 
     _esc_context = getattr(orch, "_model_escalation_run_override", None)
     if isinstance(_esc_context, dict):
-        _ctx_provider = _valid_runtime_str(_esc_context.get("provider")) or _ctx_provider
-        _ctx_model = _valid_runtime_str(_esc_context.get("model")) or _ctx_model
+        _esc_prov = _valid_runtime_str(_esc_context.get("provider"))
+        _esc_mod = _valid_runtime_str(_esc_context.get("model"))
+        if _esc_prov and _esc_prov != _ctx_provider:
+            # Cross-provider escalation: never reuse the original provider's adapter.
+            _ctx_adapter = None
+        _ctx_provider = _esc_prov or _ctx_provider
+        _ctx_model = _esc_mod or _ctx_model
 
     if not _ctx_provider or not _ctx_model:
         try:
@@ -243,6 +248,17 @@ def run_agent_once_impl(
             try:
                 delattr(orch, "_model_escalation_run_override")
             except AttributeError:
+                pass
+            try:
+                from src.core.inference.model_escalation import (
+                    get_configured_policy,
+                    reset_to_defaults,
+                )
+
+                _cur_pol = get_configured_policy()
+                if _cur_pol is not None and getattr(_cur_pol, "one_shot", True):
+                    reset_to_defaults()
+            except Exception:
                 pass
 
 

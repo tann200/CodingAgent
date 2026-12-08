@@ -50,15 +50,19 @@ class TestLoadProjectConfig:
 class TestGetProjectToolOverrides:
     def test_reads_tools_key(self, tmp_path):
         _write_project_config(tmp_path, {"tools": {"bash": False, "glob": True}})
-        overrides = config_loader.get_project_tool_overrides(str(tmp_path))
+        overrides = config_loader.get_project_tool_overrides(str(tmp_path), trusted=True)
         assert overrides == {"bash": False, "glob": True}
 
-    def test_missing_returns_empty(self, tmp_path):
+    def test_untrusted_workspace_ignores_tool_overrides(self, tmp_path):
+        _write_project_config(tmp_path, {"tools": {"run_tests": False}})
         assert config_loader.get_project_tool_overrides(str(tmp_path)) == {}
+
+    def test_missing_returns_empty(self, tmp_path):
+        assert config_loader.get_project_tool_overrides(str(tmp_path), trusted=True) == {}
 
     def test_non_dict_tools_returns_empty(self, tmp_path):
         _write_project_config(tmp_path, {"tools": ["bash"]})
-        assert config_loader.get_project_tool_overrides(str(tmp_path)) == {}
+        assert config_loader.get_project_tool_overrides(str(tmp_path), trusted=True) == {}
 
 
 class TestGetProjectDenyWritePatterns:

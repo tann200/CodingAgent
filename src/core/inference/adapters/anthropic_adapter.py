@@ -445,6 +445,10 @@ class AnthropicAdapter(OpenAICompatibleAdapter):
         if system_blocks:
             payload["system"] = system_blocks
         if anthropic_tools:
+            anthropic_tools[-1] = {
+                **anthropic_tools[-1],
+                "cache_control": {"type": "ephemeral"},
+            }
             payload["tools"] = anthropic_tools
         if stop_sequences:
             payload["stop_sequences"] = stop_sequences
@@ -578,7 +582,7 @@ class AnthropicAdapter(OpenAICompatibleAdapter):
             messages,
             model=model,
             stream=stream,
-            format_json=format_json,
+            format_json=False,
             timeout=timeout,
             **kwargs,
         )

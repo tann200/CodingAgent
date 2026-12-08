@@ -72,7 +72,7 @@ def test_project_settings_uses_resolver_and_settings_win(
         json.dumps({"model": "from-settings"}), encoding="utf-8"
     )
 
-    settings = project_settings.load_project_settings(tmp_path)
+    settings = project_settings.load_project_settings(tmp_path, trusted=True)
 
     assert settings.model == "from-settings"
     assert settings.max_turns == 10

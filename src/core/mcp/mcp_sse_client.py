@@ -176,6 +176,10 @@ class McpSseClient:
                     line_bytes = await resp.content.readline()
                     if not line_bytes:
                         break
+                    if len(line_bytes) > 10 * 1024 * 1024:
+                        raise ValueError(
+                            f"McpSseClient[{self.name}]: SSE event exceeded 10 MiB limit"
+                        )
                     line = line_bytes.decode("utf-8", errors="replace").strip()
                     if not line.startswith("data:"):
                         continue

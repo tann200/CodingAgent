@@ -251,10 +251,13 @@ def start_new_task_impl(orch) -> str:
     # are enforced at the start of each task.
     try:
         from src.core.config_loader import get_project_tool_overrides  # type: ignore[attr-defined]
+        from src.core.orchestration.deferred_init import is_trusted as _is_ws_trusted
 
         _wd_str = str(orch.working_dir) if orch.working_dir else ""
         if _wd_str and hasattr(orch, "tool_registry"):
-            _tool_overrides = get_project_tool_overrides(_wd_str)
+            _tool_overrides = get_project_tool_overrides(
+                _wd_str, trusted=_is_ws_trusted(orch)
+            )
             for _tool_name, _enabled in _tool_overrides.items():
                 if not _enabled:
                     try:

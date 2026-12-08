@@ -215,15 +215,8 @@ def prepare_system_prompt(
         or "You are a helpful coding assistant."
     )
 
-    try:
-        from src.core.orchestration.instruction_loader import build_runtime_context
-
-        runtime_ctx = build_runtime_context(cwd=orch.working_dir)
-        if runtime_ctx:
-            full_system_prompt = full_system_prompt + runtime_ctx
-    except Exception:
-        pass
-
+    # P-H5: ContextBuilder builds the live system prompt with cached git/env context;
+    # avoid spawning 4 redundant git subprocesses via build_runtime_context() on every startup.
     try:
         orch.msg_mgr.set_system_prompt(full_system_prompt)
     except Exception:

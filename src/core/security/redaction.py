@@ -15,10 +15,20 @@ REDACTED_PLACEHOLDER = "[REDACTED]"
 
 # Specific known provider token patterns
 _PROVIDER_SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
-    # OpenAI & generic sk- tokens (sk-..., sk-proj-..., sk-ant-...)
-    (re.compile(r"\bsk-[a-zA-Z0-9]{20,}\b"), "openai_api_key"),
+    # OpenAI, Anthropic, OpenRouter & generic sk- tokens
     (re.compile(r"\bsk-proj-[a-zA-Z0-9_\-]{30,}\b"), "openai_proj_api_key"),
     (re.compile(r"\bsk-ant-[a-zA-Z0-9_\-]{30,}\b"), "anthropic_api_key"),
+    (re.compile(r"\bsk-or-v1-[a-zA-Z0-9_\-]{20,}\b"), "openrouter_api_key"),
+    (re.compile(r"\bsk-svcacct-[a-zA-Z0-9_\-]{20,}\b"), "openai_svcacct_key"),
+    (re.compile(r"\bsk-[a-zA-Z0-9]{20,}\b"), "openai_api_key"),
+    # NVIDIA NIM, Groq, HuggingFace, GitLab, NPM, PyPI, Perplexity
+    (re.compile(r"\bnvapi-[A-Za-z0-9_\-]{20,}\b"), "nvidia_api_key"),
+    (re.compile(r"\bgsk_[A-Za-z0-9]{20,}\b"), "groq_api_key"),
+    (re.compile(r"\bhf_[A-Za-z0-9]{20,}\b"), "huggingface_token"),
+    (re.compile(r"\bglpat-[A-Za-z0-9_\-]{20,}\b"), "gitlab_token"),
+    (re.compile(r"\bnpm_[A-Za-z0-9]{20,}\b"), "npm_token"),
+    (re.compile(r"\bpypi-[A-Za-z0-9_\-]{30,}\b"), "pypi_token"),
+    (re.compile(r"\bpplx-[A-Za-z0-9]{20,}\b"), "perplexity_api_key"),
     # Google API Key
     (re.compile(r"\bAIza[0-9A-Za-z_-]{32,45}\b"), "google_api_key"),
     # GitHub Personal Access Tokens and other GitHub tokens
@@ -26,31 +36,34 @@ _PROVIDER_SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{60,}\b"), "github_pat"),
     # AWS Access Key ID
     (re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), "aws_access_key"),
-    # Slack tokens
-    (re.compile(r"\bxox[baprs]-[0-9a-zA-Z]{10,48}\b"), "slack_token"),
+    # Slack tokens (including multi-segment xoxb-...-...-...)
+    (re.compile(r"\bxox[baprs]-[0-9a-zA-Z\-]{10,128}\b"), "slack_token"),
     # Stripe keys
     (re.compile(r"\b(?:sk|pk)_(?:live|test)_[0-9a-zA-Z]{24,}\b"), "stripe_key"),
-    # Bearer tokens in headers or strings
-    (re.compile(r"(?i)(\bBearer\s+)[a-zA-Z0-9_\-\.]{20,}\b"), "bearer_token"),
+    # Standalone JWTs (header.payload.signature)
+    (re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\b"), "jwt_token"),
+    # Bearer & Basic auth tokens (including standard base64 +, /, =)
+    (re.compile(r"(?i)(\bBearer\s+)[a-zA-Z0-9_\-\.\+/=]{20,}"), "bearer_token"),
+    (re.compile(r"(?i)(\bBasic\s+)[a-zA-Z0-9\+/=]{12,}"), "basic_auth"),
 ]
 
-# Multi-line Private Keys (RSA, DSA, EC, OPENSSH, PGP)
+# Multi-line Private Keys (RSA, DSA, EC, OPENSSH, PGP — including truncated header-only blocks)
 _PRIVATE_KEY_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (
         re.compile(
-            r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----"
+            r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|\Z)"
         ),
         "private_key",
     ),
     (
         re.compile(
-            r"-----BEGIN OPENSSH PRIVATE KEY-----[\s\S]*?-----END OPENSSH PRIVATE KEY-----"
+            r"-----BEGIN OPENSSH PRIVATE KEY-----[\s\S]*?(?:-----END OPENSSH PRIVATE KEY-----|\Z)"
         ),
         "openssh_private_key",
     ),
     (
         re.compile(
-            r"-----BEGIN PGP PRIVATE KEY BLOCK-----[\s\S]*?-----END PGP PRIVATE KEY BLOCK-----"
+            r"-----BEGIN PGP PRIVATE KEY BLOCK-----[\s\S]*?(?:-----END PGP PRIVATE KEY BLOCK-----|\Z)"
         ),
         "pgp_private_key",
     ),
@@ -88,6 +101,12 @@ SENSITIVE_KEY_NAMES: Set[str] = {
     "authorization",
     "proxy_authorization",
     "x_api_key",
+    "cookie",
+    "set_cookie",
+    "credential",
+    "credentials",
+    "jwt",
+    "bearer",
 }
 
 _SENSITIVE_KEY_SUFFIXES: tuple[str, ...] = (
@@ -296,6 +315,12 @@ def is_secret_path(path: Union[str, Path, None]) -> bool:
     ):
         return False
 
+    # 0b. Block internal rollback snapshot storage (may contain unredacted snapshots)
+    parts_low = [part.lower() for part in path_obj.parts]
+    for idx in range(len(parts_low) - 1):
+        if parts_low[idx] == ".codingagent" and parts_low[idx + 1] == "snapshots":
+            return True
+
     # 1. Exact secret filenames
     if name in SECRET_FILE_NAMES or path_obj.name in SECRET_FILE_NAMES:
         return True
@@ -402,6 +427,17 @@ def redact_data(
 
     if isinstance(data, str):
         return redact_secrets(data, replacement=replacement)
+
+    if isinstance(data, (bytes, bytearray)):
+        try:
+            decoded = bytes(data).decode("utf-8", errors="replace")
+            redacted = redact_secrets(decoded, replacement=replacement)
+            if redacted != decoded:
+                out_b = redacted.encode("utf-8")
+                return bytearray(out_b) if isinstance(data, bytearray) else out_b
+        except Exception:
+            pass
+        return data
 
     if visited is None:
         visited = set()

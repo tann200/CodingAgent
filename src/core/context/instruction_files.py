@@ -210,18 +210,30 @@ def discover_instruction_files(
         cursor = parent
     ancestors.reverse()  # root first
 
+    from src.core.security.redaction import is_secret_path, redact_secrets
+    ws_root = ancestors[0].resolve()
+
+    def _safe_read_instruction(cand: Path) -> Optional[str]:
+        if not cand.exists() and not cand.is_symlink():
+            return None
+        resolved = cand.resolve()
+        # M-H4: Reject symlinks escaping repo root and secret files; fail closed on redaction error.
+        if resolved != ws_root and not resolved.is_relative_to(ws_root):
+            return None
+        if is_secret_path(cand) or is_secret_path(resolved):
+            return None
+        raw_txt = resolved.read_text(encoding="utf-8")
+        if not raw_txt.strip():
+            return None
+        return redact_secrets(raw_txt)
+
     files: list[InstructionFile] = []
     for directory in ancestors:
         for parts in _CANDIDATE_NAMES:
             candidate = directory.joinpath(*parts)
             try:
-                content = candidate.read_text(encoding="utf-8")
-                if content.strip():
-                    try:
-                        from src.core.security.redaction import redact_secrets
-                        content = redact_secrets(content)
-                    except Exception:
-                        pass
+                content = _safe_read_instruction(candidate)
+                if content:
                     files.append(InstructionFile(path=candidate, content=content))
             except FileNotFoundError:
                 pass
@@ -236,13 +248,8 @@ def discover_instruction_files(
         for parts, cap in _ROOT_ONLY_CANDIDATES:
             candidate = cwd.joinpath(*parts)
             try:
-                content = candidate.read_text(encoding="utf-8")
-                if content.strip():
-                    try:
-                        from src.core.security.redaction import redact_secrets
-                        content = redact_secrets(content)
-                    except Exception:
-                        pass
+                content = _safe_read_instruction(candidate)
+                if content:
                     files.append(
                         InstructionFile(path=candidate, content=content, max_chars=cap)
                     )

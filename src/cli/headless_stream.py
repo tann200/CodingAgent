@@ -56,11 +56,16 @@ def classify_headless_status(result: Dict[str, Any]) -> str:
     """
     from src.core.orchestration.task_receipt import classify_terminal_outcome
 
+    # V-H3: Honor receipt.outcome computed with full final_state when present.
+    receipt = result.get("receipt") if isinstance(result, dict) else None
+    receipt_outcome = str(receipt.get("outcome") or "").strip().lower() if isinstance(receipt, dict) else ""
     outcome = classify_terminal_outcome(result)
+    if receipt_outcome in ("blocked", "failed", "recovery-required", "error"):
+        return "failed"
+    if receipt_outcome == "cancelled" or outcome == "cancelled":
+        return "aborted"
     if outcome == "success":
         return "complete"
-    if outcome == "cancelled":
-        return "aborted"
     return "failed"
 
 

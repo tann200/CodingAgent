@@ -33,15 +33,21 @@ def analyze_repository(workdir: str) -> Dict[str, Any]:
     and creates a repo_memory.json with summaries, dependencies, and per-language stats.
     """
     try:
-        workdir_path = Path(workdir)
+        from src.core.security.redaction import is_secret_path
+
+        workdir_path = Path(workdir).resolve()
         languages: Dict[str, Any] = {}
 
+        def _safe_file(f: Path) -> bool:
+            if any(part in _EXCLUDE_DIRS for part in f.parts) or f.is_symlink() or is_secret_path(f):
+                return False
+            try:
+                return f.resolve().is_relative_to(workdir_path)
+            except Exception:
+                return False
+
         # Python — AST-based
-        py_files = [
-            f
-            for f in workdir_path.glob("**/*.py")
-            if not any(part in _EXCLUDE_DIRS for part in f.parts)
-        ]
+        py_files = [f for f in workdir_path.glob("**/*.py") if _safe_file(f)]
         if py_files:
             languages["python"] = _analyze_python_files(py_files)
 
@@ -49,29 +55,17 @@ def analyze_repository(workdir: str) -> Dict[str, Any]:
         js_patterns = ("*.js", "*.jsx", "*.mjs", "*.cjs", "*.ts", "*.tsx")
         js_files: List[Path] = []
         for pat in js_patterns:
-            js_files.extend(
-                f
-                for f in workdir_path.glob(f"**/{pat}")
-                if not any(part in _EXCLUDE_DIRS for part in f.parts)
-            )
+            js_files.extend(f for f in workdir_path.glob(f"**/{pat}") if _safe_file(f))
         if js_files:
             languages["javascript"] = _analyze_js_ts_files(js_files)
 
         # Go — regex-based
-        go_files = [
-            f
-            for f in workdir_path.glob("**/*.go")
-            if not any(part in _EXCLUDE_DIRS for part in f.parts)
-        ]
+        go_files = [f for f in workdir_path.glob("**/*.go") if _safe_file(f)]
         if go_files:
             languages["go"] = _analyze_go_files(go_files)
 
         # Rust — regex-based
-        rs_files = [
-            f
-            for f in workdir_path.glob("**/*.rs")
-            if not any(part in _EXCLUDE_DIRS for part in f.parts)
-        ]
+        rs_files = [f for f in workdir_path.glob("**/*.rs") if _safe_file(f)]
         if rs_files:
             languages["rust"] = _analyze_rust_files(rs_files)
 
@@ -93,6 +87,20 @@ def analyze_repository(workdir: str) -> Dict[str, Any]:
                 rel = str(Path(fpath).relative_to(workdir_path))
                 repo_memory["dependency_relationships"][rel] = fimports
 
+        try:
+            from src.core.io_utils import is_private_mode
+            if is_private_mode():
+                return {
+                    "status": "ok",
+                    "message": (
+                        f"Repository analysis complete (private mode: skipped disk persistence). Found "
+                        f"{sum(d.get('file_count', 0) for d in languages.values())} "
+                        f"files across {list(languages.keys())}."
+                    ),
+                    "languages": repo_memory["languages"],
+                }
+        except Exception:
+            pass
         ctx = (
             agent_context_path(workdir_path)
             if agent_context_path is not None

@@ -731,6 +731,7 @@ async def call_model(
     _resolved_p = provider or _active_p or ""
     _cb_key = canonical_provider(_resolved_p) if _resolved_p else ""
     _cb_open = False
+    _cb_probe_tok: int | None = None
     if _cb_key:
         _cb = get_circuit_breaker(_cb_key)
         if not _cb.allow_request():
@@ -739,6 +740,8 @@ async def call_model(
             )
             res = {"ok": False, "error": f"circuit_breaker_open:{_cb_key}"}
             _cb_open = True
+        else:
+            _cb_probe_tok = _cb.current_probe_token() or None
 
     if not _cb_open:
         try:
@@ -746,15 +749,18 @@ async def call_model(
                 messages, provider, model, stream, format_json, tools, **kwargs
             )
         except BaseException:
-            if _cb_key:
+            if _cb_key and _cb_probe_tok is not None:
                 try:
-                    get_circuit_breaker(_cb_key).release_probe()
+                    get_circuit_breaker(_cb_key).release_probe(token=_cb_probe_tok)
                 except Exception:
                     pass
             raise
 
+        from src.core.io_utils import is_private_mode as _is_priv
+        from src.core.inference.call_postprocess import is_error_result as _is_err_res
+        _priv = _is_priv()
         res, _cb_handled = await _attempt_model_fallback(
-            enabled=os.getenv("LLM_MANAGER_ENABLE_MODEL_FALLBACK", "1") == "1",
+            enabled=(not _priv and os.getenv("LLM_MANAGER_ENABLE_MODEL_FALLBACK", "1") == "1"),
             current_result=res,
             current_model=model,
             provider=provider,
@@ -770,10 +776,7 @@ async def call_model(
             if _cb_key
             else None,
         )
-        if not _cb_handled and _cb_key and isinstance(res, dict) and not res.get("ok"):
-            # SPEC-14: Primary provider failed and model fallback did not recover.
-            # Record primary failure before cross-provider fallback runs,
-            # so a secondary provider's success doesn't reset primary's breaker!
+        if not _cb_handled and _cb_key and _is_err_res(res):
             _update_circuit_breaker_for_result(
                 provider_key=_cb_key,
                 result=res,
@@ -781,24 +784,29 @@ async def call_model(
             )
             _cb_handled = True
     else:
+        from src.core.io_utils import is_private_mode as _is_priv
+        _priv = _is_priv()
         _cb_handled = True
 
-    # P1-1: Cross-provider fallback — if model-level fallback also failed, try
-    # other registered providers before giving up entirely.
-    res, _fallback_provider = await _get_fallback_chain().call(
-        primary_result=res,
-        primary_provider=provider,
-        messages=messages,
-        model=model,
-        stream=stream,
-        format_json=format_json,
-        tools=tools,
-        kwargs=kwargs,
-        call_model_internal=_call_model_internal,
-        get_provider_manager=get_provider_manager,
-        get_circuit_breaker=get_circuit_breaker,
-        publish=_call_event_bus.publish if _call_event_bus is not None else None,
+    _pinned_ctx = bool((_ACTIVE_RUNTIME_CONTEXT.get() or {}).get("provider"))
+    _allow_cross = (not _priv) and (
+        not _pinned_ctx or os.getenv("LLM_PROVIDER_FALLBACK_ENABLED", "").strip().lower() in ("1", "true", "yes")
     )
+    if _allow_cross:
+        res, _fallback_provider = await _get_fallback_chain().call(
+            primary_result=res,
+            primary_provider=provider or _cb_key,
+            messages=messages,
+            model=model,
+            stream=stream,
+            format_json=format_json,
+            tools=tools,
+            kwargs=kwargs,
+            call_model_internal=_call_model_internal,
+            get_provider_manager=get_provider_manager,
+            get_circuit_breaker=get_circuit_breaker,
+            publish=_call_event_bus.publish if _call_event_bus is not None else None,
+        )
 
     # #31: Record success/failure in the circuit breaker.
     # G-01/G-02: skip when fallback already called on_success (record_success)

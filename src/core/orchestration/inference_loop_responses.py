@@ -240,10 +240,10 @@ def _derive_run_status(final_state: Any) -> tuple[str, str | None, list[str], bo
     report = final_state.get("quality_report")
     verification = final_state.get("verification")
     settlement = report.get("settlement") if isinstance(report, dict) else None
-    if settlement != "rollback_failed" and isinstance(verification, dict):
+    if settlement not in ("rollback_failed", "commit_unconfirmed", "rollback_unconfirmed", "deferred") and isinstance(verification, dict):
         settlement = verification.get("settlement")
-    if settlement == "rollback_failed":
-        return "failed", "settlement_rollback_failed", errors, False
+    if settlement in ("rollback_failed", "commit_unconfirmed", "rollback_unconfirmed", "deferred"):
+        return "failed", f"settlement_{settlement}", errors, False
     if status in _CANCEL_STATUSES or outcome in _CANCEL_STATUSES:
         return "cancelled", None, errors, True
 

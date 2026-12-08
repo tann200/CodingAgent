@@ -84,24 +84,32 @@ def _load_trusted_hook_hashes() -> Dict[str, str]:
 
 
 def _extract_workspace_hook_scripts(cmd: str, working_dir: Optional[Path]) -> List[Path]:
-    """Return resolved workspace files referenced inside a hook ``cmd`` string."""
+    """Return resolved workspace files referenced inside a hook ``cmd`` string.
+
+    S-C6: Fail closed by raising ValueError on shell metacharacters, redirections,
+    inline `-c`/`-m` execution, or unparseable syntax when inspecting workspace hooks.
+    """
     if not cmd or working_dir is None:
         return []
+    ws_root = working_dir.resolve()
     try:
-        ws_root = working_dir.resolve()
-        tokens = shlex.split(cmd)
-    except Exception:
-        return []
+        lexer = shlex.shlex(cmd, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = False
+        tokens = list(lexer)
+    except ValueError as exc:
+        raise ValueError(f"Unparseable workspace hook command: {exc}") from exc
+    _SHELL_OPERATORS = {";", "|", "||", "&", "&&", "<", ">", ">>", "<<", "<<<", "&>", "|&"}
     scripts: List[Path] = []
     for tok in tokens:
-        if not tok or tok.startswith("-"):
+        if not tok:
+            continue
+        if tok in _SHELL_OPERATORS or "`" in tok or "$(" in tok:
+            raise ValueError(f"Shell operator/redirection forbidden in workspace hook token: {tok!r}")
+        if tok.startswith("-"):
             continue
         try:
             cand = Path(tok)
-            if not cand.is_absolute():
-                cand = (ws_root / cand).resolve()
-            else:
-                cand = cand.resolve()
+            cand = (ws_root / cand).resolve() if not cand.is_absolute() else cand.resolve()
             if cand.is_file() and (cand == ws_root or cand.is_relative_to(ws_root)):
                 scripts.append(cand)
         except Exception:
@@ -210,7 +218,11 @@ def _load_hook_config(
                 for entry in data.get(key, []):
                     if isinstance(entry, dict) and "cmd" in entry:
                         if is_project and require_hash_trust and isinstance(entry.get("cmd"), str):
-                            ref_scripts = _extract_workspace_hook_scripts(entry["cmd"], working_dir)
+                            try:
+                                ref_scripts = _extract_workspace_hook_scripts(entry["cmd"], working_dir)
+                            except ValueError as _vex:
+                                logger.warning("tool_hooks: rejecting unsafe workspace hook cmd: %s", _vex)
+                                continue
                             if any(not is_project_hook_hash_trusted(s) for s in ref_scripts):
                                 logger.warning(
                                     "tool_hooks: skipping hook entry referencing unapproved or modified workspace script(s): %s",
@@ -244,7 +256,7 @@ def _load_hook_config(
                         stub_path,
                     )
                     continue
-                entries[key].append({"match": "*", "cmd": str(stub_path)})
+                entries[key].append({"match": "*", "cmd": shlex.quote(str(stub_path))})
                 logger.debug("tool_hooks: auto-wired stub %s", stub_path)
 
     return _HookConfig(pre_tool=entries["pre_tool"], post_tool=entries["post_tool"])
@@ -369,6 +381,14 @@ class ToolHookRunner:
         self._config: Optional[_HookConfig] = None
 
     def _get_config(self) -> _HookConfig:
+        # S-C5: Always re-verify SHA-256 digests against disk (never permanently cache
+        # hash-verified workspace hooks, which would allow TOCTOU edits during the session).
+        if self._require_hash_trust and self._working_dir is not None:
+            return _load_hook_config(
+                self._working_dir,
+                trusted=self._trusted,
+                require_hash_trust=self._require_hash_trust,
+            )
         if self._config is None:
             self._config = _load_hook_config(
                 self._working_dir,
@@ -411,9 +431,11 @@ class ToolHookRunner:
                     cwd=str(self._working_dir) if self._working_dir else None,
                 )
                 if proc.returncode != 0:
-                    reason = (proc.stderr or proc.stdout or "hook denied call")[
-                        :_STDERR_CAP
-                    ]
+                    from src.core.security.redaction import redact_secrets as _redact
+
+                    reason = _redact(
+                        (proc.stderr or proc.stdout or "hook denied call")[:_STDERR_CAP]
+                    )
                     logger.info(
                         "tool_hooks: pre-hook denied %r (exit %d): %s",
                         tool_name,

@@ -22,6 +22,7 @@ UNTRUSTED_TAGS: frozenset[str] = frozenset(
         "project_instructions",
         "project_skill",
         "compaction_summary",
+        "untrusted_content",
     }
 )
 
@@ -30,6 +31,7 @@ _STRUCTURAL_PROMPT_TAGS: frozenset[str] = frozenset(
         "system",
         "task",
         "available_tools",
+        "available_skills",
         "repository_intelligence",
         "identity",
         "role",
@@ -40,13 +42,25 @@ _STRUCTURAL_PROMPT_TAGS: frozenset[str] = frozenset(
         "task_progress",
         "context",
         "operator_steering",
+        "security",
+        "tool_guidance",
+        "model_guidance",
+        "model_constraints",
+        "output_format",
+        "project_config_instructions",
+        "prior_context",
+        "frozen_memory",
     }
+)
+
+_INVISIBLE_CONTROL_RE = re.compile(
+    r"[\x00\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u034f\u180e\u3164]"
 )
 
 _SAFE_TAG_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
 _BASE_CLOSER_RE = re.compile(
-    r"</(\s*(?:" + "|".join(sorted(UNTRUSTED_TAGS | _STRUCTURAL_PROMPT_TAGS)) + r")\b[^>]*>)",
+    r"<\s*/(\s*(?:" + "|".join(sorted(UNTRUSTED_TAGS | _STRUCTURAL_PROMPT_TAGS)) + r")\b[^>]*>)",
     re.IGNORECASE,
 )
 _STRUCTURAL_OPENER_RE = re.compile(
@@ -77,7 +91,12 @@ def escape_envelope_closers(
     (``</ web_content\\n>``), and forged nonce attributes
     (``</web_content nonce="...">``) by escaping ``</`` to ``<\\/``.
     """
-    if not isinstance(content, str) or "<" not in content:
+    if not isinstance(content, str):
+        return content
+    # M-H2: Strip zero-width/invisible Unicode and NUL bytes BEFORE matching tags so
+    # downstream sanitize_prompt_text() cannot reconstruct `</web_content>` or `<operator_steering>`.
+    content = _INVISIBLE_CONTROL_RE.sub("", content)
+    if "<" not in content:
         return content
 
     extras = [t.strip().lower() for t in extra_tags if isinstance(t, str) and t.strip()]
@@ -88,7 +107,7 @@ def escape_envelope_closers(
     else:
         all_tags = sorted(known.union(unknown_extras))
         pattern = re.compile(
-            r"</(\s*(?:" + "|".join(re.escape(t) for t in all_tags) + r")\b[^>]*>)",
+            r"<\s*/(\s*(?:" + "|".join(re.escape(t) for t in all_tags) + r")\b[^>]*>)",
             re.IGNORECASE,
         )
         cleaned = pattern.sub(r"<\\/\1", content)

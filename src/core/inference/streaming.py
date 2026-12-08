@@ -63,9 +63,20 @@ class StreamedTurnAccumulator:
         if not isinstance(chunk, dict):
             return
 
-        # 1. Anthropic SSE event shapes
+        # 1. Anthropic SSE event shapes (only consume known Anthropic event types;
+        # OpenAI-compatible proxies sometimes include top-level "type": "chat.completion.chunk").
         chunk_type = chunk.get("type")
-        if chunk_type:
+        _ANTHROPIC_EVENT_TYPES = {
+            "message_start",
+            "content_block_start",
+            "content_block_delta",
+            "content_block_stop",
+            "message_delta",
+            "message_stop",
+            "ping",
+            "error",
+        }
+        if chunk_type in _ANTHROPIC_EVENT_TYPES:
             if chunk_type == "message_start":
                 msg = chunk.get("message") or {}
                 u = msg.get("usage") if isinstance(msg, dict) else None
@@ -174,7 +185,8 @@ class StreamedTurnAccumulator:
             for pos, tc in enumerate(delta_tcs):
                 if not isinstance(tc, dict):
                     continue
-                idx = int(tc.get("index", pos) or 0)
+                _raw_idx = tc.get("index")
+                idx = int(_raw_idx) if _raw_idx is not None else pos
                 slot = self._openai_tool_calls.setdefault(
                     idx,
                     {

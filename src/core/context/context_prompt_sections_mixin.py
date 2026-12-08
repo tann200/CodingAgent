@@ -526,5 +526,6 @@ class _ContextPromptSectionsMixin:
             built_messages=built_messages,
             truncated_conversation=truncated_conversation,
             task_prompt_content=prompt_content,
+            use_native_tools=use_native_tools,
         )
 

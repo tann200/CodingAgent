@@ -196,9 +196,8 @@ def _configure_job_object(kernel32: Any, job: Any, *, level: str) -> None:
         ctypes.byref(ui_info),
         ctypes.sizeof(ui_info),
     ):
-        logger.debug(
-            "sandbox_windows: SetInformationJobObject(BasicUIRestrictions) failed: %s",
-            _win_last_error(),
+        raise OSError(
+            f"SetInformationJobObject(BasicUIRestrictions) failed: {_win_last_error()}"
         )
 
 
@@ -224,7 +223,7 @@ def run_windows_sandboxed(
 
         exec_kwargs = dict(kwargs)
         if "env" in exec_kwargs and exec_kwargs["env"] is not None:
-            run_env = dict(exec_kwargs["env"])
+            run_env = scrub_env_fn(exec_kwargs["env"])
         else:
             run_env = scrub_env_fn(os.environ)
         run_env["TEMP"] = str(private_tmp)
@@ -248,6 +247,14 @@ def run_windows_sandboxed(
         exec_kwargs["creationflags"] = prev_flags | _CREATE_SUSPENDED | _CREATE_NEW_PROCESS_GROUP
 
         proc = subprocess.Popen(cmd, cwd=str(cwd), **exec_kwargs)
+        try:
+            from src.core.orchestration.tool_execution_pipeline import (
+                register_current_tool_process,
+            )
+
+            register_current_tool_process(proc)
+        except Exception:
+            pass
         proc_handle = int(getattr(proc, "_handle"))
         if not kernel32.AssignProcessToJobObject(job, proc_handle):
             err_code = _win_last_error()
@@ -280,6 +287,15 @@ def run_windows_sandboxed(
         setattr(result, "sandbox_backend", "windows_job_object")
         return result
     finally:
+        if proc is not None:
+            try:
+                from src.core.orchestration.tool_execution_pipeline import (
+                    unregister_current_tool_process,
+                )
+
+                unregister_current_tool_process(proc)
+            except Exception:
+                pass
         if job:
             try:
                 kernel32.CloseHandle(job)

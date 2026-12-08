@@ -92,6 +92,14 @@ class ProviderFallbackChain:
         self._order_env: str = os.getenv("LLM_PROVIDER_FALLBACK_ORDER", "").strip()
 
     def _is_enabled(self) -> bool:
+        # Never fall back to another provider in --private mode.
+        try:
+            from src.core.io_utils import is_private_mode
+
+            if is_private_mode():
+                return False
+        except Exception:
+            pass
         # Re-read env each call so tests can flip the flag at runtime.
         return _env_bool("LLM_PROVIDER_FALLBACK_ENABLED", default=True)
 
@@ -152,13 +160,13 @@ class ProviderFallbackChain:
     def _is_candidate_authenticated(self, candidate_key: str, mgr: Any) -> bool:
         """Return False when a fallback provider demonstrably lacks required credentials."""
         if not mgr or not hasattr(mgr, "get_provider"):
-            return True
+            return False
         try:
             adapter = mgr.get_provider(candidate_key)
         except Exception:
-            return True
+            return False
         if adapter is None:
-            return True
+            return False
         if getattr(adapter, "REQUIRES_API_KEY", False) is True:
             key = getattr(adapter, "api_key", None)
             if not (isinstance(key, str) and key.strip()):
@@ -275,11 +283,13 @@ class ProviderFallbackChain:
                     except Exception:
                         pass
                     raise
+                from src.core.security.redaction import redact_secrets as _redact
+
                 logger.warning(
                     "ProviderFallbackChain: provider %r raised %s: %s",
                     candidate_key,
                     type(exc).__name__,
-                    exc,
+                    _redact(str(exc)),
                 )
                 try:
                     get_circuit_breaker(candidate_key).record_failure()
@@ -302,17 +312,19 @@ class ProviderFallbackChain:
                             {
                                 "primary": primary_provider,
                                 "fallback": candidate_key,
-                                "model": model,
+                                "model": candidate_model,
                             },
                         )
                     except Exception:
                         pass
                 return result, candidate_key
             else:
+                from src.core.security.redaction import redact_secrets as _redact
+
                 logger.warning(
                     "ProviderFallbackChain: provider %r returned error: %s",
                     candidate_key,
-                    result.get("error", "?") if isinstance(result, dict) else result,
+                    _redact(str(result.get("error", "?") if isinstance(result, dict) else result)),
                 )
                 try:
                     get_circuit_breaker(candidate_key).record_failure()

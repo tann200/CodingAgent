@@ -50,7 +50,13 @@ def verify_deletion(
         resolved = path.resolve()
     except (OSError, RuntimeError):
         resolved = path
-    if any(p != deleted_path and (workdir / p).resolve() != resolved for p in modified):
+    # V-H2: Deleting executable/source code must still run project tests/linters.
+    _NON_CODE_DEL_EXTS = {
+        ".md", ".markdown", ".txt", ".rst", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".csv", ".tsv",
+    }
+    if path.suffix.lower() not in _NON_CODE_DEL_EXTS or any(
+        p != deleted_path and (workdir / p).resolve() != resolved for p in modified
+    ):
         results["deletion_verification"] = {"status": "ok", "path": deleted_path}
         return None
 

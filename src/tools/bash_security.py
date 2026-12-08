@@ -169,26 +169,36 @@ def _path_escape_reasons(tokens: List[str], working_dir: Optional[str]) -> List[
     """
     if not working_dir:
         return []
-    argv = [t for t in tokens if not t.startswith("-")]
-    if not argv:
-        return []
-    head = Path(argv[0]).name
+    head = Path(tokens[0]).name if tokens else ""
     if head not in _PATH_ESCAPE_COMMANDS:
         return []
-    # mv/cp take sources then a final destination; a missing destination is a
-    # malformed command, not an escape.
-    operands = [t for t in argv[1:] if t]
-    if len(operands) < 2:
+    root = Path(working_dir).resolve()
+    # S-M1: Check explicit -t / --target-directory AND all positional operands (sources + dest)
+    targets: List[str] = []
+    skip_next = False
+    for i, tok in enumerate(tokens[1:], 1):
+        if skip_next:
+            targets.append(tok)
+            skip_next = False
+            continue
+        if tok in ("-t", "--target-directory"):
+            skip_next = True
+            continue
+        if tok.startswith("--target-directory="):
+            targets.append(tok.split("=", 1)[1])
+            continue
+        if not tok.startswith("-") and tok:
+            targets.append(tok)
+    if len(targets) < 2:
         return []
-    dest = operands[-1]
-    try:
-        root = Path(working_dir).resolve()
-        target = Path(dest)
-        resolved = (target if target.is_absolute() else root / target).resolve()
-    except Exception:
-        return ["mv/cp path could not be resolved"]
-    if resolved != root and root not in resolved.parents:
-        return [f"{head} target escapes workspace ({dest})"]
+    for cand in targets:
+        try:
+            p = Path(cand)
+            resolved = (p if p.is_absolute() else root / p).resolve()
+        except Exception:
+            return ["mv/cp path could not be resolved"]
+        if resolved != root and root not in resolved.parents:
+            return [f"{head} path escapes workspace ({cand})"]
     return []
 
 
@@ -256,8 +266,9 @@ def split_shell_segments(cmd: str) -> Tuple[List[List[str]], List[str]]:
     operators: List[str] = []
     current: List[str] = []
 
+    _PUNCT_CHARS = frozenset(";&|<>\n\r")
     for tok in raw_tokens:
-        if tok in SHELL_OPERATORS or any(ch in ("\n", "\r") for ch in tok) and set(tok) <= {"\n", "\r"}:
+        if tok in SHELL_OPERATORS or (tok and set(tok) <= _PUNCT_CHARS):
             norm_tok = "\n" if any(ch in ("\n", "\r") for ch in tok) else tok
             # Preserve escaped/terminating `;` belonging to `find ... -exec ... \;`
             if (

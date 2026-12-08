@@ -227,17 +227,24 @@ class LSPClient:
         """Start the server subprocess and send the ``initialize`` handshake."""
         if self._started:
             return
+        from src.core.orchestration.deferred_init import is_trusted as _is_ws_trusted
+        if not getattr(self, "_trusted", False) and not _is_ws_trusted() and os.environ.get("CODINGAGENT_LSP_ALLOW_UNTRUSTED", "").strip().lower() not in ("1", "true", "yes"):
+            logger.warning("LSPClient: refusing to launch %s in untrusted workspace %s", self._cmd[0] if self._cmd else "", self._root)
+            return
         self.owner_loop = asyncio.get_running_loop()
         self._open_documents.clear()
         self._document_versions.clear()
         self._diagnostics_cache.clear()
         try:
+            from src.tools.sandbox import _scrub_sandbox_env
+            _lsp_env = _scrub_sandbox_env(dict(os.environ))
             self._proc = await asyncio.create_subprocess_exec(
                 *self._cmd,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=str(self._root),
+                env=_lsp_env,
             )
         except (FileNotFoundError, PermissionError) as exc:
             logger.debug("LSPClient: server not found (%s): %s", self._cmd, exc)

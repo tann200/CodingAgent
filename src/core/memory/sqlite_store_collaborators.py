@@ -427,9 +427,13 @@ class SnapshotManager:
                 except Exception:
                     pass
 
+                from src.core.security.redaction import redact_secrets
+
+                safe_state_json = redact_secrets(state_json) if isinstance(state_json, str) else state_json
+                safe_task = redact_secrets(task) if isinstance(task, str) else task
                 wconn.execute(
                     "INSERT INTO session_snapshots (session_id, snapshot_id, state_json, role, task) VALUES (?, ?, ?, ?, ?)",
-                    (sid, snap_id, state_json, role, task),
+                    (sid, snap_id, safe_state_json, role, safe_task),
                 )
 
                 tables = (

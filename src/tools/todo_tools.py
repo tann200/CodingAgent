@@ -396,7 +396,7 @@ def manage_todo(
 
     Args:
         action: One of "create", "check", "update", "read", "clear", "start", "block", "verify", "next"
-        workdir: Working directory (used to locate .agent-context/)
+        workdir: Working directory (used to locate .codingAgent/)
         description: New description for update action, or block reason
         step_id: 0-based step index for check/update/start/block/verify actions
         steps: List of step description strings for create action

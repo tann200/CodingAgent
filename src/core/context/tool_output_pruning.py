@@ -9,11 +9,14 @@ from typing import Dict, List, Optional
 _EARLY_CONDENSE_TOOLS: frozenset[str] = frozenset(
     {
         "read_file",
+        "read_web_page",
         "web_fetch",
         "web_search",
-        "fetch_url",
         "grep",
+        "glob",
         "search_code",
+        "git_read",
+        "lsp",
         "read_tool_output",
     }
 )

@@ -61,7 +61,22 @@ def ask_user(question: str, choices: Optional[List[str]] = None) -> Dict[str, An
 
     bus = None
     try:
+        from src.tools.tools_config import is_autonomous
+        if is_autonomous():
+            return {
+                "status": "error",
+                "question": question,
+                "answer": "",
+                "error": "ask_user is unavailable in autonomous/headless mode; proceed with best-effort assumptions.",
+            }
         bus = _event_bus_module.get_event_bus()
+        if hasattr(bus, "has_subscribers") and not bus.has_subscribers("agent.waiting_for_user"):
+            return {
+                "status": "error",
+                "question": question,
+                "answer": "",
+                "error": "ask_user has no interactive UI responder attached; proceed without waiting.",
+            }
         bus.subscribe("user.response", _on_user_response)
         bus.publish(
             "agent.waiting_for_user",

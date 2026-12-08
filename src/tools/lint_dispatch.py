@@ -78,10 +78,11 @@ def _run_lint_cmd(cmd: list[str], cwd: Path, timeout: int) -> subprocess.Complet
 
 def _lint_js(path: str, timeout: int) -> Dict[str, Any]:
     """node --check <file>"""
+    resolved = str(Path(path).resolve())
     try:
         result = _run_lint_cmd(
-            ["node", "--check", path],
-            cwd=Path(path).parent,
+            ["node", "--check", "--", resolved],
+            cwd=Path(resolved).parent,
             timeout=timeout,
         )
     except FileNotFoundError:
@@ -147,10 +148,13 @@ def _lint_go(path: str, workdir: Path, timeout: int) -> Dict[str, Any]:
 
 def _lint_rust(path: str, timeout: int) -> Dict[str, Any]:
     """rustc --edition=2021 --emit=metadata <file>"""
+    resolved = str(Path(path).resolve())
+    if Path(resolved).name.startswith("@"):
+        return {"lint_errors": []}
     try:
         result = _run_lint_cmd(
-            ["rustc", "--edition=2021", "--emit=metadata", path, "-o", os.devnull],
-            cwd=Path(path).parent,
+            ["rustc", "--edition=2021", "--emit=metadata", "--", resolved, "-o", os.devnull],
+            cwd=Path(resolved).parent,
             timeout=timeout,
         )
     except FileNotFoundError:

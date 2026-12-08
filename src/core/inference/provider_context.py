@@ -292,7 +292,10 @@ def get_actual_context_window() -> int:
 # Gemma 4 26B A4B has 256K context - more room for prompt.
 # SMALL: 60% (16K of 16K), MEDIUM: 75% (192K of 256K), LARGE: 80%.
 _TIER_CONTEXT_FRACTION: dict[str, float] = {
+    "nano": 0.55,  # <=7B / 8–16K ctx
+    "compact": 0.60,  # 7–14B / 16–32K ctx
     "small": 0.60,  # 7–14B / 16K ctx
+    "standard": 0.75,  # 14–70B / 32–256K ctx
     "medium": 0.75,  # 256K ctx (Gemma 4 26B A4B)
     "large": 0.80,  # 256K+ ctx
     "frontier": 0.80,  # cloud / 200K+ ctx

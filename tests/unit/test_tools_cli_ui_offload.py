@@ -114,7 +114,7 @@ def test_load_project_settings_reads_config_json_and_overrides_with_settings(tmp
         json.dumps({"max_turns": 42, "permission_mode": "read_only"}),
         encoding="utf-8",
     )
-    ps = load_project_settings(tmp_path)
+    ps = load_project_settings(tmp_path, trusted=True)
     assert ps.max_turns == 42
     assert ps.permission_mode == "read_only"
 
@@ -122,7 +122,7 @@ def test_load_project_settings_reads_config_json_and_overrides_with_settings(tmp
         json.dumps({"maxTurns": 15}),
         encoding="utf-8",
     )
-    ps2 = load_project_settings(tmp_path)
+    ps2 = load_project_settings(tmp_path, trusted=True)
     assert ps2.max_turns == 15
 
 

@@ -163,11 +163,15 @@ def format_autonomous_bash_denial(
             + "."
         )
     cmd_low = str(command or "").lower()
-    if run_tests_allowed or any(
-        tok in cmd_low for tok in ("pytest", "unittest", "python", "test")
-    ):
+    is_test_like = any(tok in cmd_low for tok in ("pytest", "unittest", "python", "test"))
+    if run_tests_allowed:
         msg += (
             " To run tests without shell approval, call the `run_tests` tool "
-            "directly (e.g. run_tests(workdir=...)) instead of retrying blocked bash commands."
+            "directly (e.g. run_tests(test_files=[\"tests/test_example.py\"])) instead of retrying blocked bash commands."
+        )
+    elif is_test_like:
+        msg += (
+            " To run tests without shell approval, allowlist the `run_tests` tool "
+            "via --autonomous-approve run_tests instead of retrying blocked bash commands."
         )
     return msg

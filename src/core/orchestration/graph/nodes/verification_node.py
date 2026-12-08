@@ -215,21 +215,28 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                 session_modified, verified_hashes, wd
             )
 
-            # SPEC-P3.2: Scoped verification heuristics for non-executable assets
+            # SPEC-P3.2 / V-C1: Evaluate non-code check against ALL session_modified
+            # files (never just syntax-filtered unverified_paths) and never skip
+            # executable build/test/linter manifest files.
             non_code_exts = {
-                ".md", ".markdown", ".txt", ".rst",
-                ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg",
+                ".md", ".markdown", ".txt", ".rst", ".json",
                 ".css", ".scss", ".sass", ".less",
-                ".html", ".htm", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".ico",
-                ".csv", ".tsv", ".lock",
+                ".svg", ".png", ".jpg", ".jpeg", ".gif", ".ico",
+                ".csv", ".tsv",
             }
+            exec_manifests = {
+                "pyproject.toml", "pytest.ini", "setup.cfg", "tox.ini",
+                "mypy.ini", "ruff.toml", "package.json", "tsconfig.json",
+                "jsconfig.json", "cargo.toml", "verify.yaml",
+            }
+            all_mod_paths = [str(p) for p in session_modified if p]
             is_purely_non_code = bool(
-                unverified_paths
+                all_mod_paths
                 and all(
                     Path(p).suffix.lower() in non_code_exts
+                    and Path(p).name.lower() not in exec_manifests
                     and not any(part.lower() == ".codingagent" for part in Path(p).parts)
-                    and Path(p).name.lower() != "verify.yaml"
-                    for p in unverified_paths
+                    for p in all_mod_paths
                 )
             )
 
@@ -255,10 +262,11 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                 results["non_code_assets"] = True
             elif _has_js_project(wd):
                 js_code_exts = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"}
+                js_check_paths = all_mod_paths or unverified_paths
                 has_js_code_modified = any(
-                    Path(p).suffix.lower() in js_code_exts for p in unverified_paths
+                    Path(p).suffix.lower() in js_code_exts for p in js_check_paths
                 )
-                if unverified_paths and not has_js_code_modified:
+                if js_check_paths and not has_js_code_modified and is_purely_non_code:
                     logger.debug("verification_node: modified files contain no JS/TS executable code — skipping js_tests")
                     results["status"] = "skipped_non_code"
                 elif run_full_suite and verification_mode != "targeted":
@@ -271,7 +279,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                     results["eslint"] = verification_tools.run_eslint(str(wd))
                 elif verification_mode == "targeted":
                     js_paths = [
-                        p for p in unverified_paths
+                        p for p in js_check_paths
                         if Path(p).suffix.lower() in js_code_exts
                     ]
                     if js_paths:
@@ -299,12 +307,16 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                 results["syntax"] = check_targeted_python_syntax(
                     unverified_paths, skipped_cached=skipped_cached
                 )
-                if unverified_paths and not _is_cancelled():
-                    results["linter"] = run_targeted_ruff(unverified_paths, wd)
+                lint_targets = all_mod_paths or unverified_paths
+                if lint_targets and not _is_cancelled():
+                    results["linter"] = run_targeted_ruff(lint_targets, wd)
                 if run_full_suite and not _is_cancelled():
                     targeted_tests = discover_targeted_pytest_files(session_modified, wd)
                     last_failed_exists = (wd / ".pytest_cache" / "v" / "cache" / "lastfailed").exists()
-                    if targeted_tests:
+                    _debt = getattr(orch, "_validation_debt_tracker", None) if orch is not None else None
+                    if targeted_tests and _debt is not None and hasattr(_debt, "has_confirmed_pytest_pass") and _debt.has_confirmed_pytest_pass(target_files=targeted_tests, workdir=wd):
+                        results["tests"] = {"status": "ok", "reused_in_loop_receipt": True, "revision": _debt.revision}
+                    elif targeted_tests:
                         results["tests"] = verification_tools.run_tests(
                             str(wd), test_files=targeted_tests
                         )
@@ -318,18 +330,14 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                             "reason": "targeted mode: no matching test file for modified module",
                         }
             else:
-                py_code_exts = {".py", ".pyw"}
-                has_py_code_modified = any(
-                    Path(p).suffix.lower() in py_code_exts for p in unverified_paths
-                )
-                if unverified_paths and not has_py_code_modified:
-                    logger.debug("verification_node: modified files contain no Python executable code — skipping tests")
-                    results["status"] = "skipped_non_code"
-                elif run_full_suite:
-                    last_failed_exists = (wd / ".pytest_cache" / "v" / "cache" / "lastfailed").exists()
-                    results["tests"] = verification_tools.run_tests(
-                        str(wd), use_last_failed=last_failed_exists
-                    )
+                if run_full_suite:
+                    _debt = getattr(orch, "_validation_debt_tracker", None) if orch is not None else None
+                    if _debt is not None and hasattr(_debt, "has_confirmed_pytest_pass") and _debt.has_confirmed_pytest_pass(workdir=wd):
+                        results["tests"] = {"status": "ok", "reused_in_loop_receipt": True, "revision": _debt.revision}
+                    else:
+                        results["tests"] = verification_tools.run_tests(
+                            str(wd), use_last_failed=False
+                        )
                     if _is_cancelled():
                         return _cancelled_result(results)
                     results["linter"] = verification_tools.run_linter(str(wd))

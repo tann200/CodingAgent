@@ -122,11 +122,22 @@ def _scan_unquoted_operators(command: str) -> Tuple[List[str], List[str]]:
             buf = []
             i += 1
             continue
-        if ch == "|" and i + 1 < n and command[i + 1] == "|":
-            ops.append("||")
+        if ch == "|":
+            prev_ch = command[i - 1] if i > 0 else ""
+            if i + 1 < n and command[i + 1] == "|":
+                ops.append("||")
+                segments.append("".join(buf).strip())
+                buf = []
+                i += 2
+                continue
+            if prev_ch == ">":
+                buf.append(ch)
+                i += 1
+                continue
+            ops.append("|")
             segments.append("".join(buf).strip())
             buf = []
-            i += 2
+            i += 1
             continue
         if ch == "&":
             # Skip file-descriptor redirections like 2>&1, >&2, &>, <&0
@@ -167,11 +178,20 @@ def classify_shell_validation(command: str) -> Dict[str, Any]:
       normalized stage individually.
     """
     stripped = re.sub(r"^set\s+-o\s+pipefail\s*;\s*", "", (command or "").strip())
+    has_pipefail = bool(re.match(r"^set\s+-o\s+pipefail\s*;", (command or "").strip()))
     ops, segments = _scan_unquoted_operators(stripped)
     demoting_ops = [op for op in ops if op in (";", "||", "&", "\n")]
+    if "|" in ops and not has_pipefail:
+        demoting_ops.append("|")
     # Unquoted leading shell negation (`! pytest ...`) inverts non-zero exit codes to 0.
     if any(seg == "!" or re.match(r"^!\s+", seg) for seg in segments):
         demoting_ops.append("!")
+    # V-H1: Demote env-override tampering (e.g. PYTEST_ADDOPTS=--version pytest)
+    # and quoted shell wrappers (bash -c 'pytest || true') that mask failures.
+    if re.search(r"\b(?:PYTEST_ADDOPTS|PYTHONPATH|PYTHONSTARTUP|NODE_OPTIONS|CARGO_TARGET_DIR)\s*=", stripped):
+        demoting_ops.append("env_override")
+    if re.search(r"(?:^|&&|\s)(?:sh|bash|zsh|dash)\s+-[a-zA-Z]*c\b", stripped):
+        demoting_ops.append("subshell")
     stages = [normalize_validation_command(seg) for seg in segments if seg]
     if demoting_ops:
         return {
@@ -203,10 +223,21 @@ def _validation_key(command: str) -> str:
         if argv[:3] == ["python", "-m", "pytest"]:
             argv = argv[2:]
         if argv[:1] == ["pytest"]:
-            # Drop only presentation options before '--'. Preserve all collection
-            # options, directory targets, markers, node IDs and positional args.
+            # O-C5: Drop presentation flags & --lf; normalize absolute target paths
+            # to basename/relative tail so verifier and bash keys match.
             end = argv.index("--") if "--" in argv else len(argv)
-            return shlex.join([a for a in argv[:end] if a not in ("-v", "-q", "--tb=short")] + argv[end:])
+            filtered = [a for a in argv[:end] if a not in ("-v", "-q", "--tb=short", "--lf", "--last-failed")] + argv[end:]
+            normed = []
+            for tok in filtered:
+                if tok.startswith("/") and "/" in tok[1:]:
+                    # Keep path relative to cwd if possible
+                    try:
+                        from pathlib import Path as _P
+                        tok = str(_P(tok).resolve().relative_to(_P.cwd().resolve()))
+                    except Exception:
+                        pass
+                normed.append(tok)
+            return shlex.join(normed)
         return key
     except Exception:
         return normalize_validation_command(command)
@@ -218,6 +249,7 @@ class ValidationDebtTracker:
 
     red_debt: Set[str] = field(default_factory=set)
     proven_at: dict[str, int] = field(default_factory=dict)
+    passed_at_revision: dict[str, int] = field(default_factory=dict)
     revision: int = 0
 
     @property
@@ -260,6 +292,8 @@ class ValidationDebtTracker:
               and exit_code == 0 and info["authority"] == "confirmed"
               and (started_at is None or self.revision == started_at)):
             keys = {_validation_key(st) for st in val_stages}
+            for k in keys:
+                self.passed_at_revision[k] = self.revision
             for existing in self.red_debt:
                 if _validation_key(existing) in keys:
                     self.proven_at[existing] = self.revision
@@ -273,6 +307,37 @@ class ValidationDebtTracker:
             **info,
             "unpaid_debt": self.unpaid_debt(),
         }
+
+    def has_confirmed_pytest_pass(
+        self,
+        *,
+        target_files: Optional[List[str]] = None,
+        workdir: Optional[Any] = None,
+    ) -> bool:
+        """Return True iff a sandbox-enforced confirmed pytest pass already ran at the current revision."""
+        if not self.has_mutated or self.unpaid_debt():
+            return False
+        current_keys = {k for k, rev in self.passed_at_revision.items() if rev == self.revision}
+        if not current_keys:
+            return False
+        full_keys = {"pytest", "pytest ."}
+        if workdir is not None:
+            try:
+                wd_str = str(workdir)
+                full_keys.add(f"pytest {wd_str}")
+                from pathlib import Path as _P
+                full_keys.add(f"pytest {_P(wd_str).resolve()}")
+            except Exception:
+                pass
+        if current_keys & full_keys:
+            return True
+        if target_files:
+            expected_key = _validation_key("pytest " + shlex.join(target_files))
+            if expected_key in current_keys:
+                return True
+            if all(any(k.startswith("pytest ") and tf in k for k in current_keys) for tf in target_files):
+                return True
+        return False
 
     def mark_debt_paid_by_verifier(
         self,
@@ -299,6 +364,7 @@ class ValidationDebtTracker:
                     "ruff",
                     "eslint",
                     "ts_check",
+                    "cargo_check",
                     "cargo_clippy",
                     "go_vet",
                 )

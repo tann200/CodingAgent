@@ -1,3 +1,8 @@
+---
+name: context_hygiene
+description: Manage long sessions, avoid context rot, and prefer targeted search and reads to conserve tokens.
+---
+
 # Skill Name: Context Hygiene & Anti-Rot
 
 ## When to Use
@@ -7,7 +12,7 @@ This skill should be applied when dealing with long sessions, potential token ex
 The core strategy involves proactive management of the agent's context to prevent "context rot" and ensure efficient token usage. This means prioritizing critical information, externalizing persistent memory, and using search tools judiciously to fetch only necessary context.
 
 ## Execution Steps
-1.  **Forced Amnesia Acknowledgment:** Understand that conversational history is volatile. Any crucial architectural decisions or context must be explicitly written to persistent memory files (e.g., `.codingAgent/memory.md` or `.codingAgent/DECISIONS.md`).
+1.  **Forced Amnesia Acknowledgment:** Understand that conversational history is volatile. Capture crucial multi-step progress in `manage_todo` or workspace decision notes when needed.
 2.  **Search-First Mandate:**
     *   **Avoid guessing file paths:** Use `glob` to find files when their locations are unknown.
     *   **Targeted Reads:** Never read files blindly. Utilize structural search tools (e.g., `grep`) to pinpoint exact symbols or line numbers before reading a file to avoid dumping large, irrelevant content into the context.

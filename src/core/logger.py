@@ -257,8 +257,14 @@ class _GUILoggingHandler(logging.Handler):
             try:
                 logger.log(msg, level)
             except Exception:
-                # fallback to printing
-                print(f"[logger_bridge] {level}: {msg}")
+                # Fail-closed fallback: redact and write to stderr (never stdout)
+                try:
+                    from src.core.security.redaction import redact_secrets
+
+                    safe_msg = redact_secrets(str(msg))
+                except Exception:
+                    safe_msg = "[REDACTED: logger redaction unavailable]"
+                sys.stderr.write(f"[logger_bridge] {level}: {safe_msg}\n")
         except Exception:
             pass
         finally:

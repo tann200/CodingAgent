@@ -93,11 +93,16 @@ def parse_tool_block(text: str) -> Optional[Dict[str, Any]]:
     if not text:
         return None
 
-    # Strip channel thought tags from the raw text first, preserving code fences
-    # so the fence-based json/yaml patterns below still find their delimiters.
+    # Strip channel thought tags and <think>...</think> (including unclosed <think>)
+    # before parsing so draft or rejected tool calls inside chain-of-thought never execute.
     cleaned_text = re.sub(
         r"<\|channel\|>thought.*?<\|/channel\|>", "", text, flags=re.DOTALL
+    )
+    cleaned_text = re.sub(
+        r"<think>.*?(?:</think>|$)", "", cleaned_text, flags=re.DOTALL | re.IGNORECASE
     ).strip()
+    if not cleaned_text:
+        return None
 
     # E-01: Prepare a fence-stripped version for last-resort inline parsing.
     # The original pattern was an empty string r"" which is a no-op in re.sub

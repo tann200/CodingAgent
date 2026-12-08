@@ -216,6 +216,7 @@ def run_rust_verification(workdir: Path, run_full_suite: bool, is_cancelled: Cal
     out["cargo_check"] = {
         "status": "ok" if proc.returncode == 0 else "fail",
         "command": "cargo check --quiet",
+        "sandbox_enforced": getattr(proc, "sandbox_enforced", False) is True,
         "returncode": proc.returncode,
         "stdout": (proc.stdout or "")[-1200:],
         "error": (proc.stderr or "")[-1500:] if proc.returncode != 0 else "",
@@ -274,7 +275,7 @@ def run_custom_verify_yaml(
     session_modified: Iterable[str],
     is_cancelled: Callable[[], bool],
     *,
-    trusted: bool = True,
+    trusted: bool = False,
 ) -> Dict[str, Any] | None:
     """Execute validated commands from .codingagent/verify.yaml if present and untampered.
 
@@ -357,12 +358,13 @@ def run_custom_verify_yaml(
 
         if not argv:
             continue
-        binary_name = Path(argv[0]).name
-        if binary_name not in _ALLOWED_VERIFY_BINARIES:
-            results[key] = {
-                "status": "fail",
-                "error": f"Binary {binary_name!r} is not in verification allowlist",
-            }
+        binary_raw = argv[0]
+        binary_name = Path(binary_raw).name
+        if ("/" in binary_raw or "\\" in binary_raw) or binary_name not in _ALLOWED_VERIFY_BINARIES:
+            results[key] = {"status": "fail", "error": f"Binary {binary_raw!r} rejected by verification allowlist"}
+            break
+        if binary_name.startswith("python") and any(t in ("-c", "-e") for t in argv[1:]):
+            results[key] = {"status": "fail", "error": f"Inline code execution forbidden in verify.yaml: {argv!r}"}
             break
         if any(any(ch in tok for ch in _FORBIDDEN_ARG_CHARS) for tok in argv):
             results[key] = {

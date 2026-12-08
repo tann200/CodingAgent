@@ -109,9 +109,11 @@ def _check_workspace_scope_guard(
                 p = stripped[len(workdir.lstrip("/\\")) + 1 :]
             return p.lstrip("/\\")
 
-        target_norm = _norm(path_arg)
+        check_paths = [path_arg, *(args[k] for k in ("new_path", "dst_path", "dst", "dest") if args.get(k) and (Path(workdir) / str(args[k])).exists())]
         affected_set = {_norm(str(item)) for item in affected_files}
-        if target_norm not in affected_set:
+        out_of_scope = next((cp for cp in check_paths if _norm(str(cp)) not in affected_set), None)
+        if out_of_scope is not None:
+            path_arg = str(out_of_scope)
             try:
                 from src.core.orchestration.event_bus import get_event_bus
 

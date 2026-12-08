@@ -337,3 +337,42 @@ async def get_lsp_manager_async(workspace: Optional[Path] = None) -> LSPManager:
             if key not in _MANAGERS:
                 _MANAGERS[key] = LSPManager(workspace=root)
             return _MANAGERS[key]
+
+
+def has_available_server_for_workspace(workdir: Optional[Path | str] = None) -> bool:
+    """Return True when a configured LSP server binary exists on PATH for a language present in *workdir*.
+
+    When *workdir* is None (e.g., lightweight unit-test mocks), falls back to
+    checking whether any configured server binary is installed.
+    """
+    cfg = _load_server_config()
+    if not isinstance(cfg, dict):
+        return False
+    available_langs = {
+        str(lang).lower()
+        for lang, entry in cfg.items()
+        if isinstance(entry, dict) and _find_cmd(dict(entry)) is not None
+    }
+    if not available_langs:
+        return False
+    if workdir is None:
+        return True
+    try:
+        root = Path(str(workdir)).resolve()
+        if not root.is_dir():
+            return False
+        ignored = {".git", ".venv", "venv", "node_modules", "__pycache__", ".codingAgent", "dist", "build", "target"}
+        scanned = 0
+        for dirpath, dirnames, filenames in os.walk(root):
+            depth = len(Path(dirpath).relative_to(root).parts)
+            dirnames[:] = [] if depth >= 2 else [d for d in dirnames if d not in ignored]
+            for fn in filenames:
+                scanned += 1
+                lang = _EXT_LANGUAGE.get(Path(fn).suffix.lower())
+                if lang and lang in available_langs:
+                    return True
+                if scanned >= 200:
+                    return False
+        return False
+    except Exception:
+        return False

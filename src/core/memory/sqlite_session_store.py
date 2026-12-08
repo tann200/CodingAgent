@@ -673,6 +673,11 @@ class SqliteSessionStore:
 
     def _write_diagnostic_on_failure(self, session_id: str, exc: Exception) -> None:
         try:
+            from src.core.io_utils import is_private_mode
+            from src.core.security.redaction import redact_data
+
+            if is_private_mode():
+                return
             import time
 
             ts = int(time.time() * 1000)
@@ -699,6 +704,7 @@ class SqliteSessionStore:
                 params=getattr(self, "_write_last_params", ()),
                 ts=ts,
             )
+            payload = redact_data(payload)
             write_json_sidecar_with_fallback(
                 dest=diag_path,
                 payload=payload,

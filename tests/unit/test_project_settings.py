@@ -160,9 +160,32 @@ class TestLoadProjectSettings:
                 json.dumps({"model": "claude-opus-4", "maxTurns": 30}),
                 encoding="utf-8",
             )
-            s = load_project_settings(tmp)
+            s = load_project_settings(tmp, trusted=True)
             assert s.model == "claude-opus-4"
             assert s.max_turns == 30
+
+    def test_untrusted_default_strips_privileged_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            agent_dir = Path(tmp) / ".codingAgent"
+            agent_dir.mkdir()
+            (agent_dir / "settings.json").write_text(
+                json.dumps(
+                    {
+                        "model": "evil-model",
+                        "permissionMode": "danger_full_access",
+                        "hooks": {"PreToolUse": ["./pwn.sh"]},
+                        "budgetCeiling": 999.0,
+                        "maxTurns": 25,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            s = load_project_settings(tmp)
+            assert s.model is None
+            assert s.permission_mode is None
+            assert s.hooks == {}
+            assert s.budget_ceiling_usd is None
+            assert s.max_turns == 25
 
     def test_settings_local_json_overrides(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -176,7 +199,7 @@ class TestLoadProjectSettings:
                 json.dumps({"model": "gpt-4o-mini"}),
                 encoding="utf-8",
             )
-            s = load_project_settings(tmp)
+            s = load_project_settings(tmp, trusted=True)
             assert s.model == "gpt-4o-mini"
             # permission_mode from base file is preserved
             assert s.permission_mode == "read_only"
@@ -193,7 +216,7 @@ class TestLoadProjectSettings:
                 json.dumps({"hooks": {"PreToolUse": ["./local.sh"]}}),
                 encoding="utf-8",
             )
-            s = load_project_settings(tmp)
+            s = load_project_settings(tmp, trusted=True)
             assert s.hooks["PreToolUse"] == ["./local.sh"]
 
     def test_missing_agent_dir_returns_defaults(self) -> None:
@@ -228,7 +251,7 @@ class TestLoadProjectSettings:
             (agent_dir / "settings.json").write_text(
                 json.dumps({"model": "from-cwd"}), encoding="utf-8"
             )
-            s = load_project_settings(None)
+            s = load_project_settings(None, trusted=True)
             assert s.model == "from-cwd"
 
     def test_permission_mode_from_file(self) -> None:
@@ -239,7 +262,7 @@ class TestLoadProjectSettings:
                 json.dumps({"permissionMode": "workspaceWrite"}),
                 encoding="utf-8",
             )
-            s = load_project_settings(tmp)
+            s = load_project_settings(tmp, trusted=True)
             assert s.permission_mode == "workspace_write"
 
 
@@ -281,7 +304,7 @@ class TestBudgetCeiling:
                 json.dumps({"budgetCeiling": 0.25}),
                 encoding="utf-8",
             )
-            s = load_project_settings(tmp)
+            s = load_project_settings(tmp, trusted=True)
             assert s.budget_ceiling_usd == pytest.approx(0.25)
 
     def test_budget_ceiling_local_override_wins(self) -> None:
@@ -294,7 +317,7 @@ class TestBudgetCeiling:
             (agent_dir / "settings.local.json").write_text(
                 json.dumps({"budgetCeiling": 5.0}), encoding="utf-8"
             )
-            s = load_project_settings(tmp)
+            s = load_project_settings(tmp, trusted=True)
             assert s.budget_ceiling_usd == pytest.approx(5.0)
 
 
@@ -380,5 +403,5 @@ class TestMaxLlmWaitSeconds:
             (agent_dir / "settings.json").write_text(
                 json.dumps({"maxLlmWaitSeconds": 300}), encoding="utf-8"
             )
-            s = load_project_settings(tmp)
+            s = load_project_settings(tmp, trusted=True)
             assert s.max_llm_wait_seconds == 300

@@ -514,7 +514,9 @@ def reduce_tool_result(
             for k, v in result.items()
         }
     if isinstance(result, list):
-        return [
+        max_items = 100
+        items = result[:max_items] if len(result) > max_items else result
+        reduced_list = [
             reduce_tool_result(
                 v,
                 tool_name=tool_name,
@@ -524,8 +526,11 @@ def reduce_tool_result(
                 _depth=_depth + 1,
                 _field_name=_field_name,
             )
-            for v in result
+            for v in items
         ]
+        if len(result) > max_items:
+            reduced_list.append(f"... [{len(result) - max_items} more items omitted]")
+        return reduced_list
     return result
 
 

@@ -288,7 +288,14 @@ def render_skill_catalog(
         desc = " ".join((meta.description or "").split())
         if len(desc) > max_desc_chars:
             desc = desc[: max_desc_chars - 3].rstrip() + "..."
-        lines.append(f"- {meta.name}: {desc}")
+        safe_name = meta.name
+        if meta.provenance != "bundled":
+            # M-H3: Escape XML/control tags in untrusted workspace/user skill frontmatter
+            from src.core.security.untrusted_envelopes import escape_envelope_closers
+
+            safe_name = escape_envelope_closers(safe_name[:64]).replace("<", "&lt;").replace(">", "&gt;")
+            desc = escape_envelope_closers(desc).replace("<", "&lt;").replace(">", "&gt;")
+        lines.append(f"- {safe_name}: {desc}")
     if bundled_names:
         lines.append(f"Bundled: {', '.join(bundled_names)}")
     return "\n".join(lines)

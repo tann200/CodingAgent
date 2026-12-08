@@ -507,20 +507,37 @@ def make_default_policy() -> PermissionPolicy:
 
 
 def make_readonly_policy() -> PermissionPolicy:
-    """Return a strict read-only policy (useful for explore/verification agents)."""
+    """Return a strict fail-closed read-only policy (default DENY + explicit read allowlist)."""
     rules = [
-        PermissionRule(pattern="*", behavior=Behavior.ALLOW),
-        # Deny all write / execution tools.
-        PermissionRule(pattern="write_*", behavior=Behavior.DENY),
-        PermissionRule(pattern="edit_*", behavior=Behavior.DENY),
-        PermissionRule(pattern="delete_*", behavior=Behavior.DENY),
-        PermissionRule(pattern="apply_*", behavior=Behavior.DENY),
-        PermissionRule(pattern="generate_patch", behavior=Behavior.DENY),
-        PermissionRule(pattern="bash", behavior=Behavior.DENY),
-        PermissionRule(pattern="git_commit", behavior=Behavior.DENY),
         PermissionRule(pattern=DOOM_LOOP_TOKEN, behavior=Behavior.DENY),
+        PermissionRule(pattern="read_file", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="read_file_chunk", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="read_file_bytes", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="read_tool_output", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="list_dir", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="list_files", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="glob", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="grep", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="find_files", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="find_symbol", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="find_references", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="repo_overview", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="summarize_structure", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="git_read", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="git_status", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="git_log", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="git_diff", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="bash_readonly", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="load_skill", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="lsp", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="lsp_diagnostics", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="lsp_references", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="lsp_definition", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="lsp_symbols", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="lsp_hover", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="memory_search", behavior=Behavior.ALLOW),
     ]
-    return PermissionPolicy(rules=rules, default_behavior=Behavior.ALLOW)
+    return PermissionPolicy(rules=rules, default_behavior=Behavior.DENY)
 
 
 # ---------------------------------------------------------------------------

@@ -56,11 +56,6 @@ def select_prompt_partial(
     load_partial: Callable[[str], str],
     model_id_partial_map: Sequence[Tuple[str, str]] = MODEL_ID_PARTIAL_MAP,
 ) -> str:
-    if is_reasoning:
-        partial = load_partial("beast.txt")
-        if partial:
-            return partial
-
     caps = provider_capabilities or {}
     active_model = str(caps.get("model", "")).lower()
     if active_model:
@@ -70,6 +65,11 @@ def select_prompt_partial(
                 if partial:
                     return partial
                 break
+
+    if is_reasoning:
+        partial = load_partial("beast.txt")
+        if partial:
+            return partial
 
     provider_family = str(caps.get("provider_family", "")).lower()
     if "anthropic" in provider_family:
@@ -169,7 +169,10 @@ def build_model_constraints_block(
     try:
         if model_tier_enum is None or get_plan_step_limit is None:
             raise ImportError("model_tiers unavailable")
-        tier_enum = model_tier_enum(tier_str) if tier_str else None
+        _mapped_tier = {"nano": "small", "compact": "small", "standard": "medium"}.get(
+            tier_str, tier_str
+        )
+        tier_enum = model_tier_enum(_mapped_tier) if _mapped_tier else None
         step_limit = get_plan_step_limit(tier_enum) if tier_enum else 6
         context_tokens = 0
         if get_context_budget is not None:

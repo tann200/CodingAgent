@@ -58,6 +58,34 @@ def _parse_arguments_dict(raw: Any) -> dict:
     return {}
 
 
+def filter_truncated_tool_calls(tool_calls: list[Any], finish_reason: Any) -> list[Any]:
+    """Drop native tool calls with truncated/invalid JSON arguments when ``finish_reason == 'length'``."""
+    if not tool_calls or str(finish_reason or "").lower() != "length":
+        return tool_calls
+    valid: list[Any] = []
+    for tc in tool_calls:
+        raw_args = None
+        if isinstance(tc, dict):
+            fn = tc.get("function")
+            if isinstance(fn, dict) and "arguments" in fn:
+                raw_args = fn.get("arguments")
+            elif "arguments" in tc:
+                raw_args = tc.get("arguments")
+        else:
+            fn_obj = getattr(tc, "function", None)
+            if fn_obj is not None:
+                raw_args = getattr(fn_obj, "arguments", None)
+        if isinstance(raw_args, str) and raw_args.strip():
+            try:
+                parsed = json.loads(raw_args, strict=False)
+                if not isinstance(parsed, dict):
+                    continue
+            except Exception:
+                continue
+        valid.append(tc)
+    return valid
+
+
 def _normalize_tool_call(tc: Any) -> tuple[str, dict]:
     """Return a normalized (tool_name, tool_args) tuple."""
     if isinstance(tc, dict):

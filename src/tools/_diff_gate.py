@@ -179,13 +179,14 @@ def _publish_diff_preview(path: str, diff: str, is_new_file: bool = False) -> No
     """
     try:
         from src.core.orchestration.event_bus import get_event_bus
+        from src.core.security.redaction import redact_secrets
 
         bus = get_event_bus()
         bus.publish(
             "file.diff.preview",
             {
                 "path": path,
-                "diff": diff,
+                "diff": redact_secrets(diff) if isinstance(diff, str) else diff,
                 "is_new_file": is_new_file,
             },
         )

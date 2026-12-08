@@ -172,6 +172,7 @@ def run_tests(
             else:
                 cmd.append(workdir)
         elif test_files:
+            cmd.append("--")
             cmd.extend(test_files)
         else:
             cmd.append(workdir)
@@ -651,6 +652,7 @@ def syntax_check(workdir: str, timeout_secs: float = 30.0) -> Dict[str, Any]:
     }
     deadline = time.monotonic() + timeout_secs
     try:
+        workdir = _safe_resolve_workdir(workdir)
         for root, dirs, files in os.walk(workdir):
             if time.monotonic() > deadline:
                 out["status"] = "partial"
@@ -678,6 +680,8 @@ def syntax_check(workdir: str, timeout_secs: float = 30.0) -> Dict[str, Any]:
                 if time.monotonic() > deadline:
                     break
                 path = os.path.join(root, f)
+                if Path(path).is_symlink():
+                    continue
                 ext = Path(f).suffix.lower()
 
                 if ext == ".py":
@@ -701,7 +705,7 @@ def syntax_check(workdir: str, timeout_secs: float = 30.0) -> Dict[str, Any]:
                 elif ext in (".js", ".mjs", ".cjs", ".jsx"):
                     try:
                         result = _run_subprocess(
-                            ["node", "--check", path],
+                            ["node", "--check", "--", path],
                             cwd=Path(path).parent,
                             capture_output=True,
                             text=True,
@@ -752,17 +756,10 @@ def syntax_check(workdir: str, timeout_secs: float = 30.0) -> Dict[str, Any]:
                     except Exception:
                         pass
 
-                elif ext == ".rs":
+                elif ext == ".rs" and not f.startswith("@"):
                     try:
                         result = _run_subprocess(
-                            [
-                                "rustc",
-                                "--edition=2021",
-                                "--emit=metadata",
-                                path,
-                                "-o",
-                                os.devnull,
-                            ],
+                            ["rustc", "--edition=2021", "--emit=metadata", "--", path, "-o", os.devnull],
                             cwd=Path(path).parent,
                             capture_output=True,
                             text=True,

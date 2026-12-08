@@ -110,6 +110,9 @@ class ReadDedupCache:
         if self.is_invalidating(tool_name):
             self.invalidate()
             return
+        if tool_name in IDEMPOTENT_STATE_READ_TOOLS and not self._is_same_turn_state_read(tool_name, args):
+            self._turn_state_cache.clear()
+            return
         if not isinstance(result, dict):
             return
         if result.get("ok") is False or result.get("status") == "error":
@@ -214,11 +217,23 @@ def compact_dedup_hit(
     cached: Dict[str, Any],
     *,
     max_repeat_chars: int = 400,
+    history: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    """Return a deduplicated tool result, compacting large unchanged ``read_file`` repeats."""
+    """Return a deduplicated tool result, compacting large unchanged ``read_file`` repeats.
+
+    T-C4: If conversation *history* shows that earlier ``read_file`` outputs were
+    condensed or pruned, return the full cached content instead of pointing at a
+    deleted output (eliminating the prune + dedup read deadlock).
+    """
     out = dict(cached)
     out["dedup_cache_hit"] = True
     if tool_name != "read_file":
+        return out
+    if history and any(
+        isinstance(m, dict)
+        and ('"_condensed": true' in str(m.get("content") or "") or '"_pruned": true' in str(m.get("content") or ""))
+        for m in history
+    ):
         return out
     path_label = str(tool_args.get("path") or out.get("path") or "file")
     notice = (

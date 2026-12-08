@@ -154,14 +154,29 @@ def _is_ssrf_blocked(url: str) -> None:
     """
     try:
         from urllib.parse import urlparse
+        from urllib3.util import parse_url as _urllib3_parse_url
 
-        parsed = urlparse(url)
-        if parsed.scheme not in ("http", "https"):
+        if not url or not isinstance(url, str):
+            raise PermissionError("Blocked empty or invalid URL")
+        raw_url = url.strip()
+        # M-C1: Reject backslashes, userinfo (@), and control chars to eliminate
+        # urlparse vs urllib3.util.parse_url authority parser differentials.
+        if "\\" in raw_url or any(ord(c) < 0x20 or ord(c) == 0x7F for c in raw_url):
+            raise PermissionError(f"Blocked URL with forbidden characters: {url}")
+
+        parsed = urlparse(raw_url)
+        u3 = _urllib3_parse_url(raw_url)
+        scheme = (parsed.scheme or "").lower()
+        u3_scheme = (u3.scheme or "").lower()
+        if scheme not in ("http", "https") or u3_scheme != scheme:
             raise PermissionError(f"Blocked URL scheme: {parsed.scheme}")
+        if parsed.username or parsed.password or u3.auth:
+            raise PermissionError(f"Blocked URL containing userinfo credentials: {url}")
 
-        host = parsed.hostname or ""
-        if not host:
-            raise PermissionError(f"Blocked URL with missing hostname: {url}")
+        host = (parsed.hostname or "").strip()
+        u3_host = (u3.host or "").strip()
+        if not host or not u3_host or host.lower() != u3_host.lower():
+            raise PermissionError(f"Blocked URL with ambiguous or missing hostname: {url}")
 
         allowlist = _load_ssrf_allowlist()
 
@@ -179,8 +194,8 @@ def _is_ssrf_blocked(url: str) -> None:
                     continue
                 if h_low == suffix:
                     return True
-                # Only allow suffix matching for multi-label domains (blocks bare TLD matches like "com")
-                if "." in suffix and h_low.endswith("." + suffix):
+                # Only allow suffix matching when entry explicitly starts with "."
+                if ent_clean.startswith(".") and "." in suffix and h_low.endswith("." + suffix):
                     return True
             return False
 
@@ -290,14 +305,17 @@ def web_search(query: str, max_results: int = 5) -> Dict[str, Any]:
     try:
         from duckduckgo_search import DDGS  # type: ignore[import]
 
+        from src.core.security.untrusted_envelopes import wrap_untrusted
+
         results: List[Dict[str, str]] = []
         with DDGS() as ddgs:
             for r in ddgs.text(query, max_results=max_results):
+                url_val = str(r.get("href", r.get("link", "")) or "")
                 results.append(
                     {
-                        "title": r.get("title", ""),
-                        "url": r.get("href", r.get("link", "")),
-                        "snippet": r.get("body", "")[:300],
+                        "title": wrap_untrusted("web_content", str(r.get("title", "") or ""), attrs={"source": url_val or "web_search"}),
+                        "url": url_val,
+                        "snippet": wrap_untrusted("web_content", str(r.get("body", "") or "")[:300], attrs={"source": url_val or "web_search"}),
                     }
                 )
         return {"status": "ok", "query": query, "results": results}
@@ -328,15 +346,17 @@ def web_search(query: str, max_results: int = 5) -> Dict[str, Any]:
             resp.text,
             re.DOTALL,
         )
+        from src.core.security.untrusted_envelopes import wrap_untrusted
+
         results = []
         for i in range(min(max_results, len(snippets))):
+            url_val = re.sub(r"<[^>]+>", "", urls[i]).strip() if i < len(urls) else ""
+            raw_snip = re.sub(r"<[^>]+>", "", snippets[i]).strip()[:300]
             results.append(
                 {
                     "title": "",
-                    "url": re.sub(r"<[^>]+>", "", urls[i]).strip()
-                    if i < len(urls)
-                    else "",
-                    "snippet": re.sub(r"<[^>]+>", "", snippets[i]).strip()[:300],
+                    "url": url_val,
+                    "snippet": wrap_untrusted("web_content", raw_snip, attrs={"source": url_val or "web_search"}),
                 }
             )
         return {"status": "ok", "query": query, "results": results}
@@ -371,10 +391,13 @@ def _fetch_with_validated_redirects(url: str, timeout: int = 15) -> Tuple[Any, s
             stream=True,
         )
 
-        # Inspect connected socket peer address immediately to prevent DNS rebinding TOCTOU
+        # Inspect connected socket peer address immediately to prevent DNS rebinding TOCTOU.
+        # M-C1: Fail closed if socket is already detached/None on a real requests.Response
+        # (e.g. HTTP/1.0 or Connection: close), unless response is an in-memory test mock.
         raw = getattr(resp, "raw", None)
         underlying_conn = getattr(raw, "_connection", None) or getattr(raw, "connection", None)
         sock = getattr(underlying_conn, "sock", None) if underlying_conn else None
+        is_real_http_resp = raw is not None and type(raw).__module__.startswith("urllib3")
         if sock and hasattr(sock, "getpeername"):
             try:
                 peer = sock.getpeername()
@@ -397,6 +420,23 @@ def _fetch_with_validated_redirects(url: str, timeout: int = 15) -> Tuple[Any, s
                     raise PermissionError(
                         f"Connected peer IP '{peer_ip}' for URL '{current}' is blocked (SSRF DNS rebinding protection)"
                     )
+        elif is_real_http_resp:
+            # Literal IPs (e.g. allowlisted 127.0.0.1) do not perform DNS lookup,
+            # so DNS rebinding cannot occur on HTTP/1.0 Connection: close responses.
+            # Any hostname whose socket closed before peer-IP verification fails closed.
+            _cur_host = (urlparse(current).hostname or "").strip()
+            _is_literal_ip = False
+            try:
+                ipaddress.ip_address(_cur_host)
+                _is_literal_ip = True
+            except ValueError:
+                _is_literal_ip = False
+            if not _is_literal_ip:
+                if hasattr(resp, "close"):
+                    resp.close()
+                raise PermissionError(
+                    f"Could not verify connected peer IP for URL '{current}' (socket closed/missing; fail-closed)"
+                )
 
         if resp.status_code in (301, 302, 303, 307, 308):
             location = resp.headers.get("Location")
@@ -439,8 +479,9 @@ def read_web_page(url: str, format: str = "markdown") -> Dict[str, Any]:
     if not url or not url.strip():
         return {"status": "error", "error": "url must be non-empty"}
 
-    # Upgrade HTTP to HTTPS
-    if url.startswith("http://"):
+    # Upgrade HTTP to HTTPS (case-insensitive & whitespace-stripped)
+    url = url.strip()
+    if url.lower().startswith("http://"):
         url = "https://" + url[len("http://") :]
 
     try:

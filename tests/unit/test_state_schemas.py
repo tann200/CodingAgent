@@ -69,7 +69,7 @@ class TestSchemaInventory:
             ("initialize", 8, ("runtime", "run")),
             ("agent_loop", 25, ()),
             ("approval", 13, ()),
-            ("verify", 8, ()),
+            ("verify", 10, ()),
             ("compact", 8, ()),
             ("finalize", 10, ()),
         ],

@@ -189,17 +189,32 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
 
         Call this immediately after any file write so the next ContextBuilder
         instantiation re-reads the file from disk rather than serving the
-        pre-write cached content.  Prevents stale file content being injected
-        into the system prompt during active editing sessions.
+        pre-write cached content.  Only clears ``_STATIC_PROMPT_CACHE`` when
+        the written path is a prompt/role/skill/instruction file so ordinary
+        code edits and ``TODO.md`` updates preserve the static prompt prefix.
         """
-        key = str(Path(path).resolve())
+        resolved = Path(path).resolve()
+        key = str(resolved)
+        lower_name = resolved.name.lower()
+        lower_parts = {part.lower() for part in resolved.parts}
+        affects_static_prompt = (
+            lower_name in {
+                "agents.md",
+                "claude.md",
+                "architecture.md",
+                "soul.md",
+                "laws.md",
+                "skill.md",
+                "copilot-instructions.md",
+            }
+            or "agent-brain" in lower_parts
+            or ("skills" in lower_parts and resolved.suffix.lower() in {".md", ".txt"})
+        )
         with _CACHE_LOCK:
             _TEXT_CACHE.pop(key, None)
             _JSON_CACHE.pop(key, None)
-            # CTX-PARITY: static prompt sections embed role/skill/instruction
-            # file contents.  Leaving them cached after a write serves stale
-            # prompt text until the next task boundary clear_cache() call.
-            _STATIC_PROMPT_CACHE.clear()
+            if affects_static_prompt:
+                _STATIC_PROMPT_CACHE.clear()
             _DYNAMIC_ENV_CACHE.clear()
 
     def __init__(
@@ -580,7 +595,14 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
         try:
             if _ModelTier is None or _get_tool_limit is None:
                 raise ImportError("model_tiers unavailable")
-            _tier_val = _ModelTier(model_tier) if model_tier else None
+            _mapped_tier = (
+                {"nano": "small", "compact": "small", "standard": "medium"}.get(
+                    str(model_tier).lower(), str(model_tier).lower()
+                )
+                if model_tier
+                else None
+            )
+            _tier_val = _ModelTier(_mapped_tier) if _mapped_tier else None
             _is_simple_mode = _get_tool_limit(_tier_val) == 0 if _tier_val else False
 
             # GAP-SMALL-3: SMALL models on providers without proven parallel tool
@@ -660,14 +682,13 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
                     full_system += "\n\n" + card
                     break
 
-        # TASK-13: Compute actual system token cost after assembly so conversation_quota
-        # reflects real assembled prompt size rather than a static _SYSTEM_OVERHEAD_TOKENS guess.
+        # TASK-13 / P-M2: Compute actual system token cost after assembly so
+        # conversation_quota uses the true remaining headroom (no double subtraction).
         try:
             system_tokens = int(self.token_estimator(full_system) or 0)
         except Exception:
             system_tokens = _SYSTEM_OVERHEAD_TOKENS
-        dynamic_quota = max(0, max_tokens - system_tokens)
-        conversation_quota = min(conversation_quota, dynamic_quota) if conversation_quota > 0 else dynamic_quota
+        conversation_quota = max(0, max_tokens - system_tokens)
 
         built_messages.append({"role": "system", "content": full_system})
 

@@ -421,6 +421,7 @@ def record_change(
             _append_entry(target, entry)
         try:
             from src.core.messaging.event_types import RepoChangeRecorded
+            from src.core.security.redaction import redact_secrets
 
             bus = getattr(orch, "event_bus", None)
             if bus is not None:
@@ -429,7 +430,7 @@ def record_change(
                         path=display,
                         tool=str(tool_name),
                         change=kind,
-                        reason=str(entry["reason"]),
+                        reason=redact_secrets(str(entry["reason"])),
                         bytes_after=after[1],
                         workdir=str(workdir),
                     )

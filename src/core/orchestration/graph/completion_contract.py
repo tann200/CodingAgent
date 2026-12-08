@@ -51,7 +51,7 @@ _READ_ONLY_REGEX = re.compile(
 )
 
 _READ_ONLY_OVERRIDE_REGEX = re.compile(
-    r"^(?:how\s+(?:to|does|do|can)|explain|why\b|what\s+(?:is|are)|describe|summarize|tell\s+me\s+about|walk\s+me\s+through)\b",
+    r"^(?:(?:please|can\s+you|could\s+you)\s+)?(?:how\s+(?:to|does|do|can)|explain|why\b|what\s+(?:is|are)|describe|summarize|tell\s+me\s+about|walk\s+me\s+through)\b",
     re.IGNORECASE,
 )
 
@@ -158,6 +158,18 @@ _NAMED_CREATE_PATTERNS: tuple[re.Pattern[str], ...] = (
 _FILENAME_TOKEN_RE = re.compile(r"`?([A-Za-z0-9_./-]+\.(?:py|js|ts|tsx|jsx|go|rs|java|rb|json|yaml|yml|toml|md|txt|sh))`?")
 
 
+_KNOWN_FILE_EXTENSIONS: frozenset[str] = frozenset(
+    {
+        "py", "pyi", "pyw", "js", "jsx", "ts", "tsx", "mjs", "cjs",
+        "go", "rs", "java", "kt", "rb", "php", "c", "cc", "cpp", "h", "hpp",
+        "cs", "swift", "scala", "sh", "bash", "zsh", "ps1", "sql",
+        "json", "yaml", "yml", "toml", "ini", "cfg", "conf", "xml",
+        "html", "htm", "css", "scss", "sass", "less", "md", "rst", "txt",
+        "csv", "tsv", "env", "lock", "dockerfile", "makefile",
+    }
+)
+
+
 def extract_requested_new_files(task: str) -> List[str]:
     """Conservatively extract explicitly requested target filenames to create."""
     cleaned = (task or "").strip()
@@ -171,9 +183,14 @@ def extract_requested_new_files(task: str) -> List[str]:
             candidates = _FILENAME_TOKEN_RE.findall(raw) if idx == 2 else [raw]
             for cand in candidates:
                 norm = cand.strip("`\"'.,;:()[]{}").lstrip("./")
-                if not norm or "/" in norm and norm.startswith("http"):
+                if not norm or ("/" in norm and norm.startswith("http")):
                     continue
-                if "." not in norm or norm.lower().endswith((".com", ".org", ".io")):
+                if "." not in norm:
+                    continue
+                ext = norm.rsplit(".", 1)[-1].lower()
+                # O-C3: Require a known file extension so Python dotted identifiers
+                # (e.g. `self.cache`, `os.environ`) are never flagged as missing files.
+                if ext not in _KNOWN_FILE_EXTENSIONS:
                     continue
                 if norm not in seen:
                     seen.add(norm)
@@ -298,9 +315,8 @@ def evaluate_completion_contract(
             )
 
         if not has_modified_files:
-            # Bare shell commands (e.g. bash("ls")) with zero observed file mutations
-            # must NOT satisfy a MUTATING task; require a file-mutating tool or
-            # explicit mutating_tool_calls_count from non-shell file operations.
+            # O-C4: Bare shell commands (e.g. bash("ls")) followed by read_file must NOT
+            # satisfy a MUTATING task; require a real file-mutating tool call.
             is_file_mutating_tool = (
                 last_tool_name is not None and last_tool_name in _FILE_MUTATING_TOOL_NAMES
             ) or (

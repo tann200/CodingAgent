@@ -644,7 +644,7 @@ class OllamaAdapter(LLMClient):
                         stream=True,
                         timeout=DEFAULT_RESILIENCE_POLICY.first_token_timeout,
                     )
-                except Exception:
+                except TypeError:
                     response = self._post_stream_compatible(url, payload)
             else:
                 # Retryable: a 5xx here means the model is still loading into
@@ -659,26 +659,7 @@ class OllamaAdapter(LLMClient):
             elif not isinstance(response, dict):
                 return {"error": "unexpected response type"}
             if stream:
-
-                def _stream_gen(resp):
-                    for line in resp.iter_lines():
-                        if not line:
-                            continue
-                        chunk = ""
-                        try:
-                            chunk = (
-                                line.decode("utf-8", errors="replace")
-                                if isinstance(line, (bytes, bytearray))
-                                else str(line)
-                            )
-                            yield json.loads(chunk)
-                        except Exception:
-                            try:
-                                yield {"raw": chunk}
-                            except Exception:
-                                yield {"raw_bytes": line}
-
-                return _stream_gen(response)
+                return _iter_ollama_stream(response)
             else:
                 data = response.json()  # type: ignore[union-attr]
                 if format_json:
@@ -752,6 +733,13 @@ class OllamaAdapter(LLMClient):
         options, payload_kwargs = self._extract_ollama_options(kwargs)
         self._clamp_num_predict(options)
 
+        # TASK-29 / P-L1: Pop internal routing keys BEFORE unpacking payload_kwargs
+        # so they never leak into the outbound /api/chat JSON body.
+        _req_effort = payload_kwargs.pop("reasoning_effort", None)
+        _ver_retries = int(payload_kwargs.pop("verification_retries", 0) or 0)
+        _tier = payload_kwargs.pop("policy_tier", None)
+        _disable_think = bool(payload_kwargs.pop("disable_thinking", False))
+
         payload = {
             "model": model_name,
             "messages": messages,
@@ -760,12 +748,6 @@ class OllamaAdapter(LLMClient):
         }
         if options:
             payload["options"] = options
-
-        # TASK-29: Unified reasoning effort & thinking-budget clamp for Ollama
-        _req_effort = payload_kwargs.pop("reasoning_effort", None)
-        _ver_retries = int(payload_kwargs.pop("verification_retries", 0) or 0)
-        _tier = payload_kwargs.pop("policy_tier", None)
-        _disable_think = bool(payload_kwargs.pop("disable_thinking", False))
         try:
             if not _disable_think and self.provider and isinstance(self.provider, dict):
                 _disable_think = bool(self.provider.get("disable_thinking", False))
@@ -803,7 +785,7 @@ class OllamaAdapter(LLMClient):
                         stream=True,
                         timeout=DEFAULT_RESILIENCE_POLICY.first_token_timeout,
                     )
-                except Exception:
+                except TypeError:
                     response = self._post_stream_compatible(url, payload)
             else:
                 # Retryable: matches _generate so both entry points behave alike.
@@ -817,26 +799,7 @@ class OllamaAdapter(LLMClient):
             elif not isinstance(response, dict):
                 return {"error": "unexpected response type"}
             if stream:
-
-                def _stream_gen(resp):
-                    for line in resp.iter_lines():
-                        if not line:
-                            continue
-                        chunk = ""
-                        try:
-                            chunk = (
-                                line.decode("utf-8", errors="replace")
-                                if isinstance(line, (bytes, bytearray))
-                                else str(line)
-                            )
-                            yield json.loads(chunk)
-                        except Exception:
-                            try:
-                                yield {"raw": chunk}
-                            except Exception:
-                                yield {"raw_bytes": line}
-
-                return _stream_gen(response)
+                return _iter_ollama_stream(response)
             else:
                 data = response.json()  # type: ignore[union-attr]
                 message = data.get("message") or {}
@@ -911,3 +874,26 @@ class OllamaAdapter(LLMClient):
 
     def _post_stream_compatible(self, url: str, payload: dict):
         return lm_post_stream_compatible(url, payload)
+
+
+def _iter_ollama_stream(resp: Any):
+    """Iterate NDJSON lines from an Ollama streaming response and always close the socket."""
+    try:
+        for line in resp.iter_lines():
+            if not line:
+                continue
+            chunk = ""
+            try:
+                chunk = line.decode("utf-8", errors="replace") if isinstance(line, (bytes, bytearray)) else str(line)
+                yield json.loads(chunk)
+            except Exception:
+                try:
+                    yield {"raw": chunk}
+                except Exception:
+                    yield {"raw_bytes": line}
+    finally:
+        try:
+            if hasattr(resp, "close"):
+                resp.close()
+        except Exception:
+            pass

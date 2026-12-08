@@ -141,9 +141,11 @@ class ToolDefinition:
                 # Skip *args (by kind) and internal non-LLM params by name
                 if param.kind == inspect.Parameter.VAR_POSITIONAL:
                     continue
-                if pname in ("self", "cls", "workdir", "working_dir"):
+                if pname in ("self", "cls", "workdir", "working_dir", "user_approved"):
                     continue
                 ptype = "string"
+                enum_vals: Optional[list] = None
+                items_schema: Optional[dict] = None
                 ann_obj = resolved_hints.get(pname, param.annotation)
                 if ann_obj != inspect.Parameter.empty:
                     origin = _typing.get_origin(ann_obj)
@@ -152,7 +154,20 @@ class ToolDefinition:
                         if non_none:
                             ann_obj = non_none[0]
                             origin = _typing.get_origin(ann_obj)
-                    if ann_obj is bool:
+                    if origin is _typing.Literal:
+                        lit_args = list(_typing.get_args(ann_obj))
+                        if lit_args:
+                            enum_vals = lit_args
+                            first_val = lit_args[0]
+                            if isinstance(first_val, bool):
+                                ptype = "boolean"
+                            elif isinstance(first_val, int):
+                                ptype = "integer"
+                            elif isinstance(first_val, float):
+                                ptype = "number"
+                            else:
+                                ptype = "string"
+                    elif ann_obj is bool:
                         ptype = "boolean"
                     elif ann_obj is int:
                         ptype = "integer"
@@ -160,6 +175,21 @@ class ToolDefinition:
                         ptype = "number"
                     elif ann_obj is list or origin in (list, tuple, set, frozenset):
                         ptype = "array"
+                        t_args = _typing.get_args(ann_obj)
+                        elem_t = t_args[0] if t_args else str
+                        elem_origin = _typing.get_origin(elem_t)
+                        if elem_t is int:
+                            items_schema = {"type": "integer"}
+                        elif elem_t is float:
+                            items_schema = {"type": "number"}
+                        elif elem_t is bool:
+                            items_schema = {"type": "boolean"}
+                        elif elem_t is dict or elem_origin is dict:
+                            items_schema = {"type": "object"}
+                        elif elem_t is list or elem_origin in (list, tuple):
+                            items_schema = {"type": "array", "items": {"type": "integer"}}
+                        else:
+                            items_schema = {"type": "string"}
                     elif ann_obj is dict or origin in (dict,):
                         ptype = "object"
                     else:
@@ -172,9 +202,14 @@ class ToolDefinition:
                             ptype = "number"
                         elif "list" in ann or "array" in ann or "sequence" in ann:
                             ptype = "array"
+                            items_schema = {"type": "string"}
                         elif "dict" in ann or "mapping" in ann:
                             ptype = "object"
                 prop: dict = {"type": ptype}
+                if enum_vals is not None:
+                    prop["enum"] = enum_vals
+                if ptype == "array":
+                    prop["items"] = items_schema or {"type": "string"}
                 # Pull per-param description from docstring
                 doc = self.fn.__doc__ or ""
                 m = re.search(rf"{re.escape(pname)}\s*[:\-]\s*(.+?)(?:\n|$)", doc)

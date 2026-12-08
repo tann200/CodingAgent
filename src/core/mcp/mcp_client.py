@@ -434,7 +434,20 @@ class McpStdioClient:
                             try:
                                 maybe_coro = handler(method, params)
                                 if asyncio.iscoroutine(maybe_coro):
-                                    await maybe_coro
+                                    # Schedule async handlers off _read_loop so callbacks
+                                    # (e.g. tools/list_changed -> list_tools()) cannot deadlock.
+                                    async def _run_handler(coro, _m=method):
+                                        try:
+                                            await coro
+                                        except Exception as _he:
+                                            logger.debug(
+                                                "mcp_client[%s]: async notification handler error (%s): %s",
+                                                self.name,
+                                                _m,
+                                                _he,
+                                            )
+
+                                    asyncio.create_task(_run_handler(maybe_coro))
                             except Exception as notify_exc:
                                 logger.debug(
                                     "mcp_client[%s]: notification handler error (%s): %s",

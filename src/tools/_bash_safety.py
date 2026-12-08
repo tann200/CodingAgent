@@ -156,15 +156,19 @@ def _is_code_exec_flag(interpreter: str, part: str) -> bool:
     )
     if not is_interp:
         return False
-    if part == "-":
+    if part == "-" or part.startswith(("--eval=", "--execute=", "--print=")):
         return True
-    if part.startswith(("--eval=", "--execute=")):
-        return True
-    if part in CODE_EXEC_FLAGS:
+    if part in CODE_EXEC_FLAGS or (base.startswith("node") and part in ("-p", "--print")):
         return True
     if part.startswith("-") and not part.startswith("--"):
-        # Match combined short flags like -Bc, -Ic, -e"code", -c"code", etc.
-        return any(ch in ("c", "e", "r") for ch in part[1:])
+        # Match combined short flags: -Bc, -Ic, -p (node), -R/-B/-E/-F (php), etc.
+        flags = part[1:]
+        if any(ch in ("c", "e", "r") for ch in flags):
+            return True
+        if base.startswith("node") and "p" in flags:
+            return True
+        if base.startswith("php") and any(ch in ("R", "B", "E", "F") for ch in flags):
+            return True
     return False
 
 
@@ -195,6 +199,7 @@ def _check_git_command_safety(cmd_parts: list[str]) -> tuple[bool, str]:
             "--receive-pack",
             "--output",
             "--ext-diff",
+            "--no-index",
         ):
             if p_lower == d or p_lower.startswith(d + "="):
                 return False, f"Dangerous git flag '{part}' is blocked."
@@ -365,24 +370,21 @@ def _check_shell_flags(cmd_parts: list, first_cmd: str) -> Optional[Dict[str, An
             if _expr is not None:
                 _s = _expr.strip().strip("'\"")
                 if (
-                    _re.search(r"(?:^|[0-9,;${]\s*)(?:e|w|W)(?=\s|$|;|})", _s)
-                    or _re.search(r"/[^/]*/\s*(?:e|w|W)(?=\s|$|;|})", _s)
-                    or _re.search(r"s(.)(.*?)\1(.*?)\1[a-zA-Z]*[ewW]", _s)
+                    _re.search(r"(?:^|[0-9,;${!]\s*)(?:e|w|W)(?=\s|$|;|}|/)", _s, _re.MULTILINE)
+                    or _re.search(r"(?:^|[;\n])\s*(?:\\#[^#]*#|/[^/]*/)\s*!?\s*(?:e|w|W)(?=\s|$|;|}|/)", _s, _re.MULTILINE)
+                    or _re.search(r"s(.)(.*?)\1(.*?)\1[a-zA-Z]*[ewW]", _s, _re.MULTILINE)
                 ):
                     return {"status": "error", "error": "sed 'e' (execute) and 'w'/'W' (write file) commands are not allowed."}
     elif first_cmd == "tar":
         _tar_has_force_local = "--force-local" in cmd_parts[1:]
         for idx, part in enumerate(cmd_parts[1:]):
             p_low = part.lower()
+            p_opt = p_low.split("=", 1)[0]
             if (
-                p_low.startswith("--checkpoint-action")
-                or p_low.startswith("--to-command")
-                or p_low.startswith("--use-compress-program")
+                p_opt.startswith(("--checkpoint-act", "--to-com", "--use-compress-prog", "--rsh-com"))
                 or p_low == "-I"
                 or p_low.startswith("-I")
-                or p_low == "--rsh-command"
-                or p_low.startswith("--rsh-command=")
-                or p_low in ("--delete", "--append", "--update")
+                or p_opt in ("--delete", "--append", "--update", "--get")
             ):
                 return {
                     "status": "error",
@@ -414,10 +416,19 @@ def _check_shell_flags(cmd_parts: list, first_cmd: str) -> Optional[Dict[str, An
                         "error": "tar remote archive targets (host:file) are not allowed without --force-local.",
                     }
     elif first_cmd == "unzip":
-        if "-l" not in cmd_parts[1:]:
+        # S-C4: Require -l as a leading option BEFORE any archive filename or -x exclude list.
+        _has_leading_list = False
+        for _up in cmd_parts[1:]:
+            if not _up.startswith("-"):
+                break
+            if _up == "-x":
+                break
+            if _up == "-l" or (not _up.startswith("--") and "l" in _up[1:]):
+                _has_leading_list = True
+        if not _has_leading_list:
             return {
                 "status": "error",
-                "error": "unzip without -l (list) is not allowed. Use unzip -l to inspect archive contents.",
+                "error": "unzip without leading -l (list) is not allowed. Use unzip -l to inspect archive contents.",
             }
     elif first_cmd == "env":
         if "-i" in cmd_parts[1:] or "--ignore-environment" in cmd_parts[1:]:
@@ -425,12 +436,18 @@ def _check_shell_flags(cmd_parts: list, first_cmd: str) -> Optional[Dict[str, An
                 "status": "error",
                 "error": "env -i (clear environment) is not allowed.",
             }
-        # Block env VAR=val cmd — environment variable injection can bypass
-        # security controls via LD_PRELOAD, PYTHONPATH, PATH, etc.
+        # Block env VAR=val cmd; skip option-argument pairs (-u VAR, -C DIR, -S STR) properly.
         sub_idx = None
+        _env_skip_next = False
         for idx, _part in enumerate(cmd_parts[1:], 1):
+            if _env_skip_next:
+                _env_skip_next = False
+                continue
+            if _part in ("-u", "--unset", "-C", "--chdir", "-S", "--split-string"):
+                _env_skip_next = True
+                continue
             if _part.startswith("-"):
-                continue  # skip env flags (e.g., -u, --unset)
+                continue
             if "=" in _part:
                 return {
                     "status": "error",
@@ -473,7 +490,15 @@ def _check_shell_flags(cmd_parts: list, first_cmd: str) -> Optional[Dict[str, An
         # interpreters (including versioned/path-qualified binaries like
         # /usr/bin/python3 or python3.11) with inline code flags (-c/-Bc/-e/-r).
         _SHELL_NAMES = {"sh", "bash", "zsh", "ksh", "fish", "dash", "csh", "tcsh"}
+        _XARGS_ARG_FLAGS = {"-I", "-J", "-L", "-n", "-P", "-s", "-d", "-E", "-a", "--max-args", "--max-lines", "--max-procs", "--delimiter", "--arg-file", "--replace"}
+        _xargs_skip = False
         for _i, _part in enumerate(cmd_parts[1:], 1):
+            if _xargs_skip:
+                _xargs_skip = False
+                continue
+            if _part in _XARGS_ARG_FLAGS:
+                _xargs_skip = True
+                continue
             if _part.startswith("-"):
                 continue
             _bin = Path(_part).name.lower()
@@ -508,10 +533,10 @@ def _check_shell_flags(cmd_parts: list, first_cmd: str) -> Optional[Dict[str, An
         _FIND_EXEC_FLAGS = {"-exec", "-execdir", "-ok", "-okdir"}
         _SHELL_NAMES = {"sh", "bash", "zsh", "ksh", "fish", "dash", "csh", "tcsh"}
         for _i, _part in enumerate(cmd_parts[1:], 1):
-            if _part == "-delete":
+            if _part in ("-delete", "-fls", "-fprint", "-fprint0", "-fprintf"):
                 return {
                     "status": "error",
-                    "error": "find -delete is not allowed. Use delete_file instead.",
+                    "error": f"find {_part} is not allowed. Use safe file tools instead.",
                 }
             if _part in _FIND_EXEC_FLAGS:
                 _exec_args = []
@@ -571,6 +596,9 @@ def _check_secret_path_args(
             candidates.append(token)
         elif "=" in token:
             candidates.append(token.split("=", 1)[1])
+        elif len(token) > 2 and not token.startswith("--") and token[1] in ("f", "o", "i"):
+            # S-H6: Catch attached short-flag paths like `grep -f.env`
+            candidates.append(token[2:])
         for cand in candidates:
             if not cand:
                 continue
@@ -627,28 +655,29 @@ def _matches_restricted_command(cmd_parts: list[str], command: str) -> bool:
     if not cmd_parts:
         return False
 
-    first = cmd_parts[0].lower()
-    second = cmd_parts[1].lower() if len(cmd_parts) > 1 else ""
+    first = Path(cmd_parts[0]).name.lower()
+    if first == "git":
+        # Let _check_git_command_safety handle git flags & subcommands with specific errors
+        second = cmd_parts[1].lower() if len(cmd_parts) > 1 else ""
+        return f"git {second}" in RESTRICTED_COMMANDS
+    # Skip leading global flags (e.g. `npm --silent install`, `cargo -q install`)
+    sub = ""
+    for _tok in cmd_parts[1:]:
+        if not _tok.startswith("-"):
+            sub = _tok.lower()
+            break
     prefixes = {first}
-    if second:
-        prefixes.add(f"{first} {second}")
-
+    if sub:
+        prefixes.add(f"{first} {sub}")
     return any(prefix in RESTRICTED_COMMANDS for prefix in prefixes)
 
 
 def _is_os_sandbox_enforced() -> bool:
-    """Return True when real OS sandboxing (bwrap or enforcing SBPL) will wrap execution.
-
-    Returns False whenever the operator opted into unconfined execution
-    (``CODINGAGENT_SANDBOX_ALLOW_UNENFORCED=1`` or ``sandbox_level='off'``)
-    or when no enforcing OS backend is available on the host.
-    """
+    """Return True when real OS FS+network sandboxing (bwrap or enforcing SBPL) wraps execution."""
     try:
-        if _sandbox._allow_unenforced():
+        if _sandbox._allow_unenforced() or _sandbox.get_sandbox_level() == "off":
             return False
-        if _sandbox.get_sandbox_level() == "off":
-            return False
-        return bool(_sandbox.sandbox_available())
+        return bool(_sandbox.sandbox_enforces_fs_and_network())
     except Exception:
         return False
 
@@ -724,6 +753,20 @@ def _validate_bash_segment(
                 "Run a script file instead (e.g. python3 script.py).",
             }
 
+    # S-C3: Block python -m timeit/pdb/pip inline exec & wrapper runners (uv run sh -c, npx -y)
+    if os.path.basename(first_cmd) in ("python", "python3") and not sandbox_enforced:
+        for _mi, _mtok in enumerate(cmd_parts[1:-1], 1):
+            if _mtok == "-m" and cmd_parts[_mi + 1].lower() in ("timeit", "pdb", "pip", "code", "http.server"):
+                return {"status": "error", "error": f"Command '{first_cmd} -m {cmd_parts[_mi + 1]}' is not allowed without sandbox."}
+    if first_cmd == "npx":
+        return {"status": "error", "error": "npx requires user approval (downloads/executes packages).", "requires_approval": True}
+    if first_cmd == "uv":
+        _uv_pos = [t.lower() for t in cmd_parts[1:] if not t.startswith("-")]
+        if _uv_pos and _uv_pos[0] == "pip":
+            return {"status": "error", "error": "uv pip requires user approval.", "requires_approval": True}
+        if len(_uv_pos) >= 2 and _uv_pos[0] == "run" and _uv_pos[1] not in ("pytest", "ruff", "mypy", "pyright", "python", "python3"):
+            return {"status": "error", "error": f"uv run '{_uv_pos[1]}' requires user approval.", "requires_approval": True}
+
     # Gate 4: Archive / inplace-edit / env / xargs / find -exec check
     _flag_err = _check_shell_flags(cmd_parts, first_cmd)
     if _flag_err is not None:
@@ -754,15 +797,14 @@ def _validate_bash_segment(
         # not blanket auto-allowed by SAFE_COMMANDS.
         pass
     elif first_cmd in TEST_COMPILE_COMMANDS:
-        if first_cmd == "npm" and not any(
-            x in cmd_lower for x in ["test", "run ", "start", "build", "lint"]
-        ):
-            return {
-                "status": "error",
-                "error": "npm: Only 'npm test', 'npm run', 'npm start', 'npm build', 'npm lint' are allowed. "
-                "'npm install' requires user approval.",
-                "requires_approval": True,
-            }
+        if first_cmd == "npm":
+            _npm_sub = next((t.lower() for t in cmd_parts[1:] if not t.startswith("-")), "")
+            if _npm_sub not in ("test", "run", "start", "build", "lint"):
+                return {
+                    "status": "error",
+                    "error": "npm: Only 'npm test', 'npm run', 'npm start', 'npm build', 'npm lint' are allowed. 'npm install' requires user approval.",
+                    "requires_approval": True,
+                }
     else:
         return {
             "status": "error",
@@ -874,7 +916,7 @@ def _check_network_policy(
         return None
     try:
         _enforcing = (
-            _sandbox.get_sandbox_level() != "off" and _sandbox.sandbox_available()
+            _sandbox.get_sandbox_level() != "off" and _sandbox.sandbox_enforces_fs_and_network()
         )
     except Exception:
         _enforcing = False

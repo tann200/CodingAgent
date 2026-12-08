@@ -122,8 +122,8 @@ def _check_project_deny_write(abs_path: Path, workdir: Path) -> None:
                 )
     except PermissionError:
         raise
-    except Exception:
-        pass  # non-fatal — don't let config errors prevent writes
+    except Exception as exc:
+        raise PermissionError(f"deny_write check failed closed: {exc}") from exc
 
 
 def _is_binary_file(p: Path) -> bool:
@@ -548,7 +548,7 @@ def read_file(
 
     if p.is_dir():
         _mark_file_read(str(p.resolve()))
-        items = [c.name for c in sorted(p.iterdir()) if c.name not in _OS_JUNK]
+        items = [c.name for c in sorted(p.iterdir()) if c.name not in _OS_JUNK and not _is_secret_path(c)]
         return {
             "path": str(p),
             "status": "ok",
@@ -603,6 +603,9 @@ def read_file(
             else ln
             for ln in sliced_lines
         )
+        slice_truncated = len(sliced) > _READ_FILE_MAX_CHARS
+        if slice_truncated:
+            sliced = sliced[:_READ_FILE_MAX_CHARS] + "\n… [slice truncated at max char limit]"
         try:
             _mark_file_read(str(p.resolve()))
         except Exception:
@@ -615,6 +618,8 @@ def read_file(
             "end_line": min(e, total_lines),
             "total_lines": total_lines,
         }
+        if slice_truncated:
+            res_slice["truncated"] = True
         try:
             from src.core.context.instruction_files import maybe_collect_nested_instructions
 

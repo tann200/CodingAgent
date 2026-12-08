@@ -51,6 +51,9 @@ def _configured_servers(workdir: str) -> list:
 
     servers = get_mcp_servers(working_dir=Path(workdir))
     out: list[dict] = []
+    import re as _re
+    from src.core.security.redaction import redact_secrets
+
     for s in servers if isinstance(servers, list) else []:
         if not isinstance(s, dict):
             continue
@@ -67,6 +70,7 @@ def _configured_servers(workdir: str) -> list:
             cmd_str = str(s["url"])
         else:
             cmd_str = " ".join(str(x) for x in (s.get("args") or []))
+        cmd_str = redact_secrets(_re.sub(r"://[^/@\s]+@", "://[REDACTED]@", cmd_str))
         out.append(
             {
                 "name": s.get("name", "?"),

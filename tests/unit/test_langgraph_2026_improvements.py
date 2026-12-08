@@ -115,7 +115,7 @@ class TestModelTiersAndRuntimePolicy2026:
         assert compact.toolset_name == "compact-flat"
         assert compact.tool_limit == 10
         assert compact.turn_limit == 24
-        assert compact.max_parallel_reads == 2
+        assert compact.max_parallel_reads == 3
         assert compact.verification_mode == "targeted"
 
         standard = resolve_runtime_policy(
@@ -125,7 +125,7 @@ class TestModelTiersAndRuntimePolicy2026:
         assert standard.toolset_name == "standard-flat"
         assert standard.tool_limit == 14
         assert standard.turn_limit == 36
-        assert standard.max_parallel_reads == 3
+        assert standard.max_parallel_reads == 5
 
         frontier = resolve_runtime_policy(
             model="claude-sonnet-4-6", provider="anthropic", context_window=200000
@@ -134,7 +134,7 @@ class TestModelTiersAndRuntimePolicy2026:
         assert frontier.toolset_name == "frontier-flat"
         assert frontier.tool_limit == 18
         assert frontier.turn_limit == 60
-        assert frontier.max_parallel_reads == 5
+        assert frontier.max_parallel_reads == 6
         assert frontier.verification_mode == "full"
 
     def test_explicit_workflow_config_overrides_honored(self):

@@ -137,10 +137,22 @@ def build_sandbox_exc_profile(
         '    (literal "/dev/dtracehelper")',
         ")",
         "",
-        ";; ---- isolate /tmp read access ----",
+        ";; ---- isolate /tmp and macOS per-user $TMPDIR (/private/var/folders) reads ----",
         "(deny file-read*",
         '    (subpath "/tmp")',
         '    (subpath "/private/tmp")',
+        '    (subpath "/var/folders")',
+        '    (subpath "/private/var/folders")',
+        ")",
+        "(deny signal (target others))",
+        "(deny appleevent-send)",
+        "(deny mach-lookup",
+        '    (global-name "com.apple.SecurityServer")',
+        '    (global-name "com.apple.securityd")',
+        '    (global-name "com.apple.pasteboard.1")',
+        '    (global-name "com.apple.pboard")',
+        '    (global-name "com.apple.coreservices.launchservicesd")',
+        '    (global-name "com.apple.windowserver.active")',
         ")",
         "(allow file-read*",
         f'    (subpath "{cwd_str}")',
@@ -148,6 +160,26 @@ def build_sandbox_exc_profile(
     if private_tmp is not None:
         lines.append(f'    (subpath "{sbpl_escape(str(private_tmp.resolve()))}")')
     lines.append(")")
+    # Allow stat() metadata traversal along ancestor directories of cwd/private_tmp
+    # when inside /private/var/folders or /private/tmp so tools like pytest can walk
+    # upward without exposing sibling entries or directory listings of $TMPDIR.
+    _tmp_ancestors: List[str] = []
+    for _tbase in (cwd.resolve(), private_tmp.resolve() if private_tmp is not None else None):
+        if _tbase is None:
+            continue
+        _cur = _tbase.parent
+        while _cur != _cur.parent and any(
+            str(_cur).startswith(p) for p in ("/private/var/folders", "/var/folders", "/private/tmp", "/tmp")
+        ):
+            _sc = str(_cur)
+            if _sc not in _tmp_ancestors:
+                _tmp_ancestors.append(_sc)
+            _cur = _cur.parent
+    if _tmp_ancestors:
+        lines.append("(allow file-read-metadata")
+        for _anc in _tmp_ancestors:
+            lines.append(f'    (literal "{sbpl_escape(_anc)}")')
+        lines.append(")")
 
     if not network:
         lines += [
@@ -194,7 +226,8 @@ def build_sandbox_exc_profile(
         ):
             try:
                 pr = Path(py_root).resolve()
-                if pr.exists() and pr.is_relative_to(home_res):
+                # S-H2: Never re-allow all of $HOME if Python lives at ~/bin/python3
+                if pr.exists() and pr != home_res and pr.is_relative_to(home_res):
                     s_pr = str(pr)
                     if s_pr not in read_subpaths:
                         read_subpaths.append(s_pr)

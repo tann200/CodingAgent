@@ -65,6 +65,7 @@ def run_js_tests(
                 continue
             cmd = parts[:]
             if test_files:
+                cmd.append("--")
                 cmd.extend(test_files)
             proc = vt._run_subprocess(
                 cmd,
@@ -186,7 +187,7 @@ def run_eslint(workdir: str, paths: Optional[List[str]] = None) -> Dict[str, Any
         else:
             return {"status": "skipped", "reason": "eslint not found"}
 
-        cmd = runner + ["--format=compact"] + (paths or ["."])
+        cmd = runner + ["--format=compact", "--"] + (paths or ["."])
         proc = vt._run_subprocess(
             cmd, cwd=workdir, capture_output=True, text=True, check=False, timeout=60
         )
@@ -394,12 +395,14 @@ def _resolve_pytest_command_and_env(
 
     from src.tools.sandbox import _scrub_sandbox_env
 
+    existing_pypath = os.environ.get("PYTHONPATH", "")
     test_env = _scrub_sandbox_env(os.environ)
-    existing_pypath = test_env.get("PYTHONPATH", "")
     if existing_pypath:
         parts = existing_pypath.split(os.pathsep)
         if workdir not in parts:
             test_env["PYTHONPATH"] = f"{workdir}{os.pathsep}{existing_pypath}"
+        else:
+            test_env["PYTHONPATH"] = existing_pypath
     else:
         test_env["PYTHONPATH"] = workdir
     return base_pytest_cmd, test_env

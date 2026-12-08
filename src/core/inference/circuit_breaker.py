@@ -42,13 +42,14 @@ class CircuitBreaker:
         self._opened_at: float = 0.0
         self._probe_in_flight: bool = False
         self._probe_started_at: float = 0.0
+        self._probe_token: int = 0
         self._lock = threading.RLock()
 
     def _is_probe_stale_locked(self) -> bool:
         if not self._probe_in_flight or self._probe_started_at <= 0.0:
             return False
         stale_after = max(self.recovery_timeout, 120.0)
-        return (time.time() - self._probe_started_at) >= stale_after
+        return (time.monotonic() - self._probe_started_at) >= stale_after
 
     @property
     def state(self) -> str:
@@ -64,24 +65,33 @@ class CircuitBreaker:
             if self._state == self.CLOSED:
                 return True
             if self._state == self.OPEN:
-                if time.time() - self._opened_at >= self.recovery_timeout:
+                if time.monotonic() - self._opened_at >= self.recovery_timeout:
                     if not self._probe_in_flight:
                         self._state = self.HALF_OPEN
                         self._probe_in_flight = True
-                        self._probe_started_at = time.time()
+                        self._probe_started_at = time.monotonic()
+                        self._probe_token += 1
                         return True
                 return False
             if self._state == self.HALF_OPEN:
                 if not self._probe_in_flight:
                     self._probe_in_flight = True
-                    self._probe_started_at = time.time()
+                    self._probe_started_at = time.monotonic()
+                    self._probe_token += 1
                     return True
                 return False
             return False
 
-    def release_probe(self) -> None:
+    def current_probe_token(self) -> int:
+        """Return the current probe token so callers only release their own probe."""
+        with self._lock:
+            return self._probe_token if self._probe_in_flight else 0
+
+    def release_probe(self, token: int | None = None) -> None:
         """Release an in-flight HALF_OPEN probe without recording a failure (e.g. cancellation)."""
         with self._lock:
+            if token is not None and token != self._probe_token:
+                return
             self._probe_in_flight = False
             self._probe_started_at = 0.0
 
@@ -105,12 +115,12 @@ class CircuitBreaker:
             self._probe_started_at = 0.0
             if self._failure_count >= self.failure_threshold:
                 self._state = self.OPEN
-                self._opened_at = time.time()
+                self._opened_at = time.monotonic()
 
     def _current_state(self) -> str:
         """Return logical circuit state without mutating _state or _probe_in_flight."""
         if self._state == self.OPEN:
-            if time.time() - self._opened_at >= self.recovery_timeout:
+            if time.monotonic() - self._opened_at >= self.recovery_timeout:
                 return self.HALF_OPEN
         return self._state
 

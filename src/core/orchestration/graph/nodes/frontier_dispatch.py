@@ -283,6 +283,15 @@ def capture_workspace_file_state(workdir: str) -> Dict[str, Tuple[int, int]]:
                     continue
     except OSError:
         return snap
+    # V-C2: Always track sensitive verification files even inside ignored dirs
+    for rel in (".codingagent/verify.yaml", ".codingAgent/verify.yaml", ".pytest_cache/v/cache/lastfailed"):
+        fpath = root / rel
+        if fpath.is_file():
+            try:
+                st = fpath.stat()
+                snap[str(fpath.resolve())] = (st.st_mtime_ns, st.st_size)
+            except OSError:
+                pass
     return snap
 
 
@@ -326,7 +335,8 @@ async def execute_raw_tool(
     if not dedup.is_invalidating(t_name):
         cached = dedup.get(t_name, t_args)
         if cached is not None:
-            return compact_dedup_hit(t_name, t_args, cached)
+            _hist = getattr(getattr(orchestrator, "msg_mgr", None), "messages", None)
+            return compact_dedup_hit(t_name, t_args, cached, history=_hist)
 
     try:
         if run_async or model_tier in ("large", "frontier", "medium"):
@@ -542,21 +552,25 @@ def check_repeat_block(
     sig: str,
     tool_name: str,
 ) -> "Dict[str, Any] | None":
-    """Return a repeat-block error dict when *sig* matches the prior failing call."""
-    if not last_failed_sig or last_failed_sig[0] != sig:
+    """Return a repeat-block error dict when *sig* matches a recent failing call (catches A/B oscillation)."""
+    if not last_failed_sig:
         return None
-    prev_err = last_failed_sig[1] if len(last_failed_sig) > 1 else ""
-    repeat_cnt = (int(last_failed_sig[2]) + 1) if len(last_failed_sig) > 2 else 1
-    last_failed_sig[:] = [sig, prev_err, str(repeat_cnt)]
-    detail = f" Previous error: {prev_err}" if prev_err else ""
-    return {
-        "ok": False,
-        "error": (
-            f"Blocked identical repeat (#{repeat_cnt}) of failing tool call '{tool_name}' "
-            f"with unchanged arguments.{detail} Inspect the error and use a different tool "
-            "or modified arguments."
-        ),
-    }
+    for idx, entry in enumerate(last_failed_sig):
+        parts = entry.split("\x1f", 2)
+        if parts[0] == sig:
+            prev_err = parts[1] if len(parts) > 1 else ""
+            repeat_cnt = (int(parts[2]) + 1) if len(parts) > 2 and parts[2].isdigit() else 1
+            last_failed_sig[idx] = f"{sig}\x1f{prev_err}\x1f{repeat_cnt}"
+            detail = f" Previous error: {prev_err}" if prev_err else ""
+            return {
+                "ok": False,
+                "error": (
+                    f"Blocked identical repeat (#{repeat_cnt}) of failing tool call '{tool_name}' "
+                    f"with unchanged arguments.{detail} Inspect the error and use a different tool "
+                    "or modified arguments."
+                ),
+            }
+    return None
 
 
 def update_failed_signature(
@@ -566,10 +580,12 @@ def update_failed_signature(
     sig: str,
     tool_result: Dict[str, Any],
 ) -> None:
-    """Record or clear the last failing tool signature without clobbering repeat counts."""
+    """Record recent failing tool signatures (up to 4 slots) or clear on success."""
     if last_failed_sig is None or was_repeat_blocked:
         return
     if failed:
-        last_failed_sig[:] = [sig, str(tool_result.get("error") or "")[:300], "0"]
+        err = str(tool_result.get("error") or "")[:300].replace("\x1f", " ")
+        last_failed_sig[:] = [e for e in last_failed_sig if e.split("\x1f", 1)[0] != sig][-3:]
+        last_failed_sig.append(f"{sig}\x1f{err}\x1f0")
     else:
         last_failed_sig.clear()

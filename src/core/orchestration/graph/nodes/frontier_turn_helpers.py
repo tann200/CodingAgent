@@ -33,7 +33,7 @@ from src.core.orchestration.graph.nodes.frontier_messages import (
     _normalize_messages_for_native_tools,
     apply_thinking_suppression,
 )
-from src.core.orchestration.graph.nodes.frontier_toolcalls import _render_tool_calls_text
+from src.core.orchestration.graph.nodes.frontier_toolcalls import _render_tool_calls_text, filter_truncated_tool_calls
 from src.core.orchestration.graph.nodes.in_loop_verification import (
     build_inline_verification_message,
     capture_lint_baseline,
@@ -76,9 +76,10 @@ async def prepare_turn_messages_impl(
         )
 
         cb = ContextBuilder(working_dir=getattr(orchestrator, "working_dir", None))
-        token_budget = get_context_budget(model_tier=model_tier)
+        prompt_tier = str(runtime_policy.get("policy_tier") or model_tier).lower() if isinstance(runtime_policy, dict) else model_tier
+        token_budget = get_context_budget(model_tier=prompt_tier)
         history = condense_stale_large_tool_outputs(history, token_budget=token_budget)
-        history = prune_tool_outputs(history)
+        history = prune_tool_outputs(history, protect_tokens=min(40_000, max(4_000, int(token_budget * 0.60))))
         if tools_schema is None:
             tools_schema = resolve_effective_tool_schemas(
                 orchestrator, runtime_policy, active_role=role
@@ -106,7 +107,7 @@ async def prepare_turn_messages_impl(
             retrieved_snippets=retrieved_snippets or [],
             provider_capabilities=provider_caps,
             context_controller=None,
-            model_tier=model_tier,
+            model_tier=prompt_tier,
             model_name=model_name,
         )
         built_messages = await run_with_correlation(loop, None, partial_fn)
@@ -215,6 +216,7 @@ async def call_llm_for_turn_impl(
                 reasoning_text = msg.get("reasoning_content") or msg.get("thinking")
             if not tool_calls and isinstance(choice, dict):
                 tool_calls = list(choice.get("tool_calls") or [])
+            tool_calls = filter_truncated_tool_calls(tool_calls, choice.get("finish_reason"))
         if not tool_calls and response.get("tool_calls"):
             tool_calls = list(response.get("tool_calls") or [])
     else:
@@ -347,7 +349,7 @@ async def dispatch_tool_calls_impl(
                         logger.debug("frontier_loop_node: begin_step_transaction skipped: %s", _step_exc)
 
                 iv_baseline = capture_lint_baseline(tool_name, tool_args, workdir, iv_baselines)
-                bash_before = capture_workspace_file_state(workdir) if tool_name == "bash" and workdir else {}
+                bash_before = await asyncio.to_thread(capture_workspace_file_state, workdir) if tool_name == "bash" and workdir else {}
                 raw_res = await execute_raw_tool_fn(
                     orchestrator,
                     {"name": tool_name, "arguments": tool_args},
@@ -356,7 +358,7 @@ async def dispatch_tool_calls_impl(
                     log=logger,
                 )
                 if tool_name == "bash":
-                    record_bash_mutations(orchestrator, workdir, bash_before)
+                    await asyncio.to_thread(record_bash_mutations, orchestrator, workdir, bash_before)
             paired_outcomes = [(item, raw_res, iv_baseline)]
 
         for (call_id, tool_name, tool_args, _), raw_res, iv_baseline in paired_outcomes:
@@ -501,10 +503,11 @@ def response_triggers_compaction(
 
     if isinstance(response, dict):
         prompt_toks = int(response.get("prompt_tokens") or 0)
+        is_clean_final = (not tool_calls) and bool((content_text or "").strip())
         if isinstance(runtime_policy, dict) and prompt_toks > 0:
             ctx_win = int(runtime_policy.get("context_window") or 0)
             trig_ratio = float(runtime_policy.get("compaction_trigger_ratio") or 0.80)
-            if ctx_win >= 1024 and prompt_toks >= int(ctx_win * trig_ratio) and not tool_calls:
+            if ctx_win >= 1024 and prompt_toks >= int(ctx_win * trig_ratio) and not is_clean_final:
                 return True
 
         if kv_gov is not None:
@@ -513,7 +516,7 @@ def response_triggers_compaction(
                 resp_total = prompt_toks + int(response.get("completion_tokens") or 0)
             if resp_total > 0:
                 kv_state = kv_gov.on_context_update(resp_total)
-                if kv_state.action in (CompactionAction.COMPACT, CompactionAction.FORCE_COMPACT):
+                if kv_state.action in (CompactionAction.COMPACT, CompactionAction.FORCE_COMPACT) and not is_clean_final:
                     return True
     return False
 

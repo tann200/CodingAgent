@@ -1,3 +1,8 @@
+---
+name: stuck
+description: Break repetitive failure loops by re-reading source state, diagnosing root cause, and reformulating minimal fixes.
+---
+
 # Skill Name: Stuck Auto-Recovery
 
 ## When to Use

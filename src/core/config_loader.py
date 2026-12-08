@@ -217,6 +217,9 @@ _UNTRUSTED_WORKSPACE_PRIVILEGED_KEYS: frozenset[str] = frozenset(
         "hooks_enabled",
         "plugins",
         "plugin_dirs",
+        "plugin_tools",
+        "lsp_context",
+        "graph_checkpointing",
         "mcp",
         "mcpServers",
         "scheduler_jobs",
@@ -432,8 +435,11 @@ def get_mcp_config(working_dir: Optional[Path] = None) -> Dict[str, Any]:
     workspace_paths.add(base / ".mcp.json")
 
     mcp_cfg: Dict[str, Any] = {}
+    effective_trusted = _workspace_config_is_trusted()
     for cfg_path in _mcp_config_paths(base):
         if not cfg_path.exists():
+            continue
+        if cfg_path in workspace_paths and not effective_trusted:
             continue
         raw = _load_config_file(cfg_path)
         if not isinstance(raw, dict):
@@ -726,12 +732,23 @@ def load_project_config(working_dir: str) -> Dict[str, Any]:
         return {}
 
 
-def get_project_tool_overrides(working_dir: str) -> Dict[str, bool]:
+def get_project_tool_overrides(
+    working_dir: str,
+    *,
+    trusted: Optional[bool] = None,
+) -> Dict[str, bool]:
     """Return tool enable/disable overrides from the project config.
 
     Keys are tool names; values are ``True`` (keep enabled) or ``False``
     (deregister before the next task).  Read from the ``tools`` key.
+    Untrusted workspaces return ``{}`` (fail closed) so untrusted repos
+    cannot disable verification/inspection tools.
     """
+    effective_trusted = (
+        bool(trusted) if trusted is not None else _workspace_config_is_trusted()
+    )
+    if not effective_trusted:
+        return {}
     raw = load_project_config(working_dir).get("tools", {})
     if not isinstance(raw, dict):
         return {}

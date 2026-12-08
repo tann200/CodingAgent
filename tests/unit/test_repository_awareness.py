@@ -93,6 +93,7 @@ def test_stdio_peer_survives_tool_loops_receives_edits_deletes_and_reopens(tmp_p
     monkeypatch.setattr(mgr, "_config", {"python": {"cmd": [sys.executable, str(peer)]}})
     monkeypatch.setattr(lsp_client, "_RESTART_BACKOFF_BASE", 0.01)
     monkeypatch.setenv("CODINGAGENT_LSP_CONTEXT", "1")
+    monkeypatch.setenv("CODINGAGENT_LSP_ALLOW_UNTRUSTED", "1")
     anchor, target = tmp_path / "anchor.py", tmp_path / "target.py"
     anchor.write_text("# anchor")
     target.write_text("one")

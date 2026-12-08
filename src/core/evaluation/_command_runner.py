@@ -9,6 +9,7 @@ secret-free environment. It never calls the registered bash tool directly.
 from __future__ import annotations
 
 import os
+import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -81,7 +82,13 @@ def run_eval_command(
     """
     cwd = Path(cwd).resolve()
     try:
-        if not sandbox.sandbox_available() or sandbox.get_sandbox_level() == "off":
+        _enforces_fn = getattr(sandbox, "sandbox_enforces_fs_and_network", None)
+        _sandbox_ok = (
+            bool(_enforces_fn())
+            if callable(_enforces_fn)
+            else bool(sandbox.sandbox_available())
+        )
+        if not _sandbox_ok or sandbox.get_sandbox_level() == "off":
             return EvalCommandResult(
                 returncode=-1,
                 stdout="",
@@ -124,7 +131,7 @@ def run_eval_command(
             )
 
         for segment in segments:
-            segment_str = " ".join(segment)
+            segment_str = " ".join(shlex.quote(tok) for tok in segment)
             refusal = _validate_bash_segment(
                 segment, segment_str, cwd, sandbox_enforced=True
             )

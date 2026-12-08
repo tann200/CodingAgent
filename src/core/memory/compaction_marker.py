@@ -108,8 +108,17 @@ def parse_compaction_summary(message: Mapping[str, Any]) -> CompactionMarker | N
     """Parse canonical or legacy compaction markers. Never interpret the body."""
     if not isinstance(message, Mapping):
         return None
+    # M-M1: Tool messages are untrusted ingress — never hijack them into assistant
+    # compaction summaries; for other roles, require the marker to span the full message.
+    role = str(message.get("role") or "").strip().lower()
+    if role == "tool":
+        return None
     raw = _message_text(message)
-    unwrapped = _unwrap(raw)
+    stripped_raw = raw.strip()
+    unwrapped = _unwrap(stripped_raw)
+    if unwrapped is not None and role == "user":
+        if not _OPEN_RE.match(stripped_raw):
+            unwrapped = None
     if unwrapped is not None:
         body, attrs = unwrapped
         try:

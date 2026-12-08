@@ -150,8 +150,9 @@ async def test_mcp_stdio_buffer_limit_and_stderr_drain():
 
 
 @pytest.mark.asyncio
-async def test_lsp_client_init_timeout_terminates_subprocess(tmp_path: Path):
+async def test_lsp_client_init_timeout_terminates_subprocess(tmp_path: Path, monkeypatch):
     """Verify LSPClient terminates child process when initialize times out."""
+    monkeypatch.setenv("CODINGAGENT_LSP_ALLOW_UNTRUSTED", "1")
     client = LSPClient(server_cmd=["fake-lsp"], workspace_root=tmp_path)
 
     mock_proc = MagicMock()

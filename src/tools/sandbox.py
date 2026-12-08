@@ -46,35 +46,12 @@ from typing import Any, Dict, List, Mapping, Optional
 _ORIG_SUBPROCESS_RUN = subprocess.run
 
 _SANDBOX_SECRET_ENV_TOKENS = (
-    "API_KEY",
-    "SECRET",
-    "TOKEN",
-    "PASSWORD",
-    "PASSWD",
-    "PRIVATE_KEY",
-    "CREDENTIAL",
-    "AUTH",
+    "API_KEY", "SECRET", "TOKEN", "PASSWORD", "PASSWD", "PRIVATE_KEY", "CREDENTIAL", "AUTH",
 )
-
-
 _URL_CREDENTIAL_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]+:[^/\s@]+@")
 _SECRET_VALUE_PREFIXES = (
-    "sk-",
-    "ghp_",
-    "gho_",
-    "ghu_",
-    "ghs_",
-    "ghr_",
-    "github_pat_",
-    "AKIA",
-    "ASIA",
-    "xoxb-",
-    "xoxp-",
-    "AIza",
-    "nvapi-",
-    "gsk_",
-    "glpat-",
-    "-----BEGIN ",
+    "sk-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_",
+    "AKIA", "ASIA", "xoxb-", "xoxp-", "AIza", "nvapi-", "gsk_", "glpat-", "-----BEGIN ",
 )
 
 
@@ -87,12 +64,20 @@ def _value_looks_secret(val: str) -> bool:
     return any(stripped.startswith(pref) for pref in _SECRET_VALUE_PREFIXES)
 
 
+_DANGEROUS_LOADER_ENV_VARS = frozenset({
+    "LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH",
+    "PYTHONPATH", "PYTHONSTARTUP", "BASH_ENV", "ENV", "NODE_OPTIONS",
+    "RUBYOPT", "PERL5OPT", "GIT_SSH_COMMAND", "GIT_EXEC_PATH",
+    "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG_GLOBAL",
+})
+
+
 def _scrub_sandbox_env(raw_env: Mapping[str, str]) -> Dict[str, str]:
-    """Return a copy of *raw_env* with secret/credential variables removed."""
+    """Return a copy of *raw_env* with secret/credential & loader vars removed."""
     out: Dict[str, str] = {}
     for k, v in raw_env.items():
         ku = k.upper()
-        if ku.endswith("_KEY") or any(tok in ku for tok in _SANDBOX_SECRET_ENV_TOKENS):
+        if ku in _DANGEROUS_LOADER_ENV_VARS or ku.endswith("_KEY") or any(tok in ku for tok in _SANDBOX_SECRET_ENV_TOKENS):
             continue
         if isinstance(v, str) and _value_looks_secret(v):
             continue
@@ -324,18 +309,13 @@ def _write_sandbox_exc_profile(
 
 
 def _probe_bwrap(path: Optional[str]) -> bool:
-    """Run a quick `bwrap --version` probe to ensure bwrap is callable.
-
-    Returns True when the binary exists and responds successfully, False otherwise.
-    """
+    """Probe that bwrap can actually create namespaces on this host."""
     if not path:
         return False
     try:
         res = subprocess.run(
-            [path, "--version"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=3,
+            [path, "--ro-bind", "/", "/", "--unshare-pid", "--die-with-parent", "/bin/true"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3,
         )
         return res.returncode == 0
     except Exception:
@@ -377,8 +357,8 @@ def _build_bwrap_args(
     """Build the bwrap command prefix for the given *level*."""
     args: List[str] = [_BWRAP_PATH or "bwrap"]
 
-    # Ensure the helper dies with the parent so we don't leave orphaned processes
-    args += ["--die-with-parent"]
+    # Ensure the helper dies with the parent & isolates controlling TTY (TIOCSTI)
+    args += ["--die-with-parent", "--new-session"]
 
     # Bind common read-only system directories individually (safer than ro-binding /)
     for d in (
@@ -421,11 +401,12 @@ def _build_bwrap_args(
     # Private tmpfs mount for /tmp (prevents exposing host temporary data/tokens)
     args += ["--tmpfs", "/tmp"]
 
-    # Make the working directory writable (create directory inside tmpfs if under /tmp)
+    # Make the working directory writable (never overmount host /tmp itself)
     cwd_str = str(cwd.resolve())
-    if cwd_str.startswith("/tmp/"):
-        args += ["--dir", cwd_str]
-    args += ["--bind", cwd_str, cwd_str]
+    if cwd_str != "/tmp":
+        if cwd_str.startswith("/tmp/"):
+            args += ["--dir", cwd_str]
+        args += ["--bind", cwd_str, cwd_str]
 
     # Extra writable dirs (caller-provided)
     for d in extra_writable_dirs or []:
@@ -440,15 +421,16 @@ def _build_bwrap_args(
     )
     for mdir in masked_dirs:
         args += ["--tmpfs", str(mdir)]
+    for mfile_rel in _MASKED_HOME_FILES:
+        mf = Path.home() / mfile_rel
+        if mf.is_file():
+            args += ["--ro-bind", "/dev/null", str(mf)]
     for edir in exposed_dirs:
         if edir.exists():
             args += ["--ro-bind", str(edir), str(edir)]
 
     if level in ("workspace", "full"):
-        # Isolate PID namespace
-        args += ["--unshare-pid"]
-        # Isolate network namespace (disable outbound network)
-        args += ["--unshare-net"]
+        args += ["--unshare-pid", "--unshare-ipc", "--unshare-net"]
 
     # Change into cwd inside the container
     args += ["--chdir", cwd_str]
@@ -462,14 +444,19 @@ def _build_bwrap_args(
 
 
 def _run_subprocess_proc_group(
-    cmd: List[str], cwd: Path | str, timeout: float, **kwargs
+    cmd: List[str],
+    cwd: Path | str,
+    timeout: float,
+    _env_prescrubbed: bool = False,
+    **kwargs,
 ) -> subprocess.CompletedProcess:
     """Run command in a new process group so timeouts/cancellations kill all child processes."""
     exec_kwargs = dict(kwargs)
-    if "env" in exec_kwargs and exec_kwargs["env"] is not None:
-        exec_kwargs["env"] = dict(exec_kwargs["env"])
-    else:
-        exec_kwargs["env"] = _scrub_sandbox_env(os.environ)
+    if not _env_prescrubbed:
+        if "env" in exec_kwargs and exec_kwargs["env"] is not None:
+            exec_kwargs["env"] = _scrub_sandbox_env(exec_kwargs["env"])
+        else:
+            exec_kwargs["env"] = _scrub_sandbox_env(os.environ)
 
     if subprocess.run is not _ORIG_SUBPROCESS_RUN:
         return subprocess.run(cmd, cwd=str(cwd), timeout=timeout, **exec_kwargs)
@@ -652,15 +639,13 @@ def run_sandboxed(
                     sbox_cmd = [str(_SANDBOX_EXEC_PATH), "-f", profile_path] + cmd
                     exec_kwargs = dict(kwargs)
                     if "env" in exec_kwargs and exec_kwargs["env"] is not None:
-                        run_env = dict(exec_kwargs["env"])
+                        run_env = _scrub_sandbox_env(exec_kwargs["env"])
                     else:
                         run_env = _scrub_sandbox_env(os.environ)
                     run_env["TMPDIR"] = str(private_tmp)
-                    # H-11 denies host $HOME reads under macOS sandbox-exec; prevent git
-                    # from aborting with `unable to access '~/.gitconfig': Operation not permitted`.
-                    run_env.setdefault("GIT_CONFIG_GLOBAL", os.devnull)
-                    run_env.setdefault("GIT_CONFIG_NOSYSTEM", "1")
-                    run_env.setdefault("GIT_TERMINAL_PROMPT", "0")
+                    run_env["GIT_CONFIG_GLOBAL"] = os.devnull
+                    run_env["GIT_CONFIG_NOSYSTEM"] = "1"
+                    run_env["GIT_TERMINAL_PROMPT"] = "0"
                     _py_bin_dir = str(Path(sys.executable).resolve().parent)
                     _cur_path = run_env.get("PATH", "")
                     if _py_bin_dir and _py_bin_dir not in _cur_path.split(os.pathsep):
@@ -668,7 +653,11 @@ def run_sandboxed(
                     exec_kwargs["env"] = run_env
 
                     result = _run_subprocess_proc_group(
-                        sbox_cmd, cwd=cwd, timeout=timeout, **exec_kwargs
+                        sbox_cmd,
+                        cwd=cwd,
+                        timeout=timeout,
+                        _env_prescrubbed=True,
+                        **exec_kwargs,
                     )
                     _stderr = result.stderr or ""
                     if isinstance(_stderr, bytes):
@@ -777,6 +766,11 @@ def run_sandboxed(
         except Exception:
             pass
     return _run_subprocess_proc_group(cmd, cwd=cwd, timeout=timeout, **kwargs)
+
+
+def sandbox_enforces_fs_and_network() -> bool:
+    """Return True only when OS kernel FS and network isolation are actively enforced."""
+    return bool(_bwrap_available() or (_sandbox_exec_available() and sandbox_exec_enforced()))
 
 
 def sandbox_available() -> bool:
