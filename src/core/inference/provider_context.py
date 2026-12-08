@@ -180,12 +180,36 @@ def _load_active_context_length(provider_id: str = "") -> int:
                 f"falling back to providers.json"
             )
 
+    selected_provider = provider_id.strip().lower().replace(" ", "_").replace("-", "_") if provider_id else ""
+    if not selected_provider:
+        try:
+            from src.core.user_prefs import UserPrefs
+
+            prefs = UserPrefs.load()
+            sp = getattr(prefs, "selected_model_provider", None)
+            if sp:
+                selected_provider = str(sp).strip().lower().replace(" ", "_").replace("-", "_")
+        except Exception:
+            pass
+
     for path in _PROVIDERS_SEARCH_PATHS:
         if path.exists():
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
-                # providers.json is an array; find the first active provider
+                # providers.json is an array; prefer matching provider_id / UserPrefs,
+                # then explicit active: true, before falling back to first entry.
                 if isinstance(data, list):
+                    if selected_provider:
+                        for provider in data:
+                            if not isinstance(provider, dict):
+                                continue
+                            pname = str(provider.get("name") or "").strip().lower().replace(" ", "_").replace("-", "_")
+                            ptype = str(provider.get("type") or "").strip().lower().replace(" ", "_").replace("-", "_")
+                            if selected_provider in (pname, ptype):
+                                ctx = provider.get("context_length")
+                                if isinstance(ctx, int) and ctx > 0:
+                                    return ctx
+                                break
                     for provider in data:
                         if isinstance(provider, dict) and provider.get("active"):
                             ctx = provider.get("context_length")

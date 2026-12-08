@@ -83,7 +83,6 @@ def git_read(
     }
 
 
-@tool(tags=["coding"], permission_kind=PermissionKind.GIT_READ)
 def git_status(workdir: Path = DEFAULT_WORKDIR) -> Dict[str, Any]:
     """
     Return the working-tree status in short format.
@@ -106,7 +105,6 @@ def git_status(workdir: Path = DEFAULT_WORKDIR) -> Dict[str, Any]:
     return result
 
 
-@tool(tags=["coding"], permission_kind=PermissionKind.GIT_READ)
 def git_log(
     workdir: Path = DEFAULT_WORKDIR,
     max_count: int = 10,
@@ -126,7 +124,6 @@ def git_log(
     return result
 
 
-@tool(tags=["coding"], permission_kind=PermissionKind.GIT_READ)
 def git_diff(
     workdir: Path = DEFAULT_WORKDIR,
     staged: bool = False,

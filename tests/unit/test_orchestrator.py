@@ -8,19 +8,19 @@ from src.core.orchestration.orchestrator import (
 def test_tool_registry_and_preflight():
     reg = example_registry()
     orch = Orchestrator(None, tool_registry=reg)
-    tc = {"name": "echo", "arguments": {"text": "hello"}}
+    tc = {"name": "glob", "arguments": {"pattern": "*.py"}}
     res = orch.preflight_check(tc)
     assert res["ok"]
 
 
-def test_execute_tool_echo():
+def test_execute_tool_glob(tmp_path):
+    (tmp_path / "sample.py").write_text("x = 1\n", encoding="utf-8")
     reg = example_registry()
-    orch = Orchestrator(None, tool_registry=reg)
-    tc = {"name": "echo", "arguments": {"text": "hello"}}
+    orch = Orchestrator(None, tool_registry=reg, working_dir=str(tmp_path), allow_external_working_dir=True)
+    tc = {"name": "glob", "arguments": {"pattern": "*.py"}}
     res = orch.execute_tool(tc)
     assert res["ok"]
-    # The echo tool returns {"status": "ok", "output": "hello"}
-    assert res["result"]["output"] == "hello"
+    assert "sample.py" in res["result"]["matches"]
 
 
 def test_generate_work_summary():

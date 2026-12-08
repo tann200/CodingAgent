@@ -132,15 +132,7 @@ _CACHE_LOCK = threading.Lock()
 #            provider_model, requested_model, use_native_tools, is_simple_mode)
 #   Value: str — the joined static prefix (everything before DYNAMIC_BOUNDARY).
 #   Lifetime: process-lifetime, cleared by ContextBuilder.clear_cache().
-#
-# Tier 2 — DYNAMIC: env block (date + git HEAD).
-#   Key:   (working_dir_str, date_iso, git_head)
-#   Value: str — the dynamic env fragment.
-#   Lifetime: process-lifetime (tiny; at most one entry per working-dir per day).
-#
-# Both caches use the same _CACHE_LOCK for safety.
 _STATIC_PROMPT_CACHE: Dict[Tuple, str] = {}
-_DYNAMIC_ENV_CACHE: Dict[Tuple, str] = {}
 
 # Token / character thresholds
 _SYSTEM_OVERHEAD_TOKENS: int = (
@@ -181,7 +173,6 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
             _TEXT_CACHE.clear()
             _JSON_CACHE.clear()
             _STATIC_PROMPT_CACHE.clear()
-            _DYNAMIC_ENV_CACHE.clear()
 
     @classmethod
     def invalidate_path(cls, path: str) -> None:
@@ -215,7 +206,6 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
             _JSON_CACHE.pop(key, None)
             if affects_static_prompt:
                 _STATIC_PROMPT_CACHE.clear()
-            _DYNAMIC_ENV_CACHE.clear()
 
     def __init__(
         self,
@@ -261,9 +251,18 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
         """
         config_root = Path(__file__).parent.parent.parent / "config" / "agent-brain"
 
-        # Load identity (SOUL.md)
+        # Load identity (SOUL.md + LAWS.md)
         soul_path = config_root / "identity" / "SOUL.md"
-        self.soul = self._read_text_cached(soul_path) or ""
+        laws_path = config_root / "identity" / "LAWS.md"
+        identity_parts = [
+            part.strip()
+            for part in (
+                self._read_text_cached(soul_path) or "",
+                self._read_text_cached(laws_path) or "",
+            )
+            if part and part.strip()
+        ]
+        self.soul = "\n\n".join(identity_parts)
 
         # Load all roles by name
         roles_dir = config_root / "roles"
@@ -522,10 +521,6 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
             build_thinking_guidance_block_fn=lambda mt, pc, mn: self._build_thinking_guidance_block(
                 mt, pc, mn  # type: ignore[arg-type]
             ),
-            is_reasoning_model_fn=_is_reasoning_model,
-            build_thinking_mode_block_fn=lambda tier, is_rm: self._build_thinking_mode_block(
-                tier, is_rm
-            ),
             build_output_format_block_fn=lambda unt, ism, tier: self._build_output_format_block(
                 unt, ism, tier
             ),
@@ -568,7 +563,6 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
         max_tokens: Optional[int] = None,
         retrieved_snippets: Optional[List[Dict]] = None,
         provider_capabilities: Optional[Dict] = None,
-        context_controller=None,
         model_tier: Optional[str] = None,
         model_name: Optional[str] = None,
         include_prior_context: bool = True,
@@ -642,13 +636,8 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
         dynamic_parts = self._build_dynamic_prompt_parts(
             conversation=conversation,
             task_description=task_description,
-            static_prefix=static_prefix,
             retrieved_snippets=retrieved_snippets,
-            context_controller=context_controller,
             include_prior_context=include_prior_context,
-            # CTX-PARITY: give snippet enforcement the same conversation quota
-            # used for history truncation instead of calling it with no quota.
-            conversation_quota=conversation_quota,
         )
 
         # Assemble final system message: static prefix + dynamic parts joined.

@@ -16,7 +16,6 @@ import tempfile
 from pathlib import Path
 from typing import Any, Dict, List
 
-from src.tools._tool import PermissionKind, tool
 from src.tools.tools_config import agent_context_path
 
 _EXCLUDE_DIRS: frozenset[str] = frozenset({
@@ -26,7 +25,6 @@ _EXCLUDE_DIRS: frozenset[str] = frozenset({
 })
 
 
-@tool(tags=["review"], permission_kind=PermissionKind.READ_FILE)
 def analyze_repository(workdir: str) -> Dict[str, Any]:
     """
     Analyzes the repository across multiple languages (Python, JS/TS, Go, Rust)

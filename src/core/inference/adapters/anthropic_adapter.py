@@ -457,6 +457,23 @@ class AnthropicAdapter(OpenAICompatibleAdapter):
             if opt_k in kwargs and kwargs[opt_k] is not None:
                 payload[opt_k] = kwargs[opt_k]
 
+        # Wire extended thinking (thinking: {"type": "enabled", "budget_tokens": ...})
+        try:
+            from src.core.inference.thinking_utils import wire_adapter_reasoning
+
+            wire_adapter_reasoning(
+                self, payload, model_name, kwargs, provider_kind_override="anthropic"
+            )
+            thinking_cfg = payload.get("thinking")
+            if isinstance(thinking_cfg, dict) and thinking_cfg.get("type") == "enabled":
+                budget = int(thinking_cfg.get("budget_tokens") or 0)
+                if budget > 0 and payload["max_tokens"] <= budget:
+                    payload["max_tokens"] = budget + 1024
+                # Anthropic requires temperature unset (or 1) when extended thinking is enabled.
+                payload.pop("temperature", None)
+        except Exception as exc:
+            _logger.debug("anthropic_adapter: reasoning effort wiring failed: %s", exc)
+
         return payload, ep
 
     @staticmethod

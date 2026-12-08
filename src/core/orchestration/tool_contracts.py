@@ -152,7 +152,8 @@ class BashContract(BaseModel):
 
 
 class GlobInputContract(BaseModel):
-    pattern: str
+    pattern: str = "*"
+    path: Optional[str] = None
 
 
 class GlobOutputContract(BaseModel):
@@ -190,20 +191,198 @@ class GrepContract(BaseModel):
     matches: List[Any] = []
 
 
-# Register example contracts for common file tools
+class EditFileAtomicInputContract(BaseModel):
+    path: str
+    old_string: str
+    new_string: str
+
+
+class EditFileAtomicContract(BaseModel):
+    input_model: ClassVar[Type[BaseModel]] = EditFileAtomicInputContract
+    output_model: ClassVar[Type[BaseModel]] = WriteFileOutputContract
+    status: str = ""
+    path: Optional[str] = None
+    error: Optional[str] = None
+
+
+class DeleteFileInputContract(BaseModel):
+    path: str
+
+
+class DeleteFileContract(BaseModel):
+    input_model: ClassVar[Type[BaseModel]] = DeleteFileInputContract
+    output_model: ClassVar[Type[BaseModel]] = WriteFileOutputContract
+    status: str = ""
+    path: Optional[str] = None
+    error: Optional[str] = None
+
+
+class GenericStatusOutputContract(BaseModel):
+    status: str = ""
+    ok: Optional[bool] = None
+    error: Optional[str] = None
+
+
+class AskUserInputContract(BaseModel):
+    question: str
+
+
+class AskUserContract(BaseModel):
+    input_model: ClassVar[Type[BaseModel]] = AskUserInputContract
+    output_model: ClassVar[Type[BaseModel]] = GenericStatusOutputContract
+    status: str = ""
+
+
+class LoadSkillInputContract(BaseModel):
+    name: str
+
+
+class LoadSkillContract(BaseModel):
+    input_model: ClassVar[Type[BaseModel]] = LoadSkillInputContract
+    output_model: ClassVar[Type[BaseModel]] = GenericStatusOutputContract
+    status: str = ""
+
+
+class ReadToolOutputInputContract(BaseModel):
+    handle: str
+
+
+class ReadToolOutputContract(BaseModel):
+    input_model: ClassVar[Type[BaseModel]] = ReadToolOutputInputContract
+    output_model: ClassVar[Type[BaseModel]] = GenericStatusOutputContract
+    status: str = ""
+
+
+class FindSymbolInputContract(BaseModel):
+    name: str
+
+
+class FindSymbolContract(BaseModel):
+    input_model: ClassVar[Type[BaseModel]] = FindSymbolInputContract
+    output_model: ClassVar[Type[BaseModel]] = GenericStatusOutputContract
+    status: str = ""
+
+
+class GitReadInputContract(BaseModel):
+    action: str = "status"
+
+
+class GitReadContract(BaseModel):
+    input_model: ClassVar[Type[BaseModel]] = GitReadInputContract
+    output_model: ClassVar[Type[BaseModel]] = GenericStatusOutputContract
+    status: str = ""
+
+
+class ManageTodoInputContract(BaseModel):
+    action: str
+
+
+class ManageTodoContract(BaseModel):
+    input_model: ClassVar[Type[BaseModel]] = ManageTodoInputContract
+    output_model: ClassVar[Type[BaseModel]] = GenericStatusOutputContract
+    status: str = ""
+
+
+class ReadWebPageInputContract(BaseModel):
+    url: str
+
+
+class ReadWebPageContract(BaseModel):
+    input_model: ClassVar[Type[BaseModel]] = ReadWebPageInputContract
+    output_model: ClassVar[Type[BaseModel]] = GenericStatusOutputContract
+    status: str = ""
+
+
+class WebSearchInputContract(BaseModel):
+    query: str
+
+
+class WebSearchContract(BaseModel):
+    input_model: ClassVar[Type[BaseModel]] = WebSearchInputContract
+    output_model: ClassVar[Type[BaseModel]] = GenericStatusOutputContract
+    status: str = ""
+
+
+class LspInputContract(BaseModel):
+    action: str
+    path: str
+
+
+class LspContract(BaseModel):
+    input_model: ClassVar[Type[BaseModel]] = LspInputContract
+    output_model: ClassVar[Type[BaseModel]] = GenericStatusOutputContract
+    status: str = ""
+
+
+class LoadToolGroupInputContract(BaseModel):
+    group: str
+
+
+class LoadToolGroupContract(BaseModel):
+    input_model: ClassVar[Type[BaseModel]] = LoadToolGroupInputContract
+    output_model: ClassVar[Type[BaseModel]] = GenericStatusOutputContract
+    status: str = ""
+
+
+class CheckBackgroundTaskInputContract(BaseModel):
+    task_id: str
+
+
+class CheckBackgroundTaskContract(BaseModel):
+    input_model: ClassVar[Type[BaseModel]] = CheckBackgroundTaskInputContract
+    output_model: ClassVar[Type[BaseModel]] = GenericStatusOutputContract
+    status: str = ""
+
+
+class GitCommitInputContract(BaseModel):
+    message: str
+
+
+class GitCommitContract(BaseModel):
+    input_model: ClassVar[Type[BaseModel]] = GitCommitInputContract
+    output_model: ClassVar[Type[BaseModel]] = GenericStatusOutputContract
+    status: str = ""
+
+
+class GitStashContract(BaseModel):
+    input_model: ClassVar[Type[BaseModel]] = GenericStatusOutputContract
+    output_model: ClassVar[Type[BaseModel]] = GenericStatusOutputContract
+    status: str = ""
+
+
+class GitRestoreInputContract(BaseModel):
+    path: str
+
+
+class GitRestoreContract(BaseModel):
+    input_model: ClassVar[Type[BaseModel]] = GitRestoreInputContract
+    output_model: ClassVar[Type[BaseModel]] = GenericStatusOutputContract
+    status: str = ""
+
+
+# Register contracts for all 22 registered canonical tools
 try:
     register_tool_contract("read_file", ReadFileContract)
+    register_tool_contract("read_tool_output", ReadToolOutputContract)
     register_tool_contract("write_file", WriteFileContract)
-    register_tool_contract("edit_file", WriteFileContract)
-    register_tool_contract("edit_file_atomic", WriteFileContract)
-
-    register_tool_contract("generate_patch", GeneratePatchContract)
+    register_tool_contract("edit_file_atomic", EditFileAtomicContract)
+    register_tool_contract("delete_file", DeleteFileContract)
     register_tool_contract("apply_patch", ApplyPatchContract)
-
-    register_tool_contract("run_tests", RunTestsContract)
-
     register_tool_contract("bash", BashContract)
+    register_tool_contract("check_background_task", CheckBackgroundTaskContract)
     register_tool_contract("glob", GlobContract)
     register_tool_contract("grep", GrepContract)
+    register_tool_contract("ask_user", AskUserContract)
+    register_tool_contract("load_skill", LoadSkillContract)
+    register_tool_contract("find_symbol", FindSymbolContract)
+    register_tool_contract("manage_todo", ManageTodoContract)
+    register_tool_contract("git_read", GitReadContract)
+    register_tool_contract("git_commit", GitCommitContract)
+    register_tool_contract("git_stash", GitStashContract)
+    register_tool_contract("git_restore", GitRestoreContract)
+    register_tool_contract("read_web_page", ReadWebPageContract)
+    register_tool_contract("web_search", WebSearchContract)
+    register_tool_contract("lsp", LspContract)
+    register_tool_contract("load_tool_group", LoadToolGroupContract)
 except Exception as _e:
     logger.warning("tool_contracts: registration failed: %s", _e)

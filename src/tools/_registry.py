@@ -67,26 +67,12 @@ def _builtin_module_names() -> List[str]:
         names.append(f"src.tools.{_mi.name}")
     return sorted(names)
 
-# Built-in aliases: alias_name -> canonical_name
+# Built-in aliases: alias_name -> canonical_name (stored in ToolRegistry._aliases)
 _BUILTIN_ALIASES: Dict[str, str] = {
     "fs.read": "read_file",
     "fs.write": "write_file",
-    "fs.list": "list_files",
+    "fs.list": "glob",
 }
-
-# Deprecated duplicate primitives and legacy edit aliases kept registered for
-# execution compatibility ("alias_only") while excluded from default primary
-# OpenAI tool schemas so models see clean canonical primitives (write_file,
-# edit_file_atomic, apply_patch).
-_ALIAS_ONLY_TOOL_NAMES: frozenset[str] = frozenset(
-    {
-        # Legacy edit primitives — canonical set is write_file, edit_file_atomic, apply_patch
-        "edit_file",
-        "edit_by_line_range",
-        "multiedit",
-        "edit_code_block",
-    }
-)
 
 
 class ToolRegistry:
@@ -111,6 +97,7 @@ class ToolRegistry:
         working_dir: Optional[str] = None,
     ) -> None:
         self._tools: Dict[str, Dict[str, Any]] = {}
+        self._aliases: Dict[str, str] = {}
         self._lock = threading.Lock()
         # TASK-03: track origin ('builtin' or 'plugin') for each registered name
         self._origins: Dict[str, str] = {}
@@ -284,19 +271,21 @@ class ToolRegistry:
                 self._tools[name]["schema_visibility"] = visibility
 
     def alias(self, alias_name: str, canonical_name: str) -> None:
-        """Register *alias_name* as an alias for an already-registered tool."""
+        """Map *alias_name* to an already-registered canonical tool without inflating ``_tools``."""
         with self._lock:
-            canonical = self._tools.get(canonical_name)
-        if canonical is None:
-            logger.debug(
-                "alias: canonical tool '%s' not found, skipping", canonical_name
-            )
-            return
-        entry = dict(canonical)
-        entry["name"] = alias_name
-        entry["schema_visibility"] = "alias_only"
+            if canonical_name not in self._tools:
+                logger.debug(
+                    "alias: canonical tool '%s' not found, skipping", canonical_name
+                )
+                return
+            if alias_name == canonical_name:
+                return
+            self._aliases[alias_name] = canonical_name
+
+    def resolve_alias(self, name: str) -> str:
+        """Return canonical tool name for *name* (or *name* itself)."""
         with self._lock:
-            self._tools[alias_name] = entry
+            return self._aliases.get(name, name)
 
     # ------------------------------------------------------------------
     # Auto-discovery
@@ -387,9 +376,19 @@ class ToolRegistry:
     # ------------------------------------------------------------------
 
     def get(self, name: str) -> Optional[Dict[str, Any]]:
-        """Return the tool entry dict or *None* if not found."""
+        """Return the tool entry dict (resolving aliases transparently) or *None*."""
         with self._lock:
-            return self._tools.get(name)
+            entry = self._tools.get(name)
+            if entry is not None:
+                return entry
+            canonical = self._aliases.get(name)
+            if canonical and canonical in self._tools:
+                aliased = dict(self._tools[canonical])
+                aliased["name"] = name
+                aliased["canonical_name"] = canonical
+                aliased["schema_visibility"] = "alias_only"
+                return aliased
+            return None
 
     def deregister(self, name: str) -> bool:
         """Remove a tool from the registry."""
@@ -697,7 +696,9 @@ def _minimal_schema(name: str, fn: Callable, description: str) -> dict:
 
 
 _BUILTIN_SNAPSHOT_LOCK = threading.Lock()
-_BUILTIN_SNAPSHOT: Optional[tuple[Dict[str, Dict[str, Any]], Dict[str, str]]] = None
+_BUILTIN_SNAPSHOT: Optional[
+    tuple[Dict[str, Dict[str, Any]], Dict[str, str], Dict[str, str]]
+] = None
 
 
 def clear_builtin_registry_cache() -> None:
@@ -707,7 +708,9 @@ def clear_builtin_registry_cache() -> None:
         _BUILTIN_SNAPSHOT = None
 
 
-def _get_builtin_tool_snapshot() -> tuple[Dict[str, Dict[str, Any]], Dict[str, str]]:
+def _get_builtin_tool_snapshot() -> (
+    tuple[Dict[str, Dict[str, Any]], Dict[str, str], Dict[str, str]]
+):
     """Discover built-in @tool modules and aliases once per process, returning an immutable snapshot."""
     global _BUILTIN_SNAPSHOT
     with _BUILTIN_SNAPSHOT_LOCK:
@@ -716,8 +719,6 @@ def _get_builtin_tool_snapshot() -> tuple[Dict[str, Dict[str, Any]], Dict[str, s
         base_reg = ToolRegistry()
         for mod_name in _builtin_module_names():
             base_reg.discover_module_name(mod_name)
-        for _alias_tool_name in _ALIAS_ONLY_TOOL_NAMES:
-            base_reg.set_schema_visibility(_alias_tool_name, "alias_only")
         for alias, canonical in _BUILTIN_ALIASES.items():
             base_reg.alias(alias, canonical)
         try:
@@ -730,6 +731,7 @@ def _get_builtin_tool_snapshot() -> tuple[Dict[str, Dict[str, Any]], Dict[str, s
         _BUILTIN_SNAPSHOT = (
             {k: dict(v) for k, v in base_reg._tools.items()},
             dict(base_reg._origins),
+            dict(base_reg._aliases),
         )
         return _BUILTIN_SNAPSHOT
 
@@ -793,9 +795,10 @@ def build_registry(
     reg = ToolRegistry(working_dir=working_dir)
 
     # Hydrate built-in tools & aliases from process-level snapshot (OPT-01)
-    cached_tools, cached_origins = _get_builtin_tool_snapshot()
+    cached_tools, cached_origins, cached_aliases = _get_builtin_tool_snapshot()
     reg._tools = {k: dict(v) for k, v in cached_tools.items()}
     reg._origins = dict(cached_origins)
+    reg._aliases = dict(cached_aliases)
 
     if include_echo:
 

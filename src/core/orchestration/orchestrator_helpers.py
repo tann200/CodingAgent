@@ -794,19 +794,18 @@ def _publish_git_status_impl(orch: Any) -> None:
 
 
 def get_budget_status_impl(orch: Any, session_id: str = "default") -> Dict[str, Any]:
-    """Get current token budget status for UI display."""
+    """Get current token budget status for UI display (from TokenBudgetMonitor)."""
     budget = orch.token_monitor.get_budget(session_id)
-    context_status = orch.context_controller.get_budget_status()
+    token_budget = {
+        "used_tokens": budget.used_tokens,
+        "max_tokens": budget.max_tokens,
+        "usage_ratio": budget.usage_ratio,
+        "should_compact": budget.should_compact,
+        "should_warn": budget.should_warn,
+        "current_turn": budget.current_turn,
+    }
     return {
-        "token_budget": {
-            "used_tokens": budget.used_tokens,
-            "max_tokens": budget.max_tokens,
-            "usage_ratio": budget.usage_ratio,
-            "should_compact": budget.should_compact,
-            "should_warn": budget.should_warn,
-            "current_turn": budget.current_turn,
-        },
-        "context_budget": context_status,
+        "token_budget": token_budget,
         "usage_ratio": budget.usage_ratio,
         "used_tokens": budget.used_tokens,
         "max_tokens": budget.max_tokens,

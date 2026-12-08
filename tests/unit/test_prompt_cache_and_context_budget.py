@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from src.core.context.context_builder import ContextBuilder, SYSTEM_PROMPT_DYNAMIC_BOUNDARY
-from src.core.context.context_controller import ContextController
 from src.core.context.prompt_blocks import build_repository_intelligence_block
 from src.core.context.prompt_cache import (
     compute_static_prompt_cache_key,
@@ -31,7 +30,7 @@ def test_dynamic_boundary_at_end_of_static_system_parts(tmp_path):
         assert boundary_pos > output_pos
 
 
-def test_build_prompt_uses_real_system_tokens_and_context_controller_relevance(tmp_path):
+def test_build_prompt_uses_real_system_tokens_and_repo_snippets(tmp_path):
     builder = ContextBuilder(working_dir=tmp_path)
     # Tight max_tokens where assembled system message leaves small conversation quota
     msgs = builder.build_prompt(
@@ -64,17 +63,6 @@ def test_build_prompt_uses_real_system_tokens_and_context_controller_relevance(t
         include_prior_context=False,
     )
     assert any("old message" in m["content"] for m in msgs_wide)
-
-    # ContextController: high-relevance larger file kept ahead of low-relevance tiny file
-    cc = ContextController(max_context_tokens=1000)
-    # 10 lines of 200 chars each = 2000 chars ~ 500 tokens (NOT 10 // 4 = 2 tokens!)
-    big_relevant = {"path": "important.py", "line_count": 10, "content": ("x" * 200 + "\n") * 10, "relevance": 0.95}
-    low_rel = {"path": "noise.py", "line_count": 10, "content": ("y" * 200 + "\n") * 10, "relevance": 0.10}
-    # Budget for 1 file (~499 available -> if real tokens=500, or test with max_context_tokens=1200 -> 700 available)
-    cc2 = ContextController(max_context_tokens=1200)
-    inc, exc = cc2.enforce_budget([low_rel, big_relevant], [], conversation_quota=50)
-    assert [f["path"] for f in inc] == ["important.py"]
-    assert [f["path"] for f in exc] == ["noise.py"]
 
     # Targeted snippet preserved over generic summary_cache stub
     repo_block = build_repository_intelligence_block(

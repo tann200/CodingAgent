@@ -21,7 +21,6 @@ from typing import (
     Dict,
     List,
     Optional,
-    Tuple,
     Awaitable,
     TypeVar,
 )
@@ -140,7 +139,6 @@ from src.core.inference.model_selection import (  # noqa: E402
     load_provider as _load_provider_helper,
     lmstudio_full_id as _normalize_lmstudio_full_id,
     normalize_models_for_provider as _normalize_models_for_provider_helper,
-    resolve_requested_model as _resolve_requested_model_helper,
     resolve_config_path as _resolve_config_path_helper,
     save_provider as _save_provider_helper,
     set_provider_active as _set_provider_active_helper,
@@ -181,13 +179,6 @@ from src.core.inference.provider_config import (  # noqa: E402
     set_provider_active_flag as _set_provider_active_flag,
 )
 from src.core.utils.strings import valid_str as _valid_str  # noqa: E402
-
-
-def _set_active_context_length_lazy(context_length: int, provider_key: str = "") -> None:
-    """Lazy wrapper for provider_context.set_active_context_length to avoid circular imports."""
-    import importlib
-    mod = importlib.import_module("src.core.inference.provider_context")
-    mod.set_active_context_length(context_length, provider_id=provider_key)
 
 
 # Gap 3: Plugin hooks — lazy import so the registry is not required at import time.
@@ -542,49 +533,6 @@ async def get_available_models(
     return _get_models_for_provider_key(provider_key)
 
 
-async def get_structured_llm(
-    provider_override: Optional[str] = None, model_override: Optional[str] = None
-) -> Tuple[Any, Optional[str]]:
-    mgr = _provider_manager
-    if not mgr._initialized:
-        await mgr.initialize()
-
-    # Use module-level UserPrefs symbol so tests can monkeypatch src.core.llm_manager.UserPrefs.load
-    prefs: Any = None
-    try:
-        prefs = UserPrefs.load()
-    except Exception:
-        # Create a dummy object for tests
-        class DummyPrefs:
-            selected_model_provider: Optional[str] = None
-            selected_model_name: Optional[str] = None
-
-        prefs = DummyPrefs()
-    p_name = provider_override or getattr(prefs, "selected_model_provider", None)
-    model_name = model_override or getattr(prefs, "selected_model_name", None)
-    if not p_name:
-        raise RuntimeError("No provider configured")
-    p_key = canonical_provider(p_name)
-
-    # Centralized model discovery (module cache, provider cache, adapter probe, providers.json)
-    try:
-        models = await get_available_models("", "", p_key)
-    except Exception:
-        models = []
-
-    resolved = None
-    resolved = _resolve_requested_model_helper(
-        models,
-        model_name,
-        select_model_name_fn=select_model_name,
-        event_bus=mgr._event_bus,
-        provider_key=p_key,
-    )
-
-    adapter = mgr.get_provider(p_key)
-    return adapter, resolved
-
-
 _ACTIVE_RUNTIME_CONTEXT: contextvars.ContextVar[Optional[Dict[str, Any]]] = (
     contextvars.ContextVar("_active_runtime_context", default=None)
 )
@@ -897,7 +845,6 @@ __all__ = [
     "get_provider_manager",
     "call_model",
     "get_available_models",
-    "get_structured_llm",
     "canonical_provider",
     "resolve_config_path",
     "load_provider",

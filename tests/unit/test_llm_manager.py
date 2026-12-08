@@ -8,14 +8,12 @@ import src.core.inference.llm_manager as llm_manager_module
 from src.core.inference.llm_manager import (
     ProviderManager,
     _provider_manager,
-    get_structured_llm,
     CircuitBreaker,
     get_circuit_breaker,
     _CIRCUIT_BREAKERS,
     _consume_sse_stream,
 )
 from src.core.orchestration.event_bus import EventBus
-from src.core.user_prefs import UserPrefs
 
 
 def test_provider_manager_initialize_and_list(tmp_path):
@@ -38,71 +36,6 @@ def test_provider_manager_initialize_and_list(tmp_path):
 
 
 from unittest.mock import patch, MagicMock  # noqa: E402
-
-
-def test_get_structured_llm_missing_model_emits_event(monkeypatch, tmp_path):
-    # create providers sample in tmp_path
-    sample = {
-        "name": "ollama",
-        "base_url": "http://localhost:11434/api",
-        "type": "ollama",
-        "models": [{"name": "qwen3.5:9b"}],
-    }
-    pfile = tmp_path / "providers_sample.json"
-    pfile.write_text(json.dumps(sample), encoding="utf-8")
-
-    # configure global provider manager to use this file
-    pm = _provider_manager
-    _orig_providers = dict(pm._providers)
-    _orig_initialized = pm._initialized
-    _orig_config_path = pm.providers_config_path
-    pm.providers_config_path = str(pfile)
-    # reset state so initialize reloads
-    pm._initialized = False
-    pm._providers = {}
-
-    try:
-        # set event bus and capture events
-        bus = EventBus()
-        events = []
-        bus.subscribe("provider.model.missing", lambda payload: events.append(payload))
-        pm.set_event_bus(bus)
-
-        # ensure initialized
-        with patch("requests.get") as mock_get:
-            mock_response = MagicMock()
-            mock_response.status_code = 200
-            # LM Studio probe responses return full ids; keep consistent
-            mock_response.json.return_value = {"models": [{"name": "qwen/qwen3.5-9b"}]}
-            mock_get.return_value = mock_response
-            asyncio.run(pm.initialize())
-
-        # write prefs that request a missing model
-        prefs_path = tmp_path / "prefs.json"
-        prefs_data = {
-            "selected_model_provider": "ollama",
-            "selected_model_name": "nonexistent:1",
-        }
-        prefs_path.write_text(json.dumps(prefs_data), encoding="utf-8")
-
-        # monkeypatch UserPrefs.load to return our prefs (avoid recursion)
-        def _load(path=None):
-            return UserPrefs(data=prefs_data, path=prefs_path)
-
-        monkeypatch.setattr(
-            "src.core.inference.llm_manager.UserPrefs.load", staticmethod(_load)
-        )
-
-        # call get_structured_llm
-        client, resolved = asyncio.run(get_structured_llm())
-        assert client is not None
-        # resolved should be None because model missing
-        assert resolved is None
-        assert len(events) >= 1
-    finally:
-        pm._providers = _orig_providers
-        pm._initialized = _orig_initialized
-        pm.providers_config_path = _orig_config_path
 
 
 def test_provider_manager_validate_provider_uses_extracted_probe_helper():

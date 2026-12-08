@@ -68,9 +68,7 @@ def _safe_mcp_err(err: Any) -> str:
         return "[mcp error redacted]"
 
 _JSONRPC_VERSION = "2.0"
-_INITIALIZE_TIMEOUT = 10.0
 _CALL_TIMEOUT = 30.0
-_LIST_TOOLS_TIMEOUT = 30.0
 _SSE_TIMEOUT = 60.0  # Max time to consume an SSE response
 
 
@@ -96,7 +94,6 @@ class McpHttpClient:
         self.headers = headers or {}
         self.timeout = timeout
         self._client: Optional[httpx.AsyncClient] = None
-        self._info: Optional[Dict[str, Any]] = None
         self._tools: List[McpToolDefinition] = []
         self._connected = False
         self._request_counter = 0
@@ -110,9 +107,13 @@ class McpHttpClient:
         if self._connected:
             return
 
-        from src.tools.web_tools import validate_mcp_url
+        from src.core.mcp._pinned_transport import build_pinned_httpx_transport
+        from src.tools.web_tools import resolve_and_validate_mcp_url
 
-        validate_mcp_url(self.url, allowed_schemes=("http", "https"))
+        pinned_host, pinned_ips = resolve_and_validate_mcp_url(
+            self.url, allowed_schemes=("http", "https")
+        )
+        transport = build_pinned_httpx_transport(pinned_host, pinned_ips)
 
         self._client = httpx.AsyncClient(
             headers={
@@ -122,6 +123,7 @@ class McpHttpClient:
             },
             timeout=httpx.Timeout(self.timeout),
             follow_redirects=False,
+            transport=transport,
         )
 
         try:

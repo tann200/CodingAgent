@@ -1,8 +1,10 @@
-"""Application entrypoint moved into src package.
+"""Canonical CLI and Textual TUI dispatch entry point for CodingAgent.
 
-This module now delegates entirely to `src.ui.app.CodingAgentApp` which
-is responsible for choosing Textual vs headless behavior. This centralizes
-startup logic and avoids duplicated Textual detection.
+Parses top-level flags and subcommands (``init``, ``setup``, ``session``,
+``status``, ``doctor``, ``local-launch``, ``context-report``, ``bench-diff``,
+``eval``, ``hooks``, ``skill``, ``mcp``, ``diff``, ``system-prompt``), applies
+runtime trust/permission/sandbox settings, and delegates either to headless
+execution or to ``tui.tui_src.ui.app.AgentApp``.
 """
 
 from __future__ import annotations
@@ -263,6 +265,18 @@ def main(argv: Optional[list] = None) -> int:
 
         return run_local_launch(args)
 
+    # A5: Dispatch `hooks` subcommand
+    if getattr(args, "subcommand", None) == "hooks":
+        from src.cli.hooks_cmd import run_hooks
+
+        return run_hooks(args)
+
+    # C3: Dispatch `eval` subcommand (delegates to src.core.evaluation.cli)
+    if getattr(args, "subcommand", None) == "eval":
+        from src.core.evaluation.cli import main as eval_main
+
+        return eval_main(list(getattr(args, "eval_args", []) or []))
+
     # UX-2: Dispatch --validate-config flag
     if getattr(args, "validate_config", False):
         return _run_validate_config(getattr(args, "workdir", None))
@@ -510,6 +524,22 @@ def main(argv: Optional[list] = None) -> int:
 
         try:
             from pathlib import Path as _Path
+
+            _ignored_headless_flags = [
+                flag
+                for flag, attr in (
+                    ("--provider", "provider"),
+                    ("--model", "model"),
+                    ("--dry-run", "dry_run"),
+                    ("--resume-session", "resume_session"),
+                )
+                if getattr(args, attr, None)
+            ]
+            if _ignored_headless_flags:
+                _err(
+                    f"Warning: {', '.join(_ignored_headless_flags)} only apply to headless mode "
+                    f"(--task / non-pretty output) and are ignored when launching the interactive TUI."
+                )
 
             _working_dir = _Path(_effective_workdir) if _effective_workdir else None
 

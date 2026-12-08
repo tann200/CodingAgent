@@ -4,7 +4,6 @@ Screen { background: $background; color: $text; padding: 0 1; }
 
 /* ── Provider banner ───────────────────────────────────────────────────── */
 #provider_banner { dock: top; height: 1; padding: 0 1; color: $text; background: $panel; }
-#provider_banner.hidden    { display: none; }
 #provider_banner.connected { background: $success-darken-2; color: $text; }
 #provider_banner.error     { background: $error-darken-2; color: $text; }
 
@@ -34,12 +33,6 @@ Header { background: $surface; color: $text; height: 1; text-style: bold; }
 #console_header       { height: 1; padding: 0 1; background: $panel; color: $text-muted; text-style: bold; }
 #console_output       { height: 1fr; padding: 0 1; scrollbar-size: 1 1; overflow-y: auto; }
 
-.console_line    { color: $text-muted; padding: 0 1; }
-.console_info    { color: $primary; }
-.console_error   { color: $error; }
-.console_warning { color: $warning; }
-.console_debug   { color: $text-muted; }
-
 /* ── Chat message classes ──────────────────────────────────────────────── */
 .user_msg      { background: $boost; color: $text; padding: 1 2; margin: 1 0; border-left: wide $primary; }
 .error_msg     { color: $error; text-style: italic; }
@@ -54,9 +47,6 @@ Header { background: $surface; color: $text; height: 1; text-style: bold; }
 
 /* ── Compaction divider ────────────────────────────────────────────────── */
 .compaction_divider { color: $text-muted; text-align: center; margin: 1 0; }
-
-/* ── Diff preview ──────────────────────────────────────────────────────── */
-.diff_preview_msg { background: $surface; padding: 0 1; margin: 1 0; border-left: wide $success; }
 
 /* ── Plan message ──────────────────────────────────────────────────────── */
 .plan_msg { background: $surface; padding: 1 2; margin: 1 0; border-left: wide $accent; }
@@ -95,30 +85,29 @@ Header { background: $surface; color: $text; height: 1; text-style: bold; }
 #sb_plan_desc       { color: $text-muted; text-style: italic; }
 #sb_tool_activity   { color: $warning; }
 #sb_workdir         { color: $primary; }
-#sb_tokens          { }
 #sb_context         { color: $text-muted; }
 #sb_cost            { color: $accent; }
 #sb_git             { color: $text; }
 #sb_tool_count      { color: $warning; }
 
-/* ── SideBySideDiff ────────────────────────────────────────────────────── */
-SideBySideDiff { height: auto; margin: 1 0; border: solid $panel; background: $surface; }
-SideBySideDiff .sbs_header { height: 1; padding: 0 1; background: $panel; color: $text-muted; text-style: bold; }
+/* ── SideBySideDiff & InlineDiff ───────────────────────────────────────── */
+SideBySideDiff, InlineDiff { height: auto; margin: 1 0; border: solid $panel; background: $surface; }
+SideBySideDiff .sbs_header, InlineDiff .sbs_header { height: 1; padding: 0 1; background: $panel; color: $text-muted; text-style: bold; }
 SideBySideDiff .sbs_panels { height: auto; }
 SideBySideDiff .sbs_col { width: 1fr; height: auto; padding: 0 1; overflow: hidden hidden; }
 SideBySideDiff .sbs_col_old { border-right: vkey $panel; }
 SideBySideDiff .sbs_col_label { height: 1; color: $text-muted; text-style: italic; }
-SideBySideDiff .sbs_content { height: auto; }
-SideBySideDiff .sbs_actions { height: auto; padding: 0 1; align: left middle; background: $panel; }
-SideBySideDiff .sbs_actions Button { border: none; height: 1; padding: 0 2; margin: 0 1; min-width: 9; }
-SideBySideDiff .sbs_prompt { color: $text-muted; width: auto; content-align: left middle; }
+SideBySideDiff .sbs_content, InlineDiff .sbs_content { height: auto; padding: 0 1; }
+SideBySideDiff .sbs_actions, InlineDiff .sbs_actions { height: auto; padding: 0 1; align: left middle; background: $panel; }
+SideBySideDiff .sbs_actions Button, InlineDiff .sbs_actions Button { border: none; height: 1; padding: 0 2; margin: 0 1; min-width: 9; }
+SideBySideDiff .sbs_prompt, InlineDiff .sbs_prompt { color: $text-muted; width: auto; content-align: left middle; }
 
 /* ── API key rows in settings ──────────────────────────────────────────── */
 .apikey_row   { height: auto; margin: 0 0; padding: 0; align: left middle; }
 .apikey_dot   { width: 2; content-align: center middle; }
 .apikey_name  { width: 18; color: $text-muted; content-align: left middle; }
 .apikey_input { width: 1fr; }
-.apikey_test_btn { width: 8; min-width: 6; }
+.apikey_test_btn { width: auto; min-width: 10; }
 
 /* ── Screens ───────────────────────────────────────────────────────────── */
 SettingsScreen       { align: center middle; }
@@ -148,3 +137,4 @@ StreamView    { height: auto; }
 TaskReceiptCard { margin: 1 0; padding: 0 1; height: auto; border: solid $panel; background: $surface; }
 .task_receipt_summary { height: auto; }
 .task_receipt_evidence { height: auto; margin-top: 0; }
+#sessions_actions { height: auto; margin-top: 1; }

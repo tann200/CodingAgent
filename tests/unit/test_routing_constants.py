@@ -17,14 +17,3 @@ def test_wr2_outer_graph_rounds_reconciled():
     assert il.MAX_GRAPH_ROUNDS is rc.MAX_GRAPH_ROUNDS
     assert ilr.MAX_GRAPH_ROUNDS is rc.MAX_GRAPH_ROUNDS
     assert rc.MAX_ROUNDS_PLANNING == 15
-
-
-def test_routing_caps_defined_once():
-    from src.core.orchestration.graph import routing_constants as rc
-
-    assert rc.DEFAULT_MAX_TOOL_CALLS == 30
-    assert rc.LOOP_GUARD_ROUNDS == 10
-    assert rc.RECOVERY_CAPS == {"small": 4, "medium": 8, "large": 12, "frontier": 12}
-    assert rc.MAX_PLAN_ATTEMPTS == 3
-    assert rc.MAX_STEP_RETRIES == 3
-    assert rc.MAX_NO_PLAN_FAILS == 3

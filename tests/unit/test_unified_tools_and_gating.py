@@ -64,7 +64,11 @@ def test_lsp_unified_dispatches_and_validates_coordinates(monkeypatch):
     assert missing_coords["ok"] is False
     assert "line" in missing_coords["error"]
 
-    bad_action = asyncio.run(lsp(action="rename", path="a.py"))  # type: ignore[arg-type]
+    missing_rename = asyncio.run(lsp(action="rename", path="a.py"))
+    assert missing_rename["ok"] is False
+    assert "new_name" in missing_rename["error"]
+
+    bad_action = asyncio.run(lsp(action="bogus", path="a.py"))  # type: ignore[arg-type]
     assert bad_action["ok"] is False
     assert "Unknown lsp action" in bad_action["error"]
 

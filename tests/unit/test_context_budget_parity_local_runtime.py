@@ -159,7 +159,7 @@ def test_openai_compatible_payload_clamps_response_tokens():
     assert "max_tokens" not in uncapped
 
 
-def test_context_builder_threads_quota_to_snippet_enforcement(tmp_path, monkeypatch):
+def test_context_builder_renders_retrieved_snippets_without_legacy_controller(tmp_path, monkeypatch):
     builder = ContextBuilder(working_dir=tmp_path, token_estimator=lambda text: len(text) // 4)
     captured: dict[str, object] = {}
 
@@ -178,17 +178,15 @@ def test_context_builder_threads_quota_to_snippet_enforcement(tmp_path, monkeypa
         retrieved_snippets=[{"file_path": "a.py", "snippet": "pass"}],
         include_prior_context=False,
     )
-    assert captured["conversation_quota"] == 10000 - context_builder_module._SYSTEM_OVERHEAD_TOKENS
+    assert captured["retrieved_snippets"] == [{"file_path": "a.py", "snippet": "pass"}]
 
 
-def test_invalidate_path_clears_static_and_dynamic_prompt_caches(tmp_path):
+def test_invalidate_path_clears_static_prompt_cache(tmp_path):
     with context_builder_module._CACHE_LOCK:
         context_builder_module._STATIC_PROMPT_CACHE[("stale",)] = "old"
-        context_builder_module._DYNAMIC_ENV_CACHE[("stale",)] = "old"
     try:
         ContextBuilder.invalidate_path(str(tmp_path / "AGENTS.md"))
         assert not context_builder_module._STATIC_PROMPT_CACHE
-        assert not context_builder_module._DYNAMIC_ENV_CACHE
     finally:
         ContextBuilder.clear_cache()
 

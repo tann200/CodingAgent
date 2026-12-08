@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional
 
 _READ_CORE: tuple[str, ...] = (
     "read_file", "read_tool_output", "list_files", "glob", "grep",
-    "search_code", "find_symbol", "find_references", "memory_search",
+    "find_symbol", "find_references",
 )
 _READ_EXTENDED: tuple[str, ...] = (
     *_READ_CORE, "bash_readonly", "git_read", "git_log", "git_diff", "git_status",
@@ -181,10 +181,6 @@ def is_tool_allowed_for_role(tool_name: str, role: str) -> bool:
     return not allowed or tool_name in allowed
 
 
-def list_roles() -> List[str]:
-    return list(CANONICAL_ROLES)
-
-
 def map_role_strict(role: str) -> Optional[str]:
     if not role:
         return None
@@ -192,40 +188,5 @@ def map_role_strict(role: str) -> Optional[str]:
     if r in CANONICAL_ROLES:
         return r
     return ROLE_ALIASES.get(r)
-
-
-class RoleManager:
-    def __init__(self) -> None:
-        self._current_role: Optional[str] = None
-        self._role_history: List[Dict[str, Any]] = []
-
-    def set_role(self, role: str) -> bool:
-        canonical = map_role_strict(role)
-        if canonical is None or canonical not in CANONICAL_ROLES:
-            return False
-        self._current_role = canonical
-        self._role_history.append({"role": canonical})
-        return True
-
-    def get_current_role(self) -> Optional[str]:
-        return self._current_role
-
-    def get_role_config(self) -> Optional[Dict[str, Any]]:
-        return CANONICAL_ROLE_CONFIGS.get(self._current_role) if self._current_role else None
-
-    def get_allowed_tools(self) -> List[str]:
-        return get_allowed_tools(self._current_role) if self._current_role else []
-
-    def get_denied_tools(self) -> List[str]:
-        return get_denied_tools(self._current_role) if self._current_role else []
-
-    def is_tool_allowed(self, tool_name: str) -> bool:
-        return True if not self._current_role else is_tool_allowed_for_role(tool_name, self._current_role)
-
-
-_ROLE_PREFERS_SMALL_MODEL: Dict[str, bool] = {
-    "analyst": True, "strategic": True, "reviewer": True, "scout": True,
-    "operational": False, "debugger": False, "tester": False, "general": False,
-}
 
 

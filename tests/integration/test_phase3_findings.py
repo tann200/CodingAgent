@@ -229,7 +229,7 @@ class TestOrchestratorDryRun:
             }
         )
         assert result.get("status") == "dry_run"
-        assert result.get("would_call") == "edit_file"
+        assert result.get("would_call") == "edit_file_atomic"
 
     def test_dry_run_does_not_intercept_read_tools(
         self, tmp_path: Path, monkeypatch: Any

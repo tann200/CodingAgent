@@ -14,7 +14,6 @@ try:
 except ImportError:
     _yaml = None  # type: ignore[assignment]
 
-from src.tools._tool import tool, PermissionKind
 from src.tools._verification_formatters import (  # noqa: F401
     _get_cmd,
     _get_config,
@@ -81,11 +80,6 @@ def _run_subprocess(cmd: list[str], cwd: Union[str, Path], **kwargs) -> subproce
     )
 
 
-@tool(
-    side_effects=["execute"],
-    tags=["coding"],
-    permission_kind=PermissionKind.EXECUTE_BASH,
-)
 def run_tests(
     workdir: str,
     test_files: Optional[List[str]] = None,
@@ -324,11 +318,6 @@ def _extract_tracebacks(output: str) -> List[str]:
     return tracebacks
 
 
-@tool(
-    side_effects=["execute"],
-    tags=["coding"],
-    permission_kind=PermissionKind.EXECUTE_BASH,
-)
 def run_linter(
     workdir: str, fix: bool = False, paths: Optional[List[str]] = None
 ) -> Dict[str, Any]:
@@ -630,7 +619,6 @@ def _parse_ruff_output(output: str) -> List[Dict[str, Any]]:
     return errors
 
 
-@tool(tags=["coding"], permission_kind=PermissionKind.EXECUTE_BASH)
 def syntax_check(workdir: str, timeout_secs: float = 30.0) -> Dict[str, Any]:
     """Multi-language syntax check.
 

@@ -16,8 +16,6 @@ import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from src.tools._tool import PermissionKind, tool
-
 _logger = logging.getLogger(__name__)
 
 
@@ -27,7 +25,6 @@ def _vt() -> Any:
     return verification_tools
 
 
-@tool(side_effects=["execute"], tags=["coding"], permission_kind=PermissionKind.EXECUTE_BASH)
 def run_js_tests(
     workdir: str, test_files: Optional[List[str]] = None
 ) -> Dict[str, Any]:
@@ -118,7 +115,6 @@ def _parse_tsc_output(output: str) -> List[Dict[str, Any]]:
     return errors
 
 
-@tool(side_effects=["execute"], tags=["coding"], permission_kind=PermissionKind.EXECUTE_BASH)
 def run_ts_check(workdir: str) -> Dict[str, Any]:
     """Run TypeScript type-checking via tsc --noEmit."""
     vt = _vt()
@@ -174,7 +170,6 @@ def _parse_eslint_compact(output: str) -> List[Dict[str, Any]]:
     return errors
 
 
-@tool(side_effects=["execute"], tags=["coding"], permission_kind=PermissionKind.EXECUTE_BASH)
 def run_eslint(workdir: str, paths: Optional[List[str]] = None) -> Dict[str, Any]:
     """Run ESLint on JS/TypeScript files."""
     vt = _vt()

@@ -535,7 +535,6 @@ def make_readonly_policy() -> PermissionPolicy:
         PermissionRule(pattern="lsp_definition", behavior=Behavior.ALLOW),
         PermissionRule(pattern="lsp_symbols", behavior=Behavior.ALLOW),
         PermissionRule(pattern="lsp_hover", behavior=Behavior.ALLOW),
-        PermissionRule(pattern="memory_search", behavior=Behavior.ALLOW),
     ]
     return PermissionPolicy(rules=rules, default_behavior=Behavior.DENY)
 

@@ -119,7 +119,10 @@ class TestTransactionalMutations:
 
     def test_rollback_deletes_newly_created_directory(self, tmp_path: Path):
         """Rolling back create_directory deletes the newly created directory."""
+        from src.tools._glob_and_list import create_directory
+
         orch = Orchestrator(working_dir=str(tmp_path), allow_external_working_dir=True)
+        orch.tool_registry.register("create_directory", create_directory, side_effects=["write"])
 
         new_dir = tmp_path / "subdir_alpha"
         assert not new_dir.exists()
@@ -136,7 +139,10 @@ class TestTransactionalMutations:
 
     def test_rollback_rename_file_restores_source_and_unlinks_destination(self, tmp_path: Path):
         """Rolling back rename_file restores the source file and deletes the destination file."""
+        from src.tools._file_io import rename_file
+
         orch = Orchestrator(working_dir=str(tmp_path), allow_external_working_dir=True)
+        orch.tool_registry.register("rename_file", rename_file, side_effects=["write"])
 
         src_file = tmp_path / "source.txt"
         dst_file = tmp_path / "dest.txt"

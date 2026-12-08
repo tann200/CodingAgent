@@ -709,22 +709,30 @@ def resolve_effective_tool_schemas(
                 and _is_conditionally_active_tool(n, orchestrator)
             ]
 
-            # Explicitly unlocked tools take priority over displaceable baseline
-            # schemas, but they still count against the same effective limit.
+            # Model-conditional apply_patch (OpenCode pattern) for OpenAI/GPT models.
             dynamic_extras: List[str] = []
+            _adp = getattr(orchestrator, "adapter", None)
+            _mid = str(getattr(_adp, "default_model", "") or "").lower()
+            _pf = str(_adp.provider.get("type") or "").lower() if (_adp is not None and isinstance(getattr(_adp, "provider", None), dict)) else ""
+            if (
+                policy_tier_str in ("standard", "frontier")
+                and (_pf == "openai" or _mid.startswith(("gpt-", "o1", "o3", "o4", "codex")))
+                and "apply_patch" in registered
+                and "apply_patch" not in base_names
+                and _is_tool_permitted_for_context("apply_patch", reg, orchestrator, active_role)
+            ):
+                dynamic_extras.append("apply_patch")
+
             if (
                 "check_background_task" in registered
                 and "check_background_task" not in base_names
                 and _has_active_background_tasks(orchestrator)
-                and _is_tool_permitted_for_context(
-                    "check_background_task", reg, orchestrator, active_role
-                )
+                and _is_tool_permitted_for_context("check_background_task", reg, orchestrator, active_role)
             ):
                 dynamic_extras.append("check_background_task")
 
             loaded_groups = getattr(orchestrator, "_loaded_tool_groups", None)
             if isinstance(loaded_groups, (set, list, tuple)) and loaded_groups:
-                from src.core.context.tool_prompt_sections import is_private_mode_enabled
                 from src.tools.tool_group_tools import get_tools_for_group
 
                 ordered_groups = sorted({str(g) for g in loaded_groups})
@@ -735,8 +743,6 @@ def resolve_effective_tool_schemas(
                         ordered_groups[0],
                     )
                 for grp in ordered_groups[:1]:
-                    if grp == "memory" and is_private_mode_enabled():
-                        continue
                     for g_tool in get_tools_for_group(grp):
                         if (
                             g_tool in registered

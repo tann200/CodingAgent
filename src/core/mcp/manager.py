@@ -156,6 +156,7 @@ class McpServerManager:
         self._trusted = trusted
         self._clients: Dict[str, Any] = {}
         self._states: Dict[str, McpServerState] = {}
+        self._server_policies: Dict[str, Dict[str, Any]] = {}
         self._started: bool = False
         self._lock = threading.RLock()
         # TASK-21: Persistent daemon event loop for sync callers (e.g. run_deferred_init_sync)
@@ -213,10 +214,6 @@ class McpServerManager:
         loop = self._ensure_bg_loop()
         fut = asyncio.run_coroutine_threadsafe(coro, loop)
         return fut.result(timeout=timeout)
-
-    def start_sync(self, timeout: Optional[float] = None) -> None:
-        """Start configured MCP servers synchronously on the persistent daemon loop."""
-        self.run_coro_sync(self.start(), timeout=timeout)
 
     def _wrap_registry_for_loop(self, registry: Any) -> Any:
         running_loop: Optional[asyncio.AbstractEventLoop]
@@ -339,13 +336,36 @@ class McpServerManager:
             except Exception:
                 pass
 
+    @staticmethod
+    async def _register_client_tools(
+        client: Any,
+        wrapped_registry: Any,
+        tool_policy: Optional[Dict[str, Any]],
+    ) -> int:
+        """Invoke ``client.register_tools`` forwarding *tool_policy* when supported."""
+        if tool_policy is not None:
+            try:
+                signature = inspect.signature(client.register_tools)
+                accepts_policy = "policy" in signature.parameters or any(
+                    param.kind == inspect.Parameter.VAR_KEYWORD
+                    for param in signature.parameters.values()
+                )
+            except (TypeError, ValueError):
+                accepts_policy = False
+            if accepts_policy:
+                return await client.register_tools(wrapped_registry, policy=tool_policy)
+        return await client.register_tools(wrapped_registry)
+
     async def refresh_tools(self, server_name: str) -> int:
         """Re-list and register tools from one connected server."""
         with self._lock:
             client = self._clients.get(server_name)
             if client is None:
                 return 0
-        count = await client.register_tools(self._wrap_registry_for_loop(self._registry))
+            policy = self._server_policies.get(server_name)
+        count = await self._register_client_tools(
+            client, self._wrap_registry_for_loop(self._registry), policy
+        )
         with self._lock:
             st = self._states.get(server_name)
             if st is not None:
@@ -367,6 +387,7 @@ class McpServerManager:
             existing_clients = list(self._clients.items())
             self._states.clear()
             self._clients.clear()
+            self._server_policies.clear()
 
         for _name, _client in existing_clients:
             try:
@@ -505,6 +526,15 @@ class McpServerManager:
                     client = McpSseClient(name=name, url=ws_url, headers=headers)
                 elif transport in ("ws", "websocket"):
                     client = McpWsClient(name=name, url=ws_url, headers=headers)
+                    try:
+                        def _ws_notify(
+                            method: str, params: Dict[str, Any], _name: str = name
+                        ) -> Any:
+                            return self._on_server_notification(_name, method, params)
+
+                        client.add_notification_handler(_ws_notify)
+                    except Exception:
+                        pass
                 else:
                     client = McpHttpClient(name=name, url=ws_url, headers=headers)
             elif transport == "stdio" and cmd:
@@ -560,21 +590,12 @@ class McpServerManager:
                         "toolsets": cfg.get("toolsets") or [],
                         "readOnly": bool(cfg.get("readOnly", False)),
                     }
+                    with self._lock:
+                        self._server_policies[name] = tool_policy
                     wrapped_registry = self._wrap_registry_for_loop(self._registry)
-                    try:
-                        signature = inspect.signature(client.register_tools)
-                        accepts_policy = "policy" in signature.parameters or any(
-                            param.kind == inspect.Parameter.VAR_KEYWORD
-                            for param in signature.parameters.values()
-                        )
-                    except (TypeError, ValueError):
-                        accepts_policy = False
-                    if accepts_policy:
-                        count = await client.register_tools(
-                            wrapped_registry, policy=tool_policy
-                        )
-                    else:
-                        count = await client.register_tools(wrapped_registry)
+                    count = await self._register_client_tools(
+                        client, wrapped_registry, tool_policy
+                    )
                     with self._lock:
                         st.tool_count = count
 
@@ -623,6 +644,7 @@ class McpServerManager:
                 if st is not None:
                     st.connected = False
             self._clients.clear()
+            self._server_policies.clear()
             self._started = False
         self._publish_status()
 
@@ -662,6 +684,7 @@ class McpServerManager:
                 if st is not None:
                     st.connected = False
             self._clients.clear()
+            self._server_policies.clear()
             self._started = False
             self._bg_loop = None
             self._bg_thread = None
@@ -683,11 +706,14 @@ class McpServerManager:
         """Re-register all connected MCP clients' tools into a new registry."""
         with self._lock:
             self._registry = registry
-            clients = list(self._clients.values())
+            client_items = [
+                (name, client, self._server_policies.get(name))
+                for name, client in self._clients.items()
+            ]
         wrapped = self._wrap_registry_for_loop(registry)
-        for client in clients:
+        for name, client, policy in client_items:
             if hasattr(client, "register_tools"):
                 try:
-                    await client.register_tools(wrapped)
+                    await self._register_client_tools(client, wrapped, policy)
                 except Exception as exc:
-                    logger.debug("Failed to re-register MCP tools: %s", exc)
+                    logger.debug("Failed to re-register MCP tools for %s: %s", name, exc)

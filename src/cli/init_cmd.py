@@ -126,6 +126,33 @@ __pycache__/
         return 1
 
 
+_KNOWN_KEYS = {
+    "version",
+    "autonomous",
+    "model",
+    "permissionMode",
+    "permission_mode",
+    "maxTurns",
+    "max_turns",
+    "compact_token_threshold",
+    "sandbox_level",
+    "budgetCeiling",
+    "budget_ceiling_usd",
+    "hooks",
+    "mcp",
+    "mcpServers",
+    "web",
+    "roles",
+    "preview_confirmation",
+    "graph_checkpointing",
+    "verify",
+    "enableSemanticEvaluation",
+    "enable_semantic_evaluation",
+    "maxLlmWaitSeconds",
+    "max_llm_wait_seconds",
+}
+
+
 def run_validate_config(workdir: Optional[str]) -> int:
     """UX-2: Validate .codingAgent/settings.json for the working directory.
 
@@ -173,25 +200,6 @@ def run_validate_config(workdir: Optional[str]) -> int:
             any_error = True
             continue
 
-        _KNOWN_KEYS = {
-            "version",
-            "autonomous",
-            "model",
-            "permissionMode",
-            "permission_mode",
-            "maxTurns",
-            "max_turns",
-            "compact_token_threshold",
-            "sandbox_level",
-            "budgetCeiling",
-            "budget_ceiling_usd",
-            "hooks",
-            "mcpServers",
-            "enableSemanticEvaluation",
-            "enable_semantic_evaluation",
-            "maxLlmWaitSeconds",
-            "max_llm_wait_seconds",
-        }
         for k, v in data.items():
             tag = "" if k in _KNOWN_KEYS else "  [unknown key]"
             print(f"  {k}: {_json.dumps(v)}{tag}")

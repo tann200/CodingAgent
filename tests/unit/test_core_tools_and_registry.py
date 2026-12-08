@@ -12,7 +12,7 @@ from src.tools._tool import PermissionKind
 
 
 class TestTask03CoreToolsThroughPipeline:
-    def test_list_files_returns_populated_items_and_filters_secrets(self, tmp_path):
+    def test_glob_via_list_files_alias_filters_secrets(self, tmp_path):
         (tmp_path / "subdir").mkdir()
         (tmp_path / "alpha.py").write_text("x = 1\n", encoding="utf-8")
         (tmp_path / ".env").write_text("SECRET=1\n", encoding="utf-8")
@@ -23,16 +23,10 @@ class TestTask03CoreToolsThroughPipeline:
 
         assert res.get("ok") is True
         payload = res.get("result") or res
-        items = payload.get("items") or []
-        names = [item["name"] for item in items]
-        assert "subdir" in names
-        assert "alpha.py" in names
-        assert ".env" not in names
-        assert ".DS_Store" not in names
-        dir_entry = next(item for item in items if item["name"] == "subdir")
-        file_entry = next(item for item in items if item["name"] == "alpha.py")
-        assert dir_entry["is_dir"] is True
-        assert file_entry["is_dir"] is False
+        matches = payload.get("matches") or []
+        assert "alpha.py" in matches
+        assert ".env" not in matches
+        assert ".DS_Store" not in matches
 
     def test_grep_succeeds_on_directory_single_file_and_dash_pattern(self, tmp_path):
         target = tmp_path / "sample.py"
@@ -69,21 +63,21 @@ class TestTask03CoreToolsThroughPipeline:
         assert len(fb_matches) == 1
         assert fb_matches[0]["file_path"] == "sample.py"
 
-    def test_generate_patch_passes_input_and_output_contracts(self, tmp_path):
+    def test_edit_file_atomic_passes_input_and_output_contracts(self, tmp_path):
         target = tmp_path / "mod.py"
         target.write_text("x = 1\n", encoding="utf-8")
 
         orch = Orchestrator(working_dir=str(tmp_path), allow_external_working_dir=True)
+        orch.execute_tool({"name": "read_file", "arguments": {"path": "mod.py"}})
         res = orch.execute_tool(
             {
-                "name": "generate_patch",
-                "arguments": {"path": "mod.py", "new_content": "x = 2\n"},
+                "name": "edit_file_atomic",
+                "arguments": {"path": "mod.py", "old_string": "x = 1", "new_string": "x = 2"},
             }
         )
 
         assert res.get("ok") is True, res
-        payload = res.get("result") or res
-        assert "+x = 2" in payload.get("patch", "")
+        assert target.read_text(encoding="utf-8") == "x = 2\n"
 
 
 class TestTask03RegistryAndPreflight:
@@ -102,10 +96,9 @@ class TestTask03RegistryAndPreflight:
         assert "edit_file_atomic" in primary_names
         assert "edit_file" not in primary_names
         assert "edit_by_line_range" not in primary_names
-
-        filtered = reg.filter_by_names(["edit_file"])
-        filtered_names = {s["function"]["name"] for s in filtered.get_openai_functions()}
-        assert "edit_file" in filtered_names
+        # Legacy aliases resolve transparently through ToolRegistry._aliases
+        assert reg.resolve_alias("edit_file") == "edit_file_atomic"
+        assert reg.get("edit_file") is not None
 
     def test_tool_registry_call_fails_closed_when_orchestrator_init_fails(self):
         core_reg = CoreToolRegistry()
@@ -137,7 +130,7 @@ class TestTask03RegistryAndPreflight:
         orch = Orchestrator(working_dir=str(tmp_path), allow_external_working_dir=True)
         orch._model_tier = "frontier"
 
-        res = orch.execute_tool({"name": "list_fils", "arguments": {"path": "."}})
+        res = orch.execute_tool({"name": "read_fil", "arguments": {"path": "hello.txt"}})
         assert res.get("ok") is True, res
         payload = res.get("result") or res
-        assert any(item["name"] == "hello.txt" for item in payload.get("items", []))
+        assert "hi" in str(payload.get("content", ""))

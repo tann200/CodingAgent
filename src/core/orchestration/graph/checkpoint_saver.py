@@ -47,7 +47,6 @@ LIVE_CHANNELS = frozenset(
         "workflow_config",
         "_file_lock_manager",
         "_agent_session_manager",
-        "_context_controller",
         "_write_queue",
         "_pending_injections_source",
     }
@@ -88,12 +87,6 @@ def _checkpointing_enabled() -> bool:
     except Exception:
         pass
     return "pytest" not in sys.modules
-
-
-def _thread_dir(thread: str) -> Optional[Path]:
-    """Resolve the per-thread checkpoint directory from the registry."""
-    d = _DIR_REGISTRY.get(thread)
-    return Path(d) if d else None
 
 
 def _checkpoints_dir_for(orch: Any) -> Optional[Path]:

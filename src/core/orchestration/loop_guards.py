@@ -338,25 +338,43 @@ def augment_turn_messages(
     state: Mapping[str, Any],
     turns_taken: int,
 ) -> List[Dict[str, Any]]:
-    """Inject Turn-1 workspace bootstrap summary and active plan anchor non-destructively."""
+    """Inject cached Turn-1 workspace bootstrap stably onto the first user message
+    (preserving KV-cache prefix reuse across Turn 2+) and active plan anchor onto
+    the latest user message.
+    """
     out = list(messages)
-    additions: List[str] = []
+
+    # Compute workspace bootstrap once on Turn 0 and cache it on mutable state so
+    # subsequent turns replay the exact same Turn-0 user message prefix.
+    boot = ""
     if turns_taken == 0:
-        wd = state.get("working_dir")
-        if wd:
-            boot = build_workspace_bootstrap_summary(str(wd))
-            if boot:
-                additions.append(boot)
+        cached = state.get("_workspace_bootstrap")
+        if isinstance(cached, str) and cached:
+            boot = cached
+        else:
+            wd = state.get("working_dir")
+            if wd:
+                boot = build_workspace_bootstrap_summary(str(wd)) or ""
+                if boot and isinstance(state, dict):
+                    state["_workspace_bootstrap"] = boot
+    else:
+        cached = state.get("_workspace_bootstrap")
+        if isinstance(cached, str) and cached:
+            boot = cached
+
+    if boot:
+        for i in range(len(out)):
+            if out[i].get("role") == "user" and isinstance(out[i].get("content"), str):
+                if "<workspace_bootstrap>" not in out[i]["content"]:
+                    out[i] = {**out[i], "content": f"{boot}\n\n{out[i]['content']}"}
+                break
+
     anchor = render_active_plan_anchor(state)
-    if anchor:
-        additions.append(anchor)
-    if not additions:
+    if not anchor:
         return out
-    block = "\n\n".join(additions)
-    # Attach to the last user message if present, else append as a user guidance block
     for i in range(len(out) - 1, -1, -1):
         if out[i].get("role") == "user" and isinstance(out[i].get("content"), str):
-            out[i] = {**out[i], "content": f"{block}\n\n{out[i]['content']}"}
+            out[i] = {**out[i], "content": f"{anchor}\n\n{out[i]['content']}"}
             return out
-    out.append({"role": "user", "content": block})
+    out.append({"role": "user", "content": anchor})
     return out

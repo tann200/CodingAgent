@@ -167,18 +167,6 @@ def map_error_rows(rows: Iterable[Any]) -> List[Dict[str, Any]]:
     ]
 
 
-def map_child_session_rows(rows: Iterable[Any]) -> List[Dict[str, Any]]:
-    return [
-        {
-            "parent_session_id": row["parent_session_id"],
-            "child_session_id": row["child_session_id"],
-            "role": row["role"],
-            "task": row["task"],
-        }
-        for row in rows
-    ]
-
-
 def map_mistake_rows(rows: Iterable[Any], include_provenance: bool = False) -> List[Dict[str, Any]]:
     from src.core.memory.security import scan_memory_content
     from src.core.security.redaction import redact_secrets

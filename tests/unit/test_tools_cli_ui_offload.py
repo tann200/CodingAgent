@@ -175,12 +175,12 @@ def test_doctor_classifies_litellm_and_cloud_credentials(monkeypatch):
     monkeypatch.setattr(doctor_cmd, "diagnose_hardware_profile", lambda: {"ram_gb": 16, "vram_gb": 16, "cpu_cores": 8, "cpu_threads": 8, "machine": "arm64", "recommended_context": {"compact_9b_14b": 32768, "standard_15b_70b": 32768}})
     monkeypatch.setattr(doctor_cmd, "diagnose_sandbox_status", lambda: {"level": "workspace", "enforced": True, "available": True})
     monkeypatch.setattr(doctor_cmd, "check_endpoint_reachability", lambda url, timeout=2.0: (False, None, "offline"))
-    import tui.tui_src.ui.config_writer as _cw
+    import src.core.inference.provider_config as _pc
 
     monkeypatch.setattr(
-        _cw,
+        _pc,
         "load_provider_credentials",
-        lambda provider_id: {},
+        lambda provider_id, config_path=None: {},
     )
 
     diag = doctor_cmd.build_doctor_diagnosis(None)

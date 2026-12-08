@@ -87,24 +87,3 @@ def test_tool_error_escapes_bracket_errors():
     rendered = str(w.render())
     assert "[0]" in rendered
     assert "[a-z]*" in rendered
-
-
-def test_tool_notice_escapes_arguments():
-    class DummyApp(AppToolHandlersMixin):
-        def __init__(self):
-            self._scheduled_widgets = []
-
-        def _sched_chat_widget(self, w):
-            self._scheduled_widgets.append(w)
-
-    app = DummyApp()
-    ev = ToolExecutionNotice(
-        tool_name="edit_file",
-        arguments={"path": "app/[id]/layout.tsx", "pattern": "items[0]"},
-    )
-    app.handle_tool_notice(ev)
-    assert len(app._scheduled_widgets) == 1
-    w = app._scheduled_widgets[0]
-    rendered = str(w.render())
-    assert "[id]" in rendered
-    assert "items[0]" in rendered

@@ -78,45 +78,11 @@ async def _wait_for_user(state: StateLike, config: RunnerConfig) -> Dict[str, An
                 "last_result": {"ok": False, "error": "Plan approval cancelled"},
             }
 
-    # ── Preview Mode ─────────────────────────────────────────────────────────
-    preview_service = (
-        getattr(orchestrator, "preview_service", None) if orchestrator else None
-    )
-    preview_id = state.get("pending_preview_id")
-
-    if not preview_id or not preview_service:
-        logger.warning("approval_node: no preview pending")
-        return {
-            "awaiting_user_input": False,
-            "preview_confirmed": False,
-            "last_result": {"ok": False, "error": "No preview pending"},
-        }
-
-    preview = preview_service.get_preview(preview_id)
-    if not preview:
-        logger.error("approval_node: preview %s not found", preview_id)
-        return {
-            "awaiting_user_input": False,
-            "preview_confirmed": False,
-        }
-
-    try:
-        confirmed = await preview_service.wait_for_confirmation(preview_id)
-        logger.info("approval_node: preview %s confirmed=%s", preview_id, confirmed)
-        return {
-            "awaiting_user_input": False,
-            "preview_confirmed": confirmed,
-            "pending_preview_id": None,
-        }
-    except asyncio.CancelledError:
-        preview_service.reject(preview_id)
-        logger.warning("approval_node: preview %s cancelled", preview_id)
-        return {
-            "awaiting_user_input": False,
-            "preview_confirmed": False,
-            "pending_preview_id": None,
-            "last_result": {"ok": False, "error": "Preview cancelled"},
-        }
+    return {
+        "awaiting_user_input": False,
+        "preview_confirmed": False,
+        "last_result": {"ok": False, "error": "No approval pending"},
+    }
 
 
 async def approval_node(state: StateLike, config: RunnerConfig) -> Dict[str, Any]:

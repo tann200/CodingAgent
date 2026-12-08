@@ -86,11 +86,6 @@ class ProviderFallbackChain:
     instantiate directly in tests.
     """
 
-    def __init__(self) -> None:
-        self._enabled: bool = _env_bool("LLM_PROVIDER_FALLBACK_ENABLED", default=True)
-        self._max: int = _env_int("LLM_PROVIDER_FALLBACK_MAX", default=2)
-        self._order_env: str = os.getenv("LLM_PROVIDER_FALLBACK_ORDER", "").strip()
-
     def _is_enabled(self) -> bool:
         # Never fall back to another provider in --private mode.
         try:

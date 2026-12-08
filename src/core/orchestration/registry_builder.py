@@ -12,7 +12,7 @@ from src.tools._registry import ToolRegistry, build_registry
 
 def example_registry() -> ToolRegistry:
     """Build and return the default ``ToolRegistry``."""
-    return build_registry(include_echo=True)
+    return build_registry(include_echo=False)
 
 
 __all__ = ["example_registry", "ToolRegistry"]

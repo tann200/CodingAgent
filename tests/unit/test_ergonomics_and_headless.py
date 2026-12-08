@@ -176,7 +176,6 @@ def test_private_mode_creates_zero_disk_session_memory_or_trace_artifacts(tmp_pa
         assert isinstance(orch.session_store, NullSessionStore)
         orch._append_execution_trace({"tool": "read_file", "args": {"path": "a.py"}})
         orch.flush_execution_trace()
-        orch._clear_execution_trace()
         orch.begin_step_transaction()
         orch.event_bus.publish("task.completed", {"session_id": "priv1"})
 

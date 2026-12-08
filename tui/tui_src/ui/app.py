@@ -116,8 +116,6 @@ class AgentApp(
         self._current_stream = None  # type: ignore[assignment]
         self._active_stream_view = None  # type: ignore[assignment]
         self._active_thinking = None  # type: ignore[assignment]
-        self._role_cycle = ["lead_architect", "full_stack_engineer", "qa_lead"]
-        self._role_idx = 0
         self._modified_files: list[str] = []
         self._settings = SettingsStore()
         self._last_esc_time: float = 0.0
@@ -130,8 +128,6 @@ class AgentApp(
         import collections as _collections
 
         self._queued_messages: _collections.deque[str] = _collections.deque()
-        self._queued_widget: Optional[Static] = None
-        self._queued_message: Optional[str] = None
         self._tool_call_count: int = 0
         self._session_input_tokens: int = 0
         self._session_output_tokens: int = 0
@@ -151,7 +147,12 @@ class AgentApp(
     # ── Layout ────────────────────────────────────────────────────────────
 
     def compose(self) -> ComposeResult:
-        from .components import ApprovalBar, ConsolePanel, FilePickerOverlay
+        from .components import (
+            ApprovalBar,
+            ConsolePanel,
+            FilePickerOverlay,
+            QuestionPromptBar,
+        )
 
         yield Header(show_clock=False)
         yield Static("  connecting…", id="provider_banner")
@@ -162,6 +163,7 @@ class AgentApp(
                 yield Button("↓ Jump to latest", id="jump_to_latest_btn", variant="primary")
                 yield FilePickerOverlay(id="file_picker")
                 yield ApprovalBar(id="approval_bar")
+                yield QuestionPromptBar(id="question_bar")
                 yield ChatTextArea(
                     id="user_input",
                     placeholder="Type a message or /help … (Esc to interrupt)",
@@ -279,6 +281,13 @@ class AgentApp(
             dropped = len(self._queued_messages)
             self._queued_messages.clear()
             logger.info("Discarded %d queued message(s) on shutdown", dropped)
+        # Cancel any pending ask_user prompts so worker threads do not hang on shutdown.
+        try:
+            from .components import QuestionPromptBar
+
+            self.query_one("#question_bar", QuestionPromptBar).cancel_all()
+        except Exception:
+            pass
         self._save_session_snapshot()
         bridge = getattr(self, "_bridge", None)
         if bridge is not None:
@@ -587,27 +596,12 @@ class AgentApp(
 
     # ── Actions ───────────────────────────────────────────────────────────
 
-    def action_toggle_mode(self) -> None:
-        self._role_idx = (self._role_idx + 1) % len(self._role_cycle)
-        new_role = self._role_cycle[self._role_idx]
-        self.active_role = new_role
-        self._update_role_display(new_role)
-        self._update_status_bar()
-        if hasattr(self, "_bridge") and self._bridge is not None:
-            try:
-                self._bridge.set_active_role(new_role)
-            except Exception:
-                pass
-        self.notify(f"Switched to {ROLE_LABELS.get(new_role, new_role)}")
-
     def watch_active_role(self, _old_role: str, new_role: str) -> None:
         if hasattr(self, "_bridge") and self._bridge is not None:
             try:
                 self._bridge.set_active_role(new_role)
             except Exception:
                 pass
-        if hasattr(self, "_role_cycle") and new_role in self._role_cycle:
-            self._role_idx = self._role_cycle.index(new_role)
 
     def watch_context_window(self, new_limit: int) -> None:
         if new_limit > 0:
@@ -725,7 +719,7 @@ class AgentApp(
                     try:
                         from .components.chat_input import ChatTextArea
 
-                        inp = self.query_one("#chat_input", ChatTextArea)
+                        inp = self.query_one("#user_input", ChatTextArea)
                         inp.load_text(prompt)
                         inp.focus()
                     except Exception:

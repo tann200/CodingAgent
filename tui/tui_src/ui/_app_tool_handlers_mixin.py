@@ -16,6 +16,7 @@ from textual.widgets import Button, Input, Static
 from textual.widget import Widget
 
 from .bus import (
+    AskUserEvent,
     BashApprovalEvent,
     DiffPreviewEvent,
     PlanProgressEvent,
@@ -23,9 +24,8 @@ from .bus import (
     ToolCallErrorEvent,
     ToolCallFinishEvent,
     ToolCallStartEvent,
-    ToolExecutionNotice,
 )
-from .components import SideBySideDiff
+from .components import PendingQuestion, QuestionPromptBar, SideBySideDiff
 from .events import (
     BashApproved,
     BashDenied,
@@ -59,27 +59,9 @@ _TOOL_ICONS: dict[str, str] = {
     "webfetch": "%",
     "websearch": "◈",
     "codesearch": "◇",
-    "task": "│",
-    "delegation": "│",
     "todowrite": "⚙",
     "question": "→",
     "skill": "→",
-}
-
-_TODO_STATUS_ICONS: dict[str, str] = {
-    "pending": "○",
-    "in_progress": "●",
-    "completed": "✓",
-    "cancelled": "✗",
-    "done": "✓",
-}
-
-_TODO_STATUS_COLORS: dict[str, str] = {
-    "pending": "#888888",
-    "in_progress": "#facc15",
-    "completed": "#22c55e",
-    "cancelled": "#ff5555",
-    "done": "#22c55e",
 }
 
 def _fmt_args(tool_args: dict) -> str:
@@ -211,7 +193,14 @@ class AppToolHandlersMixin(AgentAppProtocol):
             try:
                 import json
 
-                items = json.loads(event.result_text)
+                raw_todo = json.loads(event.result_text)
+                items = None
+                if isinstance(raw_todo, list):
+                    items = raw_todo
+                elif isinstance(raw_todo, dict):
+                    cand = raw_todo.get("steps") or raw_todo.get("todos") or raw_todo.get("items")
+                    if isinstance(cand, list):
+                        items = cand
                 if isinstance(items, list):
                     from .components import TodoListWidget
 
@@ -258,30 +247,6 @@ class AppToolHandlersMixin(AgentAppProtocol):
                 except Exception:
                     pass
                 return
-
-        if tool_lower in ("task", "delegation") and event.ok:
-            role = cached_args.get("role") or cached_args.get("agent_type") or "Agent"
-            task_desc = cached_args.get("task") or cached_args.get("description") or ""
-            task_short = task_desc[:60] + ("…" if len(task_desc) > 60 else "")
-            tc_count = event.result_text.lower().count("tool")
-            tc_str = (
-                f"└ {tc_count} toolcall{'s' if tc_count != 1 else ''}"
-                if tc_count
-                else "└ done"
-            )
-            markup = (
-                f"[bold #22c55e]│ {escape(role)} Task[/] — {escape(task_short)}\n  [dim]{tc_str}[/]"
-            )
-            if event.tool_id and event.tool_id in self._tool_widgets:
-                w = self._tool_widgets.pop(event.tool_id)
-                self.call_later(lambda widget=w, m=markup: widget.update(m))
-            else:
-                self._sched_chat_widget(Static(markup, classes="tool_msg", markup=True))
-            try:
-                self.query_one("#sb_tool_activity", Static).update(f"│ {role} done")
-            except Exception:
-                pass
-            return
 
         if tool_lower in ("bash", "run_bash"):
             command = cached_args.get("command", "")
@@ -361,17 +326,6 @@ class AppToolHandlersMixin(AgentAppProtocol):
         except Exception:
             pass
 
-    @on(ToolExecutionNotice)
-    def handle_tool_notice(self: AgentAppProtocol, event) -> None:
-        logger.info(f"Tool: {event.tool_name}")
-        args_fmt = _fmt_args(event.arguments)
-        widget = Static(
-            f"[bold #facc15]✦ {escape(event.tool_name)}[/]  {escape(args_fmt)}",
-            classes="tool_msg",
-            markup=True,
-        )
-        self._sched_chat_widget(widget)
-
     # ── Diff preview — side-by-side (§6.4, T_DIFF) ───────────────────────
 
     @on(DiffPreviewEvent)
@@ -422,6 +376,54 @@ class AppToolHandlersMixin(AgentAppProtocol):
         await self._mount_chat_widget(w)
         try:
             self._bridge.reject_file_preview(event.path)
+        except Exception:
+            pass
+
+    # ── Interactive ask_user prompt bar ───────────────────────────────────
+
+    @on(AskUserEvent)
+    async def handle_ask_user(self: AgentAppProtocol, event: AskUserEvent) -> None:
+        logger.info("AskUserEvent received: %s", event.question[:80])
+        try:
+            bar = self.query_one("#question_bar", QuestionPromptBar)
+            bar.enqueue(
+                PendingQuestion(
+                    request_id=event.request_id,
+                    question=event.question,
+                    choices=event.choices,
+                )
+            )
+            try:
+                bar.query_one("#question_bar_input", Input).focus()
+            except Exception:
+                bar.focus()
+        except Exception as exc:
+            logger.warning("Failed to display QuestionPromptBar: %s", exc)
+            self._bridge.submit_user_answer("", request_id=event.request_id, cancelled=True)
+
+    @on(QuestionPromptBar.Answered)
+    async def handle_question_answered(
+        self: AgentAppProtocol, event: QuestionPromptBar.Answered
+    ) -> None:
+        if event.cancelled:
+            msg = Static("[dim]Question dismissed.[/]", classes="retry_msg", markup=True)
+        else:
+            msg = Static(
+                f"[bold $accent]↳ Answer:[/] {escape(event.answer)}",
+                classes="retry_msg",
+                markup=True,
+            )
+        await self._mount_chat_widget(msg)
+        try:
+            self._bridge.submit_user_answer(
+                event.answer,
+                request_id=event.request_id,
+                cancelled=event.cancelled,
+            )
+        except Exception:
+            pass
+        try:
+            self.query_one("#user_input").focus()
         except Exception:
             pass
 

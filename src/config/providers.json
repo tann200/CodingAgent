@@ -153,5 +153,58 @@
     "provider_supports_parallel_tools": true,
     "disable_thinking": false,
     "active": false
+  },
+  {
+    "name": "Anthropic",
+    "type": "anthropic",
+    "base_url": "https://api.anthropic.com/v1",
+    "models": [
+      "claude-sonnet-4-6",
+      "claude-opus-4-6",
+      "claude-haiku-4-5"
+    ],
+    "default_model": "claude-sonnet-4-6",
+    "small_model": "claude-haiku-4-5",
+    "supports_native_tools": true,
+    "skip_functions_compat": true,
+    "provider_supports_parallel_tools": true,
+    "disable_thinking": false,
+    "active": false
+  },
+  {
+    "name": "OpenAI",
+    "type": "openai",
+    "base_url": "https://api.openai.com/v1",
+    "models": [
+      "gpt-5",
+      "gpt-4o",
+      "gpt-4o-mini",
+      "o3",
+      "o4-mini"
+    ],
+    "default_model": "gpt-4o",
+    "small_model": "gpt-4o-mini",
+    "supports_native_tools": true,
+    "skip_functions_compat": true,
+    "provider_supports_parallel_tools": true,
+    "disable_thinking": false,
+    "active": false
+  },
+  {
+    "name": "OpenRouter",
+    "type": "openrouter",
+    "base_url": "https://openrouter.ai/api/v1",
+    "models": [
+      "anthropic/claude-sonnet-4.6",
+      "openai/gpt-4o",
+      "google/gemini-2.5-pro",
+      "deepseek/deepseek-r1"
+    ],
+    "default_model": "anthropic/claude-sonnet-4.6",
+    "supports_native_tools": true,
+    "skip_functions_compat": true,
+    "provider_supports_parallel_tools": true,
+    "disable_thinking": false,
+    "active": false
   }
 ]

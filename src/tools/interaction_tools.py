@@ -2,15 +2,15 @@
 Interaction tools for the coding agent.
 
 Provides:
-- ``ask_user``            — pause and ask a clarifying question
-- ``submit_plan_for_review`` — HITL plan approval
-- ``send_user_message``   — CP-15: proactive mid-turn message to the user
-  (port of claw-code's ``SendUserMessage`` / ``Brief`` tool)
+- ``ask_user`` — pause and ask the user a clarifying question (wired to TUI
+  ``QuestionPromptBar`` and omitted in headless/autonomous runs).
 """
 
 import logging
 import threading
-from typing import Any, Dict, List, Literal, Optional
+import time
+import uuid
+from typing import Any, Dict, List, Optional
 
 from src.core.orchestration import event_bus as _event_bus_module
 from src.tools._tool import tool, PermissionKind
@@ -18,6 +18,19 @@ from src.tools._tool import tool, PermissionKind
 logger = logging.getLogger(__name__)
 
 _USER_RESPONSE_TIMEOUT = 300  # 5 minutes
+_WAIT_POLL_SLICE = 0.25
+
+
+def _is_active_run_cancelled() -> bool:
+    """Return True if the active orchestrator run has been cancelled."""
+    try:
+        from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
+
+        orch = _ACTIVE_ORCHESTRATOR_VAR.get(None)
+        cancel_ev = getattr(orch, "cancel_event", None) if orch is not None else None
+        return bool(cancel_ev is not None and hasattr(cancel_ev, "is_set") and cancel_ev.is_set())
+    except Exception:
+        return False
 
 
 @tool(tags=["coding", "planning", "debug", "review"], permission_kind=PermissionKind.NONE)
@@ -31,8 +44,8 @@ def ask_user(question: str, choices: Optional[List[str]] = None) -> Dict[str, An
     Args:
         question: The question to present to the user.
         choices: Optional list of choice strings for multiple-choice questions.
-                 When provided, the TUI displays them as options and validates
-                 the response against the list (case-insensitive).
+                 Put the recommended option first when applicable. The TUI
+                 displays selectable options plus a free-text fallback.
 
     Returns:
         status, question, answer (string from user), choice_index (int, if choices given).
@@ -52,11 +65,18 @@ def ask_user(question: str, choices: Optional[List[str]] = None) -> Dict[str, An
     else:
         display_question = question
 
+    request_id = uuid.uuid4().hex[:12]
     reply_event = threading.Event()
-    reply_container: Dict[str, str] = {}
+    reply_container: Dict[str, Any] = {}
 
     def _on_user_response(payload: dict) -> None:
-        reply_container["answer"] = payload.get("answer", "")
+        if not isinstance(payload, dict):
+            return
+        resp_id = str(payload.get("request_id") or "")
+        if resp_id and resp_id != request_id:
+            return
+        reply_container["answer"] = str(payload.get("answer", ""))
+        reply_container["cancelled"] = bool(payload.get("cancelled", False))
         reply_event.set()
 
     bus = None
@@ -81,12 +101,29 @@ def ask_user(question: str, choices: Optional[List[str]] = None) -> Dict[str, An
         bus.publish(
             "agent.waiting_for_user",
             {
+                "request_id": request_id,
                 "question": display_question,
-                "choices": choices or [],
+                "raw_question": question,
+                "choices": list(choices) if choices else [],
             },
         )
 
-        replied = reply_event.wait(timeout=_USER_RESPONSE_TIMEOUT)
+        deadline = time.monotonic() + _USER_RESPONSE_TIMEOUT
+        replied = False
+        while True:
+            if _is_active_run_cancelled():
+                return {
+                    "status": "cancelled",
+                    "question": question,
+                    "answer": "",
+                    "error": "Question cancelled because the run was interrupted.",
+                }
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            if reply_event.wait(timeout=min(_WAIT_POLL_SLICE, remaining)):
+                replied = True
+                break
 
         if not replied:
             return {
@@ -96,7 +133,15 @@ def ask_user(question: str, choices: Optional[List[str]] = None) -> Dict[str, An
                 "error": f"No user response within {_USER_RESPONSE_TIMEOUT}s",
             }
 
-        answer = reply_container.get("answer", "")
+        if reply_container.get("cancelled"):
+            return {
+                "status": "cancelled",
+                "question": question,
+                "answer": "",
+                "error": "User dismissed the question without answering.",
+            }
+
+        answer = str(reply_container.get("answer", ""))
         result: Dict[str, Any] = {
             "status": "ok",
             "question": question,
@@ -128,127 +173,3 @@ def ask_user(question: str, choices: Optional[List[str]] = None) -> Dict[str, An
                 bus.unsubscribe("user.response", _on_user_response)
             except Exception:
                 pass
-
-
-@tool(tags=["planning"], permission_kind=PermissionKind.PLAN)
-def submit_plan_for_review(
-    plan_summary: str,
-    plan_steps: list,
-    risk_level: str = "medium",
-) -> Dict[str, Any]:
-    """Submit the current plan for user review before execution begins.
-
-    Use before any sequence of write operations, before running commands
-    that cannot be undone, or when the plan involves more than 3 files.
-    Blocks until the user approves, requests changes, or rejects.
-
-    Args:
-        plan_summary: One-paragraph summary of what the plan does.
-        plan_steps: List of step descriptions.
-        risk_level: "low", "medium", or "high".
-
-    Returns:
-        status, decision ("approved"/"rejected"/"revised"), feedback.
-    """
-    if not plan_steps:
-        return {"status": "error", "error": "plan_steps must be non-empty"}
-
-    reply_event = threading.Event()
-    reply_container: Dict[str, str] = {}
-
-    def _on_plan_response(payload: dict) -> None:
-        reply_container["decision"] = payload.get("decision", "")
-        reply_container["feedback"] = payload.get("feedback", "")
-        reply_event.set()
-
-    bus = None
-    try:
-        bus = _event_bus_module.get_event_bus()
-        bus.subscribe("plan_review.response", _on_plan_response)
-        bus.publish(
-            "agent.plan_review_requested",
-            {
-                "plan_summary": plan_summary,
-                "plan_steps": plan_steps,
-                "risk_level": risk_level,
-            },
-        )
-
-        replied = reply_event.wait(timeout=_USER_RESPONSE_TIMEOUT)
-
-        if not replied:
-            return {
-                "status": "timeout",
-                "decision": "timeout",
-                "error": f"No user response within {_USER_RESPONSE_TIMEOUT}s",
-            }
-
-        decision = reply_container.get("decision", "")
-        return {
-            "status": "ok",
-            "decision": decision,
-            "feedback": reply_container.get("feedback", ""),
-        }
-    except Exception as exc:
-        return {"status": "error", "error": str(exc)}
-    finally:
-        if bus is not None:
-            try:
-                bus.unsubscribe("plan_review.response", _on_plan_response)
-            except Exception:
-                pass
-
-
-# ---------------------------------------------------------------------------
-# CP-15: send_user_message — proactive mid-turn message tool
-# ---------------------------------------------------------------------------
-
-
-@tool(tags=["communication"], permission_kind=PermissionKind.NONE)
-def send_user_message(
-    message: str,
-    attachments: Optional[List[str]] = None,
-    status: Literal["normal", "proactive"] = "normal",
-) -> Dict[str, Any]:
-    """Send an interim message to the user without ending the current turn.
-
-    Port of claw-code's ``SendUserMessage`` (alias ``Brief``) tool.  Use this
-    to deliver a progress update, a partial finding, or any proactive
-    notification mid-turn so the user sees it immediately.
-
-    Unlike ``ask_user``, this tool does **not** block waiting for a reply — it
-    fires-and-forgets the message and returns immediately.
-
-    Args:
-        message: The text to send to the user.
-        attachments: Optional list of file paths or short text snippets to
-            attach to the message (forwarded to the UI as-is).
-        status: ``"normal"`` for a direct response; ``"proactive"`` for an
-            unsolicited update.  Consumers (TUI, bridge) may render the two
-            styles differently.
-
-    Returns:
-        ok, delivered, message.
-    """
-    if not message or not message.strip():
-        return {"status": "error", "error": "message must be non-empty"}
-
-    payload: Dict[str, Any] = {
-        "message": message.strip(),
-        "attachments": list(attachments or []),
-        "status": status,
-    }
-
-    try:
-        bus = _event_bus_module.get_event_bus()
-        bus.publish("agent.message", payload)
-    except Exception as exc:
-        logger.debug("send_user_message: event bus unavailable: %s", exc)
-        # Degrade gracefully — still return success so the LLM can continue
-
-    return {
-        "status": "ok",
-        "ok": True,
-        "delivered": True,
-        "message": message.strip(),
-    }

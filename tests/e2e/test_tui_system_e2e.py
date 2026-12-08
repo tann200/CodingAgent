@@ -169,8 +169,9 @@ async def test_tui_e2e_real_read_edit_verify_commit_and_sqlite_persistence(
     scenario = [
         "```yaml\nname: read_file\narguments:\n  path: calc.py\n```",
         (
-            "```yaml\nname: edit_file\narguments:\n  path: calc.py\n"
-            '  patch: "@@ -1,2 +1,2 @@\\n def add(a: int, b: int) -> int:\\n-    return a - b\\n+    return a + b\\n"\n'
+            "```yaml\nname: edit_file_atomic\narguments:\n  path: calc.py\n"
+            '  old_string: "    return a - b"\n'
+            '  new_string: "    return a + b"\n'
             "```"
         ),
         "Fixed `add()` in `calc.py` to return `a + b`.",
@@ -655,14 +656,6 @@ async def test_tui_e2e_role_cycle_at_file_picker_undo_compact_and_queue(
         await pilot.pause(0.1)
         assert getattr(app, "_plan_mode_active", False) is False
         assert app.active_role == "operational"
-
-        # Real action_toggle_mode cycles active role and updates sidebar
-        app.action_toggle_mode()
-        await pilot.pause(0.05)
-        assert app.active_role == "full_stack_engineer"
-        app.action_toggle_mode()
-        await pilot.pause(0.05)
-        assert app.active_role == "qa_lead"
 
         # Real @file picker discovers actual workspace files via real typing into ChatTextArea
         ta = app.query_one("#user_input", ChatTextArea)

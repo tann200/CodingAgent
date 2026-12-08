@@ -264,21 +264,15 @@ class TestVerificationTriggerW1:
         assert "last_tool_name" in AgentState.__annotations__
 
 
-class TestJsToolsRegistered:
-    def test_run_js_tests_registered(self):
-        """run_js_tests must be in the orchestrator registry."""
+class TestJsVerificationHelpersCallable:
+    def test_js_verification_helpers_are_internal_python_functions(self):
+        """JS/TS verification helpers are plain Python callables invoked by verification_node (not registered LLM tools)."""
         from src.core.orchestration.orchestrator import example_registry
-        reg = example_registry()
-        assert reg.get("run_js_tests") is not None
+        from src.tools._verification_formatters import run_eslint, run_js_tests, run_ts_check
 
-    def test_run_ts_check_registered(self):
-        """run_ts_check must be in the orchestrator registry."""
-        from src.core.orchestration.orchestrator import example_registry
+        assert callable(run_js_tests)
+        assert callable(run_ts_check)
+        assert callable(run_eslint)
         reg = example_registry()
-        assert reg.get("run_ts_check") is not None
-
-    def test_run_eslint_registered(self):
-        """run_eslint must be in the orchestrator registry."""
-        from src.core.orchestration.orchestrator import example_registry
-        reg = example_registry()
-        assert reg.get("run_eslint") is not None
+        for name in ("run_js_tests", "run_ts_check", "run_eslint"):
+            assert name not in reg.list()

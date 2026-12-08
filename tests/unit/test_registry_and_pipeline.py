@@ -38,14 +38,11 @@ def test_canonical_edit_primitives_primary_and_legacy_aliases_hidden():
 
     for legacy in ("edit_file", "edit_by_line_range", "multiedit", "edit_code_block"):
         assert legacy not in primary_names
-        # Legacy aliases stay registered and executable
+        assert legacy not in reg.list()
+        # Legacy aliases resolve transparently via _aliases without polluting reg.list()
         assert reg.get(legacy) is not None
         assert reg.get(legacy)["schema_visibility"] == "alias_only"
-
-    # Explicit filter still exposes alias_only schemas when requested
-    filtered = reg.filter_by_names(["edit_by_line_range", "multiedit"])
-    filtered_names = {s["function"]["name"] for s in filtered.get_openai_functions()}
-    assert filtered_names == {"edit_by_line_range", "multiedit"}
+        assert reg.resolve_alias(legacy) == "edit_file_atomic"
 
 
 def test_retired_capability_tools_and_formatter_merged():

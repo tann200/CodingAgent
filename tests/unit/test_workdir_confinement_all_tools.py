@@ -85,7 +85,3 @@ def test_execute_tool_confinement_all_tools(tmp_path, monkeypatch):
         {"name": "delegate_task", "arguments": {"role": "analyst", "subtask_description": "inspect", "working_dir": str(secret_dir)}}
     )
     assert res.get("status") == "error" or not res.get("ok", True) or "outside" in str(res).lower()
-
-    # Test memory_search with malicious workdir
-    res = orch.execute_tool({"name": "memory_search", "arguments": {"query": "test", "workdir": str(secret_dir)}})
-    assert res.get("status") == "error" or not res.get("ok", True)

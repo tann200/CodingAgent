@@ -373,13 +373,14 @@ def test_pm6_fix_syntax_pipeline(tmp_path, monkeypatch):
         [
             # call 0: read dummy.py first (clears read-before-write guard for edit_file)
             "```yaml\nname: read_file\narguments:\n  path: src/dummy.py\n```",
-            # call 1: edit dummy.py
+            # call 1: edit dummy.py using canonical edit_file_atomic
             (
                 "```yaml\n"
-                "name: edit_file\n"
+                "name: edit_file_atomic\n"
                 "arguments:\n"
                 "  path: src/dummy.py\n"
-                '  patch: "@@ -1 +1 @@\\n- def foo(): pass\\n+ def foo(): return 1\\n"\n'
+                '  old_string: "def foo(): pass"\n'
+                '  new_string: "def foo(): return 1"\n'
                 "```"
             ),
             # call 2: run_tests — use JSON format so frontier_loop parses it as a tool call
@@ -413,8 +414,7 @@ def test_pm6_fix_syntax_pipeline(tmp_path, monkeypatch):
 
     orch.tool_registry.register("run_tests", run_tests_mock, [], "Run test suite")
     orch.tool_registry.register("bash", bash_mock, [], "Run bash")
-    orch.tool_registry.register("search_code", search_code_mock, [], "Search code")
-    orch.tool_registry.register("edit_file", edit_file_mock, ["write"], "Edit file")
+    orch.tool_registry.register("edit_file_atomic", edit_file_mock, ["write"], "Edit file")
 
     result = orch.run_agent_once(
         None,
@@ -439,13 +439,13 @@ def test_pm6_fix_syntax_pipeline(tmp_path, monkeypatch):
         f"Expected at least 3 tool calls (read, edit, test); got {executed_tools}"
     )
     assert "read_file" in executed_tools, f"read_file not in trace: {executed_tools}"
-    assert "edit_file" in executed_tools, f"edit_file not in trace: {executed_tools}"
+    assert "edit_file_atomic" in executed_tools, f"edit_file_atomic not in trace: {executed_tools}"
     assert "run_tests" in executed_tools, f"run_tests not in trace: {executed_tools}"
 
-    # Verify read before edit order (read_file must precede edit_file).
+    # Verify read before edit order (read_file must precede edit_file_atomic).
     tool_names = [s.get("tool") for s in trace]
     read_idx = next((i for i, t in enumerate(tool_names) if t == "read_file"), None)
-    edit_idx = next((i for i, t in enumerate(tool_names) if t == "edit_file"), None)
+    edit_idx = next((i for i, t in enumerate(tool_names) if t == "edit_file_atomic"), None)
     assert read_idx is not None and edit_idx is not None
     assert read_idx < edit_idx, (
         f"read_file must precede edit_file but got order: {tool_names}"

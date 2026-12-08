@@ -94,12 +94,6 @@ async def _query(working_dir: Optional[str], path: Path, method: str, *args: Any
 # ---------------------------------------------------------------------------
 
 
-@tool(
-    name="lsp_diagnostics",
-    description="Get lint and type errors for a file from the language server.",
-    permission_kind=PermissionKind.LSP_READ,
-    tags=["coding", "debug"],
-)
 async def lsp_diagnostics(
     path: str,
     working_dir: Optional[str] = None,
@@ -145,12 +139,6 @@ async def lsp_diagnostics(
 # ---------------------------------------------------------------------------
 
 
-@tool(
-    name="lsp_references",
-    description="Find all references to the symbol at line/col in path.",
-    permission_kind=PermissionKind.LSP_READ,
-    tags=["coding", "debug"],
-)
 async def lsp_references(
     path: str,
     line: int,
@@ -189,12 +177,6 @@ async def lsp_references(
 # ---------------------------------------------------------------------------
 
 
-@tool(
-    name="lsp_definition",
-    description="Go to the definition of the symbol at the given line/column.",
-    permission_kind=PermissionKind.LSP_READ,
-    tags=["coding", "debug"],
-)
 async def lsp_definition(
     path: str,
     line: int,
@@ -235,12 +217,6 @@ async def lsp_definition(
 # ---------------------------------------------------------------------------
 
 
-@tool(
-    name="lsp_symbols",
-    description="List all symbols (functions, classes, variables) in a file.",
-    permission_kind=PermissionKind.LSP_READ,
-    tags=["coding", "debug"],
-)
 async def lsp_symbols(
     path: str,
     working_dir: Optional[str] = None,
@@ -277,12 +253,6 @@ async def lsp_symbols(
 # ---------------------------------------------------------------------------
 
 
-@tool(
-    name="lsp_hover",
-    description="Get type information and documentation for symbol at position.",
-    permission_kind=PermissionKind.LSP_READ,
-    tags=["coding", "debug"],
-)
 async def lsp_hover(
     path: str,
     line: int,
@@ -320,13 +290,6 @@ async def lsp_hover(
 # ---------------------------------------------------------------------------
 
 
-@tool(
-    name="lsp_rename",
-    description="Rename a symbol and all its references across the workspace.",
-    side_effects=["write"],
-    permission_kind=PermissionKind.LSP_WRITE,
-    tags=["coding"],
-)
 async def lsp_rename(
     path: str,
     line: int,
@@ -459,30 +422,67 @@ async def lsp_rename(
 
 @tool(
     name="lsp",
-    description="Unified read-only LSP query (`diagnostics`, `definition`, `references`, `symbols`, or `hover`).",
+    description="Unified LSP query (`diagnostics`, `definition`, `references`, `symbols`, `hover`, or `rename`).",
     permission_kind=PermissionKind.LSP_READ,
     tags=["coding", "debug"],
 )
 async def lsp(
-    action: Literal["diagnostics", "definition", "references", "symbols", "hover"],
+    action: Literal["diagnostics", "definition", "references", "symbols", "hover", "rename"],
     path: str,
     line: Optional[int] = None,
     col: Optional[int] = None,
+    new_name: Optional[str] = None,
     working_dir: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Run a read-only language server query on *path*.
+    """Run a language server query or workspace symbol rename on *path*.
 
     Args:
-        action: Query type: ``diagnostics``, ``definition``, ``references``, ``symbols``, or ``hover``.
+        action: Query type: ``diagnostics``, ``definition``, ``references``, ``symbols``, ``hover``, or ``rename``.
         path: Workspace-relative or absolute file path.
-        line: 0-based line number (required for ``definition``, ``references``, ``hover``).
-        col: 0-based column number (required for ``definition``, ``references``, ``hover``).
+        line: 0-based line number (required for ``definition``, ``references``, ``hover``, ``rename``).
+        col: 0-based column number (required for ``definition``, ``references``, ``hover``, ``rename``).
+        new_name: New symbol identifier (required when ``action="rename"``).
     """
     act = (action or "").strip().lower()
     if act == "diagnostics":
         return await lsp_diagnostics(path=path, working_dir=working_dir)
     if act == "symbols":
         return await lsp_symbols(path=path, working_dir=working_dir)
+    if act == "rename":
+        if line is None or col is None or not (new_name or "").strip():
+            return {
+                "ok": False,
+                "status": "error",
+                "error": "lsp(action='rename') requires integer 'line', 'col', and non-empty 'new_name'.",
+            }
+        # Fail closed on read-only / explore / plan modes before performing mutating rename
+        try:
+            from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
+
+            orch = _ACTIVE_ORCHESTRATOR_VAR.get(None)
+            if orch is not None:
+                if getattr(orch, "explore_mode", False):
+                    return {
+                        "ok": False,
+                        "status": "error",
+                        "error": "lsp(action='rename') is blocked in read-only explore mode.",
+                    }
+                pm = getattr(orch, "plan_mode", None)
+                if pm is not None and getattr(pm, "enabled", False):
+                    return {
+                        "ok": False,
+                        "status": "error",
+                        "error": "lsp(action='rename') is blocked in plan mode.",
+                    }
+        except Exception:
+            pass
+        return await lsp_rename(
+            path=path,
+            line=line,
+            col=col,
+            new_name=str(new_name).strip(),
+            working_dir=working_dir,
+        )
     if act in ("definition", "references", "hover"):
         if line is None or col is None:
             return {
@@ -500,6 +500,6 @@ async def lsp(
         "status": "error",
         "error": (
             f"Unknown lsp action {action!r}. "
-            "Expected 'diagnostics', 'definition', 'references', 'symbols', or 'hover'."
+            "Expected 'diagnostics', 'definition', 'references', 'symbols', 'hover', or 'rename'."
         ),
     }

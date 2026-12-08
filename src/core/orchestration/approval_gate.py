@@ -187,10 +187,6 @@ try:
 except ImportError:
     pass
 
-# Unified lock (now provided by each registry internally; kept for compat)
-_gate_lock: threading.Lock = threading.Lock()
-
-
 def reset_approval_gate() -> None:
     """Reset all approval-gate internal state. Useful for tests."""
     _bash_registry.clear()
@@ -210,24 +206,6 @@ def is_bash_pending(tool_id: str) -> bool:
 def is_tool_pending(tool_id: str) -> bool:
     """Return True if a tool permission gate is currently pending for *tool_id*."""
     return _tool_registry.is_pending(tool_id)
-
-
-def pending_gate_binding(kind: str, tool_id: str) -> Optional[tuple[str, str]]:
-    """Return ``(session_id, action_digest)`` for a pending gate, if one exists.
-
-    Unknown gate kinds return ``None`` so callers cannot use this helper as a
-    routing oracle. The returned binding is the identity recorded at
-    registration time and is the only identity an approval event may match.
-    """
-    registry = (
-        _bash_registry if kind == "bash" else _tool_registry if kind == "tool" else None
-    )
-    if registry is None:
-        return None
-    binding = registry.binding(tool_id)
-    if binding is None:
-        return None
-    return binding.session_id, binding.action_digest
 
 
 # ---------------------------------------------------------------------------

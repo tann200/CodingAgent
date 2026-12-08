@@ -260,7 +260,6 @@ def _read_original_content(p: Path) -> tuple[Optional[str], Optional[Dict[str, A
         }
 
 
-@tool(side_effects=["write"], tags=["coding"], permission_kind=PermissionKind.WRITE_FILE)
 def edit_file(
     path: str,
     patch: str,
@@ -348,7 +347,6 @@ def edit_file(
     return result
 
 
-@tool(side_effects=["write"], tags=["coding"], permission_kind=PermissionKind.WRITE_FILE)
 def edit_by_line_range(
     path: str,
     start_line: int,
@@ -594,7 +592,9 @@ def edit_file_atomic(
 
         if _require_preview and _has_preview_sub:
             _gate_ev = register_preview_gate(_path_key)
-            _publish_diff_preview(_path_key, _preview_text, is_new_file=False)
+            _publish_diff_preview(
+                _path_key, _preview_text, is_new_file=False, requires_confirmation=True
+            )
             _signaled = bool(_gate_ev.wait(timeout=300.0))
             from src.tools._diff_gate import pop_preview_rejection
 
@@ -662,17 +662,6 @@ def edit_file_atomic(
     return result
 
 
-@tool(
-    side_effects=["write"],
-    tags=["coding"],
-    permission_kind=PermissionKind.WRITE_FILE,
-    description=(
-        "multiedit(path, edits) -> Apply multiple old_string→new_string edits to a single "
-        "file atomically.  All replacements are validated in memory first; the file is "
-        "written only if every edit succeeds.  Use instead of multiple edit_file_atomic "
-        "calls to avoid re-reading the file between edits."
-    ),
-)
 def multiedit(
     path: str,
     edits: list,

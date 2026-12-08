@@ -17,18 +17,13 @@ from enum import Enum
 from typing import Optional
 
 from .model_tiers import ModelTier, classify_model
+from .thinking_utils import ThinkingMode
 
 
 class Architecture(str, Enum):
     DENSE = "dense"  # Standard dense transformer (Qwen, Llama)
     MOE = "moe"  # Mixture of Experts (Gemma 4 A4B)
     GDN = "gdn"  # Gradient Deferred Notification (Qwen3.5)
-
-
-class ThinkingMode(str, Enum):
-    OFF = "off"  # No thinking (small local models)
-    AUTO = "auto"  # Enabled for multi-step tasks
-    ON = "on"  # Always on (debug, complex tasks)
 
 
 @dataclass
@@ -52,12 +47,6 @@ class ModelProfile:
 
     weights_gb: Optional[float] = None  # Computed from params + quantization
     safe_context_tokens: Optional[int] = None  # VRAM-constrained context
-
-    @property
-    def params_display(self) -> str:
-        if self.params_active and self.params_active != self.params_total:
-            return f"{self.params_total}B({self.params_active}B active)"
-        return f"{self.params_total}B"
 
     def compute_weights_gb(self) -> float:
         if self.weights_gb is not None:
@@ -310,8 +299,9 @@ def get_model_profile(model_name: str, context_window: int = 0) -> ModelProfile:
     """
     name_lower = model_name.lower()
 
-    # 1. Exact primary profile match
-    for key in _PRIMARY_PROFILES:
+    # 1. Primary profile match (longest key first so specific models like
+    # "claude-sonnet-4.6" are not shadowed by broader family keys like "claude")
+    for key in sorted(_PRIMARY_PROFILES, key=len, reverse=True):
         if key in name_lower:
             return _PRIMARY_PROFILES[key]
 
@@ -363,16 +353,3 @@ def get_model_profile(model_name: str, context_window: int = 0) -> ModelProfile:
 def list_available_profiles() -> list[str]:
     """List all primary profile names."""
     return list(_PRIMARY_PROFILES.keys())
-
-
-class AgentMode(Enum):
-    """Deprecated — use ``ModelTier`` from ``model_tiers`` instead.
-
-    Maps to ``ModelTier``:
-    - LITE → SMALL
-    - STANDARD → MEDIUM
-    - FULL → FRONTIER
-    """
-    LITE = "lite"
-    STANDARD = "standard"
-    FULL = "full"

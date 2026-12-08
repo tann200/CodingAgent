@@ -80,6 +80,7 @@ brand_new.txt
 dummy_path
 sub/
 coverage.xml
+pyright.json
 pyright-output.json
 *.log
 

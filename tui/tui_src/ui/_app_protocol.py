@@ -63,6 +63,7 @@ class AgentAppProtocol:
     _tool_call_count: int
     _session_input_tokens: int
     _session_output_tokens: int
+    _session_cost: float
     _at_picker_active: bool
     _at_picker_matches: Any  # list[str] in practice
     _at_picker_index: int

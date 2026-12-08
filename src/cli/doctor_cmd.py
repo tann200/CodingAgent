@@ -86,7 +86,8 @@ def get_tool_schemas_for_tier(toolset_name: str) -> List[Dict[str, Any]]:
         reg = build_registry()
         tool_names = get_tools_for_toolset(toolset_name) or []
         sub_reg = reg.filter_by_names(tool_names)
-        return sub_reg.get_openai_functions()
+        compact = "nano" in toolset_name.lower() or "compact" in toolset_name.lower()
+        return sub_reg.get_openai_functions(compact=compact)
     except Exception as exc:
         logger.debug("Failed to build tool schemas for %s: %s", toolset_name, exc)
         return []
@@ -649,7 +650,7 @@ def diagnose_cloud_provider(
     api_key = provider_cfg.get("api_key") or ""
     if not api_key:
         try:
-            from tui.tui_src.ui.config_writer import load_provider_credentials
+            from src.core.inference.provider_config import load_provider_credentials
             api_key = load_provider_credentials(provider_name).get("api_key") or ""
         except Exception:
             pass
@@ -676,8 +677,7 @@ def diagnose_cloud_provider(
     has_creds = bool(api_key)
     if "copilot" in provider_name.lower():
         try:
-            from tui.tui_src.ui.core_bridge import _load_copilot_auth_module
-            _copilot = _load_copilot_auth_module()
+            from src.core.inference.adapters import github_copilot_auth as _copilot
             has_creds = bool(_copilot.is_authenticated()) or has_creds
         except Exception:
             pass

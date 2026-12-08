@@ -545,3 +545,18 @@ class ContextCompactedEvent(Message):
     def __init__(self, message: str = "Context compacted") -> None:
         self.message = message
         super().__init__()
+
+
+class AskUserEvent(Message):
+    """agent.waiting_for_user — agent paused to ask the user a clarifying question."""
+
+    def __init__(
+        self,
+        question: str = "",
+        choices: Optional[list[str]] = None,
+        request_id: str = "",
+    ) -> None:
+        self.question = question
+        self.choices = list(choices or [])
+        self.request_id = request_id
+        super().__init__()

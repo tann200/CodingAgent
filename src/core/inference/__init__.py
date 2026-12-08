@@ -20,7 +20,6 @@ from .model_capability_profile import (
     ModelProfile,
     Architecture,
     ThinkingMode,
-    AgentMode,
     get_model_profile,
     list_available_profiles,
 )
@@ -78,7 +77,6 @@ __all__ = [
     "ModelProfile",
     "Architecture",
     "ThinkingMode",
-    "AgentMode",
     "get_model_profile",
     "list_available_profiles",
     # hardware_capability_profile

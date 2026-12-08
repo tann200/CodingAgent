@@ -200,13 +200,11 @@ def start_new_task_impl(orch) -> str:
     except Exception:
         pass
 
-    # HR-8 fix: clear stale preview events so wait_for_user_node does not
-    # block on a preview that was never confirmed/rejected in the last task.
+    # Reset any stale diff-preview gates from prior tasks
     try:
-        from src.core.orchestration.preview_service import PreviewService
+        from src.tools._diff_gate import reset_preview_gate
 
-        svc = PreviewService.get_instance()
-        svc.pending_previews.clear()
+        reset_preview_gate()
     except Exception:
         pass
 

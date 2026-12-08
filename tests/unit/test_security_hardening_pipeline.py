@@ -51,7 +51,7 @@ def test_resolve_tool_alias_maps_to_canonical_name():
     assert resolve_tool_alias("run") == "bash"
     assert resolve_tool_alias("shell") == "bash"
     assert resolve_tool_alias("cmd") == "bash"
-    assert resolve_tool_alias("ls") == "list_files"
+    assert resolve_tool_alias("ls") == "glob"
     assert resolve_tool_alias("write") == "write_file"
     assert resolve_tool_alias("edit") == "edit_file_atomic"
 

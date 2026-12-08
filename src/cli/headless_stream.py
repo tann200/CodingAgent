@@ -27,26 +27,6 @@ from typing import Any, Callable, Dict, List, Optional, TextIO
 from src.core.security.redaction import redact_secrets
 
 
-_CANCEL_FLAGS = ("cancelled", "canceled", "aborted", "interrupted")
-_CANCEL_STATUSES = frozenset(_CANCEL_FLAGS)
-_FAILED_STATUSES = frozenset(
-    {
-        "error",
-        "failed",
-        "incomplete",
-        "partial",
-        "running",
-        "recovering",
-        "awaiting_approval",
-        "verifying",
-        "pending",
-        "in_progress",
-        "blocked",
-    }
-)
-_COMPLETE_STATUSES = frozenset({"complete", "completed", "ok", "success"})
-
-
 def classify_headless_status(result: Dict[str, Any]) -> str:
     """Classify an orchestrator result dict into ``complete|failed|aborted``.
 

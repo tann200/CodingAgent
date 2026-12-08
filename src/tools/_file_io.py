@@ -316,7 +316,9 @@ def write_file(
             _has_sub = _get_bus().has_subscribers("file.diff.preview")
             if _has_sub:
                 _gate_ev = _register_preview_gate(_path_key)
-                _publish_diff_preview(_path_key, diff, is_new_file=_is_new)
+                _publish_diff_preview(
+                    _path_key, diff, is_new_file=_is_new, requires_confirmation=True
+                )
                 _signaled = bool(_gate_ev.wait(timeout=300.0))
                 _was_rejected = _pop_preview_rejection(_path_key)
                 if not _signaled or _was_rejected:
@@ -810,9 +812,6 @@ def delete_file(
         return {"status": "error", "error": str(e)}
 
 
-@tool(
-    side_effects=["write"], tags=["coding"], permission_kind=PermissionKind.WRITE_FILE
-)
 def rename_file(
     path: str = "",
     new_path: str = "",

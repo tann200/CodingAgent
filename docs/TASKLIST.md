@@ -300,7 +300,7 @@ Build a **unique, local-first engineering coding agent** that is **lean, predict
 
 ### Mandatory Development Principles, Rules & Verification Protocol (MUST FOLLOW)
 
-Every task in Tier 4 (`TASK-20`–`TASK-27`) and all future feature work MUST enforce these non-negotiable engineering rules alongside [`docs/SPEC.md`](SPEC.md) and [`AGENTS.md`](file:///Users/tann200/PycharmProjects/CodingAgent/AGENTS.md):
+Every task in Tier 4 (`TASK-20`–`TASK-27`) and all future feature work MUST enforce these non-negotiable engineering rules alongside [`docs/SPEC.md`](SPEC.md) and [`AGENTS.md`](../AGENTS.md):
 
 #### A. Architecture & Complexity-Control Rules ("No Over-Engineering")
 1. **One Authoritative Source of Truth:** Never introduce a second tool registry, second session backend, second snapshot store, second event bus, or second config file for the same concern. Always consolidate into the single canonical implementation before adding capability.

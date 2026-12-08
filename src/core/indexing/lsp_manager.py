@@ -119,7 +119,6 @@ class LSPManager:
         self._lock_loop: Optional[asyncio.AbstractEventLoop] = None
         self._config = _load_server_config()
         self._max_concurrent = max_concurrent or _get_default_max_lsps()
-        self._active_count = 0
         self._semaphore: Optional[asyncio.Semaphore] = None
         self._semaphore_loop: Optional[asyncio.AbstractEventLoop] = None
 

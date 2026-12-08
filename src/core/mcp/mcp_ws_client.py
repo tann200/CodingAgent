@@ -100,9 +100,12 @@ class McpWsClient:
         if self._connected:
             return
 
-        from src.tools.web_tools import validate_mcp_url
+        from src.core.mcp._pinned_transport import build_pinned_aiohttp_connector
+        from src.tools.web_tools import resolve_and_validate_mcp_url
 
-        validate_mcp_url(self.url, allowed_schemes=("ws", "wss"))
+        pinned_host, pinned_ips = resolve_and_validate_mcp_url(
+            self.url, allowed_schemes=("ws", "wss")
+        )
 
         try:
             import aiohttp  # type: ignore[reportMissingImports]
@@ -129,9 +132,12 @@ class McpWsClient:
             trace_cfg.on_request_redirect.append(_block_redirect)
             trace_configs.append(trace_cfg)
 
+        connector = build_pinned_aiohttp_connector(aiohttp, pinned_host, pinned_ips)
         session_kwargs: Dict[str, Any] = {"headers": self._extra_headers}
         if trace_configs:
             session_kwargs["trace_configs"] = trace_configs
+        if connector is not None:
+            session_kwargs["connector"] = connector
         session: Any = aiohttp.ClientSession(**session_kwargs)
         self._session = session
         try:
@@ -204,6 +210,10 @@ class McpWsClient:
 
             async for msg in self._ws:
                 if msg.type == aiohttp.WSMsgType.TEXT:
+                    if len(str(msg.data).encode("utf-8", errors="ignore")) > 10 * 1024 * 1024:
+                        raise ValueError(
+                            f"McpWsClient[{self.name}]: WebSocket frame exceeded 10 MiB limit"
+                        )
                     try:
                         data = json.loads(msg.data)
                     except json.JSONDecodeError:
@@ -253,11 +263,24 @@ class McpWsClient:
         # Notification — no id field
         method = msg.get("method", "")
         params = msg.get("params", {})
-        for handler in self._notification_handlers:
+        for handler in list(self._notification_handlers):
             try:
                 result = handler(method, params)
                 if asyncio.iscoroutine(result):
-                    await result
+                    # Schedule async handlers off _read_loop so callbacks
+                    # (e.g. tools/list_changed -> list_tools()) cannot deadlock.
+                    async def _run_handler(coro: Any, _m: str = method) -> None:
+                        try:
+                            await coro
+                        except Exception as _he:
+                            logger.debug(
+                                "McpWsClient[%s]: async notification handler error (%s): %s",
+                                self.name,
+                                _m,
+                                _he,
+                            )
+
+                    asyncio.create_task(_run_handler(result))
             except Exception as exc:
                 logger.debug(
                     "McpWsClient[%s]: notification handler error: %s", self.name, exc
@@ -372,8 +395,10 @@ class McpWsClient:
                 "tools/call",
                 {"name": tool_name, "arguments": arguments or {}},
             )
+            from src.core.mcp._pinned_transport import flatten_mcp_content
+
             content = result.get("content") if isinstance(result, dict) else result
-            return McpToolResult(ok=True, content=content)
+            return McpToolResult(ok=True, content=flatten_mcp_content(content))
         except Exception as exc:
             from src.core.mcp.mcp_http_client import _safe_mcp_err
 

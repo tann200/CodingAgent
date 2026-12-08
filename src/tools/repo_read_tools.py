@@ -100,7 +100,6 @@ def _detect_project_type(root: Path) -> List[str]:
     return labels
 
 
-@tool(side_effects=[], tags=["repo", "planning"], permission_kind=PermissionKind.READ_FILE)
 def repo_overview(
     workdir: Optional[str] = None,
     max_depth: int = 3,
@@ -487,20 +486,9 @@ def _format_summary(
     return " | ".join(parts) if parts else "Unknown project structure"
 
 
-# Tool wrapper
-def summarize_repo(workdir: str = ".") -> Dict[str, Any]:
-    """Tool wrapper for repo summary."""
-    try:
-        summary = generate_repo_summary(workdir)
-        return {"status": "ok", **summary}
-    except Exception as e:
-        return {"status": "error", "error": str(e)}
+# ---- repo_tools: internal & read-only helpers ----
 
 
-# ---- repo_tools: read-only tools ----
-
-
-@tool(tags=["coding"], permission_kind=PermissionKind.READ_FILE)
 def find_files(pattern: str, workdir: str) -> Dict[str, Any]:
     """Find files in the repository matching a glob pattern.
 
@@ -551,12 +539,6 @@ def find_files(pattern: str, workdir: str) -> Dict[str, Any]:
         return {"status": "error", "error": str(e)}
 
 
-@tool(tags=["coding"], permission_kind=PermissionKind.READ_FILE)
-def search_code(query: str, workdir: str) -> Dict[str, Any]:
-    """Search repository code via symbol/text search."""
-    return {"status": "error", "error": "Semantic vector search is disabled; use grep or find_symbol."}
-
-
 @tool(tags=["coding"], permission_kind=PermissionKind.LSP_READ)
 def find_symbol(name: str, workdir: str) -> Dict[str, Any]:
     """
@@ -599,7 +581,6 @@ def find_symbol(name: str, workdir: str) -> Dict[str, Any]:
     return {"status": "ok", "results": results}
 
 
-@tool(tags=["coding"], permission_kind=PermissionKind.LSP_READ)
 def find_references(name: str, workdir: str) -> Dict[str, Any]:
     """
     Find references to a symbol by scanning indexed files for occurrences of the symbol name.

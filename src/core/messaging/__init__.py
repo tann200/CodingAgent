@@ -31,13 +31,14 @@ from src.core.messaging.event_types import (
     AgentMessage, AgentWaitingForUser,
     # Tool execution
     ToolExecuteStart, ToolInvoked, ToolExecuteFinish, ToolExecuteError,
-    ToolResult, ToolPermissionRequired, ToolDoomLoopDetected,
+    ToolResult, ToolPermissionRequired, ToolPermissionGranted, ToolPermissionDenied,
+    ToolDoomLoopDetected,
     # Permission / approval
     BashApprovalRequired, BashApprovalGranted, BashApprovalDenied,
     # Preview / plan
     PreviewPending, PreviewConfirmed, PreviewRejected, PlanRequested, PlanProgress,
     # Step
-    StepStart, StepFinish,
+    StepStart, StepFinish, NodeResultValidationFailed,
     # Session
     SessionCreated, SessionNew, SessionHydrated, SessionTitleGenerated,
     SessionFilesChanged, SessionRegistered, SessionUnregistered,
@@ -51,7 +52,7 @@ from src.core.messaging.event_types import (
     ModelResponse, ModelRouting, ModelRoutingComplete,
     # Context / memory
     ContextOverflow, ContextCompacted, ContextAutoCompacted, ContextDegraded,
-    ContextCompactFailed, MessageTruncation, MessageCompactionApplied,
+    ContextCompactFailed, MessageTruncation,
     # Token budget / usage
     TokenBudget, TokenBudgetUpdate, TokenBudgetWarning,
     UsageTurnSummary, UsageBudgetExceeded,
@@ -71,9 +72,7 @@ from src.core.messaging.event_types import (
     # Retry
     RetryAttempt, RetrySucceeded, RetryFailed,
     # Task
-    TaskQueueUpdated, TaskTurnLimit,
-    # Perception
-    PerceptionCorrectivePrompt,
+    TaskQueueUpdated,
 )
 
 __all__ = [
@@ -94,13 +93,14 @@ __all__ = [
     "AgentMessage", "AgentWaitingForUser",
     # Tool execution
     "ToolExecuteStart", "ToolInvoked", "ToolExecuteFinish", "ToolExecuteError",
-    "ToolResult", "ToolPermissionRequired", "ToolDoomLoopDetected",
+    "ToolResult", "ToolPermissionRequired", "ToolPermissionGranted", "ToolPermissionDenied",
+    "ToolDoomLoopDetected",
     # Permission / approval
     "BashApprovalRequired", "BashApprovalGranted", "BashApprovalDenied",
     # Preview / plan
     "PreviewPending", "PreviewConfirmed", "PreviewRejected", "PlanRequested", "PlanProgress",
     # Step
-    "StepStart", "StepFinish",
+    "StepStart", "StepFinish", "NodeResultValidationFailed",
     # Session
     "SessionCreated", "SessionNew", "SessionHydrated", "SessionTitleGenerated",
     "SessionFilesChanged", "SessionRegistered", "SessionUnregistered",
@@ -114,7 +114,7 @@ __all__ = [
     "ModelResponse", "ModelRouting", "ModelRoutingComplete",
     # Context / memory
     "ContextOverflow", "ContextCompacted", "ContextAutoCompacted", "ContextDegraded",
-    "ContextCompactFailed", "MessageTruncation", "MessageCompactionApplied",
+    "ContextCompactFailed", "MessageTruncation",
     # Token budget / usage
     "TokenBudget", "TokenBudgetUpdate", "TokenBudgetWarning",
     "UsageTurnSummary", "UsageBudgetExceeded",
@@ -134,9 +134,7 @@ __all__ = [
     # Retry
     "RetryAttempt", "RetrySucceeded", "RetryFailed",
     # Task
-    "TaskQueueUpdated", "TaskTurnLimit",
-    # Perception
-    "PerceptionCorrectivePrompt",
+    "TaskQueueUpdated",
 ]
 
 

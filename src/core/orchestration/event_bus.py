@@ -260,7 +260,6 @@ _EVENT_IMPORT_PATHS: Dict[str, Tuple[str, str, Optional[Dict[str, str]]]] = {
     "context.compact.failed": ("src.core.messaging.event_types", "ContextCompactFailed", None),
     "context.degraded": ("src.core.messaging.event_types", "ContextDegraded", None),
     "message.truncation": ("src.core.messaging.event_types", "MessageTruncation", None),
-    "message.compaction_applied": ("src.core.messaging.event_types", "MessageCompactionApplied", None),
     "token.budget": ("src.core.messaging.event_types", "TokenBudget", None),
     "token.budget.update": ("src.core.messaging.event_types", "TokenBudgetUpdate", None),
     "token.budget.warning": ("src.core.messaging.event_types", "TokenBudgetWarning", None),
@@ -289,8 +288,6 @@ _EVENT_IMPORT_PATHS: Dict[str, Tuple[str, str, Optional[Dict[str, str]]]] = {
     "retry.succeeded": ("src.core.messaging.event_types", "RetrySucceeded", None),
     "retry.failed": ("src.core.messaging.event_types", "RetryFailed", None),
     "task.queue.updated": ("src.core.messaging.event_types", "TaskQueueUpdated", None),
-    "task.turn_limit": ("src.core.messaging.event_types", "TaskTurnLimit", None),
-    "perception.corrective_prompt": ("src.core.messaging.event_types", "PerceptionCorrectivePrompt", None),
 }
 
 # Cache of lazily-imported event classes: event_name -> (cls, field_mapper)

@@ -105,7 +105,6 @@ def load_skill(name: str, workdir: Path | None = None) -> Dict[str, Any]:
         return {"status": "error", "error": f"Failed to read skill '{name}': {exc}"}
 
 
-@tool(tags=["coding", "planning", "debug", "review"], permission_kind=PermissionKind.NONE)
 def list_skills(workdir: Path | None = None) -> Dict[str, Any]:
     """List all available skills across workspace, user, and bundled scopes."""
     catalog = discover_skills(_resolve_active_workdir(workdir))

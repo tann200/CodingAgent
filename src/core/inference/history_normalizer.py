@@ -16,23 +16,6 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Mapping, Sequence
 
-_STRIPPED_TOP_LEVEL_KEYS = frozenset(
-    {
-        "tool_calls",
-        "tool_call_id",
-        "function_call",
-        "reasoning_content",
-        "reasoning_details",
-        "reasoning",
-        "thinking",
-        "signature",
-        "redacted_thinking",
-        "cache_control",
-        "id",
-        "name",
-    }
-)
-
 _STRIPPED_BLOCK_TYPES = frozenset({"thinking", "redacted_thinking", "reasoning"})
 
 

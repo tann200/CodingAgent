@@ -54,11 +54,6 @@ _GLOB_PRUNED_DIRS: frozenset[str] = frozenset(
 )
 
 
-@tool(
-    name="list_files",
-    tags=["coding", "planning", "debug", "review"],
-    permission_kind=PermissionKind.READ_FILE,
-)
 def list_dir(path: str = ".", workdir: Path | None = None) -> Dict[str, Any]:
     """List all files and subdirectories located within the specified directory path."""
     if workdir is None:
@@ -89,7 +84,6 @@ def list_dir(path: str = ".", workdir: Path | None = None) -> Dict[str, Any]:
     return {"path": str(p), "status": "ok", "items": items}
 
 
-@tool(tags=["coding"], permission_kind=PermissionKind.READ_FILE)
 def read_file_chunk(
     path: str,
     offset: int = 0,
@@ -167,8 +161,12 @@ def _glob_pattern_matches(rel_posix: str, filename: str, pattern: str) -> bool:
 
 
 @tool(tags=["coding"], permission_kind=PermissionKind.READ_FILE)
-def glob(pattern: str, workdir: Path | None = None) -> Dict[str, Any]:
-    """Find files matching a glob pattern. Supports ** for recursive matching."""
+def glob(
+    pattern: str = "*",
+    workdir: Path | None = None,
+    path: str | None = None,
+) -> Dict[str, Any]:
+    """Find files matching a glob pattern (or list files under optional ``path``). Supports ** for recursive matching."""
     if workdir is None:
         workdir = Path.cwd()
     try:
@@ -180,12 +178,25 @@ def glob(pattern: str, workdir: Path | None = None) -> Dict[str, Any]:
                 "status": "error",
                 "error": "Glob pattern must not contain '..'. Path traversal outside the working directory is not allowed.",
             }
+        walk_root = base
+        if path and str(path).strip() not in ("", "."):
+            if ".." in str(path):
+                return {
+                    "status": "error",
+                    "error": "Path must not contain '..'. Path traversal outside the working directory is not allowed.",
+                }
+            walk_root = (base / str(path)).resolve()
+            if walk_root != base and not walk_root.is_relative_to(base):
+                return {
+                    "status": "error",
+                    "error": "Path escapes workspace boundary.",
+                }
 
         pat_parts = set(pattern.replace("\\", "/").split("/"))
         pruned_dirs = _GLOB_PRUNED_DIRS - pat_parts
 
         matched_with_mtime: list[tuple[float, str]] = []
-        for dirpath, dirnames, filenames in os.walk(base, followlinks=False):
+        for dirpath, dirnames, filenames in os.walk(walk_root, followlinks=False):
             dirnames[:] = [
                 d
                 for d in dirnames
@@ -198,6 +209,8 @@ def glob(pattern: str, workdir: Path | None = None) -> Dict[str, Any]:
                 continue
             rel_dir_posix = "" if rel_dir == Path(".") else rel_dir.as_posix()
             for fname in filenames:
+                if fname in _OS_JUNK:
+                    continue
                 rel_posix = f"{rel_dir_posix}/{fname}" if rel_dir_posix else fname
                 if not _glob_pattern_matches(rel_posix, fname, pattern):
                     continue
@@ -225,6 +238,7 @@ def glob(pattern: str, workdir: Path | None = None) -> Dict[str, Any]:
             "status": "ok",
             "pattern": pattern,
             "matches": matches,
+            "items": matches,
         }
         if truncated:
             result["truncated"] = True
@@ -234,7 +248,6 @@ def glob(pattern: str, workdir: Path | None = None) -> Dict[str, Any]:
         return {"status": "error", "error": str(e)}
 
 
-@tool(tags=["coding", "debug"], permission_kind=PermissionKind.READ_FILE)
 def tail_log_file(
     path: str,
     lines: int = 50,
@@ -329,9 +342,6 @@ def tail_log_file(
         return {"status": "error", "error": str(e)}
 
 
-@tool(
-    side_effects=["write"], tags=["coding"], permission_kind=PermissionKind.WRITE_FILE
-)
 def create_directory(path: str, workdir: Path | None = None) -> Dict[str, Any]:
     """Create a directory and all necessary parents."""
     if workdir is None:
@@ -374,7 +384,6 @@ def create_directory(path: str, workdir: Path | None = None) -> Dict[str, Any]:
         return {"status": "error", "error": str(e)}
 
 
-@tool(tags=["coding", "debug"], permission_kind=PermissionKind.READ_FILE)
 def read_file_bytes(
     path: str,
     max_bytes: int = 1048576,

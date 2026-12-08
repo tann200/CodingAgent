@@ -32,15 +32,11 @@ _CALL_MODEL_TARGETS = [
 
 # DeterministicAdapter scenario: plaintext YAML tool-call blocks.
 _SEARCH_READ_EDIT = [
-    "```yaml\nname: search_code\narguments:\n  query: old_name\n```",
+    "```yaml\nname: grep\narguments:\n  pattern: old_name\n```",
     "```yaml\nname: read_file\narguments:\n  path: app.py\n```",
-    '```yaml\nname: edit_file\narguments:\n  path: app.py\n  patch: "@@ -1 +1 @@\\n-def old_name(): pass\\n+def new_name(): return 1\\n"\n```',
+    '```yaml\nname: edit_file_atomic\narguments:\n  path: app.py\n  old_string: "def old_name(): pass"\n  new_string: "def new_name(): return 1"\n```',
     "Done — renamed old_name to new_name.",
 ]
-
-_EDIT_PATCH_OLD_TO_NEW = (
-    '@@ -1 +1 @@\n-{"setting": "old_value"}\n+{"setting": "new_value"}\n'
-)
 
 
 def _make_scripted_loop(monkeypatch, tmp_path, scenario, scenario_name, *, prompts=None):
@@ -93,8 +89,8 @@ def test_behavioral_failure_drives_repair_and_evidence(tmp_path, monkeypatch):
 
     def edit(old, new):
         return (
-            '```yaml\nname: edit_file\narguments:\n  path: app.py\n'
-            f'  patch: "@@ -1 +1 @@\\n-VALUE = {old}\\n+VALUE = {new}\\n"\n```'
+            "```yaml\nname: edit_file_atomic\narguments:\n  path: app.py\n"
+            f'  old_string: "VALUE = {old}"\n  new_string: "VALUE = {new}"\n```'
         )
 
     prompts = []
@@ -120,7 +116,7 @@ def test_search_read_edit_full_loop_real(tmp_path, monkeypatch):
     orch = _make_scripted_loop(monkeypatch, tmp_path, _SEARCH_READ_EDIT, "search_read_edit")
 
     messages = [{"role": "user", "content": "Rename old_name to new_name in app.py"}]
-    expected = ["search_code", "read_file", "edit_file"]
+    expected = ["grep", "read_file", "edit_file_atomic"]
     executed = []
     trace_path = tmp_path / ".codingAgent" / "execution_trace.json"
 
@@ -159,8 +155,12 @@ def test_read_before_write_enforcement_integration(tmp_path):
     orch = Orchestrator(working_dir=str(tmp_path))
 
     blocked = orch.execute_tool({
-        "name": "edit_file",
-        "arguments": {"path": "config.json", "patch": _EDIT_PATCH_OLD_TO_NEW},
+        "name": "edit_file_atomic",
+        "arguments": {
+            "path": "config.json",
+            "old_string": '{"setting": "old_value"}',
+            "new_string": '{"setting": "new_value"}',
+        },
     })
     assert blocked.get("ok") is False, blocked
     assert "must read" in blocked.get("error", "").lower()
@@ -169,8 +169,12 @@ def test_read_before_write_enforcement_integration(tmp_path):
     assert read.get("ok") is True, read
 
     allowed = orch.execute_tool({
-        "name": "edit_file",
-        "arguments": {"path": "config.json", "patch": _EDIT_PATCH_OLD_TO_NEW},
+        "name": "edit_file_atomic",
+        "arguments": {
+            "path": "config.json",
+            "old_string": '{"setting": "old_value"}',
+            "new_string": '{"setting": "new_value"}',
+        },
     })
     assert allowed.get("ok") is not False, allowed
     assert '"setting": "new_value"' in test_file.read_text()
@@ -224,10 +228,13 @@ def test_file_tools_integration(tmp_path):
     assert r.get("ok") is True, r
     assert "Original content" in str(r.get("result", r))
 
-    patch = "@@ -1 +1 @@\n-Original content\n+Modified content\n"
     r = orch.execute_tool({
-        "name": "edit_file",
-        "arguments": {"path": "notes.txt", "patch": patch},
+        "name": "edit_file_atomic",
+        "arguments": {
+            "path": "notes.txt",
+            "old_string": "Original content",
+            "new_string": "Modified content",
+        },
     })
     assert r.get("ok") is not False, r
     final = notes.read_text()

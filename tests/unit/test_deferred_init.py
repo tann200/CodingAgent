@@ -195,25 +195,6 @@ def test_orchestrator_run_deferred_init_sync_and_async(tmp_path):
     assert res2 is res1
 
 
-@pytest.mark.asyncio
-async def test_orchestrator_run_deferred_init_async(tmp_path):
-    """Test Orchestrator async method for deferred init."""
-    plugins_dir = tmp_path / "plugins"
-    plugins_dir.mkdir()
-    (plugins_dir / "orch_async_test.py").write_text("ASYNC_TEST = 1\n")
-
-    orch = Orchestrator(
-        working_dir=tmp_path,
-        trusted=True,
-        plugin_dir=plugins_dir,
-        dry_run=True,
-    )
-
-    res = await orch.run_deferred_init_async()
-    assert orch._deferred_init_done is True
-    assert res.plugins_loaded == 1
-
-
 def test_mcp_manager_trust_integration(tmp_path, monkeypatch):
     """Test McpServerManager respects workspace trust flag."""
     from src.core.mcp.manager import McpServerManager

@@ -108,9 +108,17 @@ class McpSseClient:
             if self._connected:
                 return
 
-            validate_mcp_url(self.url, allowed_schemes=("http", "https"))
+            from src.core.mcp._pinned_transport import build_pinned_aiohttp_connector
+            from src.tools.web_tools import resolve_and_validate_mcp_url
 
-            self._session = aiohttp.ClientSession(headers=self._extra_headers)
+            pinned_host, pinned_ips = resolve_and_validate_mcp_url(
+                self.url, allowed_schemes=("http", "https")
+            )
+            connector = build_pinned_aiohttp_connector(aiohttp, pinned_host, pinned_ips)
+            session_kwargs: Dict[str, Any] = {"headers": self._extra_headers}
+            if connector is not None:
+                session_kwargs["connector"] = connector
+            self._session = aiohttp.ClientSession(**session_kwargs)
             self._sse_task = asyncio.create_task(
                 self._sse_read_loop(), name=f"mcp-sse-{self.name}"
             )
@@ -168,8 +176,10 @@ class McpSseClient:
         try:
             async with self._session.get(sse_url, allow_redirects=False) as resp:
                 if isinstance(getattr(resp, "status", None), int) and 300 <= resp.status < 400:
+                    from src.core.mcp.mcp_http_client import _safe_mcp_url
+
                     raise PermissionError(
-                        f"McpSseClient[{self.name}]: blocked HTTP redirect ({resp.status}) from {sse_url}"
+                        f"McpSseClient[{self.name}]: blocked HTTP redirect ({resp.status}) from {_safe_mcp_url(sse_url)}"
                     )
                 resp.raise_for_status()
                 while True:
@@ -199,7 +209,19 @@ class McpSseClient:
         except asyncio.CancelledError:
             pass
         except Exception as exc:
-            logger.warning("McpSseClient[%s]: SSE read loop error: %s", self.name, exc)
+            from src.core.mcp.mcp_http_client import _safe_mcp_err
+
+            logger.warning(
+                "McpSseClient[%s]: SSE read loop error: %s", self.name, _safe_mcp_err(exc)
+            )
+        finally:
+            # Fail any still-pending futures on disconnect so callers don't wait 30s
+            for fut in list(self._pending.values()):
+                if not fut.done():
+                    fut.set_exception(
+                        RuntimeError(f"McpSseClient[{self.name}]: SSE stream closed")
+                    )
+            self._pending.clear()
 
     def _dispatch_message(self, msg: Dict[str, Any]) -> None:
         """Route an inbound JSON-RPC message to the waiting future."""
@@ -335,8 +357,10 @@ class McpSseClient:
                 "tools/call",
                 {"name": tool_name, "arguments": arguments or {}},
             )
+            from src.core.mcp._pinned_transport import flatten_mcp_content
+
             content = result.get("content") if isinstance(result, dict) else result
-            return McpToolResult(ok=True, content=content)
+            return McpToolResult(ok=True, content=flatten_mcp_content(content))
         except Exception as exc:
             from src.core.mcp.mcp_http_client import _safe_mcp_err
 

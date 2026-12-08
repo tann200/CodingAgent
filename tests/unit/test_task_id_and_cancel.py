@@ -89,19 +89,24 @@ class TestExecutionTrace:
     """Tests for execution trace functionality."""
 
     def test_clear_execution_trace(self, tmp_path):
-        """Test that _clear_execution_trace clears the trace file and buffer."""
+        """Test that _clear_execution_trace_impl clears the trace file and buffer."""
+        from src.core.orchestration.execution_trace import (
+            _clear_execution_trace_impl,
+            _read_execution_trace_impl,
+        )
+
         orch = Orchestrator(working_dir=str(tmp_path))
 
         orch._append_execution_trace({"tool": "test", "args": {}})
-        # Flush buffer to disk so _read_execution_trace can see the entry
+        # Flush buffer to disk so _read_execution_trace_impl can see the entry
         orch.flush_execution_trace()
 
-        trace = orch._read_execution_trace()
+        trace = _read_execution_trace_impl(orch)
         assert len(trace) == 1
 
-        orch._clear_execution_trace()
+        _clear_execution_trace_impl(orch)
 
-        trace = orch._read_execution_trace()
+        trace = _read_execution_trace_impl(orch)
         assert len(trace) == 0
 
 
@@ -110,23 +115,33 @@ class TestLoopPrevention:
 
     def test_loop_detection_with_recent_trace(self, tmp_path):
         """Test that loop detection works with recent trace entries."""
+        from src.core.orchestration.execution_trace import (
+            _check_loop_prevention_impl,
+            _clear_execution_trace_impl,
+        )
+
         orch = Orchestrator(working_dir=str(tmp_path))
 
-        orch._clear_execution_trace()
+        _clear_execution_trace_impl(orch)
 
         orch._append_execution_trace({"tool": "bash", "args": {"command": "ls"}})
         orch._append_execution_trace({"tool": "bash", "args": {"command": "ls"}})
         orch._append_execution_trace({"tool": "bash", "args": {"command": "ls"}})
 
-        assert orch._check_loop_prevention("bash", {"command": "ls"}) is True
+        assert _check_loop_prevention_impl(orch, "bash", {"command": "ls"}) is True
 
     def test_no_loop_detection_for_different_tools(self, tmp_path):
         """Test that different tools don't trigger loop detection."""
+        from src.core.orchestration.execution_trace import (
+            _check_loop_prevention_impl,
+            _clear_execution_trace_impl,
+        )
+
         orch = Orchestrator(working_dir=str(tmp_path))
 
-        orch._clear_execution_trace()
+        _clear_execution_trace_impl(orch)
 
         orch._append_execution_trace({"tool": "bash", "args": {"command": "ls"}})
         orch._append_execution_trace({"tool": "read_file", "args": {"path": "test.py"}})
 
-        assert orch._check_loop_prevention("bash", {"command": "ls"}) is False
+        assert _check_loop_prevention_impl(orch, "bash", {"command": "ls"}) is False

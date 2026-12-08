@@ -298,6 +298,8 @@ def discover_nested_instruction_files(
         cur = cur / part
         intermediate_dirs.append(cur)
 
+    from src.core.security.redaction import is_secret_path, redact_secrets
+
     collected: list[InstructionFile] = []
     for directory in intermediate_dirs:
         for parts in _NESTED_CANDIDATE_NAMES:
@@ -308,15 +310,17 @@ def discover_nested_instruction_files(
                 resolved_cand = candidate.resolve()
                 if not resolved_cand.is_relative_to(wd):
                     continue
+                if is_secret_path(candidate) or is_secret_path(resolved_cand):
+                    logger.warning(
+                        "discover_nested_instruction_files: skipping secret path %s",
+                        candidate,
+                    )
+                    continue
                 content = resolved_cand.read_text(encoding="utf-8")
                 if not content.strip():
                     continue
-                try:
-                    from src.core.security.redaction import redact_secrets
-
-                    content = redact_secrets(content)
-                except Exception:
-                    pass
+                # Fail closed: if redact_secrets raises, outer except skips the file.
+                content = redact_secrets(content)
                 sig = f"{resolved_cand}:{_stable_content_hash(_normalize_content(content))}"
                 if seen_signatures is not None:
                     if sig in seen_signatures:

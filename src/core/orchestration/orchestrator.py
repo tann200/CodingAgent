@@ -84,7 +84,6 @@ class Orchestrator:
     # _normalize_tool_result is a method; do not shadow it with an attribute.
     _dry_run_log: Any
     _agent_mode: Any
-    _pending_preview_id: Any
     _plan_approval_event: Any
     _plan_approved: bool
     explore_mode: bool
@@ -98,7 +97,6 @@ class Orchestrator:
     mcp_manager: Any
     lifecycle_manager: Any
     token_monitor: Any
-    context_controller: Any
     cost_tracker: Any
     trusted: Optional[bool]
     plugin_dir: Optional[Path]
@@ -229,21 +227,6 @@ class Orchestrator:
             loop = self._ensure_deferred_loop()
             result = asyncio.run_coroutine_threadsafe(coro, loop).result()
 
-        self._deferred_init_done = True
-        self._deferred_init_result = result
-        return result
-
-    async def run_deferred_init_async(self, trusted: Optional[bool] = None) -> Any:
-        """Asynchronously execute deferred initialization if not already completed."""
-        if getattr(self, "_deferred_init_done", False):
-            return getattr(self, "_deferred_init_result", None)
-
-        from src.core.orchestration.deferred_init import run_deferred_init
-
-        effective_trust = (
-            trusted if trusted is not None else getattr(self, "trusted", None)
-        )
-        result = await run_deferred_init(self, trusted=effective_trust)
         self._deferred_init_done = True
         self._deferred_init_result = result
         return result
@@ -400,11 +383,6 @@ class Orchestrator:
 
         return execute_tool_impl(self, tool_call)
 
-    def _read_execution_trace(self) -> list:
-        from src.core.orchestration.execution_trace import _read_execution_trace_impl
-
-        return _read_execution_trace_impl(self)
-
     def _normalize_args(self, a: Any):
         from src.core.orchestration.execution_trace import _normalize_args_impl
 
@@ -427,19 +405,9 @@ class Orchestrator:
 
         return compact_context_impl(self)
 
-    def _clear_execution_trace(self):
-        from src.core.orchestration.execution_trace import _clear_execution_trace_impl
-
-        return _clear_execution_trace_impl(self)
-
     def _publish_session_changes(self):
         """Publish session changes to event bus for sidebar display."""
         self.session_mgr.publish_files_changed()
-
-    def _check_loop_prevention(self, tool_name: Optional[str], tool_args: dict) -> bool:
-        from src.core.orchestration.execution_trace import _check_loop_prevention_impl
-
-        return _check_loop_prevention_impl(self, tool_name, tool_args)
 
     def _flush_usage_buffer(self) -> None:
         """F17: Legacy flush method — delegates to SessionCostTracker."""
@@ -543,15 +511,6 @@ class Orchestrator:
     from src.core.orchestration.provider_capabilities import (  # noqa: E402
         _PROVIDER_FAMILY_MAP,
     )
-
-    @classmethod
-    def _map_provider_family(cls, raw_name: str) -> str:
-        """Map a provider name to a canonical family string."""
-        from src.core.orchestration.provider_capabilities import (
-            _map_provider_family_impl,
-        )
-
-        return _map_provider_family_impl(raw_name)
 
     def get_provider_capabilities(self) -> Dict[str, Any]:
         """Get provider capabilities — delegates to provider_capabilities module."""

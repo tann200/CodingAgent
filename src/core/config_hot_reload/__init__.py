@@ -110,7 +110,9 @@ class ConfigReloader:
         ac_dir: Optional[Path] = None
         try:
             if self._workdir:
-                ac_dir = self._workdir / ".codingAgent"
+                from src.tools.tools_config import agent_context_path
+
+                ac_dir = agent_context_path(self._workdir)
             else:
                 from src.core.paths import get_agent_context_dir
 

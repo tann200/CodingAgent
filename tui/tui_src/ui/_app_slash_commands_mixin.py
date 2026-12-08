@@ -26,11 +26,13 @@ Available commands:
   /new  /reset   — new session (clears history)
   /compact       — compact conversation context
   /undo          — undo last user message (removes it from history)
+  /revert [id]   — revert file mutations to a saved workspace snapshot
   /continue      — restore & re-run previous task
   /interrupt     — cancel running agent
   /status        — show agent/provider/model status & runtime policy
   /doctor        — diagnose running local models & flat tool schemas
-  /skills [name] — inspect packaged skills (polyglot-verify, git-safe-review…)
+  /skills [name] — inspect packaged/workspace skills (alias: /skill); run /<skill-name> <request>
+  /reasoning [off|low|medium|high|unset|status] — set reasoning effort (aliases: /effort, /thinking)
   /theme [name]  — list or switch built-in Textual TUI theme
   /queue [ls|pop|clear|<prompt>] — manage queued follow-up prompts
   /fast          — switch to fastest/smallest model (NANO tier)
@@ -42,7 +44,7 @@ Available commands:
   /timeline      — view session message timeline
   /diff          — show working-directory diff since last snapshot
   /fork          — fork current session to a new independent copy
-  /share  /export — export conversation to a markdown file (clipboard if pyperclip available)
+  /share  /export — export conversation to a Markdown file (and clipboard if pyperclip is installed)
   /rename <name> — rename the current session
   /worktree [list|create|remove <id>] — manage git worktree isolation
   /mcp [list|add <name> <cmd…>|status] — manage MCP servers

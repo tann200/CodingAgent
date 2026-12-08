@@ -170,7 +170,6 @@ from src.core.messaging.event_types import (
     # MCP
     McpServerStatus,
     McpToolsListChanged,
-    MessageCompactionApplied,
     # Context continued
     MessageTruncation,
     ModelResponse,
@@ -182,8 +181,6 @@ from src.core.messaging.event_types import (
     OrchestratorModelsCheckFailed,
     OrchestratorModelsCheckStarted,
     OrchestratorStartup,
-    # Perception
-    PerceptionCorrectivePrompt,
     PlanProgress,
     # Preview / plan
     PlanRequested,
@@ -227,7 +224,6 @@ from src.core.messaging.event_types import (
     SystemSettings,
     # Task
     TaskQueueUpdated,
-    TaskTurnLimit,
     # Token / usage
     TokenBudget,
     TokenBudgetUpdate,
@@ -728,16 +724,6 @@ class TestContextMemory:
         assert e.dropped_count == 10
         assert e.tokens_after == 80000
 
-    def test_uc_cm_06_compaction_applied(self):
-        """UC-CM-06: Token-savings dashboard updated after scheduler compaction."""
-        e = MessageCompactionApplied(
-            source="scheduler", original_count=200, new_count=40,
-            dropped_count=160, original_tokens=80000, new_tokens=12000,
-            tokens_reduced=68000,
-        )
-        assert e.tokens_reduced == 68000
-        assert e.dropped_count == e.original_count - e.new_count
-
 
 # ---------------------------------------------------------------------------
 # UC-TB — Token budget / usage
@@ -915,29 +901,6 @@ class TestUiNotifications:
 
 
 # ---------------------------------------------------------------------------
-# UC-PC — Perception
-# ---------------------------------------------------------------------------
-
-class TestPerception:
-    """Use-cases: UC-PC-01, UC-PC-02"""
-
-    def test_uc_pc_01_corrective_prompt(self):
-        """UC-PC-01: Debug log records corrective injection frequency."""
-        e = PerceptionCorrectivePrompt(
-            session_id="s1", attempt=2,
-            reason="no_tool", model_tier="sonnet",
-            truncated_yaml="tools: []",
-        )
-        assert e.reason == "no_tool"
-        assert e.attempt == 2
-
-    def test_uc_pc_02_turn_limit_reached(self):
-        """UC-PC-02: Execution stops and notice shown when turn limit hit."""
-        e = TaskTurnLimit(turn_count=50, max_turns=50)
-        assert e.turn_count == e.max_turns
-
-
-# ---------------------------------------------------------------------------
 # UC-SER — Serialisation (cross-cutting)
 # ---------------------------------------------------------------------------
 
@@ -1011,8 +974,6 @@ class TestSerialisation:
         RetrySucceeded(attempt=2, reason="recovered"),
         RetryFailed(attempt=3, max_attempts=3, reason="exhausted"),
         TaskQueueUpdated(pending_tasks=2, queue_size=5, session_id="s1"),
-        PerceptionCorrectivePrompt(session_id="s1", attempt=1, reason="no_tool", model_tier="sonnet", truncated_yaml=""),
-        TaskTurnLimit(turn_count=10, max_turns=10),
     ]
 
     @pytest.mark.parametrize("event", ALL_SAMPLE_EVENTS, ids=lambda e: type(e).__name__)

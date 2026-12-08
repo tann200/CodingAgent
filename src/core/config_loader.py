@@ -3,7 +3,7 @@
 The ordered chain is defined by :func:`resolve_project_config_paths`:
 
 1. ``src/config/providers.json``             — bundled defaults
-2. ``~/.config/codingagent/config.json``     — user-level overrides
+2. ``~/.coding_agent/config.json``           — user-level overrides (honors ``CODINGAGENT_DATA_DIR``)
 3. ``<workdir>/<context>/config.json``       — workspace config (committable)
 4. ``<workdir>/<context>/config.local.json`` — local workspace overrides
 5. ``<workdir>/<context>/settings.json``     — workspace settings (committable)
@@ -40,6 +40,14 @@ logger = logging.getLogger(__name__)
 _REPO_ROOT = Path(__file__).parents[2]
 _BUNDLED_DEFAULTS = _REPO_ROOT / "src" / "config" / "providers.json"
 _USER_CONFIG = get_user_config_path()
+_INITIAL_USER_CONFIG = _USER_CONFIG
+
+
+def _resolve_user_config_path() -> Path:
+    """Resolve user config path lazily unless monkeypatched in tests."""
+    if _USER_CONFIG != _INITIAL_USER_CONFIG:
+        return _USER_CONFIG
+    return get_user_config_path()
 
 
 def _deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
@@ -119,7 +127,7 @@ def resolve_project_config_paths(
     if include_bundled:
         paths.append(_BUNDLED_DEFAULTS)
     if include_user:
-        paths.append(_USER_CONFIG)
+        paths.append(_resolve_user_config_path())
 
     filenames = (
         _PROJECT_CONFIG_FILENAMES
@@ -279,7 +287,7 @@ def load_merged_config(
     # _get_workspace_config_paths() remains the testable indirection point.
     workspace_paths = _get_workspace_config_paths(working_dir)
     workspace_path_set = set(workspace_paths)
-    paths = [_BUNDLED_DEFAULTS, _USER_CONFIG] + workspace_paths
+    paths = [_BUNDLED_DEFAULTS, _resolve_user_config_path()] + workspace_paths
     skipped = []
 
     for path in paths:

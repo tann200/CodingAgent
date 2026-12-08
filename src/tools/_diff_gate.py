@@ -171,11 +171,17 @@ def resolve_preview_gate(path_key: str, approved: bool) -> None:
             ev.set()
 
 
-def _publish_diff_preview(path: str, diff: str, is_new_file: bool = False) -> None:
-    """M4: Publish a diff preview event before a file write is applied.
+def _publish_diff_preview(
+    path: str,
+    diff: str,
+    is_new_file: bool = False,
+    requires_confirmation: bool = False,
+) -> None:
+    """M4 / PREV-1: Publish a diff preview event before a file write is applied.
 
     Subscribers (e.g. TUI) receive this to show the user what is about
-    to change, giving them a chance to see (and in future, reject) edits.
+    to change.  When *requires_confirmation* is True, the UI renders
+    Accept / Reject controls to resolve the registered preview gate.
     """
     try:
         from src.core.orchestration.event_bus import get_event_bus
@@ -188,6 +194,7 @@ def _publish_diff_preview(path: str, diff: str, is_new_file: bool = False) -> No
                 "path": path,
                 "diff": redact_secrets(diff) if isinstance(diff, str) else diff,
                 "is_new_file": is_new_file,
+                "requires_confirmation": bool(requires_confirmation),
             },
         )
     except Exception as _exc:

@@ -273,3 +273,89 @@ def normalize_provider_models(
         else:
             out.append(model_str)
     return out
+
+
+def _provider_matches(entry: dict[str, Any], provider_id: str) -> bool:
+    pid = provider_id.lower()
+    name = str(entry.get("name") or "").lower()
+    ptype = str(entry.get("type") or "").lower()
+    return (
+        name.replace(" ", "_") == pid
+        or ptype.replace(" ", "_") == pid
+        or name == pid
+        or ptype == pid
+    )
+
+
+def load_provider_file(config_path: Optional[Path] = None) -> list[dict[str, Any]]:
+    """Read a providers.json file in either supported top-level shape."""
+    path = Path(config_path) if config_path is not None else _BUNDLED_PROVIDERS_CONFIG
+    if not path.exists():
+        return []
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(raw, list):
+            return [e for e in raw if isinstance(e, dict)]
+        if isinstance(raw, dict):
+            inner = raw.get("providers", [])
+            if isinstance(inner, dict):
+                return [e for e in inner.values() if isinstance(e, dict)]
+            if isinstance(inner, list):
+                return [e for e in inner if isinstance(e, dict)]
+    except (json.JSONDecodeError, OSError):
+        pass
+    return []
+
+
+def load_provider_credentials(
+    provider_id: str, config_path: Optional[Path] = None
+) -> dict[str, Any]:
+    """Return stored credentials (api_key/base_url) for *provider_id*."""
+    result: dict[str, Any] = {}
+    try:
+        from src.core.user_prefs import UserPrefs
+
+        prefs = UserPrefs.load()
+        entry = prefs.data.get("providers", {}).get(provider_id.lower(), {})
+        if isinstance(entry, dict):
+            result.update(
+                {k: entry[k] for k in ("api_key", "base_url") if k in entry and entry[k]}
+            )
+    except Exception:
+        pass
+
+    for entry in load_provider_file(config_path):
+        if _provider_matches(entry, provider_id):
+            for key in ("api_key", "base_url"):
+                if key in entry and entry[key] and key not in result:
+                    result[key] = entry[key]
+            break
+    return result
+
+
+def load_all_credentials(config_path: Optional[Path] = None) -> dict[str, dict[str, Any]]:
+    """Return all stored provider credentials keyed by normalised provider id."""
+    result: dict[str, dict[str, Any]] = {}
+    try:
+        from src.core.user_prefs import UserPrefs
+
+        prefs = UserPrefs.load()
+        for pid, entry in prefs.data.get("providers", {}).items():
+            if not isinstance(entry, dict):
+                continue
+            creds = {
+                k: entry[k] for k in ("api_key", "base_url") if k in entry and entry[k]
+            }
+            if creds:
+                result[str(pid).lower()] = creds
+    except Exception:
+        pass
+
+    for entry in load_provider_file(config_path):
+        pid = str(entry.get("name") or entry.get("type") or "").lower().replace(" ", "_")
+        creds = {k: entry[k] for k in ("api_key", "base_url") if k in entry and entry[k]}
+        if pid and creds:
+            result.setdefault(pid, {}).update(
+                {k: v for k, v in creds.items() if k not in result[pid]}
+            )
+    return result

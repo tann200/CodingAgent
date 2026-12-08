@@ -310,13 +310,6 @@ def build_thinking_guidance_block(
     return ""
 
 
-def build_thinking_mode_block(*, tier_str: str, is_reasoning_model: bool) -> str:
-    # Pre-call chain-of-thought narration ("Before every tool call, briefly state...")
-    # contradicts direct tool execution and wastes output tokens on every turn.
-    # Reasoning models reason natively; non-reasoning models should emit tool calls directly.
-    return ""
-
-
 def build_static_system_parts(
     *,
     soul: str,
@@ -336,8 +329,6 @@ def build_static_system_parts(
     build_project_instructions_block_fn: Callable[[], str],
     render_tools_for_tier_fn: Callable[[List[Dict], Optional[str]], str],
     build_thinking_guidance_block_fn: Callable[[Optional[str], Optional[Mapping[str, object]], str], str],
-    is_reasoning_model_fn: Optional[Callable[[str], bool]],
-    build_thinking_mode_block_fn: Callable[[str, bool], str],
     build_output_format_block_fn: Callable[[bool, bool, str], str],
     skill_catalog_text: str = "",
 ) -> str:
@@ -395,21 +386,6 @@ def build_static_system_parts(
     )
     if thinking_guidance:
         parts.append(thinking_guidance)
-
-    caps = provider_capabilities or {}
-    is_reasoning_model = False
-    try:
-        if is_reasoning_model_fn is not None:
-            active_model = str(model_name or caps.get("model", ""))
-            is_reasoning_model = bool(
-                active_model and is_reasoning_model_fn(active_model)
-            )
-    except Exception as exc:
-        logger.debug("static_prompt_parts: is_reasoning_model check (2) failed: %s", exc)
-
-    thinking_mode = build_thinking_mode_block_fn(tier_str, is_reasoning_model)
-    if thinking_mode:
-        parts.append(thinking_mode)
 
     parts.append(
         build_output_format_block_fn(use_native_tools, is_simple_mode, tier_str)

@@ -250,6 +250,19 @@ class AppMessageHandlersMixin(AgentAppProtocol):
     @on(UsageTurnSummaryEvent)
     def handle_usage_turn_summary(self: AgentAppProtocol, event) -> None:
         self._chat_handle_usage_turn_summary(event)
+        try:
+            in_tok = int(getattr(event, "input_tokens", 0) or 0)
+            out_tok = int(getattr(event, "output_tokens", 0) or 0)
+            cost_delta = float(getattr(event, "cost_usd", 0.0) or 0.0)
+            self._session_input_tokens = int(getattr(self, "_session_input_tokens", 0) or 0) + in_tok
+            self._session_output_tokens = int(getattr(self, "_session_output_tokens", 0) or 0) + out_tok
+            self._session_cost = float(getattr(self, "_session_cost", 0.0) or 0.0) + cost_delta
+            self.query_one("#sb_context", Static).update(
+                f"In: {self._session_input_tokens:,} | Out: {self._session_output_tokens:,}"
+            )
+            self.query_one("#sb_cost", Static).update(f"${self._session_cost:.4f}")
+        except Exception:
+            pass
 
     @on(DoomLoopEvent)
     async def handle_doom_loop(self: AgentAppProtocol, event) -> None:

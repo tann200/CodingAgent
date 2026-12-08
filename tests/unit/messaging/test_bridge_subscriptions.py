@@ -132,8 +132,8 @@ class TestTypedEventRoutingTable:
     """UC-BS-02: Every entry in TYPED_EVENT_ROUTING resolves correctly."""
 
     def test_routing_has_expected_count(self):
-        """There should be 45 entries (one per non-lambda bridge subscription, including BashApprovalRequired)."""
-        assert len(TYPED_EVENT_ROUTING) == 45
+        """There should be 46 entries (including BashApprovalRequired and AgentWaitingForUser)."""
+        assert len(TYPED_EVENT_ROUTING) == 46
 
     def test_all_entries_resolve_to_classes(self):
         """Every entry's event class is importable and is an Event subclass."""
@@ -227,13 +227,14 @@ class TestSetupTypedSubscriptions:
             def _on_subagent_cost(self_fake, p): pass
             def _on_doom_loop_detected(self_fake, p): pass
             def _on_agent_message(self_fake, p): pass
+            def _on_waiting_for_user(self_fake, p): pass
             def _on_delegation_start(self_fake, p): pass
             def _on_delegation_finish(self_fake, p): pass
 
         bridge = FakeBridge()
         bridge._setup_typed_subscriptions()
 
-        assert len(subscribed) == 45
+        assert len(subscribed) == 46
         subscribed_classes = {cls for cls, _ in subscribed}
         expected_classes = {
             _resolve_event_class(name) for name, _ in TYPED_EVENT_ROUTING

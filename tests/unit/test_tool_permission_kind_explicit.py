@@ -22,7 +22,7 @@ def _builtin_registry():
 
 def test_all_decorated_builtins_declare_explicit_permission_kind():
     reg = _builtin_registry()
-    assert len(reg.list()) > 50  # sanity: full suite registered
+    assert 18 <= len(reg.list()) <= 25  # OpenCode-aligned slim canonical registry
     undeclared = []
     for name in reg.list():
         if name in _KNOWN_NON_DECLARED:
@@ -41,16 +41,16 @@ def test_known_tool_kind_mappings():
     reg = _builtin_registry()
     assert reg.get_permission_kind("write_file") == PermissionKind.WRITE_FILE
     assert reg.get_permission_kind("edit_file_atomic") == PermissionKind.WRITE_FILE
-    assert reg.get_permission_kind("multiedit") == PermissionKind.WRITE_FILE
+    assert reg.get_permission_kind("apply_patch") == PermissionKind.WRITE_FILE
     assert reg.get_permission_kind("delete_file") == PermissionKind.WRITE_FILE
     assert reg.get_permission_kind("bash") == PermissionKind.EXECUTE_BASH
-    assert reg.get_permission_kind("run_tests") == PermissionKind.EXECUTE_BASH
     assert reg.get_permission_kind("read_file") == PermissionKind.READ_FILE
     assert reg.get_permission_kind("grep") == PermissionKind.READ_FILE
+    assert reg.get_permission_kind("glob") == PermissionKind.READ_FILE
     assert reg.get_permission_kind("git_commit") == PermissionKind.GIT_WRITE
-    assert reg.get_permission_kind("git_diff") == PermissionKind.GIT_READ
-    assert reg.get_permission_kind("submit_plan_for_review") == PermissionKind.PLAN
-    assert reg.get_permission_kind("batch") == PermissionKind.NONE
+    assert reg.get_permission_kind("git_read") == PermissionKind.GIT_READ
+    assert reg.get_permission_kind("lsp") == PermissionKind.LSP_READ
+    assert reg.get_permission_kind("ask_user") == PermissionKind.NONE
 
 
 def test_read_only_flagship_tools_are_not_write_kind():

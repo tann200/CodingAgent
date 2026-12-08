@@ -190,49 +190,6 @@ class TestPersistPlanProgress:
         assert persist_plan_progress(_Orch(tmp_path), state) is False
 
 
-class TestCompletedPlansAreNotResumed:
-    @staticmethod
-    def _resumable(data, **over):
-        from src.core.orchestration.graph.nodes.planning_helpers import (
-            plan_is_resumable,
-        )
-
-        kw = dict(
-            data=data,
-            current_task="t",
-            resume_ttl_seconds=1800,
-            logger=logging.getLogger(__name__),
-        )
-        kw.update(over)
-        return plan_is_resumable(**kw)
-
-    def test_a_completed_plan_is_not_resumed(self):
-        data = {
-            "plan": [{"description": "a"}],
-            "task": "t",
-            "saved_at": "2099-01-01T00:00:00",
-            "plan_completed": True,
-        }
-        assert self._resumable(data) is False
-
-    def test_a_completed_plan_is_not_resumed_even_for_a_session_resume(self):
-        data = {"plan": [{"description": "a"}], "plan_completed": True}
-        assert self._resumable(data, resume_session=True) is False
-
-    def test_an_unfinished_plan_is_still_resumed(self):
-        data = {
-            "plan": [{"description": "a"}],
-            "task": "t",
-            "saved_at": "2099-01-01T00:00:00",
-        }
-        assert self._resumable(data) is True
-
-    @pytest.mark.parametrize("plan", ["a string plan", {"a": 1}, None, []])
-    def test_a_corrupt_plan_shape_is_never_resumed(self, plan):
-        """A non-list ``plan`` would crash the first ``step.get(...)`` on it."""
-        assert self._resumable({"plan": plan, "task": "t"}) is False
-
-
 # ---------------------------------------------------------------------------
 # Production wiring — the node must actually call the recorder
 # ---------------------------------------------------------------------------

@@ -178,7 +178,6 @@ def build_initial_state(
         "needs_clarification": None,
         "_write_queue": [],
         "_agent_session_manager": getattr(orch, "agent_session_manager", None),
-        "_context_controller": getattr(orch, "context_controller", None),
         "plan_enforce_warnings": False,
         "turn_count": 0,
         "pending_preview_id": None,

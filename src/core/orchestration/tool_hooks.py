@@ -50,7 +50,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from src.core.paths import get_hooks_path
+from src.core.io_utils import atomic_write_json
+from src.core.paths import get_data_dir, get_hooks_path
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +63,10 @@ _GLOBAL_HOOKS_PATH = get_hooks_path()
 
 
 def _trusted_hooks_store_path() -> Path:
+    return get_data_dir() / "trusted_hooks.json"
+
+
+def _legacy_trusted_hooks_store_path() -> Path:
     return Path.home() / ".codingagent" / "trusted_hooks.json"
 
 
@@ -73,7 +78,10 @@ def compute_hook_sha256(path: Path) -> str:
 def _load_trusted_hook_hashes() -> Dict[str, str]:
     store = _trusted_hooks_store_path()
     if not store.is_file():
-        return {}
+        legacy = _legacy_trusted_hooks_store_path()
+        if not legacy.is_file():
+            return {}
+        store = legacy
     try:
         data = json.loads(store.read_text(encoding="utf-8"))
         if isinstance(data, dict):
@@ -142,8 +150,39 @@ def approve_project_hook(path: Path, working_dir: Optional[Path] = None) -> str:
         except Exception:
             pass
     store.parent.mkdir(parents=True, exist_ok=True)
-    store.write_text(json.dumps(hashes, indent=2, sort_keys=True), encoding="utf-8")
+    atomic_write_json(store, hashes, mode=0o600)
     return digest
+
+
+def revoke_project_hook(path: Path) -> bool:
+    """Remove *path* from the user's trusted-hooks store. Returns True if removed."""
+    resolved_key = str(path.resolve())
+    store = _trusted_hooks_store_path()
+    hashes = _load_trusted_hook_hashes()
+    if resolved_key not in hashes:
+        return False
+    hashes.pop(resolved_key, None)
+    store.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_json(store, hashes, mode=0o600)
+    return True
+
+
+def discover_workspace_hook_files(working_dir: Path) -> List[Path]:
+    """Return all workspace hook config and script files under ``.codingAgent``."""
+    from src.tools.tools_config import agent_context_path
+
+    ws_root = working_dir.resolve()
+    ctx_dir = agent_context_path(ws_root)
+    candidates: List[Path] = []
+    hooks_json = ctx_dir / "hooks.json"
+    if hooks_json.is_file():
+        candidates.append(hooks_json.resolve())
+    hooks_dir = ctx_dir / "hooks"
+    if hooks_dir.is_dir():
+        for entry in sorted(hooks_dir.iterdir()):
+            if entry.is_file():
+                candidates.append(entry.resolve())
+    return candidates
 
 
 def is_project_hook_hash_trusted(path: Path) -> bool:

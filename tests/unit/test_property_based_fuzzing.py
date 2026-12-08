@@ -373,7 +373,7 @@ def test_resolve_tool_alias_canonical_and_registry_consistent():
         assert resolve_tool_alias(canonical) == canonical
         assert canonical in registered
     # Canonical tools are fixed points.
-    for name in ("read_file", "write_file", "bash", "grep", "list_files"):
+    for name in ("read_file", "write_file", "bash", "grep", "glob"):
         assert resolve_tool_alias(name) == name
 
 

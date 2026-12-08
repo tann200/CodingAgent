@@ -4,6 +4,8 @@ _LAZY_MODULES: dict[str, str] = {
     "AgentArtifact": ".artifact",
     "ApprovalBar": ".approval_bar",
     "PendingApproval": ".approval_bar",
+    "QuestionPromptBar": ".question_bar",
+    "PendingQuestion": ".question_bar",
     "ThinkingProcess": ".thinking",
     "StreamView": ".stream_view",
     "ConsolePanel": ".console",

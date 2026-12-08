@@ -150,7 +150,7 @@ class TestCanonicalCentralization:
 
         assert TOOL_ALIASES == C_ALIASES
         assert TOOL_ALIASES["run"] == "bash"
-        assert TOOL_ALIASES["ls"] == "list_files"
+        assert TOOL_ALIASES["ls"] == "glob"
 
     def test_modifying_tools_derived_from_write_tools(self):
         from src.tools.constants import MODIFYING_TOOLS, WRITE_TOOLS_REQUIRING_READ

@@ -170,7 +170,8 @@ def test_mcp_tool_names_are_canonical_with_legacy_aliases() -> None:
     assert entry["readOnly"] is True
 
     legacy = legacy_tool_name("srv", "read_file")
-    assert legacy in reg.list()
+    assert legacy not in reg.list()
+    assert reg.resolve_alias(legacy) == canonical
     assert (reg.get(legacy) or {}).get("schema_visibility") == "alias_only"
     assert is_model_visible_mcp(reg.get(legacy)) is False
 

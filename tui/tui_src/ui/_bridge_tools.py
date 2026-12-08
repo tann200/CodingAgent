@@ -274,6 +274,35 @@ class BridgeToolsMixin(AgentBridgeProtocol):
         if text:
             self._post(AgentFinalResponse(content=text))
 
+    def _on_waiting_for_user(self, payload: dict) -> None:
+        """Route ``agent.waiting_for_user`` (``ask_user`` tool) to the TUI prompt bar."""
+        from tui.tui_src.ui.bus import AskUserEvent
+
+        raw_choices = payload.get("choices") or []
+        choices = [str(c) for c in raw_choices if c is not None]
+        question = str(payload.get("raw_question") or payload.get("question") or "")
+        request_id = str(payload.get("request_id") or "")
+        self._post(
+            AskUserEvent(
+                question=question,
+                choices=choices,
+                request_id=request_id,
+            )
+        )
+
+    def submit_user_answer(
+        self, answer: str, request_id: str = "", cancelled: bool = False
+    ) -> None:
+        """Publish the operator's reply to unblock ``ask_user``."""
+        self._bus.publish(
+            "user.response",
+            {
+                "request_id": request_id,
+                "answer": answer,
+                "cancelled": bool(cancelled),
+            },
+        )
+
     # ── Plan approval ─────────────────────────────────────────────────────
 
     def approve_plan(self) -> None:

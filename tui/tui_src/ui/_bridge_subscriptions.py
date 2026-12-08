@@ -104,6 +104,7 @@ TYPED_EVENT_ROUTING: list[tuple[str, str]] = [
     ("UsageTurnSummary", "_on_usage_turn_summary"),
     ("ToolDoomLoopDetected", "_on_doom_loop_detected"),
     ("AgentMessage", "_on_agent_message"),
+    ("AgentWaitingForUser", "_on_waiting_for_user"),
 ]
 
 

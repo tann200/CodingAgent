@@ -15,40 +15,32 @@ from unittest.mock import MagicMock
 # ---------------------------------------------------------------------------
 
 
-class TestEditByLineRangeSingleRegistrationInRegistry:
-    """ET-4 regression: the registered edit_by_line_range must be the file_tools version."""
+class TestEditFileAtomicSingleRegistrationInRegistry:
+    """Canonical edit_file_atomic is registered once from file_tools and legacy aliases resolve to it."""
 
     def test_registered_fn_is_file_tools_version(self):
-        """The tool fn must originate from file_tools, not an orchestrator inline copy."""
         from src.core.orchestration.orchestrator import example_registry
         from src.tools import file_tools
 
         reg = example_registry()
-        tool = reg.tools.get("edit_by_line_range")
-        assert tool is not None, "edit_by_line_range must be registered"
-
+        tool = reg.get("edit_file_atomic")
+        assert tool is not None, "edit_file_atomic must be registered"
         fn = tool.get("fn")
-        assert fn is not None, "edit_by_line_range must have a fn"
-
-        fn_module = getattr(fn, "__module__", "") or ""
-        assert "file_tools" in fn_module or fn is file_tools.edit_by_line_range, (
-            f"ET-4 regression: registered edit_by_line_range is not from file_tools "
-            f"(module: {fn_module!r}). The inline orchestrator copy may have been re-added."
-        )
+        assert fn is file_tools.edit_file_atomic
+        # Legacy alias resolves transparently to edit_file_atomic
+        alias_entry = reg.get("edit_by_line_range")
+        assert alias_entry is not None
+        assert alias_entry["fn"] is file_tools.edit_file_atomic
 
     def test_only_one_registration(self):
-        """Calling example_registry() twice should yield the same single registration."""
         from src.core.orchestration.orchestrator import example_registry
 
         reg1 = example_registry()
         reg2 = example_registry()
-        assert "edit_by_line_range" in reg1.tools
-        assert "edit_by_line_range" in reg2.tools
-        fn1 = reg1.tools["edit_by_line_range"]["fn"]
-        fn2 = reg2.tools["edit_by_line_range"]["fn"]
-        assert fn1 is fn2 or getattr(fn1, "__module__", "") == getattr(
-            fn2, "__module__", ""
-        )
+        assert "edit_file_atomic" in reg1.tools
+        assert "edit_file_atomic" in reg2.tools
+        assert "edit_by_line_range" not in reg1.tools
+        assert reg1.tools["edit_file_atomic"]["fn"] is reg2.tools["edit_file_atomic"]["fn"]
 
 
 # ---------------------------------------------------------------------------

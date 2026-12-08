@@ -1,9 +1,7 @@
 from datetime import datetime
-from pathlib import Path
 
 from src.core.orchestration.graph.nodes.planning_helpers import (
     get_last_plan_path,
-    load_last_plan,
     save_last_plan,
 )
 
@@ -21,33 +19,6 @@ def test_get_last_plan_path_uses_agent_context_path_when_available(tmp_path):
     )
 
     assert path == tmp_path / ".agent-context" / "last_plan.json"
-
-
-def test_load_last_plan_returns_empty_dict_for_missing_file(tmp_path):
-    logger = type("L", (), {"info": lambda *a, **k: None, "warning": lambda *a, **k: None})()
-
-    result = load_last_plan(
-        workdir=str(tmp_path),
-        get_last_plan_path_fn=lambda workdir: Path(workdir) / ".codingAgent" / "last_plan.json",
-        logger=logger,
-    )
-
-    assert result == {}
-
-
-def test_load_last_plan_reads_json_when_present(tmp_path):
-    plan_path = tmp_path / ".codingAgent" / "last_plan.json"
-    plan_path.parent.mkdir(parents=True, exist_ok=True)
-    plan_path.write_text('{"task": "x", "plan": [1]}', encoding="utf-8")
-    logger = type("L", (), {"info": lambda *a, **k: None, "warning": lambda *a, **k: None})()
-
-    result = load_last_plan(
-        workdir=str(tmp_path),
-        get_last_plan_path_fn=lambda workdir: plan_path,
-        logger=logger,
-    )
-
-    assert result == {"task": "x", "plan": [1]}
 
 
 def test_save_last_plan_persists_json_via_atomic_write(tmp_path):

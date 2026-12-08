@@ -48,36 +48,6 @@ def pytest_unconfigure(config):
         _TEMP_HOME_OBJ = None
 
 
-def recv_json_ws_factory():
-    """Return a recv helper for blocking TestClient WebSocket objects.
-
-    Usage in tests: add `recv_json_ws` as a function argument and call
-    `recv_json_ws(ws, timeout=2.0)` to receive a JSON message with a timeout.
-    """
-
-    def _recv_json_ws(ws, timeout=2.0):
-        q = _queue.Queue()
-
-        def _worker():
-            try:
-                res = ws.receive_json()
-                q.put((True, res))
-            except Exception as e:
-                q.put((False, e))
-
-        t = threading.Thread(target=_worker, daemon=True)
-        t.start()
-        try:
-            ok, val = q.get(timeout=timeout)
-            if ok:
-                return val
-            raise val
-        except _queue.Empty:
-            raise TimeoutError("WebSocket receive timed out")
-
-    return _recv_json_ws
-
-
 # Minimal synchronous Thread and ThreadPoolExecutor replacements used by
 # the sync_threads fixture. These run submitted callables inline so tests
 # that opt in via the fixture/marker become deterministic even when code
@@ -172,11 +142,6 @@ class _SyncThreadPoolExecutor:
 
     def __exit__(self, exc_type, exc, tb):
         self.shutdown()
-
-
-@pytest.fixture
-def recv_json_ws():
-    return recv_json_ws_factory()
 
 
 @pytest.fixture

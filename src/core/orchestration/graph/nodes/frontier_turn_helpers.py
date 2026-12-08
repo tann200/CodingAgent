@@ -106,7 +106,6 @@ async def prepare_turn_messages_impl(
             max_tokens=token_budget,
             retrieved_snippets=retrieved_snippets or [],
             provider_capabilities=provider_caps,
-            context_controller=None,
             model_tier=prompt_tier,
             model_name=model_name,
         )

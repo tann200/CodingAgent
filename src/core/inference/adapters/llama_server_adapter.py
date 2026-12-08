@@ -151,3 +151,6 @@ class LlamaServerAdapter(OpenAICompatibleAdapter):
             )
             apply_reasoning_to_payload("llama_server", payload, effort, model_id=model_name)
         return payload, ep
+
+
+Adapter = LlamaServerAdapter

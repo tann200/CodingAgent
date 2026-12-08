@@ -331,7 +331,7 @@ class BridgeProviderMixin(AgentBridgeProtocol):
         self._post(
             NotificationEvent(
                 level="warning",
-                message=f"[bold yellow]⚠ Provider unavailable:[/] {reason} [dim]— run /provider to try again[/]",
+                message=f"⚠ Provider unavailable: {reason} — run /provider to try again",
             )
         )
 

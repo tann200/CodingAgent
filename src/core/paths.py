@@ -34,15 +34,6 @@ def get_config_dir() -> Path:
     return get_data_dir()
 
 
-def get_cache_dir() -> Path:
-    """Return the cache directory.
-
-    Windows: %LOCALAPPDATA%/CodingAgent/cache
-    Unix/macOS: ~/.coding_agent/cache
-    """
-    return get_data_dir() / "cache"
-
-
 def get_sessions_dir() -> Path:
     """Return the sessions directory for session snapshots."""
     return get_data_dir() / "sessions"

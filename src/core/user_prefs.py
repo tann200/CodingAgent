@@ -7,16 +7,19 @@ from src.core.io_utils import atomic_write_json
 from src.core.paths import get_prefs_path
 
 DEFAULT_FILENAME = os.getenv("CODINGAGENT_PREFS") or str(get_prefs_path())
+_INITIAL_DEFAULT_FILENAME = DEFAULT_FILENAME
 
 logger = logging.getLogger(__name__)
 
 
 def _default_prefs_path() -> Path:
-    """Resolve the default prefs path, honoring runtime CODINGAGENT_PREFS overrides."""
+    """Resolve the default prefs path, honoring runtime CODINGAGENT_PREFS / CODINGAGENT_DATA_DIR."""
     env_override = os.getenv("CODINGAGENT_PREFS")
     if env_override:
         return Path(env_override)
-    return Path(DEFAULT_FILENAME)
+    if DEFAULT_FILENAME != _INITIAL_DEFAULT_FILENAME:
+        return Path(DEFAULT_FILENAME)
+    return get_prefs_path()
 
 
 class UserPrefs:

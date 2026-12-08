@@ -376,27 +376,17 @@ class OpenAICompatibleAdapter(LLMClient):
         Returns:
             (payload, endpoint) — endpoint is None when no URL is resolvable.
         """
-        filtered = {
-            k: v
-            for k, v in kwargs.items()
-            if k
-            not in (
-                "num_ctx",
-                "kv_cache_quant",
-                "disable_thinking",
-                "policy_tier",
-                "verification_retries",
-                "reasoning_effort",
-                "correlation_id",
-            )
-        }
+        _internal_keys = ("num_ctx", "kv_cache_quant", "disable_thinking", "policy_tier", "verification_retries", "reasoning_effort", "correlation_id")
+        filtered = {k: v for k, v in kwargs.items() if k not in _internal_keys}
         if isinstance(messages, (list, tuple)):
-            payload: Dict[str, Any] = {
-                "model": model_name,
-                "messages": messages,
-                **filtered,
-            }
+            payload: Dict[str, Any] = {"model": model_name, "messages": messages, **filtered}
             ep = self._compose("chat/completions") or self._compose("responses")
+            try:
+                from src.core.inference.thinking_utils import wire_adapter_reasoning
+
+                wire_adapter_reasoning(self, payload, model_name, kwargs)
+            except Exception as exc:
+                _logger.debug("openai_compat: reasoning effort wiring failed: %s", exc)
         else:
             payload = {"model": model_name, "input": str(messages)}
             ep = self._compose("responses") or self._compose("chat")
@@ -868,28 +858,20 @@ class OpenAICompatibleAdapter(LLMClient):
                         choice_obj["message"]["thinking_blocks"] = msg["thinking_blocks"]
                     choices.append(choice_obj)
 
-            if raw_response and "usage" in raw_response:
-                usage = raw_response["usage"]
-                # BUG-FIX: check usage is dict and coerce None values to 0
-                if isinstance(usage, dict):
-                    prompt_tokens = int(usage.get("prompt_tokens") or 0)
-                    completion_tokens = int(usage.get("completion_tokens") or 0)
-
-            # CP-9: Extract Anthropic prompt-cache token counts when present.
-            # Anthropic returns these in the usage block of both streaming and
-            # non-streaming responses (also present when Claude is accessed via
-            # the GitHub Copilot / OpenRouter OpenAI-compat endpoint).
-            cache_creation_input_tokens: int = 0
-            cache_read_input_tokens: int = 0
-            if raw_response and "usage" in raw_response:
-                _u = raw_response["usage"]
-                if isinstance(_u, dict):
-                    cache_creation_input_tokens = int(
-                        _u.get("cache_creation_input_tokens", 0) or 0
-                    )
-                    cache_read_input_tokens = int(
-                        _u.get("cache_read_input_tokens", 0) or 0
-                    )
+            cache_creation_input_tokens = 0
+            cache_read_input_tokens = 0
+            _u = raw_response.get("usage") if isinstance(raw_response, dict) else None
+            if isinstance(_u, dict):
+                prompt_tokens = int(_u.get("prompt_tokens") or 0)
+                completion_tokens = int(_u.get("completion_tokens") or 0)
+                cache_creation_input_tokens = int(_u.get("cache_creation_input_tokens", 0) or 0)
+                _ptd = _u.get("prompt_tokens_details")
+                cache_read_input_tokens = int(
+                    _u.get("cache_read_input_tokens")
+                    or (_ptd.get("cached_tokens") if isinstance(_ptd, dict) else 0)
+                    or _u.get("cached_content_token_count")
+                    or 0
+                )
 
             return {
                 "ok": True,

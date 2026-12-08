@@ -318,7 +318,6 @@ def grep(
         return ToolResult.failure(str(e)).to_dict()
 
 
-@tool(tags=["coding"], permission_kind=PermissionKind.READ_FILE)
 def summarize_structure(
     path: str = ".", workdir: Optional[Path] = None, max_entries: int = 50
 ) -> Dict[str, Any]:

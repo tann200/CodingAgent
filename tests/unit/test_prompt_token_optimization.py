@@ -9,7 +9,6 @@ from src.core.context.context_builder import ContextBuilder
 from src.core.context.static_prompt_parts import (
     build_output_format_block,
     build_static_system_parts,
-    build_thinking_mode_block,
 )
 from src.core.orchestration.graph.runtime_policy import (
     COMPACT_RUNTIME_POLICY,
@@ -37,8 +36,6 @@ def test_static_system_parts_skips_duplicate_available_tools_when_native_tools_e
         build_project_instructions_block_fn=lambda: "",
         render_tools_for_tier_fn=lambda _tools, _mt: "name: read_file\ndescription: Read a file.\n",
         build_thinking_guidance_block_fn=lambda _mt, _pc, _mn: "",
-        is_reasoning_model_fn=lambda _model: False,
-        build_thinking_mode_block_fn=lambda _tier, _is_rm: "",
         build_output_format_block_fn=lambda unt, ism, tier: build_output_format_block(
             use_native_tools=unt, is_simple_mode=ism, tier_str=tier
         ),
@@ -47,12 +44,6 @@ def test_static_system_parts_skips_duplicate_available_tools_when_native_tools_e
     assert "<available_tools>" not in result
     assert "native JSON function calling API" in result
     assert "<think>" not in result
-
-
-def test_thinking_mode_omitted_for_all_tiers_and_models():
-    assert build_thinking_mode_block(tier_str="medium", is_reasoning_model=True) == ""
-    assert build_thinking_mode_block(tier_str="frontier", is_reasoning_model=True) == ""
-    assert build_thinking_mode_block(tier_str="frontier", is_reasoning_model=False) == ""
 
 
 def test_select_role_for_compact_and_nano_uses_small_role():

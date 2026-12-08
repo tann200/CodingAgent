@@ -252,7 +252,10 @@ def build_context_report(
         from src.config.toolsets.loader import get_tools_for_toolset
 
         tool_names = set(get_tools_for_toolset(_TIER_TO_TOOLSET[tier]))
-        all_schemas = registry.get_openai_functions(include_aliases=False)
+        all_schemas = registry.get_openai_functions(
+            include_aliases=False,
+            compact=(policy_tier in ("nano", "compact")),
+        )
         tier_schemas = []
         for schema in all_schemas:
             fn_block = schema.get("function") if isinstance(schema, dict) else None

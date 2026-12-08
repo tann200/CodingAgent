@@ -249,30 +249,6 @@ async def _retrieve_context(
 
             workdir = state.get("working_dir")
 
-            async def _fetch_search_code() -> dict[str, Any] | None:
-                queries = symbol_queries[:3] if symbol_queries else [query]
-                results = await asyncio.gather(
-                    *[
-                        run_with_correlation(
-                            loop,
-                            None,
-                            lambda _q=_q: _safe_call(
-                                "search_code", query=_q, workdir=workdir
-                            ),
-                        )
-                        for _q in queries
-                    ],
-                    return_exceptions=True,
-                )
-                merged: list[Any] = []
-                for result in results:
-                    if result and not isinstance(result, Exception):
-                        if isinstance(result, dict):
-                            merged.extend(result.get("results", []))
-                        elif isinstance(result, list):
-                            merged.extend(result)
-                return {"results": merged} if merged else None
-
             async def _fetch_symbols() -> list[Any]:
                 results = []
                 for symbol_query in symbol_queries[:3]:
@@ -287,11 +263,18 @@ async def _retrieve_context(
                 return results
 
             async def _fetch_references() -> Any:
-                return await run_with_correlation(
-                    loop,
-                    None,
-                    lambda: _safe_call("find_references", name=query, workdir=workdir),
-                )
+                def _call_refs() -> Any:
+                    res = _safe_call("find_references", name=query, workdir=workdir)
+                    if res is not None:
+                        return res
+                    try:
+                        from src.tools.repo_read_tools import find_references
+
+                        return find_references(name=query, workdir=str(workdir or "."))
+                    except Exception:
+                        return None
+
+                return await run_with_correlation(loop, None, _call_refs)
 
             async def _fetch_test_files() -> list[Any]:
                 results: list[Any] = []
@@ -323,35 +306,15 @@ async def _retrieve_context(
                 return results
 
             (
-                search_code_result,
                 symbol_results,
                 references_result,
                 test_file_results,
             ) = await asyncio.gather(
-                _fetch_search_code(),
                 _fetch_symbols(),
                 _fetch_references(),
                 _fetch_test_files(),
                 return_exceptions=True,
             )
-
-            if search_code_result and not isinstance(search_code_result, Exception):
-                raw_list = (
-                    search_code_result.get("results")
-                    if isinstance(search_code_result, dict)
-                    else None
-                ) or (search_code_result if isinstance(search_code_result, list) else [])
-                for result in raw_list:
-                    if isinstance(result, dict):
-                        retrieved_snippets.append(
-                            {
-                                "file_path": result.get("file_path") or result.get("file"),
-                                "snippet": result.get("snippet")
-                                or result.get("text")
-                                or result.get("content"),
-                                "reason": "search_code",
-                            }
-                        )
 
             if (
                 symbol_results
@@ -359,34 +322,54 @@ async def _retrieve_context(
                 and isinstance(symbol_results, list)
             ):
                 for found_symbol in symbol_results:
-                    if (
-                        found_symbol
-                        and isinstance(found_symbol, dict)
-                        and found_symbol.get("file_path")
-                    ):
+                    if not isinstance(found_symbol, dict):
+                        continue
+                    # Handle both real {"status": "ok", "results": [...]} and flat dict shapes
+                    entries = found_symbol.get("results")
+                    if isinstance(entries, list):
+                        for entry in entries[:5]:
+                            if isinstance(entry, dict):
+                                fpath = entry.get("file_path") or entry.get("file")
+                                if fpath:
+                                    retrieved_snippets.append(
+                                        {
+                                            "file_path": fpath,
+                                            "snippet": entry.get("snippet")
+                                            or entry.get("signature")
+                                            or entry.get("name"),
+                                            "reason": "find_symbol",
+                                        }
+                                    )
+                    elif found_symbol.get("file_path") or found_symbol.get("file"):
                         retrieved_snippets.append(
                             {
-                                "file_path": found_symbol.get("file_path"),
+                                "file_path": found_symbol.get("file_path")
+                                or found_symbol.get("file"),
                                 "snippet": found_symbol.get("snippet"),
                                 "reason": "find_symbol",
                             }
                         )
 
-            if (
-                references_result
-                and not isinstance(references_result, Exception)
-                and isinstance(references_result, list)
-            ):
-                for reference in references_result:
-                    if isinstance(reference, dict):
-                        retrieved_snippets.append(
-                            {
-                                "file_path": reference.get("file_path"),
-                                "snippet": reference.get("excerpt")
-                                or reference.get("context"),
-                                "reason": "find_references",
-                            }
-                        )
+            if references_result and not isinstance(references_result, Exception):
+                ref_entries = (
+                    references_result.get("results")
+                    if isinstance(references_result, dict)
+                    else references_result
+                )
+                if isinstance(ref_entries, list):
+                    for reference in ref_entries[:10]:
+                        if isinstance(reference, dict):
+                            fpath = reference.get("file_path") or reference.get("file")
+                            if fpath:
+                                retrieved_snippets.append(
+                                    {
+                                        "file_path": fpath,
+                                        "snippet": reference.get("snippet")
+                                        or reference.get("excerpt")
+                                        or reference.get("context"),
+                                        "reason": "find_references",
+                                    }
+                                )
 
             if (
                 test_file_results

@@ -610,95 +610,6 @@ class OllamaAdapter(LLMClient):
                 "raw": {},
             }
 
-    def _generate_internal(
-        self, prompt, model=None, stream=False, format_json=False, **kwargs
-    ):
-        """Original generate logic for backward compatibility."""
-        model_name = self._select_model_name(model)
-        if model_name is None:
-            raise ValueError("No model available to generate from.")
-        url = f"{self.base_url}/generate"
-
-        # FIX: Extract Ollama options correctly
-        options, payload_kwargs = self._extract_ollama_options(kwargs)
-        self._clamp_num_predict(options)
-
-        payload = {
-            "model": model_name,
-            "prompt": prompt,
-            "stream": stream,
-            **payload_kwargs,
-        }
-        if options:
-            payload["options"] = options
-
-        if format_json and "format" not in payload:
-            payload["format"] = "json"
-
-        try:
-            if stream:
-                try:
-                    response = requests.post(
-                        url,
-                        json=payload,
-                        stream=True,
-                        timeout=DEFAULT_RESILIENCE_POLICY.first_token_timeout,
-                    )
-                except TypeError:
-                    response = self._post_stream_compatible(url, payload)
-            else:
-                # Retryable: a 5xx here means the model is still loading into
-                # VRAM, which is transient for a local provider.
-                response = self._post_generation_with_retry(
-                    url, payload, timeout=DEFAULT_RESILIENCE_POLICY.request_timeout
-                )
-            if isinstance(response, dict) and response.get("meta"):
-                return response
-            if hasattr(response, "raise_for_status"):
-                response.raise_for_status()  # type: ignore[union-attr]
-            elif not isinstance(response, dict):
-                return {"error": "unexpected response type"}
-            if stream:
-                return _iter_ollama_stream(response)
-            else:
-                data = response.json()  # type: ignore[union-attr]
-                if format_json:
-                    parsed = self._parse_json_response_field(data.get("response"))
-                    if parsed is None or parsed == "" or parsed == data.get("response"):
-                        meta = (
-                            data.get("meta", {})
-                            if isinstance(data.get("meta", {}), dict)
-                            else {}
-                        )
-                        fallback_text = None
-                        if isinstance(meta, dict):
-                            fallback_text = meta.get("thinking") or meta.get("thoughts")
-                        if not fallback_text:
-                            fallback_text = data.get("thinking") or data.get("thoughts")
-                        if fallback_text:
-                            parsed_fb = self._parse_json_response_field(fallback_text)
-                            if isinstance(parsed_fb, (dict, list)):
-                                parsed = parsed_fb
-                    return {
-                        "model": data.get("model"),
-                        "created_at": data.get("created_at"),
-                        "response_raw": data.get("response"),
-                        "response": parsed,
-                        "meta": {
-                            k: v
-                            for k, v in data.items()
-                            if k not in ("model", "created_at", "response")
-                        },
-                    }
-                return data
-        except requests.exceptions.ConnectionError:
-            msg = "Ollama service not available: connection error"
-            _logger.warning(msg)
-            return {"meta": {"error": msg}}
-        except Exception as e:
-            _logger.warning("generate failed: %s", e)
-            return {"meta": {"error": "generate_failed", "exception": str(e)}}
-
     @staticmethod
     def _normalize_inbound_tool_calls(raw_tool_calls: List[Any]) -> List[Dict[str, Any]]:
         """Ensure Ollama tool_calls carry deterministic ``id`` and OpenAI ``function`` shape."""
@@ -739,6 +650,14 @@ class OllamaAdapter(LLMClient):
         _ver_retries = int(payload_kwargs.pop("verification_retries", 0) or 0)
         _tier = payload_kwargs.pop("policy_tier", None)
         _disable_think = bool(payload_kwargs.pop("disable_thinking", False))
+        payload_kwargs.pop("correlation_id", None)
+        _max_tokens = payload_kwargs.pop("max_tokens", None)
+        if _max_tokens is not None and "num_predict" not in options:
+            try:
+                options["num_predict"] = int(_max_tokens)
+                self._clamp_num_predict(options)
+            except (TypeError, ValueError):
+                pass
 
         payload = {
             "model": model_name,
@@ -775,22 +694,27 @@ class OllamaAdapter(LLMClient):
         if format_json and "format" not in payload:
             payload["format"] = "json"
 
+        eff_timeout = (
+            float(timeout)
+            if timeout is not None
+            else float(getattr(self, "DEFAULT_TIMEOUT", DEFAULT_RESILIENCE_POLICY.request_timeout))
+        )
         try:
             if stream:
                 try:
-                    # Extended timeout for VRAM loading
+                    # Extended timeout for VRAM loading (honors explicit timeout & CODINGAGENT_LOCAL_TIMEOUT)
                     response = requests.post(
                         url,
                         json=payload,
                         stream=True,
-                        timeout=DEFAULT_RESILIENCE_POLICY.first_token_timeout,
+                        timeout=eff_timeout,
                     )
                 except TypeError:
                     response = self._post_stream_compatible(url, payload)
             else:
                 # Retryable: matches _generate so both entry points behave alike.
                 response = self._post_generation_with_retry(
-                    url, payload, timeout=DEFAULT_RESILIENCE_POLICY.request_timeout
+                    url, payload, timeout=eff_timeout
                 )
             if isinstance(response, dict) and response.get("meta"):
                 return response
@@ -854,20 +778,17 @@ class OllamaAdapter(LLMClient):
             _logger.warning(msg)
             return {"meta": {"error": msg}}
         except Exception as e:
-            _logger.warning("chat failed: %s", e)
-            return {"meta": {"error": "chat_failed", "exception": str(e)}}
+            try:
+                from src.core.security.redaction import redact_secrets
+
+                safe_err = redact_secrets(str(e))
+            except Exception:
+                safe_err = f"{type(e).__name__} (redacted)"
+            _logger.warning("chat failed: %s", safe_err)
+            return {"meta": {"error": "chat_failed", "exception": safe_err}}
 
     def extract_tool_calls(self, chat_response):
         return _extract_tool_calls_helper(chat_response)
-
-    def _do_request(self, method: str, url: str, **kwargs):
-        timeout = kwargs.pop("timeout", self.DEFAULT_TIMEOUT)
-        m = method.lower()
-        if m == "post":
-            return requests.post(url, timeout=timeout, **kwargs)
-        if m == "get":
-            return requests.get(url, timeout=timeout, **kwargs)
-        return requests.request(method, url, timeout=timeout, **kwargs)
 
     def _call_requests(self, method: str, url: str, **kwargs):
         return lm_call_requests(method, url, **kwargs)

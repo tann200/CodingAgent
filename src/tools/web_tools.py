@@ -281,6 +281,81 @@ def validate_mcp_url(
     _is_ssrf_blocked(norm_url)
 
 
+def resolve_and_validate_mcp_url(
+    url: str,
+    *,
+    allowed_schemes: Tuple[str, ...] = ("http", "https"),
+    allow_localhost: bool = True,
+) -> Tuple[str, List[str]]:
+    """Validate *url* via :func:`validate_mcp_url` and return ``(host, validated_ips)``.
+
+    The returned IP list can be passed directly to IP-pinned HTTP/SSE/WebSocket
+    transports so subsequent TCP connections cannot be redirected by TTL=0 DNS
+    rebinding attacks (M-H1).
+    """
+    from urllib.parse import urlparse
+
+    validate_mcp_url(
+        url, allowed_schemes=allowed_schemes, allow_localhost=allow_localhost
+    )
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host:
+        raise PermissionError(f"Blocked MCP URL with missing hostname: {url}")
+
+    if allow_localhost and host in _EXPLICIT_LOOPBACK_HOSTS:
+        if host in ("127.0.0.1", "::1"):
+            return host, [host]
+        loopback_ips: List[str] = []
+        try:
+            for info in socket.getaddrinfo(host, None):
+                ip_str = str(info[4][0])
+                try:
+                    if ipaddress.ip_address(ip_str).is_loopback and ip_str not in loopback_ips:
+                        loopback_ips.append(ip_str)
+                except ValueError:
+                    continue
+        except OSError:
+            pass
+        return host, loopback_ips or ["127.0.0.1"]
+
+    # Direct IP literal (already validated by validate_mcp_url)
+    try:
+        ip_obj = ipaddress.ip_address(host.strip("[]"))
+        return host, [str(ip_obj)]
+    except ValueError:
+        pass
+
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError as exc:
+        raise PermissionError(
+            f"DNS resolution failed for MCP host '{host}' (SSRF fail-closed): {exc}"
+        ) from exc
+
+    validated_ips: List[str] = []
+    for info in infos:
+        addr_str = str(info[4][0])
+        try:
+            addr = ipaddress.ip_address(addr_str)
+        except ValueError as exc:
+            raise PermissionError(
+                f"MCP URL '{url}' resolved to unparseable address: {addr_str}"
+            ) from exc
+        if _is_ip_blocked(addr_str) and not _ip_allowed_by_allowlist(addr):
+            raise PermissionError(
+                f"MCP URL '{url}' resolved to internal address {addr_str}"
+            )
+        if addr_str not in validated_ips:
+            validated_ips.append(addr_str)
+
+    if not validated_ips:
+        raise PermissionError(
+            f"MCP URL '{url}' resolved to no usable addresses (fail-closed)"
+        )
+    return host, validated_ips
+
+
 @tool(tags=["coding", "planning", "debug"], permission_kind=PermissionKind.NETWORK)
 def web_search(query: str, max_results: int = 5) -> Dict[str, Any]:
     """Search the web for documentation, error messages, or package information.

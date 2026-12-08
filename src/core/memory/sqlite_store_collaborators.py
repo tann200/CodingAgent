@@ -355,8 +355,8 @@ class SchemaManager:
             conn.execute(
                 """
                 CREATE TRIGGER IF NOT EXISTS mistakes_ai AFTER INSERT ON mistakes BEGIN
-                    INSERT INTO mistakes_fts (session_id, summary, context, tool)
-                    VALUES (new.session_id, new.summary, new.context, new.tool);
+                    INSERT INTO mistakes_fts (rowid, session_id, summary, context, tool)
+                    VALUES (new.id, new.session_id, new.summary, new.context, new.tool);
                 END;
                 """
             )

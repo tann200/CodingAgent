@@ -166,13 +166,6 @@ class KVCacheGovernor:
         self._last_action = state.action
         return state
 
-    def estimate_tokens_for_vram(self, vram_gb: float) -> int:
-        """Estimate max tokens that fit in available VRAM."""
-        available = vram_gb - self.model_weights_gb - self.overhead_gb
-        if available <= 0:
-            return 8192
-        return int((available * 1024 / self.kv_per_token_mb) * 1000)
-
     def get_status(self) -> dict:
         """Get human-readable status dict."""
         state = self.current_state

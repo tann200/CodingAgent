@@ -14,7 +14,6 @@ from src.core.memory.sqlite_store_queries import (
     count_summary_fields,
     decode_json_field,
     extract_session_ids,
-    map_child_session_rows,
     map_error_rows,
     map_like_search_rows,
     map_mistake_rows,
@@ -45,15 +44,13 @@ def test_map_tool_call_rows_and_error_rows_decode_json_fields():
     ]
 
 
-def test_map_search_related_rows_and_child_rows():
+def test_map_search_related_rows():
     search_rows = [{"session_id": "s1", "role": "user", "content": "hello", "rank": -1.0}]
     like_rows = [{"session_id": "s2", "role": "assistant", "content": "world"}]
-    child_rows = [{"parent_session_id": "p1", "child_session_id": "c1", "role": "analyst", "task": "t"}]
     mistake_rows = [{"summary": "bad", "context": "ctx", "tool": "bash", "created_at": "t1"}]
 
     assert map_search_rows(search_rows)[0]["rank"] == -1.0
     assert map_like_search_rows(like_rows) == [{"session_id": "s2", "role": "assistant", "content": "world"}]
-    assert map_child_session_rows(child_rows) == [{"parent_session_id": "p1", "child_session_id": "c1", "role": "analyst", "task": "t"}]
     assert map_mistake_rows(mistake_rows) == [{"summary": "bad", "context": "ctx", "tool": "bash", "ts": "t1"}]
 
 

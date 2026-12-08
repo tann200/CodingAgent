@@ -13,12 +13,14 @@ async def test_tui_headless_pilot_lifecycle():
         assert app.query_one("#chat_log") is not None
         assert app.query_one("#sb_role") is not None
 
-        # Test role toggling
-        initial_role = app.active_role
-        app.action_toggle_mode()
+        # Test Plan Mode toggling (Shift+Tab / action_toggle_plan_mode)
+        initial_plan = getattr(app, "_plan_mode_active", False)
+        app.action_toggle_plan_mode()
         await pilot.pause(0.05)
-        assert app.active_role != initial_role
-        assert app.active_role == "full_stack_engineer"
+        assert getattr(app, "_plan_mode_active", False) != initial_plan
+        app.action_toggle_plan_mode()
+        await pilot.pause(0.05)
+        assert getattr(app, "_plan_mode_active", False) == initial_plan
 
         # Test toggle console panel
         console = app.query_one("#console_panel")

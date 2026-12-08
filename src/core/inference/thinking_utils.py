@@ -123,9 +123,22 @@ def budget_max_tokens(base: int, model_id: str) -> int:
 def get_active_model_id() -> str:
     """Best-effort lookup of the currently configured model ID.
 
-    Returns an empty string if the model cannot be determined (e.g. during
-    testing or before the provider is initialised).
+    Prefers ``UserPrefs`` (selected model / provider), then the provider marked
+    ``active: true`` in ``providers.json``, before falling back to the first
+    configured provider. Returns an empty string when unavailable.
     """
+    selected_provider = ""
+    try:
+        from src.core.user_prefs import UserPrefs
+
+        prefs = UserPrefs.load()
+        if getattr(prefs, "selected_model_name", None):
+            return str(prefs.selected_model_name)
+        if getattr(prefs, "selected_model_provider", None):
+            selected_provider = str(prefs.selected_model_provider).strip().lower().replace(" ", "_").replace("-", "_")
+    except Exception:
+        pass
+
     try:
         from src.core.inference.llm_manager import load_provider
 
@@ -134,9 +147,31 @@ def get_active_model_id() -> str:
             raw if isinstance(raw, list) else ([raw] if isinstance(raw, dict) else [])
         )
         if providers:
-            p = providers[0]
-            model_id = p.get("model") or p.get("default_model") or p.get("name") or ""
-            return str(model_id)
+            chosen = None
+            if selected_provider:
+                for cand in providers:
+                    if not isinstance(cand, dict):
+                        continue
+                    cname = str(cand.get("name") or "").strip().lower().replace(" ", "_").replace("-", "_")
+                    ctype = str(cand.get("type") or "").strip().lower().replace(" ", "_").replace("-", "_")
+                    if selected_provider in (cname, ctype):
+                        chosen = cand
+                        break
+            if chosen is None:
+                for cand in providers:
+                    if isinstance(cand, dict) and cand.get("active") is True:
+                        chosen = cand
+                        break
+            if chosen is None and isinstance(providers[0], dict):
+                chosen = providers[0]
+            if isinstance(chosen, dict):
+                model_id = (
+                    chosen.get("model")
+                    or chosen.get("default_model")
+                    or chosen.get("name")
+                    or ""
+                )
+                return str(model_id)
     except Exception:
         pass
     return ""
@@ -400,3 +435,32 @@ def apply_reasoning_to_payload(
         return payload
 
     return payload
+
+
+def wire_adapter_reasoning(
+    adapter: object,
+    payload: dict,
+    model_name: str,
+    kwargs: dict,
+    *,
+    provider_kind_override: str = "",
+) -> dict:
+    """Resolve and apply portable reasoning effort to *payload* for *adapter*."""
+    prov_cfg = getattr(adapter, "provider", None)
+    disable_thinking = bool(kwargs.get("disable_thinking", False))
+    provider_kind = provider_kind_override
+    if isinstance(prov_cfg, dict):
+        if not provider_kind:
+            provider_kind = str(prov_cfg.get("type") or prov_cfg.get("name") or "")
+        if not disable_thinking:
+            disable_thinking = bool(prov_cfg.get("disable_thinking", False))
+    if not provider_kind:
+        provider_kind = str(getattr(adapter, "name", "") or "")
+    effort = resolve_reasoning_effort(
+        session_effort=kwargs.get("reasoning_effort"),
+        model_id=model_name,
+        tier=kwargs.get("policy_tier"),
+        verification_retries=int(kwargs.get("verification_retries", 0) or 0),
+        disable_thinking=disable_thinking,
+    )
+    return apply_reasoning_to_payload(provider_kind, payload, effort, model_id=model_name)

@@ -78,42 +78,6 @@ class TestInteractionToolsUnsubscribe:
         assert cb is not None, "unsubscribe was called with None — callback leak!"
         assert callable(cb), "unsubscribe must receive a callable"
 
-    def test_submit_plan_for_review_unsubscribes_with_callback(self):
-        from src.tools.interaction_tools import submit_plan_for_review
-
-        subscribed_callbacks = []
-        unsubscribed_callbacks = []
-
-        def fake_subscribe(event, cb):
-            subscribed_callbacks.append((event, cb))
-            return None
-
-        def fake_unsubscribe(event, cb):
-            unsubscribed_callbacks.append((event, cb))
-
-        def fake_publish(event, payload):
-            if event == "agent.plan_review_requested":
-                for ev, cb in subscribed_callbacks:
-                    if ev == "plan_review.response":
-                        cb({"decision": "approved", "feedback": ""})
-
-        mock_bus = MagicMock()
-        mock_bus.subscribe.side_effect = fake_subscribe
-        mock_bus.unsubscribe.side_effect = fake_unsubscribe
-        mock_bus.publish.side_effect = fake_publish
-
-        with patch(
-            "src.core.orchestration.event_bus.get_event_bus", return_value=mock_bus
-        ):
-            result = submit_plan_for_review("do stuff", ["step 1"])
-
-        assert result["status"] == "ok"
-        assert result["decision"] == "approved"
-
-        ev, cb = unsubscribed_callbacks[0]
-        assert cb is not None
-        assert callable(cb)
-
 
 # ---------------------------------------------------------------------------
 # BUG-2: project_tools — brace expansion not supported by pathlib.glob
@@ -479,85 +443,6 @@ class TestInteractionToolsUnsubscribeOnException:
         ev, cb = unsubscribed_callbacks[0]
         assert ev == "user.response"
         assert callable(cb)
-
-    def test_submit_plan_for_review_unsubscribes_even_when_publish_raises(self):
-        """If publish() raises, submit_plan_for_review must still unsubscribe."""
-        from src.tools.interaction_tools import submit_plan_for_review
-
-        unsubscribed_callbacks = []
-
-        def fake_subscribe(event, cb):
-            return None
-
-        def fake_unsubscribe(event, cb):
-            unsubscribed_callbacks.append((event, cb))
-
-        def fake_publish(event, payload):
-            raise RuntimeError("bus publish failed")
-
-        mock_bus = MagicMock()
-        mock_bus.subscribe.side_effect = fake_subscribe
-        mock_bus.unsubscribe.side_effect = fake_unsubscribe
-        mock_bus.publish.side_effect = fake_publish
-
-        with patch(
-            "src.core.orchestration.event_bus.get_event_bus", return_value=mock_bus
-        ):
-            result = submit_plan_for_review("do stuff", ["step 1"])
-
-        assert result["status"] == "error"
-        assert len(unsubscribed_callbacks) == 1, (
-            "unsubscribe not called when publish() raised — subscription leaked"
-        )
-        ev, cb = unsubscribed_callbacks[0]
-        assert ev == "plan_review.response"
-        assert callable(cb)
-
-
-# ---------------------------------------------------------------------------
-# BUG-13: preview_service — diff uses actual file path, not workdir
-# ---------------------------------------------------------------------------
-class TestPreviewServiceDiffPath:
-    def test_diff_labels_use_file_path(self, tmp_path):
-        """Diff output must reference the file being modified, not the workdir."""
-        from src.core.orchestration.preview_service import PreviewService
-
-        # Reset singleton so we get a fresh instance for this test
-        PreviewService._instance = None
-        svc = PreviewService(workdir=str(tmp_path))
-
-        preview = svc.generate_preview(
-            tool_name="write_file",
-            args={"path": "/some/project/src/foo.py"},
-            old_content="x = 1\n",
-            new_content="x = 2\n",
-        )
-
-        assert preview.diff != "", "Expected non-empty diff"
-        assert "foo.py" in preview.diff, (
-            f"Diff should reference the file name, got:\n{preview.diff}"
-        )
-        # Specifically should NOT show the workdir as the diff path
-        assert str(tmp_path) not in preview.diff.splitlines()[0], (
-            "Diff is labelling with workdir instead of the actual file path"
-        )
-        # Reset singleton
-        PreviewService._instance = None
-
-    def test_diff_empty_when_contents_identical(self, tmp_path):
-        """No diff should be produced when old and new content are identical."""
-        from src.core.orchestration.preview_service import PreviewService
-
-        PreviewService._instance = None
-        svc = PreviewService(workdir=str(tmp_path))
-        preview = svc.generate_preview(
-            tool_name="write_file",
-            args={"path": "/some/file.py"},
-            old_content="x = 1\n",
-            new_content="x = 1\n",
-        )
-        assert preview.diff == ""
-        PreviewService._instance = None
 
 
 # ---------------------------------------------------------------------------

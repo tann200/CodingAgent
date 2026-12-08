@@ -420,10 +420,11 @@ class McpStdioClient:
                 msg_id = msg.get("id")
                 if msg_id is not None and msg_id in self._pending:
                     fut = self._pending[msg_id]
-                    if "error" in msg:
-                        fut.set_exception(RuntimeError(str(msg["error"])))
-                    else:
-                        fut.set_result(msg.get("result", {}))
+                    if not fut.done():
+                        if "error" in msg:
+                            fut.set_exception(RuntimeError(str(msg["error"])))
+                        else:
+                            fut.set_result(msg.get("result", {}))
                 else:
                     method = msg.get("method")
                     if method and isinstance(method, str):
@@ -491,6 +492,7 @@ def create_mcp_client(
     url: Optional[str] = None,
     headers: Optional[Dict[str, Any]] = None,
     env: Optional[Dict[str, str]] = None,
+    transport: Optional[str] = None,
 ) -> Any:
     """Return the appropriate MCP client for the given transport.
 
@@ -498,53 +500,26 @@ def create_mcp_client(
     - If *cmd* is provided → stdio transport (``McpStdioClient``).
     - If *url* starts with ``ws://`` or ``wss://`` → WebSocket transport
       (``McpWsClient``).
+    - If *transport* is ``"sse"`` with an ``http://`` or ``https://`` URL →
+      HTTP+SSE transport (``McpSseClient``).
     - If *url* starts with ``http://`` or ``https://`` → HTTP Streamable
       transport (``McpHttpClient``).
-
-    Parameters
-    ----------
-    name:
-        Human-readable server name used as tool origin tag.
-    cmd:
-        Command to launch the MCP server subprocess (stdio transport).
-    url:
-        URL of the MCP server (SSE or WebSocket transport).
-    headers:
-        Optional extra HTTP headers (SSE / WebSocket only).
-
-    Returns
-    -------
-    McpStdioClient | McpHttpClient | McpWsClient
-
-    Raises
-    ------
-    ValueError
-        When neither *cmd* nor *url* is provided, or when the URL scheme is
-        not recognised.
-
-    Examples
-    --------
-    ::
-
-        # stdio
-        client = create_mcp_client("fs", cmd=["npx", "@mcp/server-filesystem", "/tmp"])
-
-        # HTTP Streamable
-        client = create_mcp_client("remote", url="http://localhost:3000/mcp")
-
-        # WebSocket
-        client = create_mcp_client("ws_server", url="ws://localhost:3000/ws")
     """
     if cmd is not None:
         return McpStdioClient(name=name, cmd=cmd, env=env)
 
     if url is not None:
         scheme = url.split("://", 1)[0].lower() if "://" in url else ""
-        if scheme in ("ws", "wss"):
+        norm_transport = (transport or "").strip().lower()
+        if scheme in ("ws", "wss") or norm_transport in ("ws", "websocket"):
             from src.core.mcp.mcp_ws_client import McpWsClient
 
             return McpWsClient(name=name, url=url, headers=headers)
         if scheme in ("http", "https"):
+            if norm_transport == "sse":
+                from src.core.mcp.mcp_sse_client import McpSseClient
+
+                return McpSseClient(name=name, url=url, headers=headers)
             from src.core.mcp.mcp_http_client import McpHttpClient
 
             return McpHttpClient(name=name, url=url, headers=headers)
@@ -554,5 +529,5 @@ def create_mcp_client(
         )
 
     raise ValueError(
-        "create_mcp_client: provide either 'cmd' (stdio) or 'url' (SSE/WebSocket)."
+        "create_mcp_client: provide either 'cmd' (stdio) or 'url' (HTTP/SSE/WebSocket)."
     )

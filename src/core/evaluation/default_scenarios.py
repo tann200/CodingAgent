@@ -1,4 +1,4 @@
-"""Built-in 23-scenario evaluation suite for CodingAgent.
+"""Built-in 21-scenario evaluation suite for CodingAgent.
 
 Extracted from ``src/core/evaluation/scenario_evaluator.py`` (TASK-43).
 """
@@ -14,9 +14,9 @@ if TYPE_CHECKING:
 def get_default_scenarios() -> List[Scenario]:
     """Get a set of default evaluation scenarios.
 
-    P4-T1: Extended from 3 trivial scenarios to 23 covering:
+    P4-T1: Extended from 3 trivial scenarios to 21 covering:
     single-file edits, multi-file refactoring, bug fix, task disambiguation,
-    tool failure recovery, plan adherence, context boundary, and delegation.
+    tool failure recovery, plan adherence, and context boundary.
     """
     from src.core.evaluation.scenario_evaluator import Scenario
 

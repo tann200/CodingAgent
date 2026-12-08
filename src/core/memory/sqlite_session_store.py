@@ -3,7 +3,6 @@ import sqlite3
 import json
 import logging
 import traceback
-import threading
 import uuid
 
 # ruff: noqa: E501
@@ -12,11 +11,6 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from src.core.security.redaction import redact_data, redact_secrets
 
-from src.core.memory.sqlite_store_sidecar import (
-    build_write_failure_payload,
-    resolve_agent_context_dir,
-    write_json_sidecar_with_fallback,
-)
 from src.core.memory.sqlite_store_queries import (
     base_summary,
     build_fts_mistake_query,
@@ -126,9 +120,6 @@ class SqliteSessionStore:
 
     def _resolve_db_path(self) -> Path:
         return self._cm.resolve_db_path()
-
-    def _get_session_lock(self, session_id: str) -> threading.Lock:
-        return self._cm.get_session_lock(session_id)
 
     def _get_connection(self) -> sqlite3.Connection:
         return self._cm.get_connection()
@@ -632,88 +623,6 @@ class SqliteSessionStore:
         except Exception:
             return []
 
-    def _write_with_retry(
-        self,
-        conn: Any,
-        sql: str,
-        params: tuple = (),
-        session_id: Optional[str] = None,
-        attempts: int = 5,
-        base_backoff: float = 0.05,
-    ) -> bool:
-        """Retry a write against *conn* on SQLITE_BUSY/locked errors."""
-
-        def write_operation():
-            if hasattr(conn, "execute"):
-                conn.execute(sql, params)
-            if hasattr(conn, "commit"):
-                conn.commit()
-            return True
-
-        # Store attempts on self so _write_diagnostic_on_failure can access it
-        self._write_retry_attempts = attempts
-        self._write_last_sql = sql
-        self._write_last_params = params
-
-        # Use shared utility for retry logic
-        from src.core.memory._write_retry_utils import write_with_retry
-
-        try:
-            return write_with_retry(
-                write_func=write_operation,
-                max_attempts=attempts,
-                base_delay=base_backoff,
-                max_delay=1.0,
-                context_msg="SqliteSessionStore",
-            )
-        except Exception as e:
-            # Write diagnostic on failure (preserving original behavior)
-            self._write_diagnostic_on_failure(session_id or "", e)
-            return False
-
-    def _write_diagnostic_on_failure(self, session_id: str, exc: Exception) -> None:
-        try:
-            from src.core.io_utils import is_private_mode
-            from src.core.security.redaction import redact_data
-
-            if is_private_mode():
-                return
-            import time
-
-            ts = int(time.time() * 1000)
-            sid = session_id or "unknown"
-            diag_dir = resolve_agent_context_dir(
-                workdir=self.workdir,
-                agent_context_dir=getattr(self, "_agent_context_dir", None),
-            )
-            diag_dir.mkdir(parents=True, exist_ok=True)
-            diag_path = diag_dir / f"session_store_write_failure_{ts}_{sid}.json"
-
-            last_err = getattr(self, "_write_last_error", exc)
-            payload = build_write_failure_payload(
-                db_path=getattr(self, "db_path", None),
-                session_id=sid,
-                attempts=getattr(self, "_write_retry_attempts", 5),
-                last_error=(
-                    "SQLITE_BUSY/LOCKED"
-                    if isinstance(last_err, sqlite3.OperationalError)
-                    and "lock" in str(last_err).lower()
-                    else str(last_err)
-                ),
-                sql=getattr(self, "_write_last_sql", "UNKNOWN"),
-                params=getattr(self, "_write_last_params", ()),
-                ts=ts,
-            )
-            payload = redact_data(payload)
-            write_json_sidecar_with_fallback(
-                dest=diag_path,
-                payload=payload,
-                logger=logger,
-                debug_prefix="SqliteSessionStore._write_with_retry: diagnostic",
-            )
-        except Exception:
-            pass
-
     def write_decisions_json(self, limit: int = 50) -> None:
         """Collect recent decisions from the DB and write decisions.json sidecar."""
         from src.core.memory._sqlite_session_ops import write_decisions_sidecar_file
@@ -774,14 +683,6 @@ class SqliteSessionStore:
             conn = self._get_writer_connection()
             fork_session_rows(conn, source_session_id=sid, dest_session_id=new_id)
         return new_id
-
-    def session_exists(self, session_id: str) -> bool:
-        conn = self._get_connection()
-        row = conn.execute(
-            "SELECT 1 FROM messages WHERE session_id=? LIMIT 1",
-            (session_id or "unknown",),
-        ).fetchone()
-        return bool(row)
 
     def get_session_summary(self, session_id: str) -> Dict[str, Any]:
         sid = session_id or "unknown"

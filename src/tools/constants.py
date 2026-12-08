@@ -218,12 +218,18 @@ TOOL_ALIASES: dict[str, str] = {
     # short write aliases
     "write": "write_file",
     "save": "write_file",
-    # short edit aliases
+    # short & legacy edit aliases
     "edit": "edit_file_atomic",
+    "edit_file": "edit_file_atomic",
+    "edit_by_line_range": "edit_file_atomic",
+    "edit_code_block": "edit_file_atomic",
+    "multiedit": "edit_file_atomic",
     "patch": "edit_file_atomic",
     # list / glob
-    "ls": "list_files",
-    "dir": "list_files",
+    "ls": "glob",
+    "dir": "glob",
+    "list_files": "glob",
+    "find_files": "glob",
     "find": "glob",
     # search
     "search": "grep",
@@ -235,8 +241,8 @@ TOOL_ALIASES: dict[str, str] = {
     # web
     "fetch": "read_web_page",
     "browse": "read_web_page",
-    # fs aliases already registered in registry
+    # fs aliases
     "fs.read": "read_file",
     "fs.write": "write_file",
-    "fs.list": "list_files",
+    "fs.list": "glob",
 }

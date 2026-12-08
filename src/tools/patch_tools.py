@@ -42,7 +42,6 @@ def generate_unified_diff(
     return "".join(diff_lines)
 
 
-@tool(tags=["coding"], permission_kind=PermissionKind.READ_FILE)
 def generate_patch(
     path: str, new_content: str, workdir: Optional[Path] = None
 ) -> Dict[str, Any]:
@@ -98,7 +97,6 @@ def apply_patch(
         return {"status": "error", "error": str(e)}
 
 
-@tool(side_effects=["write"], tags=["coding"], permission_kind=PermissionKind.WRITE_FILE)
 def edit_code_block(
     path: str, block_to_find: str, new_block: str, workdir: str
 ) -> Dict[str, Any]:

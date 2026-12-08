@@ -350,64 +350,27 @@ class BridgeProviderServicesMixin(AgentBridgeProtocol):
     def load_provider_credentials(
         provider_id: str, config_path: Optional[Path] = None
     ) -> dict[str, Any]:
-        result: dict[str, Any] = {}
-        try:
-            user_prefs = _services_mod()._load_backend_module(
-                "src.core.user_prefs", "src/core/user_prefs.py"
-            )
-            prefs = user_prefs.UserPrefs.load()
-            entry = prefs.data.get("providers", {}).get(provider_id.lower(), {})
-            result.update(
-                {k: entry[k] for k in ("api_key", "base_url") if k in entry and entry[k]}
-            )
-        except Exception:
-            pass
-
         path = config_path or BridgeProviderServicesMixin._project_root_config_path()
-        for entry in BridgeProviderServicesMixin.load_provider_file(path):
-            if isinstance(entry, dict) and BridgeProviderServicesMixin._provider_matches(
-                entry, provider_id
-            ):
-                for key in ("api_key", "base_url"):
-                    if key in entry and key not in result:
-                        result[key] = entry[key]
-                break
-        return result
+        try:
+            pc = _services_mod()._load_backend_module(
+                "src.core.inference.provider_config",
+                "src/core/inference/provider_config.py",
+            )
+            return dict(pc.load_provider_credentials(provider_id, config_path=path))
+        except Exception:
+            return {}
 
     @staticmethod
     def load_all_credentials(config_path: Optional[Path] = None) -> dict[str, dict]:
-        result: dict[str, dict] = {}
-        try:
-            user_prefs = _services_mod()._load_backend_module(
-                "src.core.user_prefs", "src/core/user_prefs.py"
-            )
-            prefs = user_prefs.UserPrefs.load()
-            for pid, entry in prefs.data.get("providers", {}).items():
-                creds = {
-                    k: entry[k]
-                    for k in ("api_key", "base_url")
-                    if k in entry and entry[k]
-                }
-                if creds:
-                    result[pid.lower()] = creds
-        except Exception:
-            pass
-
         path = config_path or BridgeProviderServicesMixin._project_root_config_path()
-        for entry in BridgeProviderServicesMixin.load_provider_file(path):
-            if not isinstance(entry, dict):
-                continue
-            pid = str(entry.get("name") or entry.get("type") or "").lower().replace(
-                " ", "_"
+        try:
+            pc = _services_mod()._load_backend_module(
+                "src.core.inference.provider_config",
+                "src/core/inference/provider_config.py",
             )
-            creds = {
-                k: entry[k] for k in ("api_key", "base_url") if k in entry and entry[k]
-            }
-            if pid and creds:
-                result.setdefault(pid, {}).update(
-                    {k: v for k, v in creds.items() if k not in result[pid]}
-                )
-        return result
+            return dict(pc.load_all_credentials(config_path=path))
+        except Exception:
+            return {}
 
     @staticmethod
     def _project_root_config_path() -> Path:

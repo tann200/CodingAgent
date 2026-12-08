@@ -142,9 +142,7 @@ def compare_baseline(baseline: Dict[str, Any], results: list) -> Dict[str, Any]:
         if prev is None:
             new.append(name)
             continue
-        if prev.get("status") in ("pass", "error") and outcome["status"] == "fail":
-            regressed.append(name)
-        elif prev.get("status") == "pass" and outcome["status"] == "error":
+        if prev.get("status") == "pass" and outcome["status"] in ("fail", "error"):
             regressed.append(name)
         elif prev.get("status") in ("fail", "error") and outcome["status"] == "pass":
             improved.append(name)

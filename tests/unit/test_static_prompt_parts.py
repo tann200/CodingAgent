@@ -5,7 +5,6 @@ from src.core.context.static_prompt_parts import (
     build_model_constraints_block,
     build_output_format_block,
     build_project_instructions_block,
-    build_thinking_mode_block,
     load_prompt_partial,
     prune_tools,
     render_tools_for_tier,
@@ -139,14 +138,6 @@ def test_build_output_format_block_small_contains_json_only_instruction():
     assert "Output ONLY the JSON function call" in result
 
 
-def test_build_thinking_mode_block_frontier_disabled():
-    # Contradictory pre-call narration (<thinking_mode>) is intentionally disabled
-    # across all tiers so models emit direct tool calls without filler prose.
-    assert build_thinking_mode_block(tier_str="frontier", is_reasoning_model=False) == ""
-    assert build_thinking_mode_block(tier_str="frontier", is_reasoning_model=True) == ""
-    assert build_thinking_mode_block(tier_str="compact", is_reasoning_model=False) == ""
-
-
 def test_build_static_system_parts_assembles_expected_sections():
     result = build_static_system_parts(
         soul="Soul text",
@@ -166,8 +157,6 @@ def test_build_static_system_parts_assembles_expected_sections():
         build_project_instructions_block_fn=lambda: "<project_config_instructions>cfg</project_config_instructions>",
         render_tools_for_tier_fn=lambda _tools, _mt: "name: read_file\ndescription: Read a file.\n",
         build_thinking_guidance_block_fn=lambda _mt, _pc, _mn: "<model_guidance>guide</model_guidance>",
-        is_reasoning_model_fn=lambda _model: True,
-        build_thinking_mode_block_fn=lambda _tier, is_rm: "<thinking_mode>on</thinking_mode>" if is_rm else "",
         build_output_format_block_fn=lambda _unt, _ism, _tier: "<output_format>fmt</output_format>",
     )
 
@@ -176,7 +165,7 @@ def test_build_static_system_parts_assembles_expected_sections():
     assert "<active_skills>\nDebug carefully\n</active_skills>" in result
     assert "<available_tools>" in result
     assert "<model_guidance>guide</model_guidance>" in result
-    assert "<thinking_mode>on</thinking_mode>" in result
+    assert "<thinking_mode>" not in result
     assert "<output_format>fmt</output_format>" in result
     assert "__BOUNDARY__" in result
 

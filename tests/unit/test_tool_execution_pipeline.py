@@ -233,7 +233,7 @@ class TestReadBeforeWrite:
         with (
             patch(
                 "src.core.orchestration.tool_execution_pipeline.WRITE_TOOLS_REQUIRING_READ",
-                {"edit_file"},
+                {"edit_file_atomic"},
             ),
             patch(
                 "src.core.orchestration.tool_execution_pipeline.PERMISSION_REQUIRED_TOOLS",
@@ -242,7 +242,7 @@ class TestReadBeforeWrite:
         ):
             res = execute_tool_impl(
                 orch,
-                {"name": "edit_file", "arguments": {"path": "existing.py"}},
+                {"name": "edit_file_atomic", "arguments": {"path": "existing.py"}},
             )
 
         assert res["ok"] is False

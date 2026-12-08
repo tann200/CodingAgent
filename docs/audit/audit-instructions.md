@@ -47,15 +47,15 @@ You must analyze:
 2. The architecture documentation
 3. the gap analysis document
 4. implementation plans
-5. tool definitions
-6. orchestration logic
-7. LangGraph workflows
-8. role and skill definitions
-9. memory system
-10. repository indexing system
-11. evaluation and verification tools
-12. UI / CLI layer
-13. sandbox and safety mechanisms
+5. tool definitions & flat toolset YAMLs
+6. orchestration logic & 6-stage `AgentRunner` loop (`initialize -> agent_loop -> [approval | verify | compact | finalize]`)
+7. role, identity (`SOUL.md`, `LAWS.md`), and skill definitions
+8. memory, compaction, and session persistence
+9. repository indexing & LSP integration
+10. outbound MCP clients (`stdio`, `http`, `sse`, `ws`) and SSRF/nonce-envelope guards
+11. evaluation and verification harness
+12. CLI (`src/cli/`) and Textual TUI (`tui/tui_src/`) layers
+13. shell sandbox (`sandbox.py`, macOS SBPL, Windows isolation) and fail-closed redaction
 
 Focus especially on:
 
@@ -98,35 +98,24 @@ Questions to answer:
 
 ---
 
-# 2. Reasoning Workflow
+# 2. Reasoning & Verification Workflow
 
-Audit the cognitive workflow.
+Audit the unified 6-stage `AgentRunner` loop (`initialize -> agent_loop -> [approval | verify | compact | finalize]`).
 
 Evaluate:
 
-* perception
-* analysis
-* planning
-* execution
-* verification
-* debugging
+* 4-tier `ModelRuntimePolicy` (`nano` / `compact` / `standard` / `frontier`) and flat toolset allocation
+* KV-cache prefix stability (static vs dynamic prompt boundary, frozen memory, workspace bootstrap)
+* in-loop verification, `verification_node`, and revision-bound `ValidationDebtTracker`
+* evidence-based completion contracts and named-deliverable enforcement
+* context compaction, tool-output reduction, and doom-loop / retry caps
+* interactive gates (`approval_node`, `PREV-1` diff preview, `ask_user`, workspace hook SHA-256 trust)
 
 Check whether:
 
-* reasoning is deterministic
-* planning is enforced
-* execution follows plan
-* verification is mandatory
-* failure triggers debugging
-* retry limits exist
-
-Identify missing workflow components such as:
-
-* step controller
-* debug loop
-* analysis layer
-* plan persistence
-* plan-step verification
+* no retired multi-node / subagent / legacy dead code remains
+* tool registry stays minimal and every exposed tool has a contract and live tests
+* tests match actual live behavior (no stale tests exercising deleted or mocked-out paths)
 
 ---
 
@@ -551,13 +540,18 @@ reported as `blocked` (`blokeeritud`); a reachable provider with a model failure
 is `defect` (`defekt`) only when the failure is reproducible in the tested code
 path.
 
-## 6. Documentation is part of the audited artifact
+## 6. Documentation and Test Freshness are part of the audited artifact
 
 Compare `README.md`, `ARCHITECTURE.md`, `docs/SPEC.md`, and `docs/TASKLIST.md`
 against live code. Mark optimistic or stale capability/status claims as
 `FAIL — defect` (`defekt`), and update documentation only after the underlying
 behavior is verified. Do not restore old documentation claims without validating
 every claim against current code.
+
+Verify test freshness alongside every removed, changed, or added feature:
+flag tests that only exercise deleted, retired, or unwired code paths as
+`FAIL — defect` (`defekt`), and require tests to be updated or removed in lockstep
+with code changes.
 
 ## 7. Deliverables
 

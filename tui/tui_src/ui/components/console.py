@@ -95,11 +95,3 @@ class ConsolePanel(Vertical):
             self.line_count += 1
         except Exception:
             pass
-
-    def append_line(self, line: str, level: str = "INFO") -> None:
-        logger.log(
-            {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40, "CRITICAL": 50}.get(
-                level, 20
-            ),
-            line,
-        )

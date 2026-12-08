@@ -39,7 +39,15 @@ _GITHUB_COPILOT_PID = "github_copilot"
 
 # Provider types that run locally and do not require an API key.
 # For these we show a base URL field instead of an API key input.
-_LOCAL_PROVIDER_TYPES = {"lm_studio", "ollama", "openai_compat", "local"}
+_LOCAL_PROVIDER_TYPES = {
+    "lm_studio",
+    "ollama",
+    "llama_server",
+    "mlx",
+    "mlx_lm",
+    "openai_compat",
+    "local",
+}
 
 
 def _is_local_provider(p: dict) -> bool:
@@ -616,7 +624,16 @@ class ProviderConfigScreen(ModalScreen):
     BINDINGS = [("escape", "cancel", "Close")]
 
     # Provider id strings that are local / self-hosted.
-    _LOCAL_IDS = {"lm_studio", "lmstudio", "ollama", "openai_compat", "local"}
+    _LOCAL_IDS = {
+        "lm_studio",
+        "lmstudio",
+        "ollama",
+        "llama_server",
+        "mlx",
+        "mlx_lm",
+        "openai_compat",
+        "local",
+    }
 
     # Default base URLs keyed by canonical provider id.
     _DEFAULT_URLS: dict = {

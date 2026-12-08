@@ -213,6 +213,8 @@ def test_revert_last_tool_directory(tmp_path: Path):
 
 def test_rename_file_tracks_both_paths(tmp_path: Path):
     """rename_file must track both src and dst in session modified, read, and affected files."""
+    from src.tools._file_io import rename_file
+
     workspace = tmp_path / "ws_rename"
     workspace.mkdir()
 
@@ -220,6 +222,7 @@ def test_rename_file_tracks_both_paths(tmp_path: Path):
     src_file.write_text("content", encoding="utf-8")
 
     orch = Orchestrator(working_dir=str(workspace))
+    orch.tool_registry.register("rename_file", rename_file, side_effects=["write"])
     orch._affected_files = ["old.txt"]
 
     # Read src_file

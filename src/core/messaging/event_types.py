@@ -20,22 +20,20 @@ Events are grouped by domain:
   - Inference / streaming (ResponseStreamChunk, ResponseStreamEnd, ModelToken, LLMToken,
                            ModelResponse, ModelRouting, ModelRoutingComplete)
   - Context / memory     (ContextOverflow, ContextCompacted, ContextAutoCompacted,
-                          ContextCompactFailed, ContextDegraded,
-                          MessageTruncation, MessageCompactionApplied)
+                          ContextCompactFailed, ContextDegraded, MessageTruncation)
   - Token budget / usage (TokenBudget, TokenBudgetUpdate, TokenBudgetWarning,
                           UsageTurnSummary, UsageBudgetExceeded)
   - File system          (FileModified, FileDeleted, FileDiffPreview,
                           RepoChangeRecorded)
   - Role                 (RoleTransition)
   - Retry                (RetryAttempt, RetrySucceeded, RetryFailed)
-  - Task                 (TaskQueueUpdated, TaskTurnLimit)
+  - Task                 (TaskQueueUpdated)
   - MCP                  (McpServerStatus, McpToolsListChanged)
   - Config               (ConfigReloaded, SystemSettings)
   - Orchestrator         (OrchestratorStartup, OrchestratorModelsCheckStarted,
                           OrchestratorModelsCheckCompleted, OrchestratorModelsCheckFailed)
   - UI / notifications   (UiNotification, HookMessage, LogEntry,
                           GitBranch, WorkingDirUnavailable)
-  - Perception           (PerceptionCorrectivePrompt)
 """
 
 from __future__ import annotations
@@ -105,6 +103,7 @@ class AgentWaitingForUser(Event):
     """Published when the agent pauses for user input (question / choice)."""
     question: str
     choices: Optional[List[str]] = None
+    request_id: str = ""
 
 
 # ---------------------------------------------------------------------------
@@ -550,18 +549,6 @@ class MessageTruncation(Event):
     tokens_after: int
 
 
-@dataclass
-class MessageCompactionApplied(Event):
-    """Published when the scheduler applies message compaction."""
-    source: str
-    original_count: int
-    new_count: int
-    dropped_count: int
-    original_tokens: int
-    new_tokens: int
-    tokens_reduced: int
-
-
 # ---------------------------------------------------------------------------
 # Token budget / usage
 # ---------------------------------------------------------------------------
@@ -639,6 +626,7 @@ class FileDiffPreview(Event):
     path: str
     diff: str
     is_new_file: bool = False
+    requires_confirmation: bool = False
 
 
 @dataclass
@@ -826,24 +814,3 @@ class TaskQueueUpdated(Event):
     pending_tasks: int
     queue_size: int
     session_id: str
-
-
-# ---------------------------------------------------------------------------
-# Perception
-# ---------------------------------------------------------------------------
-
-@dataclass
-class PerceptionCorrectivePrompt(Event):
-    """Published when the perception node injects a corrective prompt."""
-    session_id: str
-    attempt: int
-    reason: str
-    model_tier: str
-    truncated_yaml: str
-
-
-@dataclass
-class TaskTurnLimit(Event):
-    """Published when the task hits its maximum turn count."""
-    turn_count: int
-    max_turns: int

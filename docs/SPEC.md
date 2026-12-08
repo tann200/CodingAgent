@@ -49,8 +49,8 @@
 
 ## 3. Canonical Graph & Orchestration State Specification
 
-### 3.1 Canonical Pipeline Topology & Reducer Safety (`src/core/orchestration/graph/runner.py`, `graph/`)
-- All model-tier executions MUST run on the canonical 6-stage native async `AgentRunner` pipeline (`initialize -> agent_loop -> [approval | verify | compact | finalize] -> END`) constructed by [`builder.py`](../src/core/orchestration/graph/builder.py) and executed by [`runner.py`](../src/core/orchestration/graph/runner.py).
+### 3.1 Canonical Pipeline Topology & Reducer Safety (`src/core/orchestration/runner.py`, `graph/`)
+- All model-tier executions MUST run on the canonical 6-stage native async `AgentRunner` pipeline (`initialize -> agent_loop -> [approval | verify | compact | finalize] -> END`) constructed by [`builder.py`](../src/core/orchestration/graph/builder.py) and executed by [`runner.py`](../src/core/orchestration/runner.py).
 - **Explicit State Spec Declaration:** Every state key read or written between stages (including `_verified_file_hashes`) MUST be declared in `_AgentStateSpec` ([`state.py`](../src/core/orchestration/graph/state.py)) and validated under `NodeOutputSchema` ([`state_schemas.py`](../src/core/orchestration/graph/state_schemas.py)) with strict mode enabled (`CODINGAGENT_STATE_SCHEMAS_STRICT=1`).
 - **`merge_or_replace_list` Reducer Rule:** Any stage returning a `history` update MUST return either:
   - strictly the new **delta** slice (`history[initial_len:]`), **or**

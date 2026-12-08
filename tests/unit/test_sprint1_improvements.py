@@ -205,33 +205,20 @@ class TestRepoToolsConsolidation:
         import src.tools.repo_read_tools as rrt
         assert callable(getattr(rrt, "analyze_repository", None))
 
-    def test_repo_read_tools_exports_summarize_repo(self):
-        import src.tools.repo_read_tools as rrt
-        assert callable(getattr(rrt, "summarize_repo", None))
-
     def test_consolidated_modules_importable(self):
         """Consolidated repo read tools must remain importable."""
         import src.tools.repo_read_tools  # noqa: F401
 
-    def test_registry_has_repo_overview(self):
-        """build_registry should register repo_overview via repo_read_tools."""
+    def test_registry_has_canonical_repo_tools(self):
+        """build_registry exposes canonical repo tools (find_symbol, read_tool_output) and omits dead stubs."""
         from src.tools._registry import build_registry
 
         reg = build_registry()
-        tool = reg.get("repo_overview")
-        assert tool is not None, "repo_overview not found in registry"
-
-    def test_registry_has_find_files(self):
-        from src.tools._registry import build_registry
-
-        reg = build_registry()
-        assert reg.get("find_files") is not None
-
-    def test_registry_has_analyze_repository(self):
-        from src.tools._registry import build_registry
-
-        reg = build_registry()
-        assert reg.get("analyze_repository") is not None
+        assert reg.get("find_symbol") is not None
+        assert reg.get("read_tool_output") is not None
+        assert reg.get("search_code") is None
+        assert "repo_overview" not in reg.list()
+        assert "analyze_repository" not in reg.list()
 
 
 # ---------------------------------------------------------------------------

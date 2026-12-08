@@ -13,7 +13,7 @@ from typing import Any, Callable, Dict, Optional
 
 from src.core.messaging.event_types import (
     FileDeleted, FileModified,
-    PreviewPending, TokenBudget, TokenBudgetUpdate, ToolExecuteFinish, ToolInvoked,
+    TokenBudget, TokenBudgetUpdate, ToolExecuteFinish, ToolInvoked,
 )
 from src.core.security.redaction import redact_data, redact_secrets
 
@@ -348,12 +348,6 @@ def _run_post_execution(
             orch.event_bus.publish_typed(
                 TokenBudget(used=used, limit=limit, percent=pct, warning=pct >= 80)
             )
-    except Exception:
-        pass
-
-    try:
-        if hasattr(orch, "preview_service") and getattr(orch, "_pending_preview_id", None):
-            orch.event_bus.publish_typed(PreviewPending(preview_id=orch._pending_preview_id))
     except Exception:
         pass
 

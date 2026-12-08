@@ -104,11 +104,13 @@ def test_compare_pass_to_error_is_regression() -> None:
 
 
 def test_compare_no_regression() -> None:
-    baseline = {"scenarios": {"a": {"status": "pass"}, "b": {"status": "fail"}}}
+    baseline = {"scenarios": {"a": {"status": "pass"}, "b": {"status": "fail"}, "c": {"status": "error"}}}
     cmp = regression.compare_baseline(
-        baseline, [_result("a", "pass"), _result("b", "fail")]
+        baseline, [_result("a", "pass"), _result("b", "fail"), _result("c", "fail")]
     )
     assert cmp["got_regressions"] is False
+    assert cmp["regressed"] == []
+    assert "c" in cmp["unchanged"]
     assert regression.is_regression(cmp) is False
 
 

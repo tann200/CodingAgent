@@ -142,11 +142,7 @@ def run_scenario(scenario: Dict[str, Any], tmp_path: Path) -> Dict[str, Any]:
         return adapter.generate(messages, model=model, provider=provider)
 
     _CALL_MODEL_TARGETS = [
-        "src.core.orchestration.graph.nodes.perception_node.call_model",
-        "src.core.orchestration.graph.nodes.planning_node.call_model",
-        "src.core.orchestration.graph.nodes.execution_node.call_model",
-        "src.core.orchestration.graph.nodes.debug_node.call_model",
-        "src.core.orchestration.graph.nodes.replan_node.call_model",
+        "src.core.orchestration.graph.nodes.frontier_loop_node.call_model",
         "src.core.inference.llm_manager.call_model",
         "src.core.inference.llm_manager._call_model_internal",
     ]

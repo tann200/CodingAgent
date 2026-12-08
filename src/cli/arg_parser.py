@@ -380,6 +380,39 @@ def parse_args(argv: list) -> argparse.Namespace:
     ll_parser.add_argument("--parallel", type=int, default=1, help="llama-server --parallel slot count (default: 1).")
     ll_parser.add_argument("--json", action="store_true", default=False, help="Output fit report and command as JSON.")
 
+    # Workspace hook hash approval management (A5)
+    hooks_parser = subparsers.add_parser(
+        "hooks",
+        help="Inspect, approve, or revoke SHA-256 trust hashes for workspace tool hooks.",
+    )
+    hooks_parser.add_argument(
+        "hooks_action",
+        nargs="?",
+        default="status",
+        choices=["status", "approve", "revoke"],
+        help="Action: status (default), approve, or revoke.",
+    )
+    hooks_parser.add_argument(
+        "path",
+        nargs="?",
+        default=None,
+        help="Optional specific hook file path (defaults to all hooks under .codingAgent/).",
+    )
+    hooks_parser.add_argument("--workdir", metavar="DIR", default=None, help="Working directory (default: cwd).")
+    hooks_parser.add_argument("--json", action="store_true", default=False, help="Output as JSON.")
+
+    # Evaluation harness subcommand (delegates to src.core.evaluation.cli)
+    eval_parser = subparsers.add_parser(
+        "eval",
+        help="Run the scenario evaluation, SWE-bench, comparison, and protocol-check harness.",
+        add_help=False,
+    )
+    eval_parser.add_argument(
+        "eval_args",
+        nargs=argparse.REMAINDER,
+        help="Arguments forwarded to `python -m src.core.evaluation`.",
+    )
+
     # Global (non-subcommand) flags
     parser.add_argument(
         "--output-format",

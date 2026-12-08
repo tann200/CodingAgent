@@ -6,7 +6,6 @@ Extracted from ``src/core/context/context_builder.py`` (TASK-43).
 from __future__ import annotations
 
 import logging
-import subprocess
 from datetime import date as _date
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -21,10 +20,6 @@ from src.core.context.prompt_blocks import (
     build_session_context_blocks,
     build_task_prompt_content,
 )
-from src.core.context.retrieved_snippets import (
-    build_context_controller_descriptors,
-    filter_retrieved_snippets_by_budget,
-)
 from src.core.context.static_prompt_parts import (
     MODEL_ID_PARTIAL_MAP,
     build_instruction_files_block as _build_instruction_files_block_helper,
@@ -32,7 +27,6 @@ from src.core.context.static_prompt_parts import (
     build_output_format_block as _build_output_format_block_helper,
     build_project_instructions_block as _build_project_instructions_block_helper,
     build_thinking_guidance_block as _build_thinking_guidance_block_helper,
-    build_thinking_mode_block as _build_thinking_mode_block_helper,
     load_prompt_partial as _load_prompt_partial_helper,
     prune_tools as _prune_tools_helper,
     render_tools_for_tier as _render_tools_for_tier_helper,
@@ -237,32 +231,6 @@ class _ContextPromptSectionsMixin:
             model_tier_enum=_ModelTier,
         )
 
-    # ------------------------------------------------------------------
-    # P3-A: Two-tier system prompt cache helpers
-    # ------------------------------------------------------------------
-
-    @staticmethod
-    def _get_git_head(working_dir: str) -> str:
-        """Return the current git HEAD SHA (short) for *working_dir*, or '' on error.
-
-        P3-A: Used as part of the dynamic-tier cache key so the env block is
-        regenerated whenever HEAD changes (e.g. after a commit or checkout) but
-        stays cached within the same HEAD across multiple turns.
-        """
-        try:
-            result = subprocess.run(
-                ["git", "rev-parse", "--short", "HEAD"],
-                cwd=working_dir,
-                capture_output=True,
-                text=True,
-                timeout=2,
-            )
-            if result.returncode == 0:
-                return result.stdout.strip()
-        except Exception as exc:
-            logger.debug("context_builder: git branch detection failed: %s", exc)
-        return ""
-
     def _build_model_constraints_block(
         self, model_tier: Optional[str], tools: Any
     ) -> str:
@@ -326,57 +294,12 @@ class _ContextPromptSectionsMixin:
             model_name=model_name,
         )
 
-    def _build_thinking_mode_block(
-        self, tier_str: str, _is_reasoning_model: bool
-    ) -> str:
-        """Return the <thinking_mode> block for frontier/large/reasoning models, or ''."""
-        return _build_thinking_mode_block_helper(
-            tier_str=tier_str,
-            is_reasoning_model=_is_reasoning_model,
-        )
-
-
     def _prepare_repository_context_block(
         self,
         *,
         retrieved_snippets: Optional[List[Dict]],
-        context_controller,
-        conversation: List[Dict],
-        static_prefix: str,
-        dynamic_parts: List[str],
-        conversation_quota: Optional[int] = None,
     ) -> Tuple[Optional[List[Dict]], str]:
-        """Return budget-filtered retrieved snippets and the rendered repo block."""
-        if not retrieved_snippets:
-            return retrieved_snippets, ""
-
-        if context_controller is not None:
-            try:
-                _sys_text = static_prefix + "\n\n".join(dynamic_parts)
-                _file_descs = build_context_controller_descriptors(retrieved_snippets)
-                try:
-                    _included, _excluded = context_controller.enforce_budget(
-                        _file_descs,
-                        conversation,
-                        _sys_text,
-                        conversation_quota=conversation_quota,
-                    )
-                except TypeError:
-                    _included, _excluded = context_controller.enforce_budget(
-                        _file_descs, conversation, _sys_text
-                    )
-                if _excluded:
-                    logging.getLogger(__name__).debug(
-                        "ContextController: excluded %d snippet(s) to fit budget",
-                        len(_excluded),
-                    )
-                retrieved_snippets = filter_retrieved_snippets_by_budget(
-                    retrieved_snippets,
-                    included_descriptors=_included,
-                )
-            except Exception as exc:
-                logger.debug("context_builder: snippet budget enforcement failed: %s", exc)  # never fail prompt build due to budget enforcement
-
+        """Return retrieved snippets and the rendered repository intelligence block."""
         if not retrieved_snippets:
             return retrieved_snippets, ""
 
@@ -397,11 +320,8 @@ class _ContextPromptSectionsMixin:
         *,
         conversation: List[Dict],
         task_description: str,
-        static_prefix: str,
         retrieved_snippets: Optional[List[Dict]],
-        context_controller,
         include_prior_context: bool,
-        conversation_quota: Optional[int] = None,
     ) -> List[str]:
         """Assemble the dynamic, per-turn sections appended after the static prefix."""
         safe_task_description = self._sanitize_text(task_description)
@@ -434,11 +354,6 @@ class _ContextPromptSectionsMixin:
 
         _, repo_block = self._prepare_repository_context_block(
             retrieved_snippets=retrieved_snippets,
-            context_controller=context_controller,
-            conversation=conversation,
-            static_prefix=static_prefix,
-            dynamic_parts=dynamic_parts,
-            conversation_quota=conversation_quota,
         )
         if repo_block:
             dynamic_parts.append(repo_block)

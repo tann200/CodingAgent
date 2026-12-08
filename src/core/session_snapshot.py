@@ -24,6 +24,7 @@ from src.core.paths import get_sessions_dir
 # Kept as a module-level path so callers/tests can redirect the projection
 # directory without changing the public API.
 _SESSIONS_DIR = get_sessions_dir()
+_INITIAL_SESSIONS_DIR = _SESSIONS_DIR
 _SCHEMA_VERSION = 1
 _SAFE_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 logger = logging.getLogger(__name__)
@@ -55,9 +56,17 @@ class StoredSession:
     forked_from: str | None = None
 
 
+def _resolve_sessions_dir() -> Path:
+    """Resolve sessions dir lazily (honoring CODINGAGENT_DATA_DIR) unless monkeypatched."""
+    if _SESSIONS_DIR != _INITIAL_SESSIONS_DIR:
+        return _SESSIONS_DIR
+    return get_sessions_dir()
+
+
 def _sessions_dir() -> Path:
-    _SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
-    return _SESSIONS_DIR
+    d = _resolve_sessions_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    return d
 
 
 def save_session(session: StoredSession, path: Path | None = None) -> Path:
@@ -67,7 +76,7 @@ def save_session(session: StoredSession, path: Path | None = None) -> Path:
 
     safe_sid = _validate_session_id(session.session_id)
     if path is None:
-        target = _SESSIONS_DIR / f"session_{safe_sid}.json"
+        target = _resolve_sessions_dir() / f"session_{safe_sid}.json"
     else:
         target = Path(path)
 
@@ -118,7 +127,7 @@ def load_session(session_id: str) -> StoredSession | None:
         safe_sid = _validate_session_id(session_id)
     except ValueError:
         return None
-    candidate = _SESSIONS_DIR / f"session_{safe_sid}.json"
+    candidate = _resolve_sessions_dir() / f"session_{safe_sid}.json"
     if not candidate.exists():
         return None
     try:
@@ -134,7 +143,7 @@ def list_sessions(limit: int = 50) -> list[StoredSession]:
         return []
     sessions: list[StoredSession] = []
     paths = sorted(
-        _SESSIONS_DIR.glob("session_*.json"),
+        _resolve_sessions_dir().glob("session_*.json"),
         key=lambda path: path.stat().st_mtime,
         reverse=True,
     )

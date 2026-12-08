@@ -208,28 +208,18 @@ class TestMemoryUpdateNodeAppliesCompactedHistory:
 
 
 class TestOrchestratorStartNewTaskClearsStaleState:
-    def test_start_new_task_clears_preview_service(self, tmp_path):
-        """start_new_task() must clear PreviewService.pending_previews."""
+    def test_start_new_task_clears_diff_preview_gate(self, tmp_path):
+        """start_new_task() must clear pending diff preview gates."""
         from src.core.orchestration.orchestrator import Orchestrator
+        from src.tools._diff_gate import has_pending_previews, register_preview_gate
 
         orch = Orchestrator(working_dir=str(tmp_path))
+        register_preview_gate(str(tmp_path / "stale.py"))
+        assert has_pending_previews()
 
-        # Inject a stale preview entry
-        try:
-            from src.core.orchestration.preview_service import PreviewService
+        orch.start_new_task()
 
-            svc = PreviewService.get_instance()
-            svc.pending_previews["stale-preview-123"] = MagicMock()
-            assert "stale-preview-123" in svc.pending_previews
-
-            orch.start_new_task()
-
-            assert "stale-preview-123" not in svc.pending_previews, (
-                "start_new_task() must clear PreviewService.pending_previews. "
-                "HR-8: stale previews from prior task block new task."
-            )
-        except ImportError:
-            pass  # PreviewService not available in test env — skip
+        assert not has_pending_previews()
 
 
 # ---------------------------------------------------------------------------

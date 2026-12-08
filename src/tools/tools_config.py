@@ -1,13 +1,12 @@
-"""
-Tools configuration module.
+"""Tools configuration module.
 
-Provides configurable values used across tool modules.  Override these by
-calling ``configure()`` before using any tool, or set the corresponding
-environment variables.
+Provides configurable paths, permission levels, and autonomous-mode controls
+used across tool modules. Override defaults via ``configure()``, CLI flags, or
+``CODINGAGENT_CONTEXT_DIR`` / ``CODINGAGENT_AUTONOMOUS_APPROVE_BASH``.
 
 Example::
 
-    from src.tools.tools_config import configure, AGENT_CONTEXT_DIR
+    from src.tools.tools_config import configure, agent_context_path
     configure(context_dir=".coding-agent-state")
 """
 

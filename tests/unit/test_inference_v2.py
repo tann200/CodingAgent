@@ -14,7 +14,6 @@ from src.core.inference import (
     ModelTier,
     Architecture,
     ThinkingMode,
-    AgentMode,
     get_model_profile,
     list_available_profiles,
 )

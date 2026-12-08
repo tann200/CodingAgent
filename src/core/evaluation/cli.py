@@ -450,12 +450,15 @@ def _cmd_swebench(args: argparse.Namespace) -> int:
 
     runner = SWEBenchRunner(workdir=args.workdir, **eval_kwargs)
     results = []
-    for instance in instances:
-        result = runner.run_instance(instance, factory)
-        results.append(result)
-        print(
-            f"  {result['scenario_name']:<40s} {result['status']:<6s}"
-        )
+    try:
+        for instance in instances:
+            result = runner.run_instance(instance, factory)
+            results.append(result)
+            print(
+                f"  {result['scenario_name']:<40s} {result['status']:<6s}"
+            )
+    finally:
+        runner.cleanup()
     summary = SWEBenchRunner.summarize(results)
     print(
         f"\nSummary: {summary['passed']}/{summary['total']} passed "

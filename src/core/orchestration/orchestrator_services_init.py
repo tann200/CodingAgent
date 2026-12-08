@@ -22,17 +22,6 @@ def _init_services(orch: Any) -> None:
 
     orch.token_monitor = get_token_budget_monitor()
 
-    from src.core.context.context_controller import get_context_controller
-
-    orch.context_controller = get_context_controller(
-        max_tokens=getattr(orch, "_message_max_tokens", None) or 6000
-    )
-
-    from src.core.orchestration.preview_service import get_preview_service
-
-    orch.preview_service = get_preview_service(str(orch.working_dir))
-    orch._pending_preview_id = None  # type: ignore[attr-defined]
-
     from src.core.orchestration.plan_mode import PlanMode
 
     orch.plan_mode = PlanMode(orchestrator=orch)

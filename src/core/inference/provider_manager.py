@@ -520,10 +520,7 @@ class ProviderManager(ProviderManagerProtocol):
             # Additional optional inferred flags
             capabilities["provider_supports_parallel_tools"] = bool(
                 getattr(adapter, "supports_parallel_tools", False)
-                or (
-                    isinstance(provider_attr, dict)
-                    and provider_attr.get("supports_parallel_tools", False)
-                )
+                or (isinstance(provider_attr, dict) and (provider_attr.get("provider_supports_parallel_tools") or provider_attr.get("supports_parallel_tools")))
             )
             capabilities["supports_function_call"] = bool(
                 getattr(adapter, "supports_function_call", False)

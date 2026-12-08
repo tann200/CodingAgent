@@ -84,7 +84,6 @@ See Also
 - ``src/core/orchestration/graph/builder.py`` — graph compilation & routing
 - ``src/core/orchestration/graph/nodes/`` — individual node implementations
 - ``src/core/orchestration/graph/state_schemas.py`` — node result schema enforcement
-- ``src/core/orchestration/graph/state.py:validate_state()`` — runtime checks
 """
 
 import logging  # noqa: E402
@@ -248,7 +247,6 @@ class _AgentStateSpec(TypedDict, total=False):
     # ── Internal / private ─────────────────────────────────────────────────
     _write_queue: List[Dict[str, Any]] | None
     _agent_session_manager: Any | None
-    _context_controller: Any | None
     _pending_injections_source: Any | None
 
     # ── Control flow ───────────────────────────────────────────────────────
@@ -273,19 +271,3 @@ if TYPE_CHECKING:
     StateLike = _AgentStateSpec | Dict[str, Any]
 else:
     StateLike = Dict[str, Any]
-
-
-_INT_OR_NONE_FIELDS: tuple[str, ...] = (
-    "rounds",
-    "current_step",
-    "debug_attempts",
-    "max_debug_attempts",
-    "total_debug_attempts",
-    "tool_call_count",
-    "max_tool_calls",
-    "tool_limit",
-    "no_plan_fail_count",
-    "turn_count",
-    "max_turns",
-    "seed",
-)

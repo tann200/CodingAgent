@@ -98,15 +98,17 @@ class TestRegistryBuilder:
 
         reg = example_registry()
         tools = set(reg.list())
-        for expected in ("read_file", "write_file", "edit_file", "bash", "glob"):
+        for expected in ("read_file", "write_file", "edit_file_atomic", "bash", "glob"):
             assert expected in tools, f"{expected!r} missing from example_registry()"
+        assert reg.get("edit_file") is not None
 
-    def test_contains_lsp_tools(self):
+    def test_contains_unified_lsp_tool(self):
         from src.core.orchestration.registry_builder import example_registry
 
         reg = example_registry()
         tools = set(reg.list())
-        for expected in (
+        assert "lsp" in tools
+        for internal_sub in (
             "lsp_diagnostics",
             "lsp_references",
             "lsp_definition",
@@ -114,7 +116,7 @@ class TestRegistryBuilder:
             "lsp_hover",
             "lsp_rename",
         ):
-            assert expected in tools, f"{expected!r} missing from example_registry()"
+            assert internal_sub not in tools
 
 
 class TestBuiltinModuleAutoDiscovery:
@@ -152,5 +154,5 @@ class TestBuiltinModuleAutoDiscovery:
 
         reg = build_registry()
         tools = set(reg.list())
-        for expected in ("read_file", "write_file", "edit_file", "bash", "glob", "list_files"):
+        for expected in ("read_file", "write_file", "edit_file_atomic", "bash", "glob", "grep"):
             assert expected in tools, f"{expected!r} missing from auto-discovered registry"

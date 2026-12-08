@@ -644,21 +644,8 @@ class ChatDisplayMixin(AgentAppProtocol):
         await self._mount_chat_widget(w)
 
     def _chat_handle_text_changed(self: AgentAppProtocol, event) -> None:
-        """Drive inline palette and @file picker from every text change."""
-        from tui.tui_src.ui.components.chat_input import SLASH_COMMANDS  # type: ignore[import]
-
+        """Drive @file picker from text changes without invisible slash-key trapping."""
         text = event.text
-        first_line = text.split("\n", 1)[0]
-        if first_line.startswith("/") and " " not in first_line.strip():
-            stripped = first_line.strip()
-            # TASK-37: Do not trap Enter when user has already typed a complete command
-            if stripped not in SLASH_COMMANDS:
-                matches = [c for c in SLASH_COMMANDS if c.startswith(stripped)]
-                if matches:
-                    self._palette_active = True
-                    self._palette_matches = matches
-                    self._palette_index = 0
-                    return
         if self._palette_active:
             self._palette_active = False
             self._palette_matches = []

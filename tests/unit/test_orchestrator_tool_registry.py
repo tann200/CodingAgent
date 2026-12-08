@@ -18,9 +18,9 @@ def test_tool_aliases_read_write(tmp_path):
 
     reg = example_registry()
     assert "read_file" in reg.tools
-    assert "fs.read" in reg.tools
+    assert reg.get("fs.read") is not None
     assert "write_file" in reg.tools
-    assert "fs.write" in reg.tools
+    assert reg.get("fs.write") is not None
 
     write_fn = reg.get("write_file").get("fn")  # type: ignore[union-attr]
     write_fn(str(tmp_path / "foo.txt"), "hello-alias", workdir=tmp_path)  # type: ignore[misc]
@@ -54,16 +54,18 @@ def test_execute_tool_normalizes_result(tmp_path):
     p.write_text("hello\n")
 
     # edit before read → blocked by read-before-write guard
-    edit_patch = "--- a.txt\n+++ a.txt\n@@ -1 +1 @@\n-hello\n+world\n"
     res0 = orch.execute_tool(
-        {"name": "edit_file", "arguments": {"path": "a.txt", "patch": edit_patch}}
+        {
+            "name": "edit_file_atomic",
+            "arguments": {"path": "a.txt", "old_string": "hello", "new_string": "world"},
+        }
     )
     assert res0.get("ok") is False
     assert "read" in (res0.get("error") or "").lower()
 
     # register tools and read first
     reg.register("read_file", file_tools.read_file)
-    reg.register("edit_file", file_tools.edit_file, side_effects=["write"])
+    reg.register("edit_file_atomic", file_tools.edit_file_atomic, side_effects=["write"])
 
     res = orch.execute_tool({"name": "read_file", "arguments": {"path": "a.txt"}})
     assert res.get("ok") is True
@@ -71,7 +73,10 @@ def test_execute_tool_normalizes_result(tmp_path):
 
     # now edit is allowed
     res2 = orch.execute_tool(
-        {"name": "edit_file", "arguments": {"path": "a.txt", "patch": edit_patch}}
+        {
+            "name": "edit_file_atomic",
+            "arguments": {"path": "a.txt", "old_string": "hello", "new_string": "world"},
+        }
     )
     assert res2.get("ok") is True
     assert isinstance(res2.get("result"), dict)

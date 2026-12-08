@@ -81,7 +81,8 @@ class TestOnModelRouting:
 
     def test_updates_adapter_default_model(self):
         pm, adapter = self._pm_with_mock_adapter("gpt-4o")
-        pm._on_model_routing({"selected": "claude-opus-4", "provider": "anthropic"})
+        pm._providers["anthropic"] = adapter
+        pm._on_model_routing({"selected": "claude-opus-4", "provider": "anthropic", "persist": False})
         assert adapter.default_model == "claude-opus-4"
 
     def test_ignores_empty_selected(self):
@@ -160,6 +161,7 @@ class TestIntegration:
         pm = ProviderManager()
         adapter = MagicMock()
         adapter.default_model = "gpt-4o"
+        pm._providers["anthropic"] = adapter
         pm.get_active_adapter = lambda: adapter
 
         subscribed_handlers = {}
@@ -170,7 +172,7 @@ class TestIntegration:
 
         # Simulate event bus firing the event
         assert "model.routing" in subscribed_handlers
-        subscribed_handlers["model.routing"]({"selected": "claude-3-7-sonnet", "provider": "anthropic"})
+        subscribed_handlers["model.routing"]({"selected": "claude-3-7-sonnet", "provider": "anthropic", "persist": False})
 
         assert adapter.default_model == "claude-3-7-sonnet"
 

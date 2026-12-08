@@ -6,7 +6,6 @@ import pytest
 
 from src.core.inference.model_capability_profile import (
     Architecture,
-    AgentMode,
     ModelProfile,
     ModelTier,
     ThinkingMode,

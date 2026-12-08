@@ -349,11 +349,6 @@ def bash(
         return {"status": "error", "error": f"OS error: {e}"}
 
 
-@tool(
-    side_effects=["execute"],
-    tags=["coding", "debug", "review", "planning"],
-    permission_kind=PermissionKind.EXECUTE_BASH,
-)
 def bash_readonly(
     command: str,
     workdir: object = _WORKDIR_DEFAULT,
