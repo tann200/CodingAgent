@@ -16,7 +16,7 @@ _READ_CORE: tuple[str, ...] = (
 _READ_EXTENDED: tuple[str, ...] = (
     *_READ_CORE, "bash_readonly", "git_read", "git_log", "git_diff", "git_status",
     "lsp", "lsp_diagnostics", "lsp_references", "lsp_definition",
-    "analyze_repository", "load_skill",
+    "analyze_repository", "load_skill", "security_scan",
 )
 _WRITE_DENIED: tuple[str, ...] = (
     "write_file", "edit_file", "edit_file_atomic", "edit_by_line_range",
@@ -32,6 +32,7 @@ _IMPL_CORE: tuple[str, ...] = (
     "git_read", "git_status", "git_diff", "git_log", "manage_todo", "ask_user",
     "lsp", "lsp_diagnostics", "lsp_references", "lsp_definition",
     "web_search", "read_web_page", "load_skill", "load_tool_group", "list_skills",
+    "security_scan",
 )
 
 
@@ -53,7 +54,7 @@ ROLE_CONFIGS: Dict[str, Dict[str, Any]] = {
     "reviewer": {
         "description": "Validates code changes, runs tests, and ensures quality standards.",
         "system_prompt_suffix": "Focus on validation and quality. Check code correctness.",
-        "allowed_tools": ["read_file", "read_tool_output", "list_files", "run_tests", "run_linter", "syntax_check", "search_code", "load_skill"],
+        "allowed_tools": ["read_file", "read_tool_output", "list_files", "run_tests", "run_linter", "syntax_check", "search_code", "load_skill", "security_scan"],
         "denied_tools": ["write_file", "edit_file", "delete_file", "apply_patch"],
         "max_rounds": 10,
     },

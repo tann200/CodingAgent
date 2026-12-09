@@ -1,50 +1,40 @@
 ---
 name: security_review
-description: Security audit checklist for auth, injection, path traversal, SSRF, and secrets.
-triggers: [security, vulnerability, injection, XSS, CSRF, auth, credentials, secrets, CVE]
-roles: [reviewer, analyst]
+description: Security audit & SAST checklist (auth, injection, SSRF).
+triggers: [security, vulnerability, injection, XSS, CSRF, SSRF, auth, credentials, secrets, CVE, CWE, OWASP, SAST]
+roles: [reviewer, analyst, operational]
 ---
 # Skill: Security Review
 
 ## When to Use
-Apply when reviewing authentication, authorisation, file/network I/O, user-input handling, subprocess execution, or cryptography code. Also apply when asked to check for vulnerabilities.
+Apply when reviewing authentication, authorization, file/network I/O, user-input handling, subprocess execution, deserialization, or cryptography code, or when asked to audit for vulnerabilities. For deep adversarial test design, also load `load_skill("security-testing")`.
 
 ## Strategy
-Security bugs are correctness bugs with exploitability. Review with adversarial intent: assume the caller is hostile.
+Security bugs are correctness bugs with exploitability. Review with adversarial intent: assume the caller, repository files, and remote responses are hostile.
 
 ## Execution Steps
 
-1. **Identify the trust boundary.**
-   Where does untrusted data enter? (HTTP request body, environment variable, file contents, CLI args, IPC). Mark every entry point.
+1. **Run automated static & secret scanning first.**
+   - Call `load_tool_group(group="security")`, then run `security_scan(action="diff")` (for active changes) or `security_scan(action="all", include_external=True)` (full workspace + `ruff --select S`).
+   - Run ecosystem scanners via `bash` if available (`pip-audit`, `bandit`, `npm audit`, `cargo audit`, `govulncheck`).
 
-2. **Injection checks.**
-   - **Shell injection**: Is user data ever passed to `shell=True`, `os.system()`, or string-interpolated into a shell command? Fix: use `subprocess.run([...], shell=False)` with explicit argument lists.
-   - **SQL injection**: Is user data concatenated into a query string? Fix: use parameterised queries.
-   - **Path traversal**: Is user data used to construct a file path without `Path.resolve()` + allowlist check?
-   - **Template injection**: Is user data rendered into a template without escaping?
+2. **Map trust boundaries.**
+   - Mark every untrusted entry point (HTTP requests, CLI args, env vars, files, archives, webhooks, MCP/LLM payloads) and trace data flow to privileged sinks with `grep` and `read_file`.
 
-3. **Authentication & authorisation.**
-   - Are all state-changing endpoints protected by auth checks?
-   - Are auth tokens validated (signature, expiry, scope) before use?
-   - Is there a check that the authenticated user is authorised to access the requested resource (not just authenticated)?
+3. **Injection & traversal checks.**
+   - **Shell injection (CWE-78)**: No `shell=True`, `os.system()`, `os.popen()`, or interpolated shell commands; use explicit argv lists (`shell=False`) and `--` option terminators.
+   - **SQL injection (CWE-89)**: Use parameterized queries; never format/concatenate user data into SQL.
+   - **Path traversal (CWE-22)**: Resolve paths with `Path.resolve()` + `is_relative_to(root)`, reject escaping symlinks, and pass `filter="data"` to `tarfile.extractall()`.
+   - **SSRF & redirects (CWE-918)**: Validate both initial and final redirect targets; block loopback, link-local, RFC1918, and cloud metadata IPs.
+   - **XSS / Deserialization / XXE (CWE-79/502/611)**: Escape HTML output; forbid `pickle.loads`, bare `yaml.load`, and stdlib XML on untrusted data.
 
-4. **Secrets management.**
-   - Are secrets/API keys stored in environment variables or a secrets manager — never in source code or config files committed to VCS?
-   - Are secrets logged anywhere (even at DEBUG level)? Fix: mask or omit from log calls.
-   - Are secrets compared with `hmac.compare_digest()` to prevent timing attacks?
+4. **Authentication, authorization & cryptography.**
+   - Enforce default-deny auth and per-object ownership checks (no IDOR/BOLA).
+   - Compare secrets with `hmac.compare_digest()`; use `secrets` for tokens, Argon2id/scrypt/bcrypt for passwords, and verified TLS (no `verify=False` / `InsecureSkipVerify`).
 
-5. **Cryptography.**
-   - Is a modern, well-audited library used (e.g. `cryptography`, `PyNaCl`)? Never roll your own crypto.
-   - Is a secure random source used (`secrets`, `os.urandom`)? Never `random.random()` for security.
-   - Are passwords hashed with a proper KDF (bcrypt, argon2, scrypt)? Never `MD5` or raw `SHA-*`.
+5. **Secrets & redaction hygiene.**
+   - Never commit hardcoded secrets or emit credentials in logs, traces, error strings, or exports.
 
-6. **Dependency hygiene.**
-   - Are pinned versions used in requirements?
-   - Are known-vulnerable packages present? (Check with `pip-audit` or equivalent.)
-
-7. **Output encoding.**
-   - Is user-supplied data escaped before being rendered in HTML/XML/JSON responses?
-
-8. **Report findings.**
-   - Severity: CRITICAL (exploitable remotely, data loss/takeover) > HIGH (local privilege escalation, data exposure) > MEDIUM (requires unusual conditions) > LOW (hardening).
-   - For each finding: location, attack scenario, recommended fix.
+6. **Verify with adversarial tests & report findings.**
+   - Write a failing negative test for every confirmed vulnerability before fixing it.
+   - Report findings ranked `CRITICAL > HIGH > MEDIUM > LOW` with `file:line`, CWE, concrete exploit input, and minimal fix (never echo raw secret values).

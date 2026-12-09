@@ -41,3 +41,8 @@ Use the latest tool outcome and verification state; reread any target whose cont
 Compare each requested deliverable with observed evidence. Complete missing work first; report what changed, what checks actually ran, and anything skipped, failed or unverified.
 
 Review the final diff for unintended scope and changed contracts. Distinguish edits on disk from edits retained after verification. Never substitute a model verdict for a test result, infer coverage from a test filename, or claim that a disabled check passed.
+
+## Security
+Map every trust boundary before editing or auditing: untrusted inputs, auth checks, filesystem/shell/SQL/network sinks, and secret handling. Unlock `security` with `load_tool_group` and run `security_scan` on modified or target paths.
+
+Verify security fixes with adversarial regression tests that fail on the vulnerable path (injection, traversal, SSRF/redirect bypass, broken authorization, or secret leakage). Fail closed on missing validators, never echo raw credentials, and separate confirmed exploits from hardening notes.

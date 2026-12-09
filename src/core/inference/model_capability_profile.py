@@ -176,6 +176,22 @@ _PRIMARY_PROFILES: dict[str, ModelProfile] = {
         native_tool_format="qwen3",
         weights_gb=16.5,
     ),
+    "qwen4-35b-a3b": ModelProfile(
+        name="qwen4-35b-a3b",
+        architecture=Architecture.MOE,
+        params_total=35.0,
+        params_active=3.0,
+        quantization="q4",
+        reasoning_score=0.92,
+        tool_call_reliability=0.90,
+        max_context=262144,
+        kv_per_token_mb=0.02,  # 10/40 QSA KV layers x 2 kv_heads x 256 head_dim (~20 KiB/tok FP16)
+        tool_limit=14,
+        max_turns=36,
+        thinking_mode=ThinkingMode.AUTO,
+        native_tool_format="qwen3",
+        weights_gb=15.5,
+    ),
     "gemma-4-4b": ModelProfile(
         name="gemma-4-4b",
         architecture=Architecture.DENSE,

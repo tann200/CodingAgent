@@ -155,10 +155,38 @@ class GgufHeaderInfo:
     value_length: int
     total_weight_bytes: int
     metadata: Dict[str, Any] = field(default_factory=dict)
+    expert_count: int = 0
+    expert_used_count: int = 0
+    moe_weight_bytes: int = 0
+    ple_weight_bytes: int = 0
+    token_embd_bytes: int = 0
+    has_per_layer_token_embd: bool = False
+    split_count: int = 1
 
     @property
     def weight_gb(self) -> float:
         return self.total_weight_bytes / float(1024**3)
+
+    @property
+    def is_moe(self) -> bool:
+        return self.expert_count > 1 or self.moe_weight_bytes > 0
+
+    @property
+    def moe_weight_gb(self) -> float:
+        return self.moe_weight_bytes / float(1024**3)
+
+    @property
+    def ple_weight_gb(self) -> float:
+        return self.ple_weight_bytes / float(1024**3)
+
+    @property
+    def token_embd_gb(self) -> float:
+        return self.token_embd_bytes / float(1024**3)
+
+    @property
+    def non_moe_weight_gb(self) -> float:
+        non_moe = max(0, self.total_weight_bytes - self.moe_weight_bytes - self.ple_weight_bytes)
+        return non_moe / float(1024**3)
 
     def kv_bytes_per_token(self, kv_quant: str = "f16") -> float:
         """Return KV-cache bytes consumed per token for *kv_quant*."""
@@ -417,7 +445,46 @@ def _infer_attention_kv_layers(
     return max(0, block_count), head_count_kv
 
 
-def _parse_gguf(path: str | Path, *, collect_tensors: bool) -> Tuple[GgufHeaderInfo, List[GgufTensorInfo]]:
+_MOE_EXPERT_TENSOR_RE = re.compile(r"^blk\.\d+\.ffn_(?:gate|up|down|gate_up)_exps?\.")
+_PLE_TENSOR_RE = re.compile(r"(?:^|\.)(?:per_layer_token_embd|engram)(?:\.|$)")
+_SPLIT_SHARD_RE = re.compile(r"^(?P<prefix>.+)-(?P<idx>\d{5})-of-(?P<total>\d{5})\.gguf$", re.IGNORECASE)
+
+
+def _classify_tensor_role(name: str) -> str:
+    if _PLE_TENSOR_RE.search(name):
+        return "ple"
+    if _MOE_EXPERT_TENSOR_RE.match(name):
+        return "moe"
+    if name == "token_embd.weight" or name.startswith("token_embd."):
+        return "token_embd"
+    return "dense"
+
+
+def _discover_split_shards(path: Path, split_count: int) -> List[Path]:
+    """Return sibling GGUF shard paths (excluding *path*) for multi-part models."""
+    if split_count <= 1:
+        return []
+    m = _SPLIT_SHARD_RE.match(path.name)
+    if not m:
+        return []
+    total = int(m.group("total"))
+    if total != split_count or total > 64:
+        return []
+    prefix = m.group("prefix")
+    cur_idx = int(m.group("idx"))
+    shards: List[Path] = []
+    for idx in range(1, total + 1):
+        if idx == cur_idx:
+            continue
+        candidate = path.parent / f"{prefix}-{idx:05d}-of-{total:05d}.gguf"
+        if candidate.exists():
+            shards.append(candidate)
+    return shards
+
+
+def _parse_gguf(
+    path: str | Path, *, collect_tensors: bool, _is_shard: bool = False
+) -> Tuple[GgufHeaderInfo, List[GgufTensorInfo]]:
     fd, file_size = _open_regular_gguf(path)
     try:
         reader = _BoundedFdReader(fd, budget=HEADER_BYTE_BUDGET)
@@ -453,6 +520,10 @@ def _parse_gguf(path: str | Path, *, collect_tensors: bool) -> Tuple[GgufHeaderI
 
         tensors: List[GgufTensorInfo] = []
         known_weight_bytes = 0
+        moe_weight_bytes = 0
+        ple_weight_bytes = 0
+        token_embd_bytes = 0
+        has_ple = False
         unknown_type_seen = False
 
         for _ in range(tensor_count):
@@ -469,6 +540,14 @@ def _parse_gguf(path: str | Path, *, collect_tensors: bool) -> Tuple[GgufHeaderI
             if n_bytes == 0 and dims:
                 unknown_type_seen = True
             known_weight_bytes += n_bytes
+            role = _classify_tensor_role(name)
+            if role == "moe":
+                moe_weight_bytes += n_bytes
+            elif role == "ple":
+                ple_weight_bytes += n_bytes
+                has_ple = True
+            elif role == "token_embd":
+                token_embd_bytes += n_bytes
             if collect_tensors or (name.startswith("blk.") and (".attn_k." in name or "ssm_" in name or "deltanet" in name or "conv1d" in name or "attn_qkv" in name)):
                 tensors.append(
                     GgufTensorInfo(
@@ -501,6 +580,27 @@ def _parse_gguf(path: str | Path, *, collect_tensors: bool) -> Tuple[GgufHeaderI
         default_head_dim = (embd // head_count) if (embd > 0 and head_count > 0) else 128
         key_length = _as_int(metadata.get(f"{arch}.attention.key_length"), default_head_dim)
         value_length = _as_int(metadata.get(f"{arch}.attention.value_length"), key_length)
+        expert_count = _as_int(metadata.get(f"{arch}.expert_count"), 0)
+        expert_used_count = _as_int(metadata.get(f"{arch}.expert_used_count"), 0)
+        split_count = max(1, _as_int(metadata.get("split.count"), 1))
+
+        # Aggregate sibling split shards (e.g. *-00001-of-00002.gguf) safely.
+        if not _is_shard and split_count > 1:
+            for shard_path in _discover_split_shards(Path(path), split_count):
+                try:
+                    shard_info, shard_tensors = _parse_gguf(
+                        shard_path, collect_tensors=collect_tensors, _is_shard=True
+                    )
+                    file_size += shard_info.file_size_bytes
+                    tensor_count += shard_info.tensor_count
+                    total_weight_bytes += shard_info.total_weight_bytes
+                    moe_weight_bytes += shard_info.moe_weight_bytes
+                    ple_weight_bytes += shard_info.ple_weight_bytes
+                    token_embd_bytes += shard_info.token_embd_bytes
+                    has_ple = has_ple or shard_info.has_per_layer_token_embd
+                    tensors.extend(shard_tensors)
+                except GgufHeaderError:
+                    pass
 
         attention_kv_layers, head_count_kv = _infer_attention_kv_layers(
             arch, metadata, tensors, block_count
@@ -522,6 +622,13 @@ def _parse_gguf(path: str | Path, *, collect_tensors: bool) -> Tuple[GgufHeaderI
             value_length=value_length,
             total_weight_bytes=total_weight_bytes,
             metadata=metadata,
+            expert_count=expert_count,
+            expert_used_count=expert_used_count,
+            moe_weight_bytes=moe_weight_bytes,
+            ple_weight_bytes=ple_weight_bytes,
+            token_embd_bytes=token_embd_bytes,
+            has_per_layer_token_embd=has_ple,
+            split_count=split_count,
         )
         return info, (tensors if collect_tensors else [])
     finally:

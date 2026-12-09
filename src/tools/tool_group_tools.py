@@ -1,7 +1,7 @@
 """On-demand optional tool-group loader (TASK-44, inspired by haze loadToolGroup).
 
 Keeps default flat toolsets lean while allowing frontier/standard sessions to
-unlock optional specialist tool groups (currently ``git-write``) on demand
+unlock optional specialist tool groups (``git-write``, ``security``) on demand
 at zero idle schema cost.
 """
 
@@ -11,10 +11,11 @@ from typing import Any, Dict, Literal, Tuple
 
 from src.tools._tool import PermissionKind, tool
 
-ToolGroupName = Literal["git-write"]
+ToolGroupName = Literal["git-write", "security"]
 
 TOOL_GROUPS: Dict[str, Tuple[str, ...]] = {
     "git-write": ("git_commit", "git_stash", "git_restore"),
+    "security": ("security_scan",),
 }
 
 
@@ -31,6 +32,7 @@ def load_tool_group(
 
     Groups:
       - ``git-write``: ``git_commit``, ``git_stash``, ``git_restore``
+      - ``security``: ``security_scan`` (deterministic secret, SAST, dependency & diff scan)
     """
     key = (group or "").strip().lower()
     tools = TOOL_GROUPS.get(key)

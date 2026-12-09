@@ -376,6 +376,30 @@ def parse_args(argv: list) -> argparse.Namespace:
         default=None,
         help="Override detected unified RAM / VRAM in GiB.",
     )
+    ll_parser.add_argument(
+        "--system-ram-gb",
+        type=float,
+        default=None,
+        help="Override detected host system RAM in GiB (used for hybrid CPU MoE offload planning).",
+    )
+    ll_parser.add_argument(
+        "--moe-cache-mib",
+        type=int,
+        default=None,
+        help="Override llama.cpp GPU MoE SLRU expert cache size in MiB (PR #29887).",
+    )
+    ll_parser.add_argument(
+        "--moe-cache-cpu-share",
+        type=float,
+        default=None,
+        help="Fraction [0.0-1.0] of MoE cache misses computed on CPU (llama.cpp PR #30966).",
+    )
+    ll_parser.add_argument(
+        "--no-moe-offload",
+        action="store_true",
+        default=False,
+        help="Disable automatic hybrid GPU/CPU MoE offload fallback when full weights exceed VRAM.",
+    )
     ll_parser.add_argument("--cache-reuse", type=int, default=256, help="llama-server --cache-reuse value (default: 256).")
     ll_parser.add_argument("--parallel", type=int, default=1, help="llama-server --parallel slot count (default: 1).")
     ll_parser.add_argument("--json", action="store_true", default=False, help="Output fit report and command as JSON.")
@@ -412,6 +436,39 @@ def parse_args(argv: list) -> argparse.Namespace:
         nargs=argparse.REMAINDER,
         help="Arguments forwarded to `python -m src.core.evaluation`.",
     )
+
+    # Quality & Security scanner subcommand
+    sec_parser = subparsers.add_parser(
+        "security",
+        help="Run deterministic security scans (secrets, Python AST & polyglot SAST, dependencies, or git diff).",
+    )
+    sec_parser.add_argument(
+        "security_action",
+        nargs="?",
+        default="all",
+        choices=["all", "diff", "secrets", "sast", "deps"],
+        help="Scan scope: all (default), diff, secrets, sast, or deps.",
+    )
+    sec_parser.add_argument(
+        "--path",
+        metavar="PATH",
+        default=".",
+        help="Relative file or directory inside the workspace to scan (default: '.').",
+    )
+    sec_parser.add_argument("--workdir", metavar="DIR", default=None, help="Working directory (default: cwd).")
+    sec_parser.add_argument(
+        "--include-external",
+        action="store_true",
+        default=False,
+        help="Also run optional sandboxed ruff --select S rules if installed.",
+    )
+    sec_parser.add_argument(
+        "--fail-on",
+        choices=["critical", "high", "medium", "low", "none"],
+        default="high",
+        help="Exit with code 1 when findings meet or exceed this severity (default: high).",
+    )
+    sec_parser.add_argument("--json", action="store_true", default=False, help="Output structured JSON report.")
 
     # Global (non-subcommand) flags
     parser.add_argument(

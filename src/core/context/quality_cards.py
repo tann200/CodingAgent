@@ -7,7 +7,7 @@ import re
 from src.core.context.quality_profiles import profile_rule
 
 _PLAYBOOK = Path(__file__).resolve().parents[2] / "config/skills/engineering-lifecycle/SKILL.md"
-PHASES = frozenset({"scope", "implement", "review", "repair", "approval", "resume", "acceptance"})
+PHASES = frozenset({"scope", "implement", "review", "repair", "approval", "resume", "acceptance", "security"})
 
 
 @lru_cache(maxsize=1)

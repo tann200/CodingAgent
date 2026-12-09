@@ -35,6 +35,7 @@ class ThinkingMode(str, Enum):
 # emit <think> blocks but still need a different prompting style (no CoT
 # instructions, direct output, no streaming tool-call format).
 _REASONING_MODEL_PATTERNS = (
+    "qwen4",  # Covers qwen4-35b-a3b and Qwen4 reasoning/MoE variants
     "qwen3",  # Covers qwen3, qwen3.5, qwen3.5-9b, qwen3.8-27b
     "deepseek-r1",
     "deepseek_r1",
@@ -53,8 +54,9 @@ _REASONING_MODEL_PATTERNS = (
 # matched on token boundaries so non-reasoning names like "gpt-4o" never match.
 _BARE_O_SERIES_RE = re.compile(r"(?:^|[/:\s])o[134](?:$|[-\s:@])")
 
-# Qwen3 specifically supports /no_think to suppress the think block entirely.
+# Qwen3/Qwen4 specifically support /no_think to suppress the think block entirely.
 _NO_THINK_SUPPORTED_PATTERNS = (
+    "qwen4",
     "qwen3",  # Covers qwen3, qwen3.5
     "qwq",
 )
@@ -245,8 +247,8 @@ def get_thinking_directive(model_id: str, enabled: bool) -> str | None:
     """
     if not enabled and supports_no_think(model_id):
         return "/no_think"
-    if enabled and model_id.lower().startswith("qwen3"):
-        return None  # Qwen3 thinks by default, no directive needed
+    if enabled and model_id.lower().startswith(("qwen3", "qwen4")):
+        return None  # Qwen3/Qwen4 think by default, no directive needed
     return None
 
 

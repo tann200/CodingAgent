@@ -634,8 +634,8 @@ def _has_evicted_tool_outputs(orchestrator: Any = None) -> bool:
 
 
 def _is_conditionally_active_tool(tool_name: str, orchestrator: Any) -> bool:
-    """Gate situational tools (`git_read`, `load_tool_group`, `lsp`, `read_tool_output`, `ask_user`)."""
-    if tool_name in ("git_read", "load_tool_group"):
+    """Gate situational tools (`git_read`, `lsp`, `read_tool_output`, `ask_user`)."""
+    if tool_name == "git_read":
         return _is_git_workspace(getattr(orchestrator, "working_dir", None))
     if tool_name == "lsp":
         return _is_lsp_available(getattr(orchestrator, "working_dir", None))

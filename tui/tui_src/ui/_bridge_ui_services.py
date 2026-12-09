@@ -545,6 +545,26 @@ class BridgeUiServicesMixin(BridgeProviderServicesMixin, AgentBridgeProtocol):
         )
         return mod.get_skill_metadata(skill_name, workdir=workdir)
 
+    @staticmethod
+    def run_security_scan(
+        workdir: Any,
+        *,
+        action: str = "all",
+        path: str = ".",
+        include_external: bool = False,
+    ) -> dict[str, Any]:
+        mod = _load_backend_module(
+            "src.core.security.static_scanner",
+            "src/core/security/static_scanner.py",
+        )
+        result = mod.run_security_scan(
+            workdir=Path(workdir or "."),
+            action=action,
+            path=path,
+            include_external=include_external,
+        )
+        return dict(result) if isinstance(result, dict) else {"status": "error", "error": "scan failed"}
+
     def publish_model_routing(
         self, provider: str, selected: str, available_models: list[str]
     ) -> None:

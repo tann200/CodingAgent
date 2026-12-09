@@ -1,50 +1,37 @@
 ---
 name: write_tests
-description: Test-driven fix and unit-test playbook: red failing test first, then green fix.
-triggers: [test, unit test, pytest, coverage, TDD]
-roles: [reviewer, operational, debugger]
+description: TDD & QE test playbook: red test, boundaries, green fix.
+triggers: [test, unit test, pytest, coverage, TDD, regression, quality, property test]
+roles: [reviewer, operational, debugger, tester]
 ---
 # Skill: Write Tests
 
 ## When to Use
-Apply when asked to add tests, when you've just written a new function/class, or when debugging a regression (write a failing test first to pin the bug).
+Apply when adding tests, implementing a new feature/module, or fixing a bug (pin the bug with a failing regression test first). For comprehensive risk-based/property/mutation strategies, also load `load_skill("quality-engineering")`.
 
 ## Strategy
-Tests are specifications written in code. A good test is readable as documentation — it tells the reader what the subject does, not just that it runs.
+Tests are executable specifications. A strong test exercises the real public contract and fails if the underlying logic is broken or mutated.
 
 ## Execution Steps
 
-1. **Locate the test file before creating one.**
-   Run `glob("tests/**/*<module_name>*")` to check if a test file already exists. Prefer adding to an existing file over creating a new one.
+1. **Locate existing tests before creating a new file.**
+   - Run `glob("tests/**/*<module_name>*")` to check for an existing test suite and match local fixture/naming conventions.
 
-2. **Follow the AAA pattern (Arrange, Act, Assert).**
-   ```python
-   def test_function_does_x_when_y():
-       # Arrange
-       input_data = ...
-       # Act
-       result = function_under_test(input_data)
-       # Assert
-       assert result == expected
-   ```
+2. **Follow AAA (Arrange, Act, Assert) and descriptive naming.**
+   - Name tests `test_<unit>_<behavior>_<condition>` (e.g. `test_parse_config_rejects_path_traversal`).
+   - Keep one clear behavioral contract per test with exact assertions (avoid weak `assert result is not None` checks).
 
-3. **Test naming: `test_<unit>_<behaviour>_<condition>`.**
-   Good: `test_parse_config_returns_empty_dict_when_file_missing`
-   Bad: `test_parse_config_1`
+3. **Test through the real boundary.**
+   - Call public functions, CLI entrypoints, or `Orchestrator.execute_tool()`. Mock only external I/O, clocks, or network boundaries — never mock the logic under test.
 
-4. **Scope: one logical assertion per test.**
-   Multiple `assert` statements are fine when they all verify the same logical outcome. Do not test multiple independent behaviours in one test.
+4. **Cover essential partitions & negative security cases.**
+   - **Happy path**: canonical input -> exact expected output/side effects.
+   - **Boundary values**: empty, zero, `None`, single item, max-size, Unicode/special chars.
+   - **Error & rollback paths**: invalid inputs fail cleanly without leaving partial files or corrupted state.
+   - **Security negatives** (when handling paths, commands, URLs, auth, or secrets): test traversal, injection, unauthorized access, and secret redaction (construct synthetic keys via runtime concatenation, never raw provider key literals).
 
-5. **Fixtures over setUp/tearDown.**
-   Use `@pytest.fixture` for reusable setup. Keep fixtures in the same file unless shared across 3+ test files (then use `conftest.py`).
+5. **Keep tests fast, isolated, and deterministic.**
+   - Use `tmp_path` and `monkeypatch`; avoid `time.sleep()`, live network calls, or execution-order dependence.
 
-6. **Mock at the boundary, not inside the unit.**
-   Mock I/O, network, and time. Do not mock internal helpers of the function being tested — that couples the test to implementation.
-
-7. **Cover at minimum:**
-   - Happy path (expected input, expected output)
-   - Primary error path (expected exception or error return)
-   - Boundary: empty input, zero, None, empty list
-
-8. **Run after writing.**
-   Always execute the test with `pytest <path> -x` to confirm it passes before marking the task complete.
+6. **Run & verify after editing.**
+   - Run targeted tests via `bash` (`python -m pytest <test_path> -q --tb=short`) and confirm red -> green for bug fixes before finishing.

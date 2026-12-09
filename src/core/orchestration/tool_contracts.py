@@ -360,7 +360,19 @@ class GitRestoreContract(BaseModel):
     status: str = ""
 
 
-# Register contracts for all 22 registered canonical tools
+class SecurityScanInputContract(BaseModel):
+    action: str = "all"
+    path: str = "."
+    include_external: bool = False
+
+
+class SecurityScanContract(BaseModel):
+    input_model: ClassVar[Type[BaseModel]] = SecurityScanInputContract
+    output_model: ClassVar[Type[BaseModel]] = GenericStatusOutputContract
+    status: str = ""
+
+
+# Register contracts for all 23 registered canonical tools
 try:
     register_tool_contract("read_file", ReadFileContract)
     register_tool_contract("read_tool_output", ReadToolOutputContract)
@@ -384,5 +396,6 @@ try:
     register_tool_contract("web_search", WebSearchContract)
     register_tool_contract("lsp", LspContract)
     register_tool_contract("load_tool_group", LoadToolGroupContract)
+    register_tool_contract("security_scan", SecurityScanContract)
 except Exception as _e:
     logger.warning("tool_contracts: registration failed: %s", _e)

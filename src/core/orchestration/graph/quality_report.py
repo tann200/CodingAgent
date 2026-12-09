@@ -11,7 +11,7 @@ from typing import Any, Mapping
 from src.core.security.redaction import redact_secrets
 
 _CHECKS = (
-    "tests", "syntax", "linter", "js_tests", "ts_check", "eslint", "cargo",
+    "tests", "syntax", "linter", "security", "js_tests", "ts_check", "eslint", "cargo",
     "cargo_check", "cargo_test", "go", "go_vet", "go_test", "deletion_verification",
     "custom_verify", "command", "mutation", "red_green_debt",
     *(f"custom_cmd_{i}" for i in range(1, 6)),

@@ -529,6 +529,7 @@ def make_readonly_policy() -> PermissionPolicy:
         PermissionRule(pattern="git_diff", behavior=Behavior.ALLOW),
         PermissionRule(pattern="bash_readonly", behavior=Behavior.ALLOW),
         PermissionRule(pattern="load_skill", behavior=Behavior.ALLOW),
+        PermissionRule(pattern="security_scan", behavior=Behavior.ALLOW),
         PermissionRule(pattern="lsp", behavior=Behavior.ALLOW),
         PermissionRule(pattern="lsp_diagnostics", behavior=Behavior.ALLOW),
         PermissionRule(pattern="lsp_references", behavior=Behavior.ALLOW),

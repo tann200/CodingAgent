@@ -38,7 +38,7 @@ Start a project-local agent workspace:
 codingagent init --dir /path/to/repository
 ```
 
-`init` creates the configured workspace context directory (`.codingAgent/` by default) with agent configuration, hooks, and a project instruction file. `src.core.config_loader.resolve_project_config_paths()` is the single precedence chain: bundled defaults < user config < `<workdir>/<context>/config.json` < `config.local.json` < `settings.json` < `settings.local.json` (later entries win). `init`, `mcp add`, `--validate-config`, `status`, hot reload, and project settings all consume this resolver; untrusted workspace keys cannot escalate permissions or provider configuration. Use `codingagent --help` for the complete command surface. Key commands include `init`, `setup`, `system-prompt`, `session`, `status`, `doctor`, `local-launch`, `context-report`, `bench-diff`, `eval`, `hooks`, `skill`, `mcp`, and `diff`.
+`init` creates the configured workspace context directory (`.codingAgent/` by default) with agent configuration, hooks, and a project instruction file. `src.core.config_loader.resolve_project_config_paths()` is the single precedence chain: bundled defaults < user config < `<workdir>/<context>/config.json` < `config.local.json` < `settings.json` < `settings.local.json` (later entries win). `init`, `mcp add`, `--validate-config`, `status`, hot reload, and project settings all consume this resolver; untrusted workspace keys cannot escalate permissions or provider configuration. Use `codingagent --help` for the complete command surface. Key commands include `init`, `setup`, `system-prompt`, `session`, `status`, `doctor`, `local-launch`, `context-report`, `bench-diff`, `eval`, `hooks`, `security`, `skill`, `mcp`, and `diff`.
 
 MCP setup is opt-in and conservative. `codingagent mcp init --preset common --dry-run` previews the reviewed filesystem/git/docs subset; remove `--dry-run` and add `--yes` in headless shells to write it. `codingagent mcp add docs --url https://example.com/mcp --bearer-token-env-var DOCS_TOKEN --expose codemode --read-only --yes` stores only the token *variable name* in config. `mcp list`, `mcp inspect <name>`, `mcp doctor`, `mcp enable|disable|remove`, and `mcp status` are offline and redacted. Canonical entries live in `mcp.servers` (list or map); `mcpServers` and workspace `.mcp.json` are imported through the MCP resolver, `${workspaceFolder}` is interpolated, and workspace entries cannot self-certify as global or trusted. Live tools register as `mcp__<server>__<tool>` with `<server>/<tool>` executable aliases that are not advertised; unknown or hidden MCP tools stay out of the model schema. The interactive TUI `/mcp add` requires a **Trust and add** confirmation; `/mcp status --live` reads manager state. Headless `mcp status --live` reports that no live manager exists in the CLI process.
 
@@ -50,6 +50,7 @@ codingagent doctor --json
 codingagent doctor --provider ollama --validate-tools
 codingagent local-launch /path/to/model.gguf --script
 codingagent local-launch /path/to/model.gguf --json --memory-gb 16
+codingagent local-launch /path/to/Qwen4-35B-A3B-IQ3_XXS-00001-of-00002.gguf --memory-gb 8 --system-ram-gb 32 --script
 codingagent context-report --tier nano
 codingagent context-report --tier frontier-flat --json
 codingagent bench-diff baseline.json candidate.json --threshold 0.02
@@ -57,6 +58,8 @@ codingagent eval list
 codingagent eval protocol-check --manifest protocol.json --results trials.json --json
 codingagent hooks status --workdir /path/to/repository
 codingagent hooks approve --workdir /path/to/repository
+codingagent security all --workdir /path/to/repository
+codingagent security diff --fail-on high --json
 ```
 
 Local provider defaults (`lm_studio`, `ollama`, `llama_server`, `mlx_lm`, `litellm`) bind `127.0.0.1` instead of `localhost` to avoid Windows IPv6 (`::1`) connect-timeout stalls on IPv4-only local servers. On heterogeneous multi-GPU Windows/Linux hosts (e.g., an RTX 5070 Ti + RTX 5060 Ti with a ~2:1 bandwidth ratio), launch `llama-server` directly with tensor splitting matched to the GPU bandwidth ratio and point CodingAgent at `--provider llama_server` (`LLAMA_SERVER_URL=http://127.0.0.1:8080/v1`) for +25–36% higher decode throughput than an even 50/50 layer split (see [2026-12-05-windows-dual-gpu-qwen38-27b-benchmark.md](docs/measurements/2026-12-05-windows-dual-gpu-qwen38-27b-benchmark.md); cloud 12-task reference runs are recorded in [2026-12-07-gemini-35-flash-lite-benchmark.md](docs/measurements/2026-12-07-gemini-35-flash-lite-benchmark.md) and [2026-12-07-nvidia-nemotron-35-super-120b-benchmark.md](docs/measurements/2026-12-07-nvidia-nemotron-35-super-120b-benchmark.md)):
@@ -98,7 +101,8 @@ Use slash commands in the prompt:
 - `/setup` — Open the keyboard-only guided loopback setup wizard (discover local runtimes, pick an installed model, verify context and a minimal tool exchange, save atomically, and optionally launch a disposable sample).
 - `/status` — Inspect active provider, model, `ModelRuntimePolicy` tier, flat toolset, verification mode, parallel read limit, and character output ceiling.
 - `/doctor` — Run local model reachability, latency, context estimation, and tool schema diagnosis directly inside chat.
-- `/skills` or `/skills <name>` (alias `/skill`) — List discovered workspace/user/bundled skills or inspect skill instructions; type `/<skill-name> <request>` to invoke a skill directly.
+- `/security [all|diff|secrets|sast|deps] [path]` — Run deterministic workspace security scans (secret leaks, Python AST & polyglot SAST, dependency hygiene, or git diff) directly inside chat.
+- `/skills` or `/skills <name>` (alias `/skill`) — List discovered workspace/user/bundled skills (including `quality-engineering`, `security-testing`, `engineering-lifecycle`, and `polyglot-verify`) or inspect skill instructions; type `/<skill-name> <request>` to invoke a skill directly.
 - `/theme [name]` — List or switch between all built-in Textual dark & light themes (persisted in TUI settings).
 - `/queue [ls|pop|clear|<prompt>]` — Inspect, edit, or enqueue plain-text follow-up prompts replayed sequentially once idle.
 - `/reasoning [off|low|medium|high|unset|status]` (aliases `/effort`, `/thinking`) — Control portable reasoning effort / thinking-token budgets across local (`llama-server`, Ollama) and cloud providers (also configurable headlessly via `--reasoning`).

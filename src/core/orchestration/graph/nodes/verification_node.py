@@ -21,6 +21,7 @@ from src.core.orchestration.graph.nodes.verification_helpers import (
 )
 from src.core.orchestration.graph.state import RunnerConfig, StateLike, replace_state_list
 from src.core.security.redaction import redact_secrets
+from src.core.security.static_scanner import scan_files_for_verification
 from src.tools import verification_tools
 
 logger = logging.getLogger(__name__)
@@ -375,6 +376,12 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                                 "checked_files": 1,
                                 "syntax_errors": [{"file": _mod_path, "error": str(_se)}],
                             }
+            if unverified_paths and not _is_cancelled():
+                sec_res = scan_files_for_verification(unverified_paths, wd)
+                if sec_res.get("status") == "fail" or (
+                    not is_purely_non_code and sec_res.get("status") != "skipped"
+                ):
+                    results["security"] = sec_res
         except Exception as e:
             results["error"] = str(e)
 

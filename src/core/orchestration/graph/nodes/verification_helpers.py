@@ -19,26 +19,11 @@ from src.tools.bash_security import BashRiskLevel, analyze_bash_command
 
 logger = logging.getLogger(__name__)
 
-_ALLOWED_VERIFY_BINARIES: frozenset[str] = frozenset(
-    {
-        "pytest",
-        "python",
-        "python3",
-        "ruff",
-        "mypy",
-        "flake8",
-        "npm",
-        "npx",
-        "pnpm",
-        "yarn",
-        "tsc",
-        "eslint",
-        "vitest",
-        "jest",
-        "cargo",
-        "go",
-    }
-)
+_ALLOWED_VERIFY_BINARIES: frozenset[str] = frozenset({
+    "pytest", "python", "python3", "ruff", "mypy", "flake8",
+    "npm", "npx", "pnpm", "yarn", "tsc", "eslint", "vitest", "jest",
+    "cargo", "go", "bandit", "semgrep", "pip-audit", "gitleaks", "trivy",
+})
 
 _FORBIDDEN_ARG_CHARS = (";", "|", "&", "`", "$(", ">", "<", "\n", "\r")
 

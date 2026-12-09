@@ -31,6 +31,7 @@ Available commands:
   /interrupt     — cancel running agent
   /status        — show agent/provider/model status & runtime policy
   /doctor        — diagnose running local models & flat tool schemas
+  /security [all|diff|secrets|sast|deps] [path] — run deterministic workspace security scan
   /skills [name] — inspect packaged/workspace skills (alias: /skill); run /<skill-name> <request>
   /reasoning [off|low|medium|high|unset|status] — set reasoning effort (aliases: /effort, /thinking)
   /theme [name]  — list or switch built-in Textual TUI theme
@@ -224,6 +225,9 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
         elif cmd == "doctor":
             await self._slash_doctor()
 
+        elif cmd == "security":
+            await self._slash_security(args)
+
         elif cmd in ("skills", "skill"):
             await self._slash_skills(args)
 
@@ -337,3 +341,77 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
                 self._bridge.send_prompt(f"/{val}")
             else:
                 self.notify(f"Unknown command: /{cmd}", severity="warning")
+
+    async def _slash_security(self: AgentAppProtocol, args: str) -> None:
+        """Run deterministic workspace security scan via BridgeUiServicesMixin."""
+        from ._bridge_ui_services import BridgeUiServicesMixin as _Services
+
+        tokens = args.strip().split()
+        valid_actions = {"all", "diff", "secrets", "sast", "deps"}
+        action = "all"
+        action_set = False
+        target_path = "."
+        include_external = False
+        for tok in tokens:
+            if tok == "--external":
+                include_external = True
+            elif not action_set and tok.lower() in valid_actions and target_path == ".":
+                action = tok.lower()
+                action_set = True
+            else:
+                target_path = tok
+
+        wdir = (
+            getattr(getattr(self._bridge, "_orchestrator", None), "working_dir", None)
+            or getattr(self._bridge, "working_dir", None)
+            or "."
+        )
+        try:
+            report = _Services.run_security_scan(
+                wdir,
+                action=action,
+                path=target_path,
+                include_external=include_external,
+            )
+        except Exception as exc:
+            w = Static(
+                f"[bold red]Security scan error:[/] {escape(str(exc))}",
+                classes="system_msg",
+                markup=True,
+            )
+            await self._mount_chat_widget(w)
+            return
+
+        if report.get("status") != "ok":
+            w = Static(
+                f"[bold red]Security scan error:[/] {escape(str(report.get('error', 'unknown')))}",
+                classes="system_msg",
+                markup=True,
+            )
+            await self._mount_chat_widget(w)
+            return
+
+        counts = report.get("counts") or {}
+        findings = list(report.get("findings") or [])
+        lines = [
+            f"[bold]Security Scan[/] ({escape(str(report.get('action', action)))}) — "
+            f"{int(report.get('files_scanned', 0))} file(s) scanned",
+            f"  [bold red]Critical: {counts.get('critical', 0)}[/]  "
+            f"[red]High: {counts.get('high', 0)}[/]  "
+            f"[yellow]Medium: {counts.get('medium', 0)}[/]  "
+            f"[dim]Low: {counts.get('low', 0)}[/]",
+        ]
+        if not findings:
+            lines.append("  [green]No security findings detected.[/]")
+        else:
+            for item in findings[:15]:
+                sev = escape(str(item.get("severity", "")).upper())
+                rule = escape(str(item.get("rule_id", "")))
+                cwe = escape(str(item.get("cwe", "")))
+                loc = escape(f"{item.get('file', '?')}:{item.get('line', 0)}")
+                title = escape(str(item.get("title", "")))
+                lines.append(f"  • [{sev}] {rule} ({cwe}) {loc} — {title}")
+            if len(findings) > 15:
+                lines.append(f"  [dim]… and {len(findings) - 15} more finding(s)[/]")
+        w = Static("\n".join(lines), classes="system_msg", markup=True)
+        await self._mount_chat_widget(w)

@@ -2,7 +2,7 @@
 
 Parses top-level flags and subcommands (``init``, ``setup``, ``session``,
 ``status``, ``doctor``, ``local-launch``, ``context-report``, ``bench-diff``,
-``eval``, ``hooks``, ``skill``, ``mcp``, ``diff``, ``system-prompt``), applies
+``eval``, ``hooks``, ``security``, ``skill``, ``mcp``, ``diff``, ``system-prompt``), applies
 runtime trust/permission/sandbox settings, and delegates either to headless
 execution or to ``tui.tui_src.ui.app.AgentApp``.
 """
@@ -276,6 +276,12 @@ def main(argv: Optional[list] = None) -> int:
         from src.core.evaluation.cli import main as eval_main
 
         return eval_main(list(getattr(args, "eval_args", []) or []))
+
+    # Quality & Security scanner subcommand
+    if getattr(args, "subcommand", None) == "security":
+        from src.cli.security_cmd import run_security
+
+        return run_security(args)
 
     # UX-2: Dispatch --validate-config flag
     if getattr(args, "validate_config", False):
