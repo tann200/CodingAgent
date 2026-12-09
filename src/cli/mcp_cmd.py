@@ -494,7 +494,7 @@ def _doctor(workdir: str, as_json: bool) -> int:
     }
     if as_json:
         print_json(payload)
-        return 0
+        return 0 if payload["unhealthy_count"] == 0 else 1
     if not reports:
         print("No MCP servers configured.")
         return 0

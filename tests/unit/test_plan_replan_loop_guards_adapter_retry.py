@@ -68,23 +68,26 @@ class TestTodoToolsDeadDuplicateCodeRemoved:
 
 
 class TestOrchestratorPlanEnforceWarningsInitialState:
-    def test_initial_state_sets_plan_enforce_warnings_false(self):
-        """Orchestrator run_agent_once initial_state must set plan_enforce_warnings=False.
+    def test_initial_state_sets_plan_enforce_warnings_false(self, tmp_path):
+        """build_initial_state() must initialize plan_enforce_warnings=False."""
+        from types import SimpleNamespace
+        from src.core.orchestration.inference_loop_state import build_initial_state
 
-        P1-6 correction: enforce_warnings=True causes infinite replanning loops because
-        any plan lacking an explicit test/verify step is rejected → planning retries until
-        plan_attempts>=3 guard fires → by then the LangGraph recursion limit (50) is hit.
-        The correct default is False: warnings are advisory only; the plan_attempts guard
-        remains as a backstop but is rarely needed.
-        """
-        _repo_root = Path(__file__).parent.parent.parent
-        src_path = _repo_root / "src/core/orchestration/orchestrator.py"
-        il_path = _repo_root / "src/core/orchestration/inference_loop.py"
-        source = src_path.read_text() + il_path.read_text()
-        assert '"plan_enforce_warnings": False' in source, (
-            "plan_enforce_warnings must be False in orchestrator initial_state "
-            "(True causes infinite replanning loops — see P1-6 correction)"
+        orch = SimpleNamespace(
+            working_dir=tmp_path,
+            _current_task_id="t-plan-warn",
+            msg_mgr=SimpleNamespace(messages=[]),
+            deterministic=False,
+            seed=None,
+            _session_read_files=set(),
         )
+        state = build_initial_state(
+            orch=orch,
+            prompt="Refactor parser",
+            full_system_prompt="sys",
+            cancel_event=None,
+        )
+        assert state["plan_enforce_warnings"] is False
 
 
 # ---------------------------------------------------------------------------

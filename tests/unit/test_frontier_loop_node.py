@@ -344,16 +344,15 @@ class TestPlanModeBlocks:
         assert _plan_mode_blocks(orch, "write_file") is False
 
     def test_plan_mode_enabled_blocks_write(self):
+        from src.core.orchestration.plan_mode import PlanMode
+
+        pm = PlanMode()
+        pm.enabled = True
         orch = MagicMock()
-        orch.plan_mode = MagicMock(enabled=True)
+        orch.plan_mode = pm
         orch._plan_mode_approved = False
-        with patch("src.core.orchestration.graph.nodes.frontier_loop_node._plan_mode_blocks",
-                   wraps=_plan_mode_blocks):
-            with patch("src.core.orchestration.plan_mode.PlanMode") as MockPM:
-                MockPM.BLOCKED_TOOLS = {"write_file"}
-                result = _plan_mode_blocks(orch, "write_file")
-        # Just ensure no exception — actual block logic tested via integration
-        assert isinstance(result, bool)
+        assert _plan_mode_blocks(orch, "write_file") is True
+        assert _plan_mode_blocks(orch, "read_file") is False
 
 
 # ---------------------------------------------------------------------------

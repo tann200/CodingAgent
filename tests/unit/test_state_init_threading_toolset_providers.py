@@ -46,32 +46,27 @@ class TestOrchestratorInitialStateTotalDebugAttempts:
         orc.tool_registry = MagicMock()
         return orc
 
+    def _build_real_state(self):
+        from src.core.orchestration.inference_loop_state import build_initial_state
+
+        orc = self._make_state()
+        return build_initial_state(
+            orch=orc,
+            prompt="Inspect project",
+            full_system_prompt="system",
+            cancel_event=None,
+        )
+
     def test_initial_state_contains_total_debug_attempts(self):
         """total_debug_attempts must be 0 in initial_state."""
-        import src.core.orchestration.orchestrator as orc_mod
-        import src.core.orchestration.inference_loop as inference_loop_mod
-
-        # Phase E: body moved to inference_loop; check either module
-        src = inspect.getsource(
-            orc_mod.Orchestrator.run_agent_once
-        ) + inspect.getsource(inference_loop_mod)
-        # Verify the key is explicitly set (not just read)
-        assert (
-            '"total_debug_attempts": 0' in src or "'total_debug_attempts': 0" in src
-        ), "VOL7-1: total_debug_attempts must be initialised to 0 in initial_state dict"
+        state = self._build_real_state()
+        assert state["total_debug_attempts"] == 0
 
     def test_total_debug_attempts_zero(self):
-        """total_debug_attempts initial value must be 0."""
-        import src.core.orchestration.orchestrator as orc_mod
-        import src.core.orchestration.inference_loop as inference_loop_mod
-
-        # Phase E: body moved to inference_loop; check either module
-        src = inspect.getsource(
-            orc_mod.Orchestrator.run_agent_once
-        ) + inspect.getsource(inference_loop_mod)
-        # Should NOT have total_debug_attempts: None
-        assert '"total_debug_attempts": None' not in src
-        assert "'total_debug_attempts': None" not in src
+        """total_debug_attempts initial value must be 0, never None."""
+        state = self._build_real_state()
+        assert state["total_debug_attempts"] is not None
+        assert state["total_debug_attempts"] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -84,16 +79,8 @@ class TestOrchestratorInitialStateRepoSummaryDataField:
 
     def test_initial_state_contains_repo_summary_data(self):
         """repo_summary_data must be present in initial_state."""
-        import src.core.orchestration.orchestrator as orc_mod
-        import src.core.orchestration.inference_loop as inference_loop_mod
-
-        # Phase E: body moved to inference_loop; check either module
-        src = inspect.getsource(
-            orc_mod.Orchestrator.run_agent_once
-        ) + inspect.getsource(inference_loop_mod)
-        assert '"repo_summary_data"' in src or "'repo_summary_data'" in src, (
-            "VOL7-3: repo_summary_data must be initialised in initial_state dict"
-        )
+        state = TestOrchestratorInitialStateTotalDebugAttempts()._build_real_state()
+        assert "repo_summary_data" in state
 
 
 # ---------------------------------------------------------------------------

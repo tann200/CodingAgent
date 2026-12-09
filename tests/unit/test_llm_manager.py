@@ -189,28 +189,30 @@ class TestCircuitBreaker:
         cb_lm = get_circuit_breaker("lm_studio")
         assert cb_ollama is not cb_lm
 
-    @pytest.mark.real_llm
     def test_call_model_fast_fails_when_open(self):
         """call_model must return an error dict immediately when CB is open."""
         import asyncio
         from src.core.inference.llm_manager import call_model
 
         cb = get_circuit_breaker("ollama")
-        for _ in range(3):
-            cb.record_failure()
-        assert cb.is_open()
+        try:
+            for _ in range(3):
+                cb.record_failure()
+            assert cb.is_open()
 
-        async def _run():
-            return await call_model(
-                [{"role": "user", "content": "hi"}],
-                provider="ollama",
-                model="llama3:8b",
-            )
+            async def _run():
+                return await call_model(
+                    [{"role": "user", "content": "hi"}],
+                    provider="ollama",
+                    model="llama3:8b",
+                )
 
-        res = asyncio.run(_run())
-        assert isinstance(res, dict)
-        assert res.get("ok") is False
-        assert "circuit_breaker_open" in (res.get("error") or "")
+            res = asyncio.run(_run())
+            assert isinstance(res, dict)
+            assert res.get("ok") is False
+            assert "circuit_breaker_open" in (res.get("error") or "")
+        finally:
+            cb.record_success()
 
     def test_record_success_clears_failure_count(self):
         cb = CircuitBreaker(failure_threshold=3)

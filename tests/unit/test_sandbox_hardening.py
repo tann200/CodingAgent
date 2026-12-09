@@ -73,7 +73,7 @@ class TestTask06SandboxProcessGroupsAndEnv:
         monkeypatch.setattr(sbox, "_bwrap_available", lambda: False)
         monkeypatch.setattr(sbox, "_sandbox_exec_available", lambda: False)
 
-        with patch("os.killpg") as mock_killpg:
+        with patch("os.killpg", wraps=os.killpg) as mock_killpg:
             with pytest.raises(subprocess.TimeoutExpired):
                 sbox.run_sandboxed(
                     [sys.executable, "-c", "import time; time.sleep(5)"],

@@ -16,8 +16,7 @@ def test_orchestrator_instantiation(tmp_path):
 
 
 def test_orchestrator_graph_compiles(tmp_path):
-    """Test that the LangGraph can be compiled."""
-    # Just verify the graph can be compiled
+    """Test that the canonical AgentRunner graph can be compiled."""
     from src.core.orchestration.graph.builder import compile_agent_graph
 
     graph = compile_agent_graph()
@@ -25,32 +24,32 @@ def test_orchestrator_graph_compiles(tmp_path):
 
 
 def test_orchestrator_run_with_mocked_llm(tmp_path):
-    """Test that orchestrator can run with a mocked LLM that returns a simple response."""
-    orch = Orchestrator(working_dir=str(tmp_path))
+    """Test that orchestrator completes cleanly with a mocked LLM response."""
+    orch = Orchestrator(working_dir=str(tmp_path), allow_external_working_dir=True)
 
-    # Create a simple mock that just returns a completion message
     simple_response = {
         "choices": [{"message": {"content": "Task completed successfully."}}]
     }
     response_iter = itertools.cycle([simple_response])
 
-    def mock_call(*args, **kwargs):
+    async def mock_call(*args, **kwargs):
         return next(response_iter)
 
-    # Patch call_model
-    with patch(
-        "src.core.orchestration.graph.nodes.frontier_loop_node.call_model",
-        side_effect=mock_call,
-    ):
+    try:
         with patch(
-            "src.core.inference.llm_manager.call_model",
+            "src.core.orchestration.graph.nodes.frontier_loop_node.call_model",
             side_effect=mock_call,
         ):
-            # Execute with a simple task - should not raise an exception
-            res = orch.run_agent_once(
-                None, [{"role": "user", "content": "hello"}], {}
-            )
+            with patch(
+                "src.core.inference.llm_manager.call_model",
+                side_effect=mock_call,
+            ):
+                res = orch.run_agent_once(
+                    None, [{"role": "user", "content": "hello"}], {}
+                )
+    finally:
+        orch.close()
 
-            # Result should be a dict with some response
-            assert isinstance(res, dict)
-            assert "error" in res or "assistant_message" in res
+    assert isinstance(res, dict)
+    assert not res.get("error"), f"Unexpected error: {res.get('error')}"
+    assert "Task completed successfully." in str(res.get("assistant_message") or "")

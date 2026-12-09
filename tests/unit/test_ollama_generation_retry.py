@@ -114,19 +114,19 @@ class TestOllamaGenerationRetry(unittest.TestCase):
         self.assertEqual(call.call_args.kwargs["timeout"], 120.0)
 
     def test_backoff_is_jittered_and_capped(self) -> None:
-        """The wait must come from the shared capped-jitter policy, not a raw 2**n."""
+        """The wait must come from the shared capped-jitter policy, not an uncapped 2**n."""
         from src.core.inference.adapters.ollama_adapter import _MAX_GENERATION_BACKOFF
 
-        # Unpatch sleep so the real wait is observed; two attempts, one wait.
-        self.sleep.stop()
-        self.addCleanup(lambda: None)
         with patch.object(self.adapter, "_call_requests", return_value=_response(500)):
-            start = time.monotonic()
             self.adapter._post_generation_with_retry(
-                "http://x/api/generate", {"p": 1}, max_attempts=2
+                "http://x/api/generate", {"p": 1}, max_attempts=8
             )
-            elapsed = time.monotonic() - start
-        self.assertLessEqual(elapsed, _MAX_GENERATION_BACKOFF + 5.0)
+        waits = [c.args[0] for c in self.sleep.call_args_list]
+        self.assertEqual(len(waits), 7)
+        # Uncapped 2.0 * 2**6 would be 128s; capped jittered_backoff stays <= 1.5 * _MAX_GENERATION_BACKOFF.
+        for wait in waits:
+            self.assertGreater(wait, 0.0)
+            self.assertLessEqual(wait, _MAX_GENERATION_BACKOFF * 1.5)
 
     def test_permanent_malformed_request_error_is_not_retried(self) -> None:
         """`is_retryable_exception` treats every status-less error as transient;

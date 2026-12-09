@@ -7,7 +7,7 @@ import tempfile
 import os
 from src.core.inference.adapters.ollama_adapter import OllamaAdapter
 
-pytestmark = [pytest.mark.integration, pytest.mark.ollama]
+pytestmark = [pytest.mark.integration]
 
 
 class IntegrationTestOllamaAdapter(unittest.TestCase):

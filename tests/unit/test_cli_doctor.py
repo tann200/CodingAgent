@@ -229,8 +229,14 @@ class TestProviderDiagnosis:
 
 
 class TestDoctorExecution:
-    def test_run_doctor_json(self, capsys):
+    def test_run_doctor_json(self, capsys, monkeypatch):
+        monkeypatch.setattr(
+            doctor_cmd,
+            "check_endpoint_reachability",
+            lambda _url, timeout=2.0: (False, None, "offline"),
+        )
         code = doctor_cmd.run_doctor(_parse_args(["doctor", "--json"]))
+        assert code == 0
         out = capsys.readouterr().out
         # May contain sandbox warning lines before the JSON
         json_start = out.find("{")
@@ -242,8 +248,14 @@ class TestDoctorExecution:
         assert isinstance(payload["providers"], list)
         assert "recommendations" in payload
 
-    def test_run_doctor_pretty(self, capsys):
+    def test_run_doctor_pretty(self, capsys, monkeypatch):
+        monkeypatch.setattr(
+            doctor_cmd,
+            "check_endpoint_reachability",
+            lambda _url, timeout=2.0: (False, None, "offline"),
+        )
         code = doctor_cmd.run_doctor(_parse_args(["doctor"]))
+        assert code == 0
         out = capsys.readouterr().out
         assert "CodingAgent Doctor" in out
         assert "Hardware & Memory Capacity" in out

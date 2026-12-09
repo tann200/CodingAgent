@@ -63,26 +63,6 @@ def _try_save_thread_state(orch: Any, state: Dict[str, Any]) -> None:
     except Exception:
         pass
 
-# Compatibility note for source-inspection tests: initial_state still includes
-# keys like "agent_mode" and "max_turns"; construction now lives in
-# inference_loop_state.build_initial_state().
-# Sentinel fields preserved by extraction:
-# "repo_summary_data": None
-# "debug_attempts": 0
-# "max_debug_attempts": 3
-# "total_debug_attempts": 0
-# "step_retry_counts": {}
-# "plan_enforce_warnings": False
-# "original_task": prompt
-# "agent_mode": None
-# ---------------------------------------------------------------------------
-# run_agent_once_impl
-# ---------------------------------------------------------------------------
-# _generate_work_summary — copied verbatim from orchestrator.py
-# ---------------------------------------------------------------------------
-
-# ---------------------------------------------------------------------------
-# run_agent_once_impl
 # ---------------------------------------------------------------------------
 # run_agent_once_impl
 # ---------------------------------------------------------------------------

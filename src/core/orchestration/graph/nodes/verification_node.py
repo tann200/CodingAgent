@@ -376,8 +376,9 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                                 "checked_files": 1,
                                 "syntax_errors": [{"file": _mod_path, "error": str(_se)}],
                             }
-            if unverified_paths and not _is_cancelled():
-                sec_res = scan_files_for_verification(unverified_paths, wd)
+            sec_targets = all_mod_paths or unverified_paths
+            if sec_targets and not _is_cancelled():
+                sec_res = scan_files_for_verification(sec_targets, wd)
                 if sec_res.get("status") == "fail" or (
                     not is_purely_non_code and sec_res.get("status") != "skipped"
                 ):

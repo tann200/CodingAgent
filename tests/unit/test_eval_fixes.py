@@ -56,19 +56,15 @@ def test_extract_requested_new_files_does_not_false_positive_on_fix_in_file():
 
 
 def test_frontier_loop_nudges_on_missing_named_deliverable():
-    """frontier_loop_node includes missing_named_deliverable in its in-loop nudge set."""
-    from pathlib import Path
+    """build_incomplete_turn_nudge emits a corrective nudge for missing_named_deliverable."""
+    from src.core.orchestration.loop_guards import build_incomplete_turn_nudge
 
-    fln_src = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "core"
-        / "orchestration"
-        / "graph"
-        / "nodes"
-        / "frontier_loop_node.py"
-    ).read_text(encoding="utf-8")
-    assert '"missing_named_deliverable"' in fln_src
+    nudge = build_incomplete_turn_nudge(
+        "missing_named_deliverable",
+        "Expected test_math_ops.py to be written before completing.",
+    )
+    assert nudge
+    assert "test_math_ops.py" in nudge or "incomplete" in nudge.lower() or "tool" in nudge.lower()
 
 
 def test_completion_contract_names_missing_deliverable_when_no_files_modified(tmp_path):

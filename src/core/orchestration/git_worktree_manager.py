@@ -54,14 +54,19 @@ class GitWorktreeManager:
             if task_id in self._active:
                 return self._active[task_id]
 
+        if branch is not None:
+            branch = branch.strip()
+            if not branch or branch.startswith("-"):
+                raise ValueError(f"Invalid git branch name: {branch!r}")
+
         safe_id = "".join(c if c.isalnum() or c in "-_" else "_" for c in task_id)
         wt_dir = Path(tempfile.mkdtemp(prefix=f"{_WORKTREE_PREFIX}{safe_id[:20]}-"))
 
         try:
             if branch:
-                cmd = ["git", "worktree", "add", str(wt_dir), branch]
+                cmd = ["git", "worktree", "add", "--", str(wt_dir), branch]
             else:
-                cmd = ["git", "worktree", "add", "--detach", str(wt_dir)]
+                cmd = ["git", "worktree", "add", "--detach", "--", str(wt_dir)]
 
             proc = await asyncio.create_subprocess_exec(
                 *cmd,

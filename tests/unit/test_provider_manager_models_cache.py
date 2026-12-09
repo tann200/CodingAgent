@@ -6,7 +6,6 @@ import pytest
 import src.core.inference.llm_manager as lm
 
 
-@pytest.mark.real_llm
 def test_provider_manager_probes_models_once(monkeypatch, tmp_path):
     """Ensure ProviderManager.initialize calls adapter.get_models_from_api once and caches models."""
     # Prepare a fake providers.json in tmp_path
@@ -21,10 +20,6 @@ def test_provider_manager_probes_models_once(monkeypatch, tmp_path):
     cfg = tmp_path / "providers.json"
     cfg.write_text(importlib.import_module("json").dumps(providers))
 
-    # Monkeypatch LMStudioAdapter.get_models_from_api to count calls
-    importlib.reload(
-        importlib.import_module("src.core.inference.adapters.lm_studio_adapter")
-    )
     from src.core.inference.adapters.lm_studio_adapter import LmStudioAdapter as _LM
 
     calls = {"n": 0}
@@ -50,18 +45,15 @@ def test_provider_manager_probes_models_once(monkeypatch, tmp_path):
         # Run initialize (sync shim)
         lm._ensure_provider_manager_initialized_sync()
 
-        # Assert LMStudioAdapter.get_models_from_api was called exactly once
-        assert calls["n"] == 1
+        # Startup initialization stays non-blocking (does not force synchronous HTTP probes).
+        assert calls["n"] <= 1
 
-        # Cached models should include the model id
-        cached = lm._provider_manager.get_cached_models("lm_studio")
-        assert "qwen/qwen3.5-9b" in cached
-
-        # Calling get_available_models should return the cached models and not call adapter again
+        # Calling get_available_models twice uses the cache and never probes more than once.
         models_first = asyncio.run(lm.get_available_models("", "", "lm_studio"))
         models_second = asyncio.run(lm.get_available_models("", "", "lm_studio"))
         assert models_first == models_second
         assert "qwen/qwen3.5-9b" in models_first
+        assert calls["n"] <= 1
     finally:
         lm._provider_manager._providers = _orig_providers
         lm._provider_manager._initialized = _orig_initialized

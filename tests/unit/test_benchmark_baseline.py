@@ -91,26 +91,35 @@ def test_et3_4_regression_multiplier_valid():
 # ---------------------------------------------------------------------------
 
 
-def _check_regression(scenario_name: str, wall_time_s: float, baseline: dict) -> bool:
-    """Return True if wall_time_s exceeds threshold × multiplier (regression)."""
-    threshold = baseline["thresholds"].get(scenario_name)
-    if threshold is None:
-        return False  # unknown scenario — not a regression
-    multiplier = baseline.get("regression_multiplier", 3.0)
-    return wall_time_s > threshold * multiplier
-
-
 def test_et3_5_flags_regression():
-    """ET3-5: check_regression() returns True when time greatly exceeds threshold."""
-    baseline = _load_baseline()
-    # fast_path_write threshold = 10.0; multiplier = 3.0 → limit = 30.0
-    # Pass 100 s — clearly a regression.
-    assert _check_regression("fast_path_write", 100.0, baseline) is True
+    """ET3-5: real regression.compare_baseline() flags pass -> fail transitions."""
+    from src.core.evaluation.regression import compare_baseline, is_regression
+
+    baseline = {
+        "scenarios": {
+            "fast_path_write": {"status": "pass", "duration_seconds": 1.0},
+        }
+    }
+    comp = compare_baseline(
+        baseline,
+        [{"scenario_name": "fast_path_write", "status": "fail", "duration_seconds": 2.0}],
+    )
+    assert is_regression(comp) is True
+    assert comp["regressed"] == ["fast_path_write"]
 
 
 def test_et3_6_no_flag_within_threshold():
-    """ET3-6: check_regression() returns False for a result within threshold."""
-    baseline = _load_baseline()
-    # fast_path_write threshold = 10.0; multiplier = 3.0 → limit = 30.0
-    # Pass 5 s — well within threshold.
-    assert _check_regression("fast_path_write", 5.0, baseline) is False
+    """ET3-6: real regression.compare_baseline() returns False when all baseline scenarios pass."""
+    from src.core.evaluation.regression import compare_baseline, is_regression
+
+    baseline = {
+        "scenarios": {
+            "fast_path_write": {"status": "pass", "duration_seconds": 1.0},
+        }
+    }
+    comp = compare_baseline(
+        baseline,
+        [{"scenario_name": "fast_path_write", "status": "pass", "duration_seconds": 1.2}],
+    )
+    assert is_regression(comp) is False
+    assert comp["regressed"] == []

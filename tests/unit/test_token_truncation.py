@@ -15,13 +15,14 @@ def test_truncate_to_token_budget_binary_search_prefix():
 
 
 def test_truncate_text_to_max_tokens_adds_marker_when_it_fits():
-    text = "abcdefghij"
+    text = "abcdefghijklmnopqrstuvwxyz0123456789"
     result = truncate_text_to_max_tokens(
         text,
-        8,
+        20,
         token_estimator=lambda s: len(s),
     )
-    assert result.endswith("[TRUNCATED]") or result != text
+    assert result.endswith("[TRUNCATED]")
+    assert len(result) <= 20
 
 
 def test_truncate_text_to_max_tokens_returns_prefix_when_marker_cannot_fit():

@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from src.core.orchestration.graph.state import StateLike
+from src.tools._path_utils import safe_resolve
 
 logger = logging.getLogger(__name__)
 
@@ -21,8 +22,21 @@ def verify_deletion(
         return None
 
     workdir = Path(state.get("working_dir", "."))
-    path = workdir / deleted_path
     run = dict(state.get("run") or {})
+    try:
+        path = safe_resolve(str(deleted_path), workdir)
+    except Exception as exc:
+        logger.warning("Verification FAILED: invalid deletion path %s (%s)", deleted_path, exc)
+        run.update(status="failed", outcome="failed")
+        return {
+            "verification_result": {
+                "deletion_verification": "FAILED",
+                "error": f"Deletion path escapes workspace: {deleted_path}",
+                "path": str(deleted_path),
+            },
+            "verification_passed": False,
+            "run": run,
+        }
     if path.exists():
         logger.warning("Verification FAILED: %s still exists after deletion", deleted_path)
         runtime = state.get("runtime")

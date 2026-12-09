@@ -593,15 +593,22 @@ class TestAnalyzeBashCommandPatterns:
 
 
 class TestBashInterruptedFlag:
-    def test_timeout_sets_interrupted_true(self, tmp_path):
-        """bash() with a very short timeout returns interrupted=True."""
+    def test_timeout_sets_interrupted_true(self, tmp_path, monkeypatch):
+        """bash() with a very short timeout actually times out and returns interrupted=True."""
         from src.tools.file_tools import bash
 
-        result = bash("sleep 30", workdir=tmp_path, timeout_secs=0.1)
-        # Should either timeout (interrupted=True) or be ok
-        if result["status"] == "ok":
-            assert result.get("interrupted") is True
-        # Some platforms may return error on timeout — accept that too.
+        slow = tmp_path / "slow.py"
+        slow.write_text("import time\ntime.sleep(10)\n", encoding="utf-8")
+        cmd = "python slow.py"
+        monkeypatch.setattr("src.tools.tools_config._AUTONOMOUS_MODE", True)
+        monkeypatch.setattr(
+            "src.tools.command_approval._AUTONOMOUS_APPROVE_COMMANDS",
+            frozenset({cmd}),
+        )
+        result = bash(cmd, workdir=tmp_path, timeout_secs=0.25)
+        assert result["status"] == "error"
+        assert result.get("interrupted") is True
+        assert result.get("return_code_interpretation") == "timeout"
 
     def test_completed_command_interrupted_false(self, tmp_path):
         """Commands that complete normally have interrupted=False."""

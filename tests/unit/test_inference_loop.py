@@ -419,18 +419,24 @@ class TestInferenceLoopModuleAPI:
         src = inspect.getsource(m)
         assert "SessionTitleGenerated" in src
 
-    def test_source_contains_agent_mode(self):
-        import inspect
+    def test_initial_state_includes_agent_mode_and_max_turns(self, tmp_path):
+        from types import SimpleNamespace
+        from src.core.orchestration.inference_loop_state import build_initial_state
 
-        import src.core.orchestration.inference_loop as m
-
-        src = inspect.getsource(m)
-        assert '"agent_mode"' in src
-
-    def test_source_contains_max_turns(self):
-        import inspect
-
-        import src.core.orchestration.inference_loop as m
-
-        src = inspect.getsource(m)
-        assert "max_turns" in src
+        orch = SimpleNamespace(
+            working_dir=tmp_path,
+            _current_task_id="t-init",
+            msg_mgr=SimpleNamespace(messages=[]),
+            deterministic=False,
+            seed=None,
+            _session_read_files=set(),
+        )
+        state = build_initial_state(
+            orch=orch,
+            prompt="Inspect code",
+            full_system_prompt="sys",
+            cancel_event=None,
+        )
+        assert "agent_mode" in state
+        assert state["original_task"] == "Inspect code"
+        assert isinstance(state["max_turns"], int) and state["max_turns"] > 0

@@ -105,6 +105,7 @@ class QuestionPromptBar(Vertical):
         super().__init__(**kwargs)
         self._queue: deque[PendingQuestion] = deque()
         self._selected_index: int = 0
+        self._render_seq: int = 0
 
     def compose(self) -> ComposeResult:
         yield Static("", id="question_bar_title", markup=True)
@@ -180,17 +181,21 @@ class QuestionPromptBar(Vertical):
                 f"[bold $accent]? Question{queue_tag}:[/] {escape(display_q)}"
             )
             choices_box = self.query_one("#question_bar_choices", Horizontal)
+            existing_ids = {w.id for w in choices_box.children if w.id}
             choices_box.remove_children()
+            self._render_seq += 1
             if item.choices:
                 choices_box.display = True
                 for idx, label in enumerate(item.choices):
                     variant: Literal["success", "default"] = (
                         "success" if idx == self._selected_index else "default"
                     )
+                    base_id = f"question_choice_{idx}"
+                    btn_id = f"{base_id}_r{self._render_seq}" if base_id in existing_ids else base_id
                     choices_box.mount(
                         Button(
                             f"{idx + 1}. {label}",
-                            id=f"question_choice_{idx}",
+                            id=btn_id,
                             variant=variant,
                         )
                     )
@@ -226,7 +231,7 @@ class QuestionPromptBar(Vertical):
             if item is None:
                 return
             try:
-                idx = int(bid.removeprefix("question_choice_"))
+                idx = int(bid.removeprefix("question_choice_").split("_", 1)[0])
                 if 0 <= idx < len(item.choices):
                     self.submit_answer(item.choices[idx])
             except ValueError:

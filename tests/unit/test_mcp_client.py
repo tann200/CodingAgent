@@ -113,6 +113,11 @@ class TestMcpClientCallTool:
         async def _mock_request(method, params, timeout=30):
             return {"content": {"key": "value"}}
 
+        client._request = _mock_request
+        result = await client.call_tool("dict_tool", {})
+        assert result.ok is True
+        assert result.content == {"key": "value"}
+
 
 class TestMcpClientListTools:
     @pytest.mark.asyncio
@@ -173,6 +178,27 @@ class TestMcpClientRegisterTools:
         count = await client.register_tools(registry)
         assert count == 2
         assert registry.register.call_count == 2
+
+    @pytest.mark.asyncio
+    async def test_register_tools_into_real_registry_uses_canonical_mcp_names(self):
+        from src.tools._registry import ToolRegistry
+
+        client = McpStdioClient(name="myserver", cmd=["dummy"])
+        client._connected = True
+
+        async def _mock_list():
+            return [
+                McpToolDefinition(name="read", description="read it", server_name="myserver"),
+            ]
+
+        client.list_tools = _mock_list
+        real_registry = ToolRegistry()
+        count = await client.register_tools(real_registry)
+        assert count == 1
+        assert "mcp__myserver__read" in real_registry.list()
+        entry = real_registry.get("mcp__myserver__read")
+        assert entry is not None
+        assert entry["origin"] == "mcp"
 
     @pytest.mark.asyncio
     async def test_register_tools_skips_conflict(self):

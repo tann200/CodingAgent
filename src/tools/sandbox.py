@@ -692,7 +692,7 @@ def run_sandboxed(
                         os.unlink(profile_path)
                     except Exception:
                         pass
-            except RuntimeError:
+            except (RuntimeError, subprocess.TimeoutExpired, subprocess.CalledProcessError):
                 raise
             except Exception as exc:
                 logger.warning(
