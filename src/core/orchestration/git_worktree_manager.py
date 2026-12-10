@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import shutil
 import tempfile
 import threading
@@ -25,6 +26,25 @@ from typing import Dict, Optional
 logger = logging.getLogger(__name__)
 
 _WORKTREE_PREFIX = "agent-wt-"
+_GIT_SCRUB_ENV_PREFIXES = ("AWS_", "AZURE_", "GCP_", "GOOGLE_", "GH_", "GITHUB_", "NPM_", "PIP_", "DOCKER_", "OPENAI_", "ANTHROPIC_", "GEMINI_")
+
+
+def _scrub_git_env() -> dict[str, str]:
+    env = {}
+    for key, value in os.environ.items():
+        upper = key.upper()
+        if upper in {"GIT_ASKPASS", "SSH_ASKPASS", "DISPLAY"}:
+            continue
+        if upper.startswith("GIT_") or upper.startswith(_GIT_SCRUB_ENV_PREFIXES) or any(tok in upper for tok in ("TOKEN", "SECRET", "PASSWORD", "API_KEY", "CREDENTIAL")):
+            # Preserve safe git execution controls; drop credential/config/secret material.
+            if upper in {"GIT_TERMINAL_PROMPT", "GIT_EDITOR", "GIT_PAGER"}:
+                env[key] = value
+            continue
+        env[key] = value
+    env.setdefault("GIT_TERMINAL_PROMPT", "0")
+    env.setdefault("GIT_EDITOR", ":")
+    env.setdefault("GIT_PAGER", "cat")
+    return env
 
 
 class GitWorktreeManager:
@@ -108,6 +128,7 @@ class GitWorktreeManager:
                 "--force",
                 str(wt_path),
                 cwd=self._workspace,
+                env=_scrub_git_env(),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )

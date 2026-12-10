@@ -373,7 +373,11 @@ def _wsl_executable() -> Optional[str]:
 
 
 def windows_wsl_bwrap_available() -> bool:
-    """Return True on Windows when ``wsl.exe`` can execute ``bwrap --version``."""
+    """Return True on Windows when ``wsl.exe`` can execute ``bwrap --version``.
+
+    This is only a capability probe (binary present and invokable). It does not
+    prove Linux namespace/userns policy parity with a native Linux bwrap host.
+    """
     global _WINDOWS_WSL_BWRAP_AVAILABLE
     if platform.system() != "Windows":
         return False
