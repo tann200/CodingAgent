@@ -9,6 +9,7 @@ from src.core.orchestration.graph.runtime_policy import (
     COMPACT_RUNTIME_POLICY,
     NANO_RUNTIME_POLICY,
 )
+from src.core.orchestration.rollback_manager import RollbackManager
 from src.core.orchestration.tool_execution_pipeline import execute_tool_impl
 from src.core.orchestration.tool_output_reducer import (
     ToolOutputStore,
@@ -200,6 +201,7 @@ def test_context_aware_read_guard_and_read_before_write_invariant(tmp_path):
         tool_registry=reg,
         _dry_run=False,
         _runtime_policy=COMPACT_RUNTIME_POLICY,
+        rollback_manager=RollbackManager(str(tmp_path)),
         _normalize_tool_result=lambda r: r,
         _get_tool_timeout=lambda name: 10.0,
         event_bus=MagicMock(),

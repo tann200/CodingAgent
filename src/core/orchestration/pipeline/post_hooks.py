@@ -13,7 +13,7 @@ from typing import Any, Callable, Dict, Optional
 
 from src.core.messaging.event_types import (
     FileDeleted, FileModified,
-    TokenBudget, TokenBudgetUpdate, ToolExecuteFinish, ToolInvoked,
+    TokenBudget, TokenBudgetUpdate, ToolExecuteError, ToolExecuteFinish, ToolInvoked,
 )
 from src.core.security.redaction import redact_data, redact_secrets
 
@@ -235,10 +235,11 @@ def _run_post_execution(
         res, tool_name=name, args=args, max_chars=max_chars, store=get_or_create_output_store(orch),
     )
     res = redact_data(res)
+    rejected = isinstance(res, dict) and res.get("status") == "rejected"
 
     try:
         hook_runner = getattr(orch, "_tool_hook_runner", None)
-        if hook_runner is not None:
+        if hook_runner is not None and not rejected:
             hook_runner.run_post(name, args, res)
     except Exception as _hook_exc:
         _pipe_logger().warning(
@@ -321,15 +322,25 @@ def _run_post_execution(
         pass
 
     try:
-        formatted = _format_tool_result(res, name)
-        orch.event_bus.publish_typed(
-            ToolExecuteFinish(
-                session_update="tool_call_update", tool_call_id=tool_call_id,
-                title=name, status="completed",
-                content=[{"type": "text", "text": redact_secrets(formatted)}],
-                raw_output=redact_data(res), workdir=str(orch.working_dir),
+        if rejected:
+            denial = res.get("error") or "Tool action was rejected."
+            orch.event_bus.publish_typed(
+                ToolExecuteError(
+                    session_update="tool_call_update", tool_call_id=tool_call_id,
+                    title=name, status="failed", error=denial,
+                    content=[{"type": "text", "text": denial}], workdir=str(orch.working_dir),
+                )
             )
-        )
+        else:
+            formatted = _format_tool_result(res, name)
+            orch.event_bus.publish_typed(
+                ToolExecuteFinish(
+                    session_update="tool_call_update", tool_call_id=tool_call_id,
+                    title=name, status="completed",
+                    content=[{"type": "text", "text": redact_secrets(formatted)}],
+                    raw_output=redact_data(res), workdir=str(orch.working_dir),
+                )
+            )
     except Exception:
         pass
 
@@ -355,7 +366,7 @@ def _run_post_execution(
         safe_args = {k: str(v) if isinstance(v, Path) else v for k, v in args.items()}
         orch.session_store.add_tool_call(
             session_id=getattr(orch, "_current_task_id", None),
-            tool_name=name, args=redact_data(safe_args), result=redact_data(res), success=True,
+            tool_name=name, args=redact_data(safe_args), result=redact_data(res), success=not rejected,
         )
     except Exception:
         pass
@@ -365,4 +376,6 @@ def _run_post_execution(
     except Exception:
         pass
 
+    if rejected:
+        return {"ok": False, "error": res.get("error") or "Tool action was rejected.", "result": res}
     return {"ok": True, "result": res}

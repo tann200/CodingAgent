@@ -51,3 +51,10 @@ def test_loader_uses_core_when_available():
     assert loader.get_data_dir() == core_paths.get_data_dir()
     assert loader.get_sessions_dir() == core_paths.get_sessions_dir()
     assert loader.get_config_dir() == core_paths.get_config_dir()
+
+
+def test_tui_copilot_auth_uses_backend_module_identity():
+    from src.core.inference.adapters import github_copilot_auth
+    from tui.tui_src.ui.core_bridge import _load_copilot_auth_module
+
+    assert _load_copilot_auth_module() is github_copilot_auth
