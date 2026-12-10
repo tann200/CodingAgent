@@ -215,7 +215,7 @@ jobs:
           pip install -e .[dev]
       - name: Run real-Orchestrator integration tests
         run: |
-          python -m pytest tests/integration_real tests/test_session_store_close.py -q -p no:logging
+          python -m pytest tests/integration_real tests/unit/test_session_store_close.py -q -p no:logging
 
   e2e-mock:
     runs-on: ubuntu-latest

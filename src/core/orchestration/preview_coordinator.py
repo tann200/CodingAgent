@@ -93,7 +93,7 @@ class PreviewCoordinator:
         try:
             from src.tools.file_tools import resolve_preview_gate  # type: ignore[import]
 
-            resolve_preview_gate(path, approved=True)
+            resolve_preview_gate(payload.get("preview_id") or path, approved=True)
         except Exception as exc:
             logger.debug("PreviewCoordinator: confirm error: %s", exc)
 
@@ -107,6 +107,6 @@ class PreviewCoordinator:
         try:
             from src.tools.file_tools import resolve_preview_gate  # type: ignore[import]
 
-            resolve_preview_gate(path, approved=False)
+            resolve_preview_gate(payload.get("preview_id") or path, approved=False)
         except Exception as exc:
             logger.debug("PreviewCoordinator: reject error: %s", exc)

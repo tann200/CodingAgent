@@ -17,7 +17,7 @@ from textual.containers import VerticalScroll
 from textual.widgets import Input, Static
 
 from tui.tui_src.ui.app import AgentApp
-from tui.tui_src.ui.bus import AskUserEvent, ToolPermissionEvent
+from tui.tui_src.ui.bus import AskUserEvent, DiffPreviewEvent, ToolPermissionEvent
 from tui.tui_src.ui.components.approval_bar import ApprovalBar
 from tui.tui_src.ui.components.diff_viewer import InlineDiff
 from tui.tui_src.ui.components.question_bar import QuestionPromptBar
@@ -131,26 +131,32 @@ async def test_tui_pilot_live_resize_and_ctrl_b_sidebar_override() -> None:
 
 @pytest.mark.asyncio
 async def test_tui_pilot_inline_diff_accept_and_reject_buttons() -> None:
-    decisions: list[tuple[str, bool]] = []
+    decisions: list[tuple[str, str, bool]] = []
     app = AgentApp()
     async with app.run_test(size=(120, 35)) as pilot:
-        app._bridge.reply_diff_decision = lambda path, accepted: decisions.append((path, accepted))
+        app._settings.set("diff_style", "inline")
+        app._bridge._bus.subscribe(
+            "preview.confirmed", lambda p: decisions.append((p["path"], p["preview_id"], True)),
+        )
+        app._bridge._bus.subscribe(
+            "preview.rejected", lambda p: decisions.append((p["path"], p["preview_id"], False)),
+        )
         chat_log = app.query_one("#chat_log", VerticalScroll)
 
-        w_ok = InlineDiff(path="a.py", diff="-old\n+new\n", requires_confirmation=True)
-        await chat_log.mount(w_ok)
+        app.post_message(DiffPreviewEvent("a.py", "-old\n+new\n", requires_confirmation=True, preview_id="file-preview:a"))
         await pilot.pause(0.05)
         await pilot.click("#btn_inline_accept")
         await pilot.pause(0.05)
 
-        w_no = InlineDiff(path="b.py", diff="-old\n+bad\n", requires_confirmation=True)
-        await chat_log.mount(w_no)
+        app.post_message(DiffPreviewEvent("a.py", "-new\n+bad\n", requires_confirmation=True, preview_id="file-preview:b"))
         await pilot.pause(0.05)
         await pilot.click("#btn_inline_reject")
         await pilot.pause(0.05)
 
-        # InlineDiff widgets remove themselves after Accept / Reject
         assert list(chat_log.query(InlineDiff)) == []
+        assert decisions == [
+            ("a.py", "file-preview:a", True), ("a.py", "file-preview:b", False),
+        ]
 
 
 @pytest.mark.asyncio
@@ -204,4 +210,3 @@ async def test_tui_pilot_slash_interrupt_reasoning_mcp_and_skill_commands(tmp_pa
         joined = "\n".join(str(w.render()) for w in chat_log.query(Static))
         assert "Reasoning" in joined or "reasoning" in joined.lower()
         assert "quality-engineering" in joined
-

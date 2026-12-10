@@ -233,35 +233,37 @@ class TestProviderDiagnosis:
 
 
 class TestDoctorExecution:
-    def test_run_doctor_json(self, capsys, monkeypatch):
+    @pytest.fixture(autouse=True)
+    def offline_catalog(self, monkeypatch):
+        monkeypatch.setattr(doctor_cmd, "load_providers_config", lambda: [
+            {"name": "ollama", "type": "ollama", "base_url": "http://127.0.0.1:11434"}
+        ])
         monkeypatch.setattr(
             doctor_cmd,
             "check_endpoint_reachability",
             lambda _url, timeout=2.0: (False, None, "offline"),
         )
+
+    def test_run_doctor_json(self, capsys):
         code = doctor_cmd.run_doctor(_parse_args(["doctor", "--json"]))
-        assert code == 0
+        assert code == 1
         out = capsys.readouterr().out
         # May contain sandbox warning lines before the JSON
         json_start = out.find("{")
         assert json_start != -1
         payload = json.loads(out[json_start:])
-        assert "status" in payload
+        assert payload["status"] == "offline"
         assert "hardware" in payload
         assert "providers" in payload
         assert isinstance(payload["providers"], list)
         assert "recommendations" in payload
 
-    def test_run_doctor_pretty(self, capsys, monkeypatch):
-        monkeypatch.setattr(
-            doctor_cmd,
-            "check_endpoint_reachability",
-            lambda _url, timeout=2.0: (False, None, "offline"),
-        )
+    def test_run_doctor_pretty(self, capsys):
         code = doctor_cmd.run_doctor(_parse_args(["doctor"]))
-        assert code == 0
+        assert code == 1
         out = capsys.readouterr().out
         assert "CodingAgent Doctor" in out
         assert "Hardware & Memory Capacity" in out
         assert "Sandbox Security" in out
         assert "Model Providers & 2026 Flat Toolsets" in out
+        assert "[OFFLINE]" in out

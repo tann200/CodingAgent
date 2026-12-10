@@ -58,45 +58,10 @@ logger = get_logger("bridge")
 
 
 def _load_copilot_auth_module():
-    """Load github_copilot_auth by absolute file path.
+    """Use the backend's module identity and shared token-refresh lock."""
+    from src.core.inference.adapters import github_copilot_auth
 
-    In the TUI context ``src`` in sys.modules is remapped to ``tui/src``,
-    so ``from src.core.inference...`` would fail.  Loading by file path
-    bypasses the shadow entirely.
-
-    The module is registered in sys.modules under the fake name so that
-    Python's @dataclass decorator (which looks up cls.__module__ in
-    sys.modules) works correctly.  Subsequent calls return the cached module.
-    """
-    import importlib.util
-    import sys
-    from pathlib import Path
-
-    _MOD_NAME = "_copilot_auth_real"
-    if _MOD_NAME in sys.modules:
-        return sys.modules[_MOD_NAME]
-
-    # core_bridge.py is at tui/src/ui/core_bridge.py → parents[3] = project root
-    auth_path = (
-        Path(__file__).parents[3]
-        / "src"
-        / "core"
-        / "inference"
-        / "adapters"
-        / "github_copilot_auth.py"
-    )
-    spec = importlib.util.spec_from_file_location(_MOD_NAME, str(auth_path))
-    if spec is None or spec.loader is None:
-        raise ImportError(f"Cannot load spec from {auth_path}")
-    mod = importlib.util.module_from_spec(spec)
-    # Register BEFORE exec_module so @dataclass can resolve cls.__module__
-    sys.modules[_MOD_NAME] = mod
-    try:
-        spec.loader.exec_module(mod)  # type: ignore[attr-defined]
-    except Exception:
-        sys.modules.pop(_MOD_NAME, None)
-        raise
-    return mod
+    return github_copilot_auth
 
 
 def _make_scoped_buses() -> tuple[Any, Any, bool]:
