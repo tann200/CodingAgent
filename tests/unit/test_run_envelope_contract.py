@@ -72,26 +72,18 @@ def test_build_success_response_uses_status_authority() -> None:
     assert "status" in (result["error"] or "")
 
 
-def test_graph_failure_envelope_stays_failed_when_fallback_text_exists() -> None:
+def test_graph_failure_envelope_never_requests_fallback_text() -> None:
     orch = _fake_orch()
-    fallback = {
-        "choices": [{"message": {"content": "best-effort explanation"}}],
-    }
-    with patch(
-        "src.core.orchestration.inference_loop_responses._call_model_fallback_sync",
-        return_value=fallback,
-    ):
+    orch._lifecycle_clock = None
+    with patch("src.core.inference.llm_manager.call_model") as fallback:
         result = _build_graph_failure_response(
-            orch=orch,
-            error=RuntimeError("graph exploded"),
-            prompt="do work",
-            full_system_prompt="system",
-            streaming_enabled=False,
+            orch=orch, error=RuntimeError("graph exploded"), state={},
         )
 
+    fallback.assert_not_called()
     assert result["ok"] is False
     assert result["status"] == "failed"
-    assert result["assistant_message"] == "best-effort explanation"
+    assert result["receipt"]["outcome"] == "blocked"
     assert result["error"] == "graph_failed"
     assert "graph exploded" in result["exception"]
 

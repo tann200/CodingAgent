@@ -3,16 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-import contextvars as _cv
 import json
 import re
 import threading as _threading
 from typing import Any, Dict
 
 from src.core.logger import logger as guilogger
-from src.core.inference.provider_utils import (
-    resolve_provider_and_model as _resolve_provider_and_model,
-)
 from src.core.orchestration.tool_result_formatter import (
     format_tool_result as _format_tool_result,
 )
@@ -402,112 +398,78 @@ def _build_success_response(orch: Any, final_state: Dict[str, Any]) -> Dict[str,
     return envelope
 
 
-def _call_model_fallback_sync(
-    *,
-    orch: Any,
-    prompt: str,
-    full_system_prompt: str,
-    streaming_enabled: bool,
-) -> Any:
-    """Call the model directly as a best-effort fallback after graph failure."""
-    from src.core.inference.llm_manager import call_model
-
-    provider_name = None
-    model_name = None
-    try:
-        provider_name, model_name = _resolve_provider_and_model(orch)
-    except Exception:
-        provider_name, model_name = None, None
-
-    messages_for_model = [
-        {"role": "system", "content": full_system_prompt},
-        {"role": "user", "content": prompt},
-    ]
-    try:
-        _call_coro = call_model(
-            messages_for_model,
-            provider=provider_name,
-            model=model_name,
-            stream=streaming_enabled,
-            format_json=False,
-        )
-        try:
-            asyncio.get_running_loop()
-
-            _ctx = _cv.copy_context()
-            _fb_executor = getattr(orch, "_graph_executor", None)
-            if _fb_executor is not None:
-                return _fb_executor.submit(_ctx.run, asyncio.run, _call_coro).result()
-
-            import concurrent.futures as _cf_fb
-
-            with _cf_fb.ThreadPoolExecutor(max_workers=1) as _ex:
-                return _ex.submit(_ctx.run, asyncio.run, _call_coro).result()
-        except RuntimeError:
-            return asyncio.run(_call_coro)
-    except Exception:
-        return None
-
-
-def _extract_fallback_response_content(resp: Any) -> str:
-    """Extract assistant content from a direct call_model fallback response."""
-    content = ""
-    if isinstance(resp, dict):
-        _choices = resp.get("choices")
-        if _choices and len(_choices) > 0:
-            ch = _choices[0].get("message") if isinstance(_choices[0], dict) else None
-        else:
-            ch = resp.get("message")
-        if isinstance(ch, str):
-            content = ch
-        elif isinstance(ch, dict):
-            content = ch.get("content") or ""
-    return content
-
-
 def _build_graph_failure_response(
     *,
     orch: Any,
-    error: Exception,
-    prompt: str,
-    full_system_prompt: str,
-    streaming_enabled: bool,
+    error: Exception | asyncio.CancelledError,
+    state: Dict[str, Any],
 ) -> Dict[str, Any]:
-    """Build the fallback response after graph execution fails."""
+    """Settle an exceptional run without re-entering the graph or provider."""
+    from src.core.orchestration.graph.nodes.finalize_node import (
+        _settlement_failure_errors,
+        rollback_open_step,
+    )
+    from src.core.orchestration.graph.quality_report import build_quality_report
+    from src.core.orchestration.task_receipt import build_task_receipt
+
     safe_error = _safe_error_text(error)
-    guilogger.error("Graph execution failed: %s", safe_error)
-    orch.msg_mgr.append("user", f"Error during tool execution: {safe_error}")
+    guilogger.error("Graph execution interrupted: %s", type(error).__name__)
+    cancelled = isinstance(error, asyncio.CancelledError)
+    state = dict(state)
+    state["modified_files"] = list(getattr(orch, "_session_modified_files", ()) or ())
+    state["verification_passed"] = False
+    state["verification_result"] = {"cancelled": True} if cancelled else {"error": "graph_failed"}
 
-    def _failure_envelope(content: str = "") -> Dict[str, Any]:
-        return {
-            "ok": False,
-            "status": "failed",
-            "assistant_message": content,
-            "work_summary": "",
-            "error": "graph_failed",
-            "exception": safe_error,
-            "dry_run_intercepted": list(getattr(orch, "_dry_run_log", [])),
-        }
+    snapshot_id = getattr(orch, "_step_snapshot_id", None)
+    clock = getattr(orch, "_lifecycle_clock", None)
+    previous_report = state.get("quality_report") or {}
+    settlement = previous_report.get("settlement", "no_open_snapshot")
+    if isinstance(snapshot_id, str) and snapshot_id and settlement != "rollback_failed":
+        if clock is not None:
+            clock.mark_settlement_start()
+        settlement, residual = rollback_open_step(orch, state, snapshot_id)
+        if clock is not None:
+            clock.mark_settlement_end(settlement)
+        state["settlement_snapshot_id"] = snapshot_id
+        state["settlement_residual_files"] = residual
 
+    recovery_required = settlement == "rollback_failed"
+    status = "cancelled" if cancelled and not recovery_required else "failed"
+    state["run"] = {"status": status, "outcome": status}
+    report = build_quality_report(state, settlement)
+    response: Dict[str, Any] = {
+        "ok": False,
+        "status": status,
+        "assistant_message": (
+            "The run stopped and rollback failed. Manual recovery is required."
+            if recovery_required else
+            "The run was cancelled." if cancelled else
+            "The run stopped because of an internal error."
+        ),
+        "work_summary": "",
+        "quality_report": report,
+        "dry_run_intercepted": list(getattr(orch, "_dry_run_log", [])),
+    }
+    if recovery_required:
+        response["error"] = "settlement_rollback_failed"
+        response["errors"] = _settlement_failure_errors(state.get("settlement_residual_files") or [])
+    elif cancelled:
+        response["cancelled"] = True
+    else:
+        response["error"] = "graph_failed"
+        response["exception"] = safe_error
+
+    task_id = getattr(orch, "_current_task_id", "")
     try:
-        resp = _call_model_fallback_sync(
-            orch=orch,
-            prompt=prompt,
-            full_system_prompt=full_system_prompt,
-            streaming_enabled=streaming_enabled,
-        )
-        content = _extract_fallback_response_content(resp)
-
-        if content:
-            try:
-                orch.msg_mgr.append("assistant", content)
-            except Exception:
-                pass
-
-        orch.cost_tracker.flush(task_id=getattr(orch, "_current_task_id", ""))
+        orch.cost_tracker.flush(task_id=task_id)
         orch.flush_execution_trace()
-        return _failure_envelope(content if content else "")
     except Exception:
-        orch.cost_tracker.flush(task_id=getattr(orch, "_current_task_id", ""))
-        orch.flush_execution_trace()
-        return _failure_envelope()
+        guilogger.warning("Could not flush diagnostics for interrupted run")
+    if clock is not None:
+        clock.mark_result_flush_start()
+        clock.mark_result_flush_end()
+        response["timings"] = clock.to_timings_dict()
+    response["receipt"] = build_task_receipt(
+        result=response, final_state=state, clock=clock, task_id=task_id,
+    )
+    return response

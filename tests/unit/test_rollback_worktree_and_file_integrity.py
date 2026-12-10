@@ -241,29 +241,18 @@ class TestWriteFileAndAtomicEditIntegrity:
         f.write_text("old line\n", encoding="utf-8")
         mark_file_read(str(f.resolve()))
 
-        fake_ev = MagicMock()
-        fake_ev.wait.return_value = False  # simulate timeout
         fake_bus = MagicMock()
         fake_bus.has_subscribers.return_value = True
 
         with (
             patch("src.tools.tools_config.requires_preview_confirmation", return_value=True),
-            patch("src.tools._file_io._get_bus", return_value=fake_bus),
-            patch("src.tools._file_io._register_preview_gate", return_value=fake_ev),
-            patch("src.tools._file_io._publish_diff_preview"),
-            patch("src.tools._file_io._pop_preview_rejection", return_value=False),
+            patch("src.core.orchestration.event_bus.get_event_bus", return_value=fake_bus),
+            patch("src.tools._diff_gate._REVIEW_TIMEOUT_SECONDS", 0),
         ):
             res_w = write_file("a.txt", "new line\n", workdir=tmp_path)
-        assert res_w["status"] == "rejected"
-        assert f.read_text(encoding="utf-8") == "old line\n"
-
-        with (
-            patch("src.tools.tools_config.requires_preview_confirmation", return_value=True),
-            patch("src.core.orchestration.event_bus.get_event_bus", return_value=fake_bus),
-            patch("src.tools._edit_tools.register_preview_gate", return_value=fake_ev),
-            patch("src.tools._edit_tools._publish_diff_preview"),
-            patch("src.tools._diff_gate.pop_preview_rejection", return_value=False),
-        ):
             res_e = edit_file_atomic("a.txt", "old line", "new line", workdir=tmp_path)
+        assert res_w["status"] == "rejected"
         assert res_e["status"] == "rejected"
+        assert "timed out" in res_w["error"]
+        assert "timed out" in res_e["error"]
         assert f.read_text(encoding="utf-8") == "old line\n"

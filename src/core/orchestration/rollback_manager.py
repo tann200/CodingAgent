@@ -83,15 +83,27 @@ class RollbackManager:
     )
     _MAX_SNAPSHOT_FILE_BYTES = 5 * 1024 * 1024
 
-    def _snapshot_directory_children(self, dir_path: Path) -> List[FileSnapshot]:
+    def _snapshot_directory_children(
+        self, dir_path: Path, *, require_complete: bool = False,
+    ) -> List[FileSnapshot]:
         """Recursively snapshot all items inside a directory (excluding internal dirs/large files)."""
         snaps: List[FileSnapshot] = []
+
+        def on_error(error: OSError) -> None:
+            if require_complete:
+                raise error
+
         try:
             snap_root = self.snapshot_dir.resolve()
         except Exception:
             snap_root = self.snapshot_dir
         try:
-            for root_str, dirnames, filenames in os.walk(dir_path):
+            for root_str, dirnames, filenames in os.walk(dir_path, onerror=on_error):
+                if require_complete and any(
+                    d in self._SKIP_SNAPSHOT_DIRS or (Path(root_str) / d).resolve() == snap_root
+                    for d in dirnames
+                ):
+                    raise OSError("directory includes an excluded subtree")
                 dirnames[:] = sorted(
                     d
                     for d in dirnames
@@ -101,6 +113,8 @@ class RollbackManager:
                 for entry_name in dirnames + sorted(filenames):
                     child = Path(root_str) / entry_name
                     if not _is_safe_snapshot_target(child, self.workdir):
+                        if require_complete:
+                            raise OSError("directory includes an unsafe snapshot target")
                         logger.debug("Skipping unsafe/symlink/secret child in snapshot: %s", child)
                         continue
                     try:
@@ -121,6 +135,8 @@ class RollbackManager:
                         try:
                             st = child.stat()
                             if st.st_size > self._MAX_SNAPSHOT_FILE_BYTES:
+                                if require_complete:
+                                    raise OSError("directory includes an oversized snapshot target")
                                 logger.debug(
                                     "Skipping oversized file in snapshot (%d bytes): %s",
                                     st.st_size,
@@ -140,8 +156,14 @@ class RollbackManager:
                                 )
                             )
                         except Exception as err:
+                            if require_complete:
+                                raise
                             logger.warning(f"Failed to snapshot directory child {rel_p}: {err}")
+                    elif require_complete:
+                        raise OSError("directory includes an unsupported snapshot target")
         except Exception as e:
+            if require_complete:
+                raise
             logger.warning(f"Failed to scan directory {dir_path}: {e}")
         return snaps
 
@@ -171,8 +193,6 @@ class RollbackManager:
         snapshot_id = _validate_snapshot_id(
             snapshot_id or datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         )
-        self.current_snapshot = snapshot_id
-
         snapshots: List[FileSnapshot] = []
         seen_paths: set[str] = set()
 
@@ -244,109 +264,11 @@ class RollbackManager:
             except Exception as e:
                 logger.warning(f"Failed to snapshot {file_path}: {e}")
 
+        if self._persist_snapshot_disk(snapshot_id, snapshots) is not True:
+            raise OSError("could not persist snapshot journal")
         self.snapshots[snapshot_id] = snapshots
-
-        # REM-06: Never write snapshot artifacts to disk in --private mode.
-        if getattr(self, "private", False):
-            logger.info(
-                "Created in-memory private snapshot %s with %d files",
-                snapshot_id,
-                len(snapshots),
-            )
-            return snapshot_id
-
-        # Save to disk
-        snapshot_file = self.snapshot_dir / f"{snapshot_id}.json"
-        snapshot_data = {
-            "snapshot_id": snapshot_id,
-            "timestamp": datetime.now().isoformat(),
-            "files": [_snapshot_to_dict(s) for s in snapshots],
-        }
-        try:
-            snapshot_file.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                from src.core.io_utils import atomic_write_json
-
-                logger.debug(
-                    "rollback_manager: attempting atomic_write_json for %s",
-                    snapshot_file,
-                )
-                ok = atomic_write_json(snapshot_file, snapshot_data, logger=logger)
-                if ok:
-                    _chmod_private(snapshot_file)
-                    logger.info(
-                        "Created snapshot %s with %d files", snapshot_id, len(snapshots)
-                    )
-                    return snapshot_id
-                logger.warning(
-                    "rollback_manager: atomic_write_json returned False for %s; falling back",
-                    snapshot_file,
-                )
-            except Exception:
-                import traceback
-
-                logger.debug(
-                    "rollback_manager: atomic_write_json unavailable or failed for %s; falling back\n%s",
-                    snapshot_file,
-                    traceback.format_exc(),
-                )
-
-            # Fallback: write via mkstemp -> os.replace + fsync to avoid
-            # exposing partially-written JSON. As a last resort, fall back to
-            # Path.write_text.
-            fd = None
-            tmp_path = None
-            try:
-                import tempfile
-
-                fd, tmp_path = tempfile.mkstemp(
-                    dir=str(snapshot_file.parent), suffix=".tmp"
-                )
-                try:
-                    with os.fdopen(fd, "w", encoding="utf-8") as f:
-                        fd = None
-                        json.dump(snapshot_data, f, indent=2)
-                        try:
-                            f.flush()
-                            os.fsync(f.fileno())
-                        except Exception:
-                            pass
-                    try:
-                        shutil.move(tmp_path, str(snapshot_file))
-                    except Exception:
-                        try:
-                            os.replace(tmp_path, str(snapshot_file))
-                        except Exception:
-                            # final fallback
-                            snapshot_file.write_text(
-                                json.dumps(snapshot_data, indent=2), encoding="utf-8"
-                            )
-                except Exception:
-                    try:
-                        if fd is not None:
-                            os.close(fd)
-                    except Exception:
-                        pass
-                    raise
-                logger.info(
-                    f"Created snapshot {snapshot_id} with {len(snapshots)} files"
-                )
-                return snapshot_id
-            except Exception as e:
-                logger.error(
-                    f"rollback_manager: failed to write snapshot {snapshot_id}: {e}"
-                )
-                try:
-                    if tmp_path and os.path.exists(tmp_path):
-                        os.unlink(tmp_path)
-                except Exception:
-                    pass
-                raise
-        except Exception as e:
-            logger.error(
-                f"rollback_manager: failed to write snapshot {snapshot_id}: {e}"
-            )
-            raise
+        self.current_snapshot = snapshot_id
+        return snapshot_id
 
     def rollback(
         self,
@@ -546,6 +468,61 @@ class RollbackManager:
             "failed_files": failed_files,
         }
 
+    def capture_preimages(
+        self, file_paths: List[str], snapshot_id: Optional[str] = None,
+    ) -> str:
+        """Require complete preimages of named targets before dispatching a write.
+
+        Build and persist a replacement journal before publishing it in memory.
+        Earlier entries, including nonexistent targets, retain their first preimage.
+        """
+        sid = _validate_snapshot_id(snapshot_id or datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
+        prior = self.snapshots.get(sid)
+        if prior is None and not self.private:
+            saved = self.snapshot_dir / f"{sid}.json"
+            if saved.exists():
+                data = json.loads(saved.read_text(encoding="utf-8"))
+                if data.get("snapshot_id") != sid or not isinstance(data.get("files"), list):
+                    raise OSError("invalid snapshot journal")
+                prior = [_snapshot_from_dict(entry) for entry in data["files"]]
+        entries = {entry.path: entry for entry in prior or ()}
+        prior_count = len(entries)
+        for file_path in file_paths:
+            raw_path = self.workdir / file_path
+            path = safe_resolve(file_path, self.workdir)
+            if not _is_safe_snapshot_target(raw_path, self.workdir) or path == self.workdir.resolve():
+                raise OSError("cannot capture preimage for unsafe target")
+            key = self._normalize_rel_path(path)
+            if key in entries:
+                continue
+            now = datetime.now().isoformat()
+            try:
+                file_stat = path.stat()
+            except FileNotFoundError:
+                entries[key] = FileSnapshot(path=key, timestamp=now, exists=False)
+                continue
+            if path.is_dir():
+                entries[key] = FileSnapshot(path=key, timestamp=now, content="__DIRECTORY__")
+                for entry in self._snapshot_directory_children(path, require_complete=True):
+                    child = self._normalize_rel_path(safe_resolve(entry.path, self.workdir))
+                    entry.path = child
+                    entries.setdefault(child, entry)
+            elif path.is_file():
+                content, encoding, raw = _read_snapshot_payload(path)
+                entries[key] = FileSnapshot(
+                    path=key, timestamp=now, content=content, encoding=encoding,
+                    checksum=hashlib.sha256(raw).hexdigest()[:16], mode=file_stat.st_mode & 0o777,
+                )
+            else:
+                raise OSError("cannot capture preimage for unsupported target")
+        captured = list(entries.values())
+        if len(entries) != prior_count and self._persist_snapshot_disk(sid, captured) is not True:
+            raise OSError("could not persist snapshot journal")
+        self.snapshots[sid] = captured
+        if snapshot_id is None:
+            self.current_snapshot = sid
+        return sid
+
     def _persist_snapshot_disk(self, snapshot_id: str, snapshots: List[FileSnapshot]) -> bool:
         """Helper to write snapshot data to disk atomically (preserving binary encoding)."""
         if getattr(self, "private", False):
@@ -558,13 +535,9 @@ class RollbackManager:
         }
         try:
             from src.core.io_utils import atomic_write_json
-            return atomic_write_json(snapshot_file, snapshot_data, logger=logger)
+            return atomic_write_json(snapshot_file, snapshot_data, logger=logger, mode=0o600)
         except Exception:
-            try:
-                snapshot_file.write_text(json.dumps(snapshot_data, indent=2))
-                return True
-            except Exception:
-                return False
+            return False
 
     def append_to_snapshot(self, snapshot_id: str, file_path: str) -> bool:
         """

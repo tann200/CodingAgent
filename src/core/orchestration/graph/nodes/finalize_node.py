@@ -222,6 +222,28 @@ def _record_settlement_failure(
         pass
 
 
+def rollback_open_step(
+    orchestrator: Any, state: StateLike, snapshot_id: str,
+) -> tuple[str, List[str]]:
+    """Settle an open step or keep its snapshot and record the recovery identity."""
+    rollback_result: Any = None
+    try:
+        rollback_result = orchestrator.rollback_step_transaction()
+        if isinstance(rollback_result, dict) and rollback_result.get("ok") is True:
+            orchestrator._step_snapshot_id = None
+            return "rolled_back", []
+    except Exception as exc:
+        logger.warning("Step rollback raised %s", type(exc).__name__)
+
+    residual = _redacted_residual_manifest(
+        snapshot_paths=list_step_transaction_paths(orchestrator),
+        rollback_result=rollback_result,
+    )
+    _record_settlement_failure(orchestrator, state, snapshot_id, residual)
+    logger.error("Step rollback failed; %d residual path(s) known", len(residual))
+    return "rollback_failed", residual
+
+
 async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[str, Any]:
     """Terminal execution node with fail-closed Transaction Settlement Guard."""
     logger.info("=== finalize_node START ===")
@@ -284,38 +306,7 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
                     redact_secrets(str(exc))[:300],
                 )
         else:
-            # Fail closed: never report a clean settlement unless rollback is confirmed.
-            settlement = "rollback_unconfirmed"
-            rollback_result: Any = None
-            try:
-                if hasattr(orchestrator, "rollback_step_transaction"):
-                    rollback_result = orchestrator.rollback_step_transaction()
-                    if isinstance(rollback_result, dict) and rollback_result.get("ok") is True:
-                        settlement = "rolled_back"
-                        orchestrator._step_snapshot_id = None
-                        logger.info(
-                            "finalize_node: settlement guard rolled back unverified snapshot %s (restored=%s)",
-                            snap_id,
-                            rollback_result.get("restored_count", 0),
-                        )
-            except Exception as exc:
-                logger.warning(
-                    "finalize_node: rollback_step_transaction error: %s",
-                    redact_secrets(str(exc))[:300],
-                )
-
-            if settlement != "rolled_back":
-                settlement = "rollback_failed"
-                residual_files = _redacted_residual_manifest(
-                    snapshot_paths=list_step_transaction_paths(orchestrator),
-                    rollback_result=rollback_result,
-                )
-                _record_settlement_failure(orchestrator, state, snap_id, residual_files)
-                logger.error(
-                    "finalize_node: rollback failed for %s; %d residual path(s) remain",
-                    snap_id,
-                    len(residual_files),
-                )
+            settlement, residual_files = rollback_open_step(orchestrator, state, snap_id)
             if settlement == "rollback_failed" or run_state.get("status") != "cancelled":
                 run_state["status"] = "failed"
                 run_state["outcome"] = "failed"

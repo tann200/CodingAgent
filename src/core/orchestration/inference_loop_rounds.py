@@ -35,17 +35,13 @@ def _execute_graph_round(
     """Execute one graph round, reusing the orchestrator graph executor when needed."""
     try:
         asyncio.get_running_loop()
-        _ctx = _cv.copy_context()
-        future = graph_executor.submit(
-            _ctx.run,
-            _run_graph_round_sync,
-            graph,
-            orch,
-            current_state,
-        )
-        return future.result()
     except RuntimeError:
         return _run_graph_round_sync(graph, orch, current_state)
+    _ctx = _cv.copy_context()
+    future = graph_executor.submit(
+        _ctx.run, _run_graph_round_sync, graph, orch, current_state,
+    )
+    return future.result()
 
 
 def _build_loop_exit_response(
