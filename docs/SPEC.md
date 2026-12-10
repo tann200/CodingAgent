@@ -5,7 +5,7 @@
 **Companion Documents:**
 - [`AGENTS.md`](../AGENTS.md) (Contributor Rules & Development Commands)
 - [`ARCHITECTURE.md`](../ARCHITECTURE.md) (Runtime Overview)
-- [`docs/audit/2026-12-02-full-engineering-audit.md`](audit/2026-12-02-full-engineering-audit.md) (2026-12-02 Full-Repository Audit)
+- [`docs/audit/2026-12-10-full-engineering-audit.md`](audit/2026-12-10-full-engineering-audit.md) (Full-Repository Audit)
 - [`docs/TASKLIST.md`](TASKLIST.md) (Detailed Remediation & Gap-Closure Tasklist)
 
 ---
@@ -67,12 +67,14 @@
 - **Plan Mode Completeness:** `PlanMode.BLOCKED_TOOLS` MUST block **all** mutating/exec tools (`PermissionKind.WRITE_FILE`, `EXECUTE_BASH`, `GIT_WRITE`, `LSP_WRITE`, including `edit_file_atomic`, `multiedit`, `rename_file`, `create_directory`, `bash`, `git_commit`).
 - **Batch Integrity on Suspension:** Blocking for approval during a multi-tool assistant turn MUST NOT discard sibling tool calls or mismatch `tool_call_id`s upon resumption.
 - **Digest & Scope Isolation:** `approval_node` MUST require a non-empty `digest` match against the exact action being resumed and MUST NOT allow an earlier `plan_mode_approved=True` flag to auto-approve subsequent file diff previews (`preview_confirmed`). Session-bound approval gates MUST reject empty or mismatched `session_id` resolutions.
+- **File Preview Scope:** When confirmation is required, `write_file` and `edit_file_atomic` MUST use a unique pending review request, reject writes with no responder or no approval, and MUST NOT change the reviewed content via a post-write formatter.
 - **Safe Checkpointing:** `checkpoint_saver.py` MUST serialize/deserialize using JSON + fail-closed `redact_data` schema validation; `pickle` deserialization on workspace files is prohibited. Cancelled or terminal runs MUST be purged/quarantined so stale `task` / `run` state never overwrites a new prompt.
 
 ### 3.4 Verification & Transaction Settlement Invariants
 - **Deletion Verification:** Confirming `delete_file` removal in `verification_node` MUST set `"verification_passed": True`, structured `"verification"` evidence, and terminal `run` status so `finalize_node` commits instead of rolling back valid deletions.
-- **Transaction Snapshot Lifecycle:** `begin_step_transaction` -> `append_to_snapshot` (`exists=False` for new paths) -> `commit_step` / `rollback_step` MUST share consistent snapshot keys so `commit_step` removes both in-memory entries and `.codingAgent/snapshots/*.json` files.
+- **Transaction Snapshot Lifecycle:** `begin_step_transaction` -> `capture_preimages` (`exists=False` for new paths) -> `commit_step` / `rollback_step` MUST share consistent snapshot keys. A supported tracked write MUST NOT dispatch if any declared preimage cannot be recorded. Journal persistence MUST be atomic outside private mode; later capture failures MUST NOT replace earlier preimages.
 - **Failed Settlement Visibility:** A rollback MUST be reported as `rolled_back` only when the transaction manager returns `ok is True`; on failure the snapshot MUST stay open and `finalize` MUST mark the run failed (even when cancellation was requested), set `settlement="rollback_failed"`, and attach a bounded, secret-redacted residual-file manifest to errors and the quality report. The snapshot identity and residual paths MUST be persisted in the canonical SQLite error table, survive task reset and process restart, and be readable only through a redacted `codingagent session errors` projection; the record is operator recovery metadata, not a claim that disk state was restored.
+- **Exceptional Run Exit:** An unexpected graph exception or worker failure MUST settle the open step before returning a terminal receipt. The exception handler MUST NOT rerun the graph or issue a model request. The normal rollback failure contract also applies to this path.
 - **Verification Security Precedence:** `.codingagent/verify.yaml` tampering and allowlist validation MUST execute *before* any non-code asset bypass heuristic, and relative modified paths MUST resolve against `working_dir` (never process `cwd`).
 - **Lifecycle Resource Cleanup:** `Orchestrator` shutdown hooks (`atexit`) MUST hold `weakref.ref(orch)` (and unregister on `close()`), never strong references; `MessageManager` mutations MUST hold `_msg_mgr_lock` and sync native `tool_calls`/`tool_call_id`/`name` cleanly after compaction.
 
