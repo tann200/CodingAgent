@@ -159,11 +159,12 @@ def _run_preflight_and_lookup(
             }, None
     if isinstance(preflight, dict) and not preflight.get("ok", True):
         if preflight.get("error") == "tool_not_found":
+            suggestions = preflight.get("suggestions", [])
             return {
                 "ok": False,
                 "error": format_unknown_tool_error(name, orch),
                 "details": preflight.get("message"),
-                "suggestions": preflight.get("suggestions", []),
+                "suggestions": suggestions if isinstance(suggestions, list) else [],
             }, None
         return {
             "ok": False,
@@ -365,7 +366,6 @@ def _run_sandbox_and_snapshot(
         return {"ok": False, "error": f"Sandbox validation aborted: {exc}. Write operation blocked for safety."}
 
     from src.tools.constants import WRITE_TOOL_NAMES
-
     paths_to_snap: list[str] = [str(path_arg)] if path_arg else []
     for key in ("paths", "files", "target_files", "file_paths"):
         val = args.get(key)
@@ -381,15 +381,17 @@ def _run_sandbox_and_snapshot(
 
     if ("write" in tool.get("side_effects", []) or name in WRITE_TOOL_NAMES) and paths_to_snap:
         try:
-            if getattr(orch, "_step_snapshot_id", None):
-                for p_snap in paths_to_snap:
-                    orch.rollback_manager.append_to_snapshot(orch._step_snapshot_id, p_snap)
-                orch._current_snapshot_id = orch._step_snapshot_id
-            else:
-                orch._current_snapshot_id = orch.rollback_manager.snapshot_files(paths_to_snap, snapshot_id=None)
-        except Exception as snap_err:
-            guilogger.warning(f"Snapshot failed (non-blocking): {snap_err}")
-
+            step_id = getattr(orch, "_step_snapshot_id", None)
+            orch._current_snapshot_id = orch.rollback_manager.capture_preimages(
+                paths_to_snap, snapshot_id=step_id if isinstance(step_id, str) else None,
+            )
+        except Exception as exc:
+            guilogger.warning("Snapshot capture denied write: %s", type(exc).__name__)
+            return {
+                "ok": False,
+                "error": "Could not capture rollback preimages. Write operation blocked.",
+                "error_code": "rollback_preimage_unavailable",
+            }
     try:
         from src.core.orchestration.change_log import begin_change
         begin_change(orch, name, args, orch.working_dir)

@@ -87,19 +87,19 @@ def preflight_check_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]
                 pass
 
         if not tool:
-            _closest = difflib.get_close_matches(name, _all_tool_names, n=5, cutoff=0.4)
+            from src.core.orchestration.loop_guards import closest_tool_names
+
+            _closest = closest_tool_names(name, _all_tool_names)
+            message = f"Tool '{name}' is not registered."
+            if _closest:
+                message += f" Did you mean: {', '.join(_closest[:3])}?"
+            else:
+                message += " Check the tool name spelling."
             return {
                 "ok": False,
                 "error": "tool_not_found",
                 "tool_name": name,
-                "message": (
-                    f"Tool '{name}' is not registered. "
-                    + (
-                        f"Did you mean one of: {', '.join(_closest)}?"
-                        if _closest
-                        else "Check the tool name spelling."
-                    )
-                ),
+                "message": message,
                 "suggestions": _closest,
             }
 

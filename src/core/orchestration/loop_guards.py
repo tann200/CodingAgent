@@ -139,14 +139,19 @@ def get_or_create_read_dedup_cache(orch: Any) -> ReadDedupCache:
     return cache
 
 
-def suggest_closest_tool(unknown_name: str, available_tools: Iterable[str]) -> str:
-    """Return closest registered tool name suggestion(s) via ``difflib.get_close_matches``."""
+def closest_tool_names(unknown_name: str, available_tools: Iterable[str], *, n: int = 5, cutoff: float = 0.4) -> list[str]:
+    """Return closest registered tool names for an unknown tool call."""
     if not unknown_name:
-        return ""
+        return []
     pool = sorted({str(t) for t in available_tools if t and "." not in str(t)})
     if not pool:
-        return ""
-    matches = difflib.get_close_matches(unknown_name, pool, n=3, cutoff=0.5)
+        return []
+    return difflib.get_close_matches(unknown_name, pool, n=n, cutoff=cutoff)
+
+
+def suggest_closest_tool(unknown_name: str, available_tools: Iterable[str]) -> str:
+    """Return closest registered tool name suggestion(s) via ``difflib.get_close_matches``."""
+    matches = closest_tool_names(unknown_name, available_tools, n=3, cutoff=0.5)
     if not matches:
         return ""
     return f" Did you mean: {', '.join(matches)}?"
@@ -161,8 +166,10 @@ def format_unknown_tool_error(name: str, orch: Any = None) -> str:
             available = list(reg.list())
         elif hasattr(reg, "tools") and isinstance(reg.tools, dict):
             available = list(reg.tools.keys())
-    hint = suggest_closest_tool(name, available)
-    return f"Tool '{name}' not found.{hint}"
+    matches = closest_tool_names(name, available)
+    if not matches:
+        return f"Tool '{name}' not found."
+    return f"Tool '{name}' not found. Did you mean: {', '.join(matches[:3])}?"
 
 
 def render_active_plan_anchor(state: Mapping[str, Any]) -> str:
