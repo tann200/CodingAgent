@@ -20,7 +20,7 @@ Controlled entirely through environment variables so no config-file changes
 are required:
 
 ``LLM_PROVIDER_FALLBACK_ENABLED``
-    ``"1"`` (default) / ``"0"`` — kill-switch.
+    ``"1"`` opts in; unset or ``"0"`` disables cross-provider fallback.
 
 ``LLM_PROVIDER_FALLBACK_ORDER``
     Comma-separated canonical provider keys defining the preferred fallback
@@ -62,14 +62,14 @@ import logging
 import os
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
-from .call_postprocess import is_error_result
+from .call_postprocess import fallback_allowed_by_privacy, is_error_result
 
 logger = logging.getLogger(__name__)
 
 
-def _env_bool(name: str, default: bool = True) -> bool:
-    val = os.getenv(name, "1" if default else "0").strip().lower()
-    return val in ("1", "true", "yes", "on")
+def cross_provider_fallback_enabled() -> bool:
+    opt_in = os.getenv("LLM_PROVIDER_FALLBACK_ENABLED", "").strip().lower()
+    return opt_in in ("1", "true", "yes", "on") and fallback_allowed_by_privacy()
 
 
 def _env_int(name: str, default: int) -> int:
@@ -87,16 +87,7 @@ class ProviderFallbackChain:
     """
 
     def _is_enabled(self) -> bool:
-        # Never fall back to another provider in --private mode.
-        try:
-            from src.core.io_utils import is_private_mode
-
-            if is_private_mode():
-                return False
-        except Exception:
-            pass
-        # Re-read env each call so tests can flip the flag at runtime.
-        return _env_bool("LLM_PROVIDER_FALLBACK_ENABLED", default=True)
+        return cross_provider_fallback_enabled()
 
     def _max_attempts(self) -> int:
         return _env_int("LLM_PROVIDER_FALLBACK_MAX", default=2)
@@ -223,7 +214,7 @@ class ProviderFallbackChain:
         attempts = 0
 
         for candidate_key in candidates:
-            if attempts >= max_attempts:
+            if attempts >= max_attempts or not self._is_enabled():
                 break
 
             # Skip cloud fallback candidates that lack required credentials

@@ -469,11 +469,14 @@ async def test_call_model_cb_not_open_passes_through():
 
 
 @pytest.mark.asyncio
-async def test_call_model_passes_publish_to_fallback_chain():
+async def test_call_model_passes_publish_to_fallback_chain(monkeypatch):
     """call_model must pass the event bus publish callable (not None) to
     ProviderFallbackChain.call() so provider.fallback.used events reach the TUI.
     """
     ok_response: Dict[str, Any] = {"ok": True, "content": "hi"}
+    error_response: Dict[str, Any] = {"ok": False, "error": "primary_failed"}
+    monkeypatch.setenv("LLM_PROVIDER_FALLBACK_ENABLED", "1")
+    monkeypatch.setenv("LLM_MANAGER_ENABLE_MODEL_FALLBACK", "0")
     captured_publish: list = []
 
     class _FakeChain:
@@ -492,7 +495,7 @@ async def test_call_model_passes_publish_to_fallback_chain():
         with (
             patch(
                 "src.core.inference.llm_manager._call_model_internal",
-                AsyncMock(return_value=ok_response),
+                AsyncMock(return_value=error_response),
             ),
             patch(
                 "src.core.inference.llm_manager._attempt_model_fallback",
@@ -522,11 +525,13 @@ async def test_call_model_passes_publish_to_fallback_chain():
 
 
 @pytest.mark.asyncio
-async def test_call_model_publishes_fallback_used_event_on_fallback():
+async def test_call_model_publishes_fallback_used_event_on_fallback(monkeypatch):
     """When the primary call fails and fallback chain succeeds, the
     provider.fallback.used event must be published to the event bus.
     """
     primary_err: Dict[str, Any] = {"ok": False, "error": "primary_failed"}
+    monkeypatch.setenv("LLM_PROVIDER_FALLBACK_ENABLED", "1")
+    monkeypatch.setenv("LLM_MANAGER_ENABLE_MODEL_FALLBACK", "0")
     fallback_ok: Dict[str, Any] = {"ok": True, "content": "fallback response"}
     published_events: list = []
 

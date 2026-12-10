@@ -146,11 +146,16 @@ from src.core.inference.model_selection import (  # noqa: E402
 )
 from src.core.inference.call_postprocess import (  # noqa: E402
     attempt_model_fallback as _attempt_model_fallback,
+    fallback_allowed_by_privacy,
+    is_error_result,
     publish_llm_response_hook as _publish_llm_response_hook,
     record_token_usage as _record_token_usage,
     update_circuit_breaker_for_result as _update_circuit_breaker_for_result,
 )
-from src.core.inference.provider_fallback import get_fallback_chain as _get_fallback_chain  # noqa: E402
+from src.core.inference.provider_fallback import (  # noqa: E402
+    cross_provider_fallback_enabled,
+    get_fallback_chain as _get_fallback_chain,
+)
 from src.core.inference.runtime_call import (  # noqa: E402
     call_adapter_with_fallbacks as _call_adapter_with_fallbacks,
     instantiate_runtime_adapter as _instantiate_runtime_adapter,
@@ -704,27 +709,25 @@ async def call_model(
                     pass
             raise
 
-        from src.core.io_utils import is_private_mode as _is_priv
-        from src.core.inference.call_postprocess import is_error_result as _is_err_res
-        _priv = _is_priv()
-        res, _cb_handled = await _attempt_model_fallback(
-            enabled=(not _priv and os.getenv("LLM_MANAGER_ENABLE_MODEL_FALLBACK", "1") == "1"),
-            current_result=res,
-            current_model=model,
-            provider=provider,
-            messages=messages,
-            stream=stream,
-            format_json=format_json,
-            tools=tools,
-            kwargs=kwargs,
-            max_fallbacks=int(os.getenv("LLM_MANAGER_MAX_FALLBACKS", "2")),
-            get_available_models=get_available_models,
-            call_model_internal=_call_model_internal,
-            on_success=(lambda: get_circuit_breaker(_cb_key).record_success())
-            if _cb_key
-            else None,
-        )
-        if not _cb_handled and _cb_key and _is_err_res(res):
+        _cb_handled = False
+        privacy_allows_retry = is_error_result(res) and fallback_allowed_by_privacy()
+        if (
+            provider and privacy_allows_retry
+            and os.getenv("LLM_MANAGER_ENABLE_MODEL_FALLBACK", "1") == "1"
+        ):
+            try:
+                max_fallbacks = int(os.getenv("LLM_MANAGER_MAX_FALLBACKS", "2"))
+            except ValueError:
+                max_fallbacks = 0
+            if max_fallbacks > 0:
+                res, _cb_handled = await _attempt_model_fallback(
+                    enabled=True, current_result=res, current_model=model, provider=provider,
+                    messages=messages, stream=stream, format_json=format_json, tools=tools,
+                    kwargs=kwargs, max_fallbacks=max_fallbacks, get_available_models=get_available_models,
+                    call_model_internal=_call_model_internal,
+                    on_success=lambda: get_circuit_breaker(_cb_key).record_success(),
+                )
+        if not _cb_handled and _cb_key and is_error_result(res):
             _update_circuit_breaker_for_result(
                 provider_key=_cb_key,
                 result=res,
@@ -732,15 +735,10 @@ async def call_model(
             )
             _cb_handled = True
     else:
-        from src.core.io_utils import is_private_mode as _is_priv
-        _priv = _is_priv()
         _cb_handled = True
+        privacy_allows_retry = fallback_allowed_by_privacy()
 
-    _pinned_ctx = bool((_ACTIVE_RUNTIME_CONTEXT.get() or {}).get("provider"))
-    _allow_cross = (not _priv) and (
-        not _pinned_ctx or os.getenv("LLM_PROVIDER_FALLBACK_ENABLED", "").strip().lower() in ("1", "true", "yes")
-    )
-    if _allow_cross:
+    if privacy_allows_retry and is_error_result(res) and cross_provider_fallback_enabled():
         res, _fallback_provider = await _get_fallback_chain().call(
             primary_result=res,
             primary_provider=provider or _cb_key,

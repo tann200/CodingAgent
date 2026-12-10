@@ -56,8 +56,12 @@ class TestNoFallbackNeeded:
         assert provider == "openai"
 
     @pytest.mark.asyncio
-    async def test_disabled_via_env(self, monkeypatch):
-        monkeypatch.setenv("LLM_PROVIDER_FALLBACK_ENABLED", "0")
+    @pytest.mark.parametrize("setting", [None, "0", "unrecognized"])
+    async def test_disabled_without_explicit_opt_in(self, monkeypatch, setting):
+        if setting is None:
+            monkeypatch.delenv("LLM_PROVIDER_FALLBACK_ENABLED", raising=False)
+        else:
+            monkeypatch.setenv("LLM_PROVIDER_FALLBACK_ENABLED", setting)
         call_internal = AsyncMock()
         result, provider = await self.chain.call(
             primary_result=ERROR_RESULT,
@@ -74,6 +78,25 @@ class TestNoFallbackNeeded:
         )
         assert result == ERROR_RESULT
         call_internal.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_privacy_error_disables_direct_chain_before_provider_discovery(self, monkeypatch):
+        monkeypatch.setenv("LLM_PROVIDER_FALLBACK_ENABLED", "1")
+        probe = MagicMock(side_effect=RuntimeError("privacy settings unavailable"))
+        monkeypatch.setattr("src.core.io_utils.is_private_mode", probe)
+        manager = MagicMock()
+        transport = AsyncMock()
+        result, provider = await self.chain.call(
+            primary_result=ERROR_RESULT, primary_provider="ollama",
+            messages=[{"role": "user", "content": "local fixture"}],
+            model=None, stream=False, format_json=False, tools=None, kwargs={},
+            call_model_internal=transport, get_provider_manager=manager,
+            get_circuit_breaker=MagicMock(),
+        )
+        assert result is ERROR_RESULT
+        assert provider == "ollama"
+        manager.assert_not_called()
+        transport.assert_not_awaited()
 
 
 # ---------------------------------------------------------------------------

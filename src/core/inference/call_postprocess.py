@@ -1,6 +1,33 @@
 from __future__ import annotations
 
+import logging
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, Awaitable, Callable, Dict, List, Optional
+
+_private_run: ContextVar[bool] = ContextVar("private_inference_run", default=False)
+
+
+@contextmanager
+def private_inference_scope(private: bool):
+    """Keep fallback disabled for private runs, including their worker calls."""
+    token = _private_run.set(_private_run.get() or private)
+    try:
+        yield
+    finally:
+        _private_run.reset(token)
+
+
+def fallback_allowed_by_privacy() -> bool:
+    if _private_run.get():
+        return False
+    try:
+        from src.core.io_utils import is_private_mode
+
+        return is_private_mode() is False
+    except Exception:
+        logging.getLogger(__name__).warning("Could not determine inference privacy; fallback disabled")
+        return False
 
 
 def is_error_result(result: Any) -> bool:

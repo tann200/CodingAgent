@@ -10,6 +10,7 @@ the public method signature and return type are unchanged.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib as _contextlib
 import contextvars as _contextvars
 import os
@@ -17,6 +18,7 @@ import threading as _threading
 from typing import Any, Dict, List, Optional
 
 from src.core.logger import logger as guilogger
+from src.core.inference.call_postprocess import private_inference_scope
 from src.core.orchestration.event_bus import new_correlation_id
 from src.core.messaging.event_types import SessionTitleGenerated
 from src.core.orchestration.graph.routing_constants import MAX_GRAPH_ROUNDS
@@ -24,7 +26,6 @@ from src.core.orchestration.graph.routing_constants import MAX_GRAPH_ROUNDS
 __all__ = ["run_agent_once_impl", "MAX_GRAPH_ROUNDS"]
 
 from src.core.orchestration.inference_loop_responses import (
-    _apply_run_status,
     _build_graph_failure_response,
     _build_success_response,
 )
@@ -37,7 +38,7 @@ from src.core.orchestration.inference_loop_state import (
     prepare_system_prompt,
     resolve_max_turns,
 )
-from src.core.orchestration.work_summary import _generate_work_summary
+from src.core.orchestration.work_summary import _generate_work_summary as _generate_work_summary
 
 # Cache config_loader module so _cfg_get() always resolves through the live module
 # (allowing unittest.mock.patch to intercept config_loader.get at test time).
@@ -78,14 +79,6 @@ def run_agent_once_impl(
     """
     Invokes the native async AgentRunner state machine to execute the task.
     """
-    # G12: opt-in token streaming — mirrors llm_helpers._STREAMING_ENABLED
-    try:
-        from src.core.inference.llm_helpers import (
-            _STREAMING_ENABLED as _streaming_enabled,
-        )
-    except Exception:
-        _streaming_enabled = False
-
     # Store cancel_event on orchestrator instance so nodes can access it via getattr
     orch.cancel_event = cancel_event
     if system_prompt_name:
@@ -214,14 +207,13 @@ def run_agent_once_impl(
             _runtime_cm = _contextlib.nullcontext()
 
     try:
-        with _runtime_cm:
+        with private_inference_scope(getattr(orch, "private", False) is True), _runtime_cm:
             return _run_agent_once_with_runtime(
                 orch=orch,
                 system_prompt_name=system_prompt_name,
                 messages=messages,
                 tools=tools,
                 cancel_event=cancel_event,
-                _streaming_enabled=_streaming_enabled,
             )
     finally:
         if _has_run_escalation:
@@ -249,7 +241,6 @@ def _run_agent_once_with_runtime(
     messages: List[Dict[str, Any]],
     tools: Dict[str, Any],
     cancel_event: Optional[Any],
-    _streaming_enabled: bool,
 ) -> Dict[str, Any]:
     # Check if configuration has changed on disk and reload if pending
     try:
@@ -580,19 +571,10 @@ def _run_agent_once_with_runtime(
             pass
 
         return _build_success_response(orch, final_state)
-    except StopAsyncIteration:
-        # This is expected when the graph finishes successfully.
-        history = (
-            final_state.get("history", []) if isinstance(final_state, dict) else []
+    except (Exception, asyncio.CancelledError) as error:
+        response = _build_graph_failure_response(
+            orch=orch, error=error, state=final_state or initial_state,
         )
-        # Add session modified files to final_state for work summary
-        if isinstance(final_state, dict):
-            final_state["_session_modified_files"] = list(orch._session_modified_files)
-            # Publish session changes for sidebar
-            orch._publish_session_changes()
-        work_summary = _generate_work_summary(final_state, history)
-        orch.cost_tracker.flush(task_id=getattr(orch, "_current_task_id", ""))
-        orch.flush_execution_trace()
         try:
             from src.core.orchestration.graph.checkpoint_saver import (
                 purge_thread_checkpoint,
@@ -601,19 +583,4 @@ def _run_agent_once_with_runtime(
             purge_thread_checkpoint(orch)
         except Exception:
             pass
-        return _apply_run_status(
-            {
-                "assistant_message": "Graph finished.",
-                "work_summary": work_summary,
-                "dry_run_intercepted": list(getattr(orch, "_dry_run_log", [])),
-            },
-            final_state,
-        )
-    except Exception as e:
-        return _build_graph_failure_response(
-            orch=orch,
-            error=e,
-            prompt=prompt,
-            full_system_prompt=full_system_prompt,
-            streaming_enabled=_streaming_enabled,
-        )
+        return response

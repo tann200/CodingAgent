@@ -16,9 +16,10 @@ from src.core.inference.provider_fallback import ProviderFallbackChain
 
 
 @pytest.mark.asyncio
-async def test_circuit_breaker_open_routes_to_secondary_fallback():
+async def test_circuit_breaker_open_routes_to_secondary_fallback(monkeypatch):
     """When primary provider's circuit breaker is open, call_model must invoke fallback chain and succeed via secondary provider."""
     primary_key = "_cb_test_primary"
+    monkeypatch.setenv("LLM_PROVIDER_FALLBACK_ENABLED", "1")
     secondary_key = "_cb_test_secondary"
 
     with _CB_LOCK:
@@ -101,9 +102,10 @@ def test_candidate_model_resolution_preserves_supported_model():
 
 
 @pytest.mark.asyncio
-async def test_primary_failure_count_not_reset_by_secondary_fallback_success():
+async def test_primary_failure_count_not_reset_by_secondary_fallback_success(monkeypatch):
     """Primary provider failures must open primary breaker even when secondary fallback succeeds."""
     primary_key = "_test_primary_fail"
+    monkeypatch.setenv("LLM_PROVIDER_FALLBACK_ENABLED", "1")
     secondary_key = "_test_secondary_ok"
 
     with _CB_LOCK:
@@ -158,4 +160,3 @@ def test_circuit_breaker_half_open_single_probe_admission():
     cb.record_success()
     assert cb.state == CircuitBreaker.CLOSED
     assert cb.allow_request() is True
-
