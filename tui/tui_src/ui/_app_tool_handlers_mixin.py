@@ -341,6 +341,9 @@ class AppToolHandlersMixin(AgentAppProtocol):
                 diff=event.diff,
                 is_new_file=event.is_new_file,
                 requires_confirmation=requires_conf,
+                preview_id=getattr(event, "preview_id", ""),
+                truncated=bool(getattr(event, "truncated", False)),
+                redacted=bool(getattr(event, "redacted", False)),
             )
         else:
             widget = SideBySideDiff(
@@ -348,6 +351,9 @@ class AppToolHandlersMixin(AgentAppProtocol):
                 diff=event.diff,
                 is_new_file=event.is_new_file,
                 requires_confirmation=requires_conf,
+                preview_id=getattr(event, "preview_id", ""),
+                truncated=bool(getattr(event, "truncated", False)),
+                redacted=bool(getattr(event, "redacted", False)),
             )
         await self._mount_chat_widget(widget)
 
@@ -361,7 +367,10 @@ class AppToolHandlersMixin(AgentAppProtocol):
         )
         await self._mount_chat_widget(w)
         try:
-            self._bridge.confirm_file_preview(event.path)
+            if event.preview_id:
+                self._bridge.confirm_file_preview(event.path, preview_id=event.preview_id)
+            else:
+                self._bridge.confirm_file_preview(event.path)
         except Exception:
             pass
 
@@ -375,7 +384,10 @@ class AppToolHandlersMixin(AgentAppProtocol):
         )
         await self._mount_chat_widget(w)
         try:
-            self._bridge.reject_file_preview(event.path)
+            if event.preview_id:
+                self._bridge.reject_file_preview(event.path, preview_id=event.preview_id)
+            else:
+                self._bridge.reject_file_preview(event.path)
         except Exception:
             pass
 

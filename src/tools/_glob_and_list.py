@@ -342,6 +342,7 @@ def tail_log_file(
         return {"status": "error", "error": str(e)}
 
 
+@tool(side_effects=["write"], tags=["coding"], permission_kind=PermissionKind.WRITE_FILE)
 def create_directory(path: str, workdir: Path | None = None) -> Dict[str, Any]:
     """Create a directory and all necessary parents."""
     if workdir is None:
@@ -377,6 +378,16 @@ def create_directory(path: str, workdir: Path | None = None) -> Dict[str, Any]:
             }
     except Exception:
         pass
+    try:
+        if p.exists():
+            return {"path": str(p), "status": "ok", "created": False, "already_exists": True}
+        from src.tools._diff_gate import review_write_preview
+        preview = f"--- /dev/null\n+++ {p}\n@@\n+CREATE DIRECTORY: {p}\n"
+        _reviewed, rejection = review_write_preview(p, preview, original=None, expect="missing")
+        if rejection:
+            return {"path": str(p), "status": "rejected", "error": rejection}
+    except Exception as e:
+        return {"path": str(p), "status": "rejected", "error": f"Could not verify directory creation preview: {e}"}
     try:
         p.mkdir(parents=True, exist_ok=True)
         return {"path": str(p), "status": "ok", "created": True}

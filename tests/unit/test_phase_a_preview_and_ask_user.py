@@ -48,6 +48,32 @@ def test_publish_diff_preview_forwards_requires_confirmation():
     assert len(received) == 1
     assert received[0]["requires_confirmation"] is True
     assert received[0]["path"] == "demo.py"
+    assert received[0]["preview_truncated"] is False
+    assert received[0]["preview_redacted"] is False
+
+
+def test_publish_diff_preview_redacts_and_bounds_large_diffs(monkeypatch):
+    from src.tools import _diff_gate
+
+    published: Dict[str, Any] = {}
+
+    class _Bus:
+        def publish(self, name: str, payload: Dict[str, Any]) -> None:
+            published["name"] = name
+            published["payload"] = payload
+
+    monkeypatch.setattr(_diff_gate, "_MAX_PREVIEW_DIFF_CHARS", 40)
+    secret = "ghp_" + "A" * 36
+    diff = "prefix " + secret + " " + ("y" * 80)
+    with patch("src.core.orchestration.event_bus.get_event_bus", return_value=_Bus()):
+        assert _diff_gate._publish_diff_preview("/tmp/demo.txt", diff, requires_confirmation=True) is True
+
+    payload = published["payload"]
+    assert payload["preview_truncated"] is True
+    assert payload["preview_redacted"] is True
+    assert secret not in payload["diff"]
+    assert "truncated" in payload["diff"].lower()
+    assert "redacted" in payload["diff"].lower()
 
 
 def test_write_file_preview_confirmation_accept_does_not_deadlock(tmp_path: Path):
@@ -61,13 +87,13 @@ def test_write_file_preview_confirmation_accept_does_not_deadlock(tmp_path: Path
     def _auto_accept(payload: Dict[str, Any]) -> None:
         seen_payloads.append(payload)
         assert payload.get("requires_confirmation") is True
-        resolve_preview_gate(payload["path"], approved=True)
+        resolve_preview_gate(payload["preview_id"], approved=True)
 
     bus.subscribe("file.diff.preview", _auto_accept)
 
     with (
         patch("src.core.orchestration.event_bus.get_event_bus", return_value=bus),
-        patch("src.tools._file_io._get_bus", return_value=bus),
+        patch("src.tools._file_io._run_formatter", side_effect=AssertionError("must not format approved bytes")) as formatter,
         patch("src.tools.tools_config.requires_preview_confirmation", return_value=True),
     ):
         res = write_file("hello.py", "print('hi')\n", workdir=tmp_path)
@@ -76,6 +102,8 @@ def test_write_file_preview_confirmation_accept_does_not_deadlock(tmp_path: Path
     assert (tmp_path / "hello.py").read_text(encoding="utf-8") == "print('hi')\n"
     assert len(seen_payloads) == 1
     assert seen_payloads[0]["requires_confirmation"] is True
+    assert "+print('hi')" in seen_payloads[0]["diff"]
+    formatter.assert_not_called()
     reset_preview_gate()
 
 
@@ -84,6 +112,62 @@ def test_inline_diff_has_css_rules_in_app_tcss():
     css = css_path.read_text(encoding="utf-8")
     assert "InlineDiff" in css
     assert "InlineDiff .sbs_actions" in css
+
+
+def test_delete_file_preview_confirmation_accept(tmp_path: Path):
+    from src.tools._diff_gate import resolve_preview_gate
+    from src.tools._file_io import delete_file
+    from src.tools.guardrails import mark_file_read
+
+    target = tmp_path / "gone.txt"
+    target.write_text("bye\n", encoding="utf-8")
+    mark_file_read(str(target))
+    reset_preview_gate()
+    bus = EventBus()
+    seen: List[Dict[str, Any]] = []
+
+    def _auto_accept(payload: Dict[str, Any]) -> None:
+        seen.append(payload)
+        resolve_preview_gate(payload["preview_id"], approved=True)
+
+    bus.subscribe("file.diff.preview", _auto_accept)
+    with (
+        patch("src.core.orchestration.event_bus.get_event_bus", return_value=bus),
+        patch("src.tools.tools_config.requires_preview_confirmation", return_value=True),
+    ):
+        res = delete_file("gone.txt", workdir=tmp_path)
+
+    assert res["status"] == "ok"
+    assert not target.exists()
+    assert seen and "DELETE" in seen[0]["diff"]
+    reset_preview_gate()
+
+
+def test_rename_file_preview_confirmation_reject(tmp_path: Path):
+    from src.tools._diff_gate import resolve_preview_gate
+    from src.tools._file_io import rename_file
+    from src.tools.guardrails import mark_file_read
+
+    src = tmp_path / "a.txt"
+    src.write_text("a\n", encoding="utf-8")
+    mark_file_read(str(src))
+    reset_preview_gate()
+    bus = EventBus()
+
+    def _auto_reject(payload: Dict[str, Any]) -> None:
+        resolve_preview_gate(payload["preview_id"], approved=False)
+
+    bus.subscribe("file.diff.preview", _auto_reject)
+    with (
+        patch("src.core.orchestration.event_bus.get_event_bus", return_value=bus),
+        patch("src.tools.tools_config.requires_preview_confirmation", return_value=True),
+    ):
+        res = rename_file("a.txt", "b.txt", workdir=tmp_path)
+
+    assert res["status"] == "rejected"
+    assert src.exists()
+    assert not (tmp_path / "b.txt").exists()
+    reset_preview_gate()
 
 
 # ---------------------------------------------------------------------------

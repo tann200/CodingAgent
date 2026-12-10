@@ -627,6 +627,7 @@ class FileDiffPreview(Event):
     diff: str
     is_new_file: bool = False
     requires_confirmation: bool = False
+    preview_id: str = ""
 
 
 @dataclass

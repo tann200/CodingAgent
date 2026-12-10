@@ -35,7 +35,9 @@ from src.tools._edit_matcher import (  # noqa: F401
 )
 
 
-def _atomic_write(path: Path, content: str, encoding: str = "utf-8") -> None:
+def _atomic_write(
+    path: Path, content: str, encoding: str = "utf-8", *, newline: str | None = None,
+) -> None:
     """Write *content* to *path* atomically using a sibling temp file + os.replace.
 
     Guarantees that readers either see the old or the new content — never a
@@ -63,7 +65,7 @@ def _atomic_write(path: Path, content: str, encoding: str = "utf-8") -> None:
         suffix=_target.suffix or ".tmp",
     )
     try:
-        with os.fdopen(fd, "w", encoding=encoding) as fh:
+        with os.fdopen(fd, "w", encoding=encoding, newline=newline) as fh:
             fh.write(content)
             try:
                 fh.flush()
@@ -108,10 +110,7 @@ def _invalidate_context_cache(path: Path) -> None:
         pass
 
 from src.tools._tool import tool, PermissionKind  # noqa: E402
-from src.tools._diff_gate import (  # noqa: E402
-    _publish_diff_preview,
-    register_preview_gate,
-)
+from src.tools._diff_gate import review_write_preview  # noqa: E402
 from src.tools._lint_verify import verify_candidate_content as _verify_new_content  # noqa: E402
 
 _logger = logging.getLogger(__name__)
@@ -311,10 +310,7 @@ def edit_file(
     if ver_err:
         return ver_err
 
-    _atomic_write(p, new_content)
-    _invalidate_context_cache(p)
-
-    # Generate unified diff for TUI display
+    # Generate unified diff for review/display before mutation.
     original_lines = original_content.splitlines(keepends=True)
     new_lines = new_content.splitlines(keepends=True)
     diff_lines = list(
@@ -323,11 +319,25 @@ def edit_file(
         )
     )
     diff = "".join(diff_lines)
+    reviewed, rejection = review_write_preview(p, diff, original=original_content)
+    if rejection:
+        return {"path": str(p), "status": "rejected", "error": rejection}
+
+    _atomic_write(p, new_content, newline="" if reviewed else None)
+    _invalidate_context_cache(p)
+    if not reviewed:
+        try:
+            from src.tools.verification_tools import format_file as _fmt
+            if _fmt(str(p)).get("status") == "ok":
+                new_content = p.read_text(encoding="utf-8")
+                original_lines = original_content.splitlines(keepends=True)
+                new_lines = new_content.splitlines(keepends=True)
+                diff_lines = list(difflib.unified_diff(original_lines, new_lines, fromfile=str(p), tofile=str(p), lineterm="\n"))
+                diff = "".join(diff_lines)
+        except Exception:
+            pass
 
     lines_added, lines_removed = _count_diff_changes(diff_lines)
-
-    # M4: Publish diff preview (post-apply for edit_file since patch is atomic)
-    _publish_diff_preview(str(p), diff, is_new_file=False)
 
     result: Dict[str, Any] = {
         "path": str(p),
@@ -430,18 +440,26 @@ def edit_by_line_range(
     if ver_err:
         return ver_err
 
-    _atomic_write(p, new_content_str)
-    _invalidate_context_cache(p)
-
     from src.tools.patch_tools import generate_unified_diff as _gen_diff
 
     diff = _gen_diff(
         original_content, new_content_str, from_file=str(p), to_file=str(p)
     )
-    diff_lines = diff.splitlines(keepends=True)
+    reviewed, rejection = review_write_preview(p, diff, original=original_content)
+    if rejection:
+        return {"path": str(p), "status": "rejected", "error": rejection}
 
-    # M4: Publish diff preview (post-write since diff requires splice result)
-    _publish_diff_preview(str(p), diff, is_new_file=False)
+    _atomic_write(p, new_content_str, newline="" if reviewed else None)
+    _invalidate_context_cache(p)
+    if not reviewed:
+        try:
+            from src.tools.verification_tools import format_file as _fmt
+            if _fmt(str(p)).get("status") == "ok":
+                new_content_str = p.read_text(encoding="utf-8")
+                diff = _gen_diff(original_content, new_content_str, from_file=str(p), to_file=str(p))
+        except Exception:
+            pass
+    diff_lines = diff.splitlines(keepends=True)
 
     lines_added, lines_removed = _count_diff_changes(diff_lines)
     result: Dict[str, Any] = {
@@ -569,77 +587,26 @@ def edit_file_atomic(
     if ver_err:
         return ver_err
 
-    # PREV-1: Blocking diff preview gate (fail-closed on timeout or error).
-    _require_preview = False
-    try:
-        from src.tools.tools_config import requires_preview_confirmation
-
-        _require_preview = bool(requires_preview_confirmation())
-    except Exception:
-        _require_preview = False
-
-    try:
-        from src.tools.patch_tools import generate_unified_diff as _preview_diff
-
-        _preview_text = _preview_diff(
-            original_content, new_content, from_file=str(p), to_file=str(p)
-        )
-        _path_key = str(p)
-
-        from src.core.orchestration.event_bus import get_event_bus as _get_bus
-
-        _has_preview_sub = _get_bus().has_subscribers("file.diff.preview")
-
-        if _require_preview and _has_preview_sub:
-            _gate_ev = register_preview_gate(_path_key)
-            _publish_diff_preview(
-                _path_key, _preview_text, is_new_file=False, requires_confirmation=True
-            )
-            _signaled = bool(_gate_ev.wait(timeout=300.0))
-            from src.tools._diff_gate import pop_preview_rejection
-
-            _was_rejected = pop_preview_rejection(_path_key)
-            if not _signaled or _was_rejected:
-                return {
-                    "path": str(p),
-                    "status": "rejected",
-                    "message": (
-                        "Edit rejected by user."
-                        if _was_rejected
-                        else "Edit preview confirmation timed out (fail-closed)."
-                    ),
-                }
-        else:
-            _publish_diff_preview(_path_key, _preview_text, is_new_file=False)
-    except Exception as _gate_exc:
-        if _require_preview:
-            _logger.error("PREV-1 preview gate failed closed: %s", _gate_exc)
-            return {
-                "path": str(p),
-                "status": "rejected",
-                "error": f"Preview confirmation gate error (fail-closed): {_gate_exc}",
-            }
-        _logger.debug(
-            "PREV-1 preview publish error (non-fatal): %s", _gate_exc
-        )
-
-    _atomic_write(p, new_content)
-    _invalidate_context_cache(p)
-
-    # P9: Auto-format after write (best-effort; never blocks)
-    try:
-        from src.tools.verification_tools import format_file as _fmt
-
-        _fmt_result = _fmt(str(p))
-        # Re-read after formatting so diff reflects formatted output
-        if _fmt_result.get("status") == "ok":
-            new_content = p.read_text(encoding="utf-8")
-    except Exception:
-        pass
-
     from src.tools.patch_tools import generate_unified_diff as _gen_diff
 
     diff = _gen_diff(original_content, new_content, from_file=str(p), to_file=str(p))
+    reviewed, rejection = review_write_preview(p, diff, original=original_content)
+    if rejection:
+        return {"path": str(p), "status": "rejected", "error": rejection}
+
+    _atomic_write(p, new_content, newline="" if reviewed else None)
+    _invalidate_context_cache(p)
+
+    # P9: Auto-format after write (best-effort; never blocks)
+    if not reviewed:
+        try:
+            from src.tools.verification_tools import format_file as _fmt
+
+            if _fmt(str(p)).get("status") == "ok":
+                new_content = p.read_text(encoding="utf-8")
+                diff = _gen_diff(original_content, new_content, from_file=str(p), to_file=str(p))
+        except Exception:
+            pass
     diff_lines = diff.splitlines(keepends=True)
 
     lines_added, lines_removed = _count_diff_changes(diff_lines)
@@ -753,24 +720,10 @@ def multiedit(
             }
         working_content = _apply_edit_match(working_content, match, new)
 
-    # All edits validated — write once
-    # PRE-WRITE VERIFICATION
+    # All edits validated — verify, review, then write once.
     ver_err = _verify_new_content(p, working_content, workdir)
     if ver_err:
         return ver_err
-
-    _atomic_write(p, working_content)
-    _invalidate_context_cache(p)
-
-    # P9: Auto-format after write (best-effort)
-    try:
-        from src.tools.verification_tools import format_file as _fmt
-
-        _fmt_result = _fmt(str(p))
-        if _fmt_result.get("status") == "ok":
-            working_content = p.read_text(encoding="utf-8")
-    except Exception:
-        pass
 
     original_lines = original_content.splitlines(keepends=True)
     new_lines = working_content.splitlines(keepends=True)
@@ -780,6 +733,27 @@ def multiedit(
         )
     )
     diff = "".join(diff_lines)
+    reviewed, rejection = review_write_preview(p, diff, original=original_content)
+    if rejection:
+        return {"path": str(p), "status": "rejected", "error": rejection}
+
+    _atomic_write(p, working_content, newline="" if reviewed else None)
+    _invalidate_context_cache(p)
+
+    # P9: Auto-format after write only when no human approval was required.
+    if not reviewed:
+        try:
+            from src.tools.verification_tools import format_file as _fmt
+
+            _fmt_result = _fmt(str(p))
+            if _fmt_result.get("status") == "ok":
+                working_content = p.read_text(encoding="utf-8")
+                original_lines = original_content.splitlines(keepends=True)
+                new_lines = working_content.splitlines(keepends=True)
+                diff_lines = list(difflib.unified_diff(original_lines, new_lines, fromfile=str(p), tofile=str(p), lineterm="\n"))
+                diff = "".join(diff_lines)
+        except Exception:
+            pass
 
     lines_added, lines_removed = _count_diff_changes(diff_lines)
     return {

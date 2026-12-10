@@ -287,11 +287,17 @@ class DiffPreviewEvent(Message):
         diff: str,
         is_new_file: bool = False,
         requires_confirmation: bool = False,
+        preview_id: str = "",
+        truncated: bool = False,
+        redacted: bool = False,
     ) -> None:
         self.path = path
         self.diff = diff
         self.is_new_file = is_new_file
         self.requires_confirmation = requires_confirmation
+        self.preview_id = preview_id
+        self.truncated = truncated
+        self.redacted = redacted
         super().__init__()
 
 

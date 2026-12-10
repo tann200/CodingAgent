@@ -173,6 +173,9 @@ class BridgeContextMixin(AgentBridgeProtocol):
                 diff=payload.get("diff", ""),
                 is_new_file=payload.get("is_new_file", False),
                 requires_confirmation=payload.get("requires_confirmation", True),
+                preview_id=payload.get("preview_id", ""),
+                truncated=bool(payload.get("preview_truncated", False)),
+                redacted=bool(payload.get("preview_redacted", False)),
             )
         )
 

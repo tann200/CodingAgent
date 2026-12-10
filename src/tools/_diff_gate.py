@@ -14,8 +14,11 @@ import logging
 import os
 import threading
 import time
+import uuid
+from pathlib import Path
 
 _logger = logging.getLogger(__name__)
+_REVIEW_TIMEOUT_SECONDS = 300
 
 
 # ── TUI-05: blocking diff preview gate ────────────────────────────────────────
@@ -158,6 +161,8 @@ def resolve_preview_gate(path_key: str, approved: bool) -> None:
 
         ev = _pending_previews.pop(path_key, None)
         if ev is None:
+            if path_key.startswith("file-preview:"):
+                return  # A late scoped resolution cannot pre-approve any write.
             # No registrant yet — record the result so a future registrant
             # can observe it immediately instead of waiting.  Store a tuple
             # of (approved, timestamp) so entries can expire after TTL.
@@ -171,12 +176,36 @@ def resolve_preview_gate(path_key: str, approved: bool) -> None:
             ev.set()
 
 
+_MAX_PREVIEW_DIFF_CHARS = 12_000
+_REDACTION_MARKER = "[REDACTED]"
+
+
+def _bounded_preview_diff(diff: str) -> tuple[str, bool, bool]:
+    """Return a redacted, size-bounded diff preview and disclosure flags."""
+    from src.core.security.redaction import redact_secrets
+
+    text = diff if isinstance(diff, str) else str(diff)
+    redacted = redact_secrets(text)
+    redaction_applied = redacted != text or _REDACTION_MARKER in redacted
+    truncated = len(redacted) > _MAX_PREVIEW_DIFF_CHARS
+    if truncated:
+        omitted = len(redacted) - _MAX_PREVIEW_DIFF_CHARS
+        redacted = (
+            redacted[:_MAX_PREVIEW_DIFF_CHARS]
+            + f"\n\n[diff preview truncated: {omitted} chars omitted; review the full file on disk before approval]"
+        )
+    if redaction_applied:
+        redacted += "\n\n[diff preview redacted: sensitive values were masked before display]"
+    return redacted, truncated, redaction_applied
+
+
 def _publish_diff_preview(
     path: str,
     diff: str,
     is_new_file: bool = False,
     requires_confirmation: bool = False,
-) -> None:
+    preview_id: str = "",
+) -> bool:
     """M4 / PREV-1: Publish a diff preview event before a file write is applied.
 
     Subscribers (e.g. TUI) receive this to show the user what is about
@@ -185,20 +214,91 @@ def _publish_diff_preview(
     """
     try:
         from src.core.orchestration.event_bus import get_event_bus
-        from src.core.security.redaction import redact_secrets
 
         bus = get_event_bus()
+        bounded_diff, truncated, redaction_applied = _bounded_preview_diff(diff)
         bus.publish(
             "file.diff.preview",
             {
                 "path": path,
-                "diff": redact_secrets(diff) if isinstance(diff, str) else diff,
+                "diff": bounded_diff,
                 "is_new_file": is_new_file,
                 "requires_confirmation": bool(requires_confirmation),
+                "preview_id": preview_id,
+                "preview_truncated": truncated,
+                "preview_redacted": redaction_applied,
             },
         )
+        return True
     except Exception as _exc:
         _logger.debug(
             "_publish_diff_preview: event bus unavailable (non-fatal): %s", _exc
         )
-        pass  # Never block the write if event bus is unavailable
+        return False
+
+
+def _read_preview_current(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return path.read_bytes().hex()
+    except FileNotFoundError:
+        return None
+
+
+def review_write_preview(
+    path: Path, diff: str, *, original: str | None,
+    expect: str = "content",
+) -> tuple[bool, str | None]:
+    """Return whether review is required and a reason if the write must not run.
+
+    expect:
+      - "content": existing file content (or None for new file) must match original.
+      - "exists": path must exist (used for delete/rename source reviews).
+      - "missing": path must not exist.
+    """
+    from src.core.orchestration.event_bus import get_event_bus
+    from src.core.orchestration.tool_execution_pipeline import is_current_tool_cancelled
+    from src.tools.tools_config import requires_preview_confirmation
+
+    try:
+        required = requires_preview_confirmation()
+        if not required:
+            _publish_diff_preview(str(path), diff, is_new_file=(original is None and expect == "content"))
+            return False, None
+        if not get_event_bus().has_subscribers("file.diff.preview"):
+            return True, "Write preview requires an interactive responder."
+
+        key = f"file-preview:{uuid.uuid4().hex}"
+        event = register_preview_gate(key)
+        try:
+            if not _publish_diff_preview(
+                str(path), diff, is_new_file=(original is None and expect == "content"),
+                requires_confirmation=True, preview_id=key,
+            ):
+                return True, "Could not publish the required write preview."
+            deadline = time.monotonic() + _REVIEW_TIMEOUT_SECONDS
+            while not event.wait(0.1):
+                if is_current_tool_cancelled() or time.monotonic() >= deadline:
+                    return True, "Write preview cancelled or timed out."
+            if is_current_tool_cancelled() or pop_preview_rejection(key):
+                return True, "Write was rejected or cancelled."
+            if expect == "content":
+                current = _read_preview_current(path)
+                if current != original or path.resolve() != path:
+                    return True, "File changed while awaiting preview approval."
+            elif expect == "exists":
+                if not path.exists() or path.resolve() != path:
+                    return True, "File changed while awaiting preview approval."
+            elif expect == "missing":
+                if path.exists():
+                    return True, "File changed while awaiting preview approval."
+            else:
+                return True, "Could not verify the required write preview."
+            return True, None
+        finally:
+            with _preview_gate_lock:
+                _pending_previews.pop(key, None)
+                _preview_rejected.discard(key)
+    except Exception:
+        return True, "Could not verify the required write preview."

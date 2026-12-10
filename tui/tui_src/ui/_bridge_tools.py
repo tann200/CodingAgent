@@ -157,6 +157,9 @@ class BridgeToolsMixin(AgentBridgeProtocol):
                 diff=payload.get("diff", ""),
                 is_new_file=payload.get("is_new_file", False),
                 requires_confirmation=payload.get("requires_confirmation", False),
+                preview_id=payload.get("preview_id", ""),
+                truncated=bool(payload.get("preview_truncated", False)),
+                redacted=bool(payload.get("preview_redacted", False)),
             )
         )
 
@@ -354,20 +357,20 @@ class BridgeToolsMixin(AgentBridgeProtocol):
         # Legacy preview event for backwards-compat
         self._bus.publish_typed(PreviewRejected(preview_id=tool_id))
 
-    def confirm_file_preview(self, path: str) -> None:
+    def confirm_file_preview(self, path: str, *, preview_id: str = "") -> None:
         """User accepted the diff preview for a file write — resolve the gate.
 
         Publishes ``preview.confirmed`` with a ``path`` key so that
         ``PreviewCoordinator._on_confirmed`` can resolve the threading.Event
         gate registered in ``file_tools.register_preview_gate()``.
         """
-        self._bus.publish_typed(PreviewConfirmed(preview_id=path, path=path))
+        self._bus.publish_typed(PreviewConfirmed(preview_id=preview_id or path, path=path))
 
-    def reject_file_preview(self, path: str) -> None:
+    def reject_file_preview(self, path: str, *, preview_id: str = "") -> None:
         """User rejected the diff preview for a file write — resolve the gate.
 
         Publishes ``preview.rejected`` with a ``path`` key so that
         ``PreviewCoordinator._on_rejected`` can set the rejected flag in
         ``file_tools._preview_rejected`` and unblock the gate.
         """
-        self._bus.publish_typed(PreviewRejected(preview_id=path, path=path))
+        self._bus.publish_typed(PreviewRejected(preview_id=preview_id or path, path=path))

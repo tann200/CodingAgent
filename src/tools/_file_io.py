@@ -37,10 +37,7 @@ from src.tools._glob_and_list import (  # noqa: F401
 
 from src.tools._path_utils import safe_resolve as _safe_resolve
 from src.tools._tool import tool, PermissionKind
-from src.tools._diff_gate import (
-    pop_preview_rejection as _pop_preview_rejection,
-    register_preview_gate as _register_preview_gate,
-)
+from src.tools._diff_gate import review_write_preview
 from src.tools._workspace_guard import (
     WorkspaceGuard,  # type: ignore[assignment]
     check_file_safety as _check_file_safety,
@@ -50,16 +47,13 @@ from src.tools.guardrails import (
     check_read_before_write as _check_read_before_write,
     mark_file_read as _mark_file_read,
 )
-from src.core.orchestration.event_bus import get_event_bus as _get_event_bus
 from src.tools.verification_tools import run_formatter as _run_formatter
-from src.tools._diff_gate import _publish_diff_preview
 from src.core.security.redaction import (
     is_secret_path as _is_secret_path,
     redact_secrets as _redact_secrets,
 )
 
 _logger = logging.getLogger(__name__)
-_get_bus = _get_event_bus
 
 _WRITE_HARD_LINE_LIMIT = 500
 _WRITE_WARN_LINE_LIMIT = 200
@@ -298,52 +292,9 @@ def write_file(
     if ver_err:
         return ver_err
 
-    # PREV-1: If preview confirmation is required, block until the user
-    # accepts or rejects the diff in the TUI (fail closed on timeout/error).
-    _require_preview = False
-    try:
-        from src.tools.tools_config import requires_preview_confirmation
-
-        _require_preview = bool(requires_preview_confirmation())
-    except Exception:
-        _require_preview = False
-
-    try:
-        _path_key = str(p)
-        _is_new = not existed
-
-        if _require_preview:
-            _has_sub = _get_bus().has_subscribers("file.diff.preview")
-            if _has_sub:
-                _gate_ev = _register_preview_gate(_path_key)
-                _publish_diff_preview(
-                    _path_key, diff, is_new_file=_is_new, requires_confirmation=True
-                )
-                _signaled = bool(_gate_ev.wait(timeout=300.0))
-                _was_rejected = _pop_preview_rejection(_path_key)
-                if not _signaled or _was_rejected:
-                    return {
-                        "path": str(p),
-                        "status": "rejected",
-                        "message": (
-                            "Write rejected by user."
-                            if _was_rejected
-                            else "Write preview confirmation timed out (fail-closed)."
-                        ),
-                    }
-            else:
-                _publish_diff_preview(_path_key, diff, is_new_file=_is_new)
-        else:
-            _publish_diff_preview(_path_key, diff, is_new_file=_is_new)
-    except Exception as _prev_exc:
-        if _require_preview:
-            _logger.error("write_file preview gate failed closed: %s", _prev_exc)
-            return {
-                "path": str(p),
-                "status": "rejected",
-                "error": f"Preview confirmation gate error (fail-closed): {_prev_exc}",
-            }
-        _logger.debug("write_file preview publish error (non-fatal): %s", _prev_exc)
+    reviewed, rejection = review_write_preview(p, diff, original=original_content if existed else None)
+    if rejection:
+        return {"path": str(p), "status": "rejected", "error": rejection}
 
     # Create parent directories only AFTER all pre-write checks & approval gates pass.
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -370,7 +321,7 @@ def write_file(
         _fd, _tmp_path = tempfile.mkstemp(dir=str(p.parent), suffix=".tmp")
         try:
             # Wrap fd in a text-mode file and write
-            with os.fdopen(_fd, "w", encoding="utf-8") as _f:
+            with os.fdopen(_fd, "w", encoding="utf-8", newline="" if reviewed else None) as _f:
                 _fd = None
                 _f.write(content)
                 try:
@@ -446,12 +397,13 @@ def write_file(
         "diff": diff,
     }
     # S2-C: Auto-formatter — run after write; failures are warnings only.
-    try:
-        _formatted = _run_formatter(str(p))
-        if _formatted:
-            result["formatted"] = True
-    except Exception:
-        pass  # Never block a write on formatter failure
+    if not reviewed:
+        try:
+            _formatted = _run_formatter(str(p))
+            if _formatted:
+                result["formatted"] = True
+        except Exception:
+            pass  # Never block an unreviewed write on formatter failure
 
     # F13: Signal when a file write is unreasonably large — agent should split the task.
     if lines_added > _WRITE_WARN_LINE_LIMIT:
@@ -800,6 +752,13 @@ def delete_file(
         except Exception:
             pass
 
+        from src.tools._diff_gate import review_write_preview
+
+        preview = f"--- {p}\n+++ /dev/null\n@@\n-DELETE {'directory' if p.is_dir() else 'file'}: {p}\n"
+        _reviewed, rejection = review_write_preview(p, preview, original=None, expect="exists")
+        if rejection:
+            return {"path": str(p), "status": "rejected", "error": rejection}
+
         if p.is_dir():
             shutil.rmtree(p)
         else:
@@ -920,6 +879,12 @@ def rename_file(
                 }
         except Exception:
             pass
+
+        from src.tools._diff_gate import review_write_preview
+        preview = f"--- {src_resolved}\n+++ {dst_resolved}\n@@\n-RENAME: {src_resolved}\n+RENAME TO: {dst_resolved}\n"
+        _reviewed, rejection = review_write_preview(src_resolved, preview, original=None, expect="exists")
+        if rejection:
+            return {"path": str(src_resolved), "status": "rejected", "error": rejection}
 
         dst_resolved.parent.mkdir(parents=True, exist_ok=True)
         src_resolved.rename(dst_resolved)

@@ -98,15 +98,17 @@ class SideBySideDiff(Widget):
     class Accepted(Message):
         """User accepted the diff — write should proceed."""
 
-        def __init__(self, path: str) -> None:
+        def __init__(self, path: str, preview_id: str = "") -> None:
             self.path = path
+            self.preview_id = preview_id
             super().__init__()
 
     class Rejected(Message):
         """User rejected the diff — write should be skipped."""
 
-        def __init__(self, path: str) -> None:
+        def __init__(self, path: str, preview_id: str = "") -> None:
             self.path = path
+            self.preview_id = preview_id
             super().__init__()
 
     def __init__(
@@ -115,12 +117,18 @@ class SideBySideDiff(Widget):
         diff: str,
         is_new_file: bool = False,
         requires_confirmation: bool = False,
+        preview_id: str = "",
+        truncated: bool = False,
+        redacted: bool = False,
     ) -> None:
         super().__init__()
         self._path = path
         self._diff = diff
         self._is_new_file = is_new_file
         self._requires_confirmation = requires_confirmation
+        self._preview_id = preview_id
+        self._truncated = truncated
+        self._redacted = redacted
 
     def compose(self):
         action = "NEW FILE" if self._is_new_file else "DIFF"
@@ -156,6 +164,14 @@ class SideBySideDiff(Widget):
                     markup=True,
                 )
 
+        notes = []
+        if self._truncated:
+            notes.append("preview truncated; full content not shown")
+        if self._redacted:
+            notes.append("sensitive values redacted in preview")
+        if notes:
+            yield Static("[dim]" + _markup.escape("Note: " + "; ".join(notes)) + "[/]", classes="sbs_prompt", markup=True)
+
         if self._requires_confirmation:
             with Horizontal(classes="sbs_actions"):
                 yield Static("Apply changes?  ", classes="sbs_prompt")
@@ -165,13 +181,13 @@ class SideBySideDiff(Widget):
     @on(Button.Pressed, "#btn_sbs_accept")
     def _on_accept(self, event: Button.Pressed) -> None:
         event.stop()
-        self.post_message(self.Accepted(self._path))
+        self.post_message(self.Accepted(self._path, self._preview_id))
         self.remove()
 
     @on(Button.Pressed, "#btn_sbs_reject")
     def _on_reject(self, event: Button.Pressed) -> None:
         event.stop()
-        self.post_message(self.Rejected(self._path))
+        self.post_message(self.Rejected(self._path, self._preview_id))
         self.remove()
 
 
@@ -211,12 +227,18 @@ class InlineDiff(Widget):
         diff: str,
         is_new_file: bool = False,
         requires_confirmation: bool = False,
+        preview_id: str = "",
+        truncated: bool = False,
+        redacted: bool = False,
     ) -> None:
         super().__init__()
         self._path = path
         self._diff = diff
         self._is_new_file = is_new_file
         self._requires_confirmation = requires_confirmation
+        self._preview_id = preview_id
+        self._truncated = truncated
+        self._redacted = redacted
 
     def compose(self):
         action = "NEW FILE" if self._is_new_file else "DIFF"
@@ -239,6 +261,14 @@ class InlineDiff(Widget):
             markup=True,
         )
 
+        notes = []
+        if self._truncated:
+            notes.append("preview truncated; full content not shown")
+        if self._redacted:
+            notes.append("sensitive values redacted in preview")
+        if notes:
+            yield Static("[dim]" + _markup.escape("Note: " + "; ".join(notes)) + "[/]", classes="sbs_prompt", markup=True)
+
         if self._requires_confirmation:
             with Horizontal(classes="sbs_actions"):
                 yield Static("Apply changes?  ", classes="sbs_prompt")
@@ -249,11 +279,11 @@ class InlineDiff(Widget):
     @on(Button.Pressed, "#btn_inline_accept")
     def _on_accept(self, event: Button.Pressed) -> None:
         event.stop()
-        self.post_message(self.Accepted(self._path))
+        self.post_message(self.Accepted(self._path, self._preview_id))
         self.remove()
 
     @on(Button.Pressed, "#btn_inline_reject")
     def _on_reject(self, event: Button.Pressed) -> None:
         event.stop()
-        self.post_message(self.Rejected(self._path))
+        self.post_message(self.Rejected(self._path, self._preview_id))
         self.remove()
