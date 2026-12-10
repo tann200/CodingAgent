@@ -23,6 +23,7 @@ from src.core.orchestration.graph.state import RunnerConfig, StateLike, replace_
 from src.core.security.redaction import redact_secrets
 from src.core.security.static_scanner import scan_files_for_verification
 from src.tools import verification_tools
+from src.tools.tools_config import is_autonomous
 
 logger = logging.getLogger(__name__)
 
@@ -378,11 +379,10 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                             }
             sec_targets = all_mod_paths or unverified_paths
             if sec_targets and not _is_cancelled():
-                sec_res = scan_files_for_verification(sec_targets, wd)
-                if sec_res.get("status") == "fail" or (
-                    not is_purely_non_code and sec_res.get("status") != "skipped"
-                ):
-                    results["security"] = sec_res
+                results["security"] = scan_files_for_verification(
+                    sec_targets, wd, require_complete=is_autonomous(),
+                    confirmed_deletion=(results.get("deletion_verification") or {}).get("path"),
+                )
         except Exception as e:
             results["error"] = str(e)
 

@@ -9,6 +9,7 @@ state visible rather than silently reporting success.
 from typing import Any, Mapping
 
 from src.core.security.redaction import redact_secrets
+from src.core.security.static_scanner import SCAN_EXCLUSIONS, SCAN_GAPS
 
 _CHECKS = (
     "tests", "syntax", "linter", "security", "js_tests", "ts_check", "eslint", "cargo",
@@ -26,6 +27,16 @@ SETTLEMENTS = (
 )
 
 
+def _coverage_counts(values: Any, reasons: tuple[str, ...]) -> dict[str, int]:
+    if not isinstance(values, Mapping):
+        return {}
+    return {
+        reason: min(count, 1_000_000)
+        for reason in reasons
+        if type(count := values.get(reason)) is int and count > 0
+    }
+
+
 def build_quality_report(state: Mapping[str, Any], settlement: str) -> dict[str, Any]:
     results = state.get("verification_result") or {}
     verification = state.get("verification") or {}
@@ -39,7 +50,9 @@ def build_quality_report(state: Mapping[str, Any], settlement: str) -> dict[str,
             checks[name] = "failed"
         elif status == "error":
             checks[name] = "error"
-        elif status == "skipped" or (isinstance(result, Mapping) and result.get("checked_files") == 0):
+        elif status in ("skipped", "incomplete") or (
+            isinstance(result, Mapping) and result.get("checked_files") == 0
+        ):
             checks[name] = "skipped"
         elif status in ("ok", "PASSED"):
             checks[name] = "passed"
@@ -54,6 +67,8 @@ def build_quality_report(state: Mapping[str, Any], settlement: str) -> dict[str,
         s in ("failed", "error") for s in checks.values()
     ):
         coverage = "failed"
+    elif results.get("status") == "skipped_non_code":
+        coverage = "skipped"
     elif not checks or all(s == "skipped" for s in checks.values()):
         coverage = "skipped" if checks or results.get("status") in ("skipped_non_code", "skipped_readonly") else "not_run"
     elif all(s == "passed" for s in checks.values()) and state.get("verification_passed") is True:
@@ -68,6 +83,13 @@ def build_quality_report(state: Mapping[str, Any], settlement: str) -> dict[str,
         "validation_debt": debt if debt in ("clear", "outstanding", "unavailable") else "not_checked",
         "settlement": settlement if settlement in SETTLEMENTS else "no_open_snapshot",
     }
+    security = results.get("security")
+    if isinstance(security, Mapping) and type(checked := security.get("checked_files")) is int:
+        report["security_coverage"] = {
+            "checked_files": min(max(checked, 0), 1_000_000),
+            "excluded": _coverage_counts(security.get("excluded"), SCAN_EXCLUSIONS),
+            "unverified": _coverage_counts(security.get("unverified"), SCAN_GAPS),
+        }
     if settlement == "rollback_failed":
         residual = state.get("settlement_residual_files") or []
         paths = [redact_secrets(str(p))[:300] for p in residual if isinstance(p, str)][:20]

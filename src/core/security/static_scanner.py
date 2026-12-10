@@ -21,6 +21,8 @@ import json
 import os
 import re
 import shutil
+import stat
+from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -56,6 +58,16 @@ _SKIP_DIRS = frozenset({
 _MAX_FILE_BYTES = 1_048_576  # 1 MiB per file
 _MAX_FILES_SCANNED = 500
 _MAX_FINDINGS = 200
+SCAN_EXCLUSIONS = ("asset", "directory", "confirmed_deletion")
+SCAN_GAPS = ("file_limit", "invalid_path", "out_of_scope", "protected", "missing", "oversized",
+             "unsupported", "non_text", "unreadable", "invalid_python")
+_ASSET_SIGNATURES = {
+    ".png": (b"\x89PNG\r\n\x1a\n",),
+    ".gif": (b"GIF87a", b"GIF89a"),
+    ".jpg": (b"\xff\xd8\xff",),
+    ".jpeg": (b"\xff\xd8\xff",),
+    ".ico": (b"\x00\x00\x01\x00",),
+}
 
 _PLACEHOLDER_RE = re.compile(
     r"(?i)^(?:test|example|sample|dummy|fake|placeholder|changeme|your[_-]|xxx+|redacted|none|null|<.*>|\$\{.*\}|\$[A-Z0-9_]+)$"
@@ -275,10 +287,12 @@ def _is_dynamic_sql_arg(arg: ast.AST) -> bool:
     return False
 
 
-def _scan_python_ast(text: str, rel_path: str) -> List[SecurityFinding]:
+def _scan_python_ast(text: str, rel_path: str, *, require_parse: bool = False) -> List[SecurityFinding]:
     try:
         tree = ast.parse(text, filename=rel_path)
     except SyntaxError:
+        if require_parse:
+            raise
         return []
 
     lines = text.splitlines()
@@ -617,48 +631,92 @@ def run_security_scan(
     }
 
 
+def _read_verification_text(path: Path) -> tuple[str | None, str]:
+    try:
+        metadata = path.stat()
+        if stat.S_ISDIR(metadata.st_mode):
+            return None, "directory"
+        if not stat.S_ISREG(metadata.st_mode):
+            return None, "unsupported"
+        signatures = _ASSET_SIGNATURES.get(path.suffix.lower())
+        if metadata.st_size > _MAX_FILE_BYTES and signatures is None:
+            return None, "oversized"
+        with path.open("rb") as stream:
+            prefix = stream.read(8)
+            if signatures and prefix.startswith(signatures):
+                return None, "asset"
+            if metadata.st_size > _MAX_FILE_BYTES:
+                return None, "oversized"
+            raw = prefix + stream.read(_MAX_FILE_BYTES + 1 - len(prefix))
+        if len(raw) > _MAX_FILE_BYTES:
+            return None, "oversized"
+        if b"\x00" in raw:
+            return None, "non_text"
+        return raw.decode("utf-8"), ""
+    except UnicodeError:
+        return None, "non_text"
+    except FileNotFoundError:
+        return None, "missing"
+    except OSError:
+        return None, "unreadable"
+
+
 def scan_files_for_verification(
     file_paths: Iterable[str],
     workdir: Path,
+    *,
+    confirmed_deletion: str | None = None,
+    require_complete: bool = False,
 ) -> Dict[str, Any]:
-    """Fast (<15ms) post-edit security gate for ``verification_node``.
-
-    Blocks strictly on ``critical`` secret leaks (all files) and ``critical``/
-    high-confidence ``high`` SAST sinks in non-test production files so test
-    fixtures exercising attack strings never cause false rollbacks.
-    """
+    """Scan eligible changed files and account for exclusions and coverage gaps."""
     root = workdir.resolve()
+    deleted = (root / confirmed_deletion).resolve() if confirmed_deletion else None
     findings: List[SecurityFinding] = []
     blocking: List[SecurityFinding] = []
+    excluded: Counter[str] = Counter()
+    gaps: Counter[str] = Counter()
+    seen: set[Path] = set()
     checked = 0
 
-    for raw in sorted(set(file_paths)):
-        if not raw:
-            continue
-        p = Path(raw)
-        if not p.is_absolute():
-            p = root / p
+    targets = sorted(set(file_paths))
+    if len(targets) > _MAX_FILES_SCANNED:
+        gaps["file_limit"] = len(targets) - _MAX_FILES_SCANNED
+    for raw in targets[:_MAX_FILES_SCANNED]:
         try:
-            resolved = p.resolve()
-            if not resolved.is_relative_to(root) or not resolved.is_file():
-                continue
-        except OSError:
+            resolved = (root / raw).resolve()
+        except (OSError, RuntimeError, ValueError):
+            gaps["invalid_path"] += 1
+            continue
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        if not resolved.is_relative_to(root):
+            gaps["out_of_scope"] += 1
             continue
         if is_secret_path(resolved):
+            gaps["protected"] += 1
             continue
-        text = _read_text_safe(resolved)
+        text, reason = _read_verification_text(resolved)
         if text is None:
+            if reason == "missing" and resolved == deleted:
+                excluded["confirmed_deletion"] += 1
+            else:
+                (excluded if reason in SCAN_EXCLUSIONS else gaps)[reason] += 1
             continue
-        checked += 1
         rel = str(resolved.relative_to(root))
         is_test = _is_test_path(rel)
 
         sec_hits = _scan_secrets_in_text(text, rel)
-        sast_hits = (
-            _scan_python_ast(text, rel)
-            if resolved.suffix.lower() == ".py"
-            else _scan_polyglot_sast(text, rel, resolved.suffix.lower())
-        )
+        try:
+            sast_hits = (
+                _scan_python_ast(text, rel, require_parse=True)
+                if resolved.suffix.lower() == ".py"
+                else _scan_polyglot_sast(text, rel, resolved.suffix.lower())
+            )
+            checked += 1
+        except SyntaxError:
+            gaps["invalid_python"] += 1
+            sast_hits = []
         for hit in sec_hits:
             findings.append(hit)
             if hit.severity == "critical":
@@ -668,15 +726,14 @@ def scan_files_for_verification(
             if not is_test and hit.severity in ("critical", "high"):
                 blocking.append(hit)
 
-    if checked == 0:
-        return {"status": "skipped", "checked_files": 0, "blocking_count": 0, "findings": []}
-
     out: Dict[str, Any] = {
-        "status": "fail" if blocking else "ok",
+        "status": "fail" if blocking else "ok" if checked else "skipped",
         "checked_files": checked,
         "blocking_count": len(blocking),
         "total_findings": len(findings),
         "findings": [f.to_dict() for f in (blocking or findings)[:20]],
+        "excluded": dict(excluded),
+        "unverified": dict(gaps),
     }
     if blocking:
         summary_lines = [
@@ -686,6 +743,11 @@ def scan_files_for_verification(
         out["error"] = (
             f"{len(blocking)} blocking security finding(s):\n"
             + "\n".join(summary_lines)
+        )
+    elif gaps:
+        out["status"] = "error" if require_complete else "incomplete"
+        out["error"] = "Security scan incomplete: " + ", ".join(
+            f"{reason}={count}" for reason, count in sorted(gaps.items())
         )
     return out
 
