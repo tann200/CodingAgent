@@ -22,8 +22,9 @@ Honest boundary limitation:
 - Unlike Linux ``bwrap`` (mount/network namespaces) or macOS ``sandbox-exec``
   (SBPL filesystem/network rules), non-admin Win32 Job Objects do **not**
   provide kernel filesystem write confinement to ``cwd`` or kernel outbound
-  network blocking. For untrusted repositories on Windows, run inside WSL2
-  (with ``bwrap``) or a container.
+  network blocking. For untrusted repositories on Windows, enable optional
+  WSL2 ``bwrap`` delegation via ``CODINGAGENT_WINDOWS_WSL_SANDBOX=1`` (requires
+  WSL2 with ``bubblewrap`` installed) or run directly inside WSL2/a container.
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ import ctypes
 import logging
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -302,3 +304,246 @@ def run_windows_sandboxed(
             except Exception:
                 pass
         shutil.rmtree(private_tmp, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------
+# Optional Windows WSL2 + bubblewrap (bwrap) kernel isolation delegation
+# ---------------------------------------------------------------------------
+
+_WINDOWS_WSL_BWRAP_AVAILABLE: Optional[bool] = None
+_WIN_DRIVE_RE = re.compile(r"^([A-Za-z]):[\\/](.*)$")
+_WSL_MNT_RE = re.compile(r"^/mnt/([a-z])(?:/(.*))?$")
+_WSL_DISTRO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def windows_wsl_sandbox_requested() -> bool:
+    """Return True when the operator opted into Windows WSL2 ``bwrap`` delegation."""
+    return os.environ.get("CODINGAGENT_WINDOWS_WSL_SANDBOX", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+
+
+def _configured_wsl_distro() -> Optional[str]:
+    """Return validated optional ``CODINGAGENT_WINDOWS_WSL_DISTRO`` override."""
+    raw = os.environ.get("CODINGAGENT_WINDOWS_WSL_DISTRO", "").strip()
+    if not raw:
+        return None
+    if not _WSL_DISTRO_RE.match(raw):
+        raise ValueError(f"Invalid CODINGAGENT_WINDOWS_WSL_DISTRO value: {raw!r}")
+    return raw
+
+
+def windows_path_to_wsl(path: str | Path) -> str:
+    """Convert a Windows absolute drive path to its ``/mnt/<drive>/...`` WSL path.
+
+    Rejects relative paths, UNC network shares (``\\\\server\\share``), control
+    characters, and parent-traversal segments (``..``) so ``bwrap --bind`` never
+    receives an ambiguous or escaping mount path.
+    """
+    raw = str(path).strip()
+    if not raw or any(ord(ch) < 32 for ch in raw):
+        raise ValueError(f"Invalid Windows path for WSL sandbox: {path!r}")
+    if raw.startswith("\\\\") or raw.startswith("//"):
+        raise ValueError(f"UNC paths are not supported in WSL sandbox: {path!r}")
+
+    m_wsl = _WSL_MNT_RE.match(raw)
+    if m_wsl:
+        drive = m_wsl.group(1)
+        rest = m_wsl.group(2) or ""
+        parts = [p for p in rest.split("/") if p]
+        if any(p in (".", "..") for p in parts):
+            raise ValueError(f"Path traversal not permitted in WSL sandbox path: {path!r}")
+        return f"/mnt/{drive}" + (f"/{'/'.join(parts)}" if parts else "")
+
+    m_win = _WIN_DRIVE_RE.match(raw)
+    if not m_win:
+        raise ValueError(f"Expected absolute Windows drive path (e.g. C:\\repo), got: {path!r}")
+    drive = m_win.group(1).lower()
+    rest = m_win.group(2).replace("\\", "/")
+    parts = [p for p in rest.split("/") if p]
+    if any(p in (".", "..") for p in parts):
+        raise ValueError(f"Path traversal not permitted in WSL sandbox path: {path!r}")
+    return f"/mnt/{drive}" + (f"/{'/'.join(parts)}" if parts else "")
+
+
+def _wsl_executable() -> Optional[str]:
+    return shutil.which("wsl.exe") or shutil.which("wsl")
+
+
+def windows_wsl_bwrap_available() -> bool:
+    """Return True on Windows when ``wsl.exe`` can execute ``bwrap --version``."""
+    global _WINDOWS_WSL_BWRAP_AVAILABLE
+    if platform.system() != "Windows":
+        return False
+    if _WINDOWS_WSL_BWRAP_AVAILABLE is not None:
+        return _WINDOWS_WSL_BWRAP_AVAILABLE
+    wsl_bin = _wsl_executable()
+    if not wsl_bin:
+        _WINDOWS_WSL_BWRAP_AVAILABLE = False
+        return False
+    try:
+        distro = _configured_wsl_distro()
+        probe_cmd = [wsl_bin]
+        if distro:
+            probe_cmd.extend(["-d", distro])
+        probe_cmd.extend(["--exec", "bwrap", "--version"])
+        res = subprocess.run(
+            probe_cmd,
+            capture_output=True,
+            text=True,
+            timeout=5.0,
+            check=False,
+        )
+        _WINDOWS_WSL_BWRAP_AVAILABLE = res.returncode == 0
+        return _WINDOWS_WSL_BWRAP_AVAILABLE
+    except Exception as exc:
+        logger.debug("sandbox_windows: WSL bwrap probe failed: %s", exc)
+        _WINDOWS_WSL_BWRAP_AVAILABLE = False
+        return False
+
+
+def build_windows_wsl_bwrap_cmd(
+    cmd: List[str],
+    cwd: str | Path,
+    *,
+    network: bool = False,
+    level: str = "workspace",
+    wsl_path: str = "wsl.exe",
+    distro: Optional[str] = None,
+) -> List[str]:
+    """Construct the ``wsl.exe --exec bwrap ... -- <cmd>`` argv list."""
+    wsl_cwd = windows_path_to_wsl(cwd)
+    if distro is not None and not _WSL_DISTRO_RE.match(distro):
+        raise ValueError(f"Invalid WSL distro name: {distro!r}")
+
+    argv: List[str] = [wsl_path]
+    if distro:
+        argv.extend(["-d", distro])
+    argv.extend(["--exec", "bwrap", "--unshare-all"])
+    if network and level != "full":
+        argv.append("--share-net")
+    argv.extend(
+        [
+            "--die-with-parent",
+            "--new-session",
+            "--ro-bind",
+            "/",
+            "/",
+            "--dev",
+            "/dev",
+            "--proc",
+            "/proc",
+            "--tmpfs",
+            "/tmp",
+            "--bind",
+            wsl_cwd,
+            wsl_cwd,
+            "--chdir",
+            wsl_cwd,
+            "--",
+        ]
+    )
+    argv.extend(cmd)
+    return argv
+
+
+def run_windows_wsl_bwrap(
+    cmd: List[str],
+    cwd: Path,
+    timeout: float,
+    level: str,
+    *,
+    network: bool = False,
+    scrub_env_fn: Callable[[Any], Dict[str, str]],
+    **kwargs: Any,
+) -> subprocess.CompletedProcess:
+    """Execute *cmd* inside WSL2 ``bwrap`` with mount/PID/IPC/network namespace isolation."""
+    wsl_bin = _wsl_executable()
+    if not wsl_bin:
+        raise FileNotFoundError("wsl.exe not found on PATH")
+    distro = _configured_wsl_distro()
+    full_cmd = build_windows_wsl_bwrap_cmd(
+        cmd,
+        cwd,
+        network=network,
+        level=level,
+        wsl_path=wsl_bin,
+        distro=distro,
+    )
+    exec_kwargs = dict(kwargs)
+    if "env" in exec_kwargs and exec_kwargs["env"] is not None:
+        run_env = scrub_env_fn(exec_kwargs["env"])
+    else:
+        run_env = scrub_env_fn(os.environ)
+    # Clear WSLENV so host Windows secrets are never propagated across the WSL boundary.
+    run_env["WSLENV"] = ""
+    exec_kwargs["env"] = run_env
+
+    result = subprocess.run(
+        full_cmd,
+        cwd=str(cwd),
+        timeout=timeout,
+        **exec_kwargs,
+    )
+    setattr(result, "sandbox_enforced", True)
+    setattr(result, "sandbox_backend", "windows_wsl_bwrap")
+    return result
+
+
+def try_run_windows_sandbox(
+    cmd: List[str],
+    cwd: Path,
+    timeout: float,
+    level: str,
+    *,
+    network: bool,
+    scrub_env_fn: Callable[[Any], Dict[str, str]],
+    enforcement_required: bool,
+    **kwargs: Any,
+) -> Optional[subprocess.CompletedProcess]:
+    """Dispatch Windows sandbox execution: optional WSL2 ``bwrap`` first, then Win32 Job Objects."""
+    if windows_wsl_sandbox_requested():
+        try:
+            if windows_wsl_bwrap_available():
+                return run_windows_wsl_bwrap(
+                    cmd,
+                    cwd=cwd,
+                    timeout=timeout,
+                    level=level,
+                    network=network,
+                    scrub_env_fn=scrub_env_fn,
+                    **kwargs,
+                )
+            if enforcement_required:
+                raise RuntimeError(
+                    "sandbox: CODINGAGENT_WINDOWS_WSL_SANDBOX=1 was requested, "
+                    "but wsl.exe with bubblewrap (bwrap) is unavailable. "
+                    "Install WSL2 and run `sudo apt install bubblewrap` inside WSL2, "
+                    "or unset CODINGAGENT_WINDOWS_WSL_SANDBOX to use Win32 Job Objects."
+                )
+        except (RuntimeError, subprocess.TimeoutExpired, subprocess.CalledProcessError):
+            raise
+        except Exception as exc:
+            logger.warning("sandbox: Windows WSL2 bwrap backend failed (%s)", exc)
+            if enforcement_required:
+                raise RuntimeError(f"sandbox: Windows WSL2 bwrap backend failed: {exc}")
+
+    try:
+        if windows_sandbox_available():
+            return run_windows_sandboxed(
+                cmd,
+                cwd=cwd,
+                timeout=timeout,
+                level=level,
+                scrub_env_fn=scrub_env_fn,
+                **kwargs,
+            )
+    except (subprocess.TimeoutExpired, subprocess.CalledProcessError):
+        raise
+    except Exception as exc:
+        logger.warning("sandbox: Windows Job Object backend failed (%s)", exc)
+        if enforcement_required:
+            raise RuntimeError(f"sandbox: Windows Job Object backend failed: {exc}")
+    return None

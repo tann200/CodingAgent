@@ -189,11 +189,14 @@ class TestCircuitBreaker:
         cb_lm = get_circuit_breaker("lm_studio")
         assert cb_ollama is not cb_lm
 
-    def test_call_model_fast_fails_when_open(self):
+    def test_call_model_fast_fails_when_open(self, monkeypatch):
         """call_model must return an error dict immediately when CB is open."""
         import asyncio
         from src.core.inference.llm_manager import call_model
 
+        # Disable cross-provider fallback so a live local daemon (e.g. LM Studio) cannot
+        # satisfy the call after the primary 'ollama' circuit breaker fast-fails.
+        monkeypatch.setenv("CODINGAGENT_PRIVATE", "1")
         cb = get_circuit_breaker("ollama")
         try:
             for _ in range(3):

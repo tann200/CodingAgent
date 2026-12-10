@@ -10,6 +10,8 @@ Also tests new verification tools: run_js_tests, run_ts_check, run_eslint.
 # ruff: noqa: E501
 from unittest.mock import patch
 
+import pytest
+
 
 # ---------------------------------------------------------------------------
 # Helper: verification_node internal helpers
@@ -276,3 +278,92 @@ class TestJsVerificationHelpersCallable:
         reg = example_registry()
         for name in ("run_js_tests", "run_ts_check", "run_eslint"):
             assert name not in reg.list()
+
+
+@pytest.mark.asyncio
+async def test_verification_skips_full_suite_for_non_code_assets(tmp_path):
+    from unittest.mock import MagicMock, patch
+    from src.core.orchestration.graph.nodes.verification_node import verification_node
+
+    doc_file = tmp_path / "README.md"
+    doc_file.write_text("# Documentation\n", encoding="utf-8")
+    css_file = tmp_path / "styles.css"
+    css_file.write_text("body { color: black; }\n", encoding="utf-8")
+    cfg_file = tmp_path / "config.json"
+    cfg_file.write_text('{"theme": "dark"}\n', encoding="utf-8")
+
+    state = {
+        "working_dir": str(tmp_path),
+        "modified_files": [str(doc_file), str(css_file), str(cfg_file)],
+        "last_tool_name": "write_file",
+        "last_result": {"status": "ok", "path": str(doc_file)},
+        "evaluation_result": "complete",
+        "next_action": None,
+    }
+
+    with (
+        patch("src.tools.verification_tools.run_tests") as mock_tests,
+        patch("src.tools.verification_tools.run_js_tests") as mock_js_tests,
+        patch("src.tools.verification_tools.run_linter") as mock_linter,
+    ):
+        result = await verification_node(state, config=MagicMock())
+        mock_tests.assert_not_called()
+        mock_js_tests.assert_not_called()
+        mock_linter.assert_not_called()
+        assert result.get("verification_passed") is True
+        vr = result.get("verification_result") or {}
+        assert vr.get("status") == "skipped_non_code"
+        assert vr.get("non_code_assets") is True
+
+
+@pytest.mark.asyncio
+async def test_verification_node_skips_js_tests_for_non_code_edits(tmp_path):
+    from unittest.mock import patch
+    from src.core.orchestration.graph.nodes.verification_node import verification_node
+
+    (tmp_path / "package.json").write_text('{"name": "test-project"}', encoding="utf-8")
+    css_file = tmp_path / "styles.css"
+    css_file.write_text("body { color: red; }", encoding="utf-8")
+
+    state = {
+        "modified_files": [str(css_file)],
+        "working_dir": str(tmp_path),
+        "current_plan": [{"description": "edit styles"}],
+        "current_step": 0,
+        "runtime": {"policy": {"verification_mode": "full"}},
+    }
+
+    with patch("src.core.orchestration.graph.nodes.verification_node.verification_tools") as mock_tools:
+        result = await verification_node(state, {})
+        mock_tools.run_js_tests.assert_not_called()
+        assert result.get("verification_passed") is True
+        vr = result.get("verification_result", {})
+        assert vr.get("status") == "skipped_non_code"
+
+
+@pytest.mark.asyncio
+async def test_verification_node_runs_js_tests_for_code_edits(tmp_path):
+    from unittest.mock import patch
+    from src.core.orchestration.graph.nodes.verification_node import verification_node
+
+    (tmp_path / "package.json").write_text('{"name": "test-project"}', encoding="utf-8")
+    ts_file = tmp_path / "index.ts"
+    ts_file.write_text("export const x = 1;", encoding="utf-8")
+
+    state = {
+        "modified_files": [str(ts_file)],
+        "working_dir": str(tmp_path),
+        "current_plan": [{"description": "edit code"}],
+        "current_step": 0,
+        "runtime": {"policy": {"verification_mode": "full"}},
+    }
+
+    with patch("src.core.orchestration.graph.nodes.verification_node.verification_tools") as mock_tools:
+        mock_tools.run_js_tests.return_value = {"status": "ok", "tests": 5}
+        mock_tools.run_ts_check.return_value = {"status": "ok"}
+        mock_tools.run_eslint.return_value = {"status": "ok"}
+
+        result = await verification_node(state, {})
+        mock_tools.run_js_tests.assert_called_once()
+        assert result.get("verification_passed") is True
+

@@ -710,31 +710,22 @@ def run_sandboxed(
                     except Exception:
                         pass
 
-    # 3b. Try native Windows Job Object isolation on Windows hosts
+    # 3a/3b. Try Windows WSL2 bwrap (opt-in) or native Win32 Job Object backend
     if platform.system() == "Windows":
-        try:
-            from src.tools._sandbox_windows import (
-                run_windows_sandboxed,
-                windows_sandbox_available,
-            )
+        from src.tools._sandbox_windows import try_run_windows_sandbox
 
-            if windows_sandbox_available():
-                return run_windows_sandboxed(
-                    cmd,
-                    cwd=cwd,
-                    timeout=timeout,
-                    level=level,
-                    scrub_env_fn=_scrub_sandbox_env,
-                    **kwargs,
-                )
-        except subprocess.TimeoutExpired:
-            raise
-        except subprocess.CalledProcessError:
-            raise
-        except Exception as exc:
-            logger.warning("sandbox: Windows Job Object backend failed (%s)", exc)
-            if _enforcement_required():
-                raise RuntimeError(f"sandbox: Windows Job Object backend failed: {exc}")
+        win_res = try_run_windows_sandbox(
+            cmd,
+            cwd=cwd,
+            timeout=timeout,
+            level=level,
+            network=network,
+            scrub_env_fn=_scrub_sandbox_env,
+            enforcement_required=_enforcement_required(),
+            **kwargs,
+        )
+        if win_res is not None:
+            return win_res
 
     # 4. Final fallback — plain subprocess with warning (or hard-stop)
     if level != "off":
@@ -770,7 +761,19 @@ def run_sandboxed(
 
 def sandbox_enforces_fs_and_network() -> bool:
     """Return True only when OS kernel FS and network isolation are actively enforced."""
-    return bool(_bwrap_available() or (_sandbox_exec_available() and sandbox_exec_enforced()))
+    if _bwrap_available() or (_sandbox_exec_available() and sandbox_exec_enforced()):
+        return True
+    if platform.system() == "Windows":
+        try:
+            from src.tools._sandbox_windows import (
+                windows_wsl_bwrap_available,
+                windows_wsl_sandbox_requested,
+            )
+
+            return bool(windows_wsl_sandbox_requested() and windows_wsl_bwrap_available())
+        except Exception:
+            return False
+    return False
 
 
 def sandbox_available() -> bool:
@@ -778,7 +781,8 @@ def sandbox_available() -> bool:
 
     On macOS this returns True only when sandbox-exec is both available
     *and* enforcing (see ``sandbox_exec_enforced()``).
-    On Windows this returns True when Win32 Job Object creation succeeds.
+    On Windows this returns True when WSL2 ``bwrap`` delegation is enabled and
+    available, or when Win32 Job Object creation succeeds.
     """
     if _bwrap_available():
         return True
@@ -786,8 +790,14 @@ def sandbox_available() -> bool:
         return sandbox_exec_enforced()
     if platform.system() == "Windows":
         try:
-            from src.tools._sandbox_windows import windows_sandbox_available
+            from src.tools._sandbox_windows import (
+                windows_sandbox_available,
+                windows_wsl_bwrap_available,
+                windows_wsl_sandbox_requested,
+            )
 
+            if windows_wsl_sandbox_requested() and windows_wsl_bwrap_available():
+                return True
             return windows_sandbox_available()
         except Exception:
             return False

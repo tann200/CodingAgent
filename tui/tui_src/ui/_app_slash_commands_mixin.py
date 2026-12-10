@@ -137,9 +137,7 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
                 await self._slash_undo_with_confirm()
 
         elif cmd == "revert":
-            from .screens.session_screen import SessionScreen
-
-            self.push_screen(SessionScreen())
+            await self._slash_revert(args)
 
         elif cmd == "interrupt":
             self._bridge.force_interrupt()
@@ -414,4 +412,54 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
             if len(findings) > 15:
                 lines.append(f"  [dim]… and {len(findings) - 15} more finding(s)[/]")
         w = Static("\n".join(lines), classes="system_msg", markup=True)
+        await self._mount_chat_widget(w)
+
+    async def _slash_revert(self: AgentAppProtocol, args: str) -> None:
+        """Revert workspace mutations to a saved snapshot ID, or open SessionScreen."""
+        snap_id = args.strip()
+        if not snap_id:
+            from .screens.session_screen import SessionScreen
+
+            self.push_screen(SessionScreen())
+            return
+
+        if self.agent_running:
+            self.notify(
+                "Cannot revert while agent is running — use /interrupt first",
+                severity="warning",
+            )
+            return
+
+        from ._bridge_ui_services import BridgeUiServicesMixin as _Services
+
+        wdir = (
+            getattr(getattr(self._bridge, "_orchestrator", None), "working_dir", None)
+            or getattr(self._bridge, "working_dir", None)
+            or "."
+        )
+        try:
+            res = _Services.rollback_snapshot(wdir, snap_id)
+        except Exception as exc:
+            w = Static(
+                f"[bold red]Revert failed:[/] {escape(str(exc))}",
+                classes="system_msg",
+                markup=True,
+            )
+            await self._mount_chat_widget(w)
+            return
+
+        if res.get("ok"):
+            restored = res.get("restored_files") or []
+            w = Static(
+                f"[green]Reverted snapshot {escape(snap_id)}[/] ({len(restored)} file(s) restored).",
+                classes="system_msg",
+                markup=True,
+            )
+        else:
+            err = str(res.get("error") or "Snapshot not found or could not be restored")
+            w = Static(
+                f"[bold red]Revert failed ({escape(snap_id)}):[/] {escape(err)}",
+                classes="system_msg",
+                markup=True,
+            )
         await self._mount_chat_widget(w)

@@ -270,8 +270,32 @@ def _run_agent_once_with_runtime(
         }
 
     prompt = ""
-    if messages and isinstance(messages, list) and messages[-1].get("role") == "user":
-        prompt = messages[-1].get("content", "")
+    prior_messages: List[Dict[str, Any]] = []
+    if messages and isinstance(messages, list):
+        if isinstance(messages[-1], dict) and messages[-1].get("role") == "user":
+            prompt = str(messages[-1].get("content", "") or "")
+            prior_messages = [m for m in messages[:-1] if isinstance(m, dict)]
+        else:
+            prior_messages = [m for m in messages if isinstance(m, dict)]
+            for m in reversed(prior_messages):
+                if m.get("role") == "user":
+                    prompt = str(m.get("content", "") or "")
+                    break
+
+    # Seed prior resumed conversation history into MessageManager when empty so
+    # --resume-session and multi-turn callers do not silently drop messages[:-1].
+    if prior_messages and hasattr(orch, "msg_mgr") and orch.msg_mgr is not None:
+        existing_msgs = getattr(orch.msg_mgr, "messages", None)
+        if isinstance(existing_msgs, list) and len(existing_msgs) == 0:
+            for prior_msg in prior_messages:
+                role = str(prior_msg.get("role") or "")
+                if role in ("user", "assistant", "tool"):
+                    extra = {
+                        k: v
+                        for k, v in prior_msg.items()
+                        if k not in ("role", "content") and v is not None
+                    }
+                    orch.msg_mgr.append(role, prior_msg.get("content", ""), **extra)
 
     # SES-W2: Persist user prompt to SessionStore transcript.
     if prompt:

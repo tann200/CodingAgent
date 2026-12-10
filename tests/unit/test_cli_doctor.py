@@ -203,7 +203,11 @@ class TestProviderDiagnosis:
             assert diag["tool_validation"]["schemas_valid"] is True
 
     def test_lm_studio_online_diagnosis(self):
-        with patch.object(doctor_cmd, "check_endpoint_reachability", return_value=(True, 8.4, None)), \
+        from src.core.inference import provider_context as _pc
+
+        with patch.object(_pc, "_live_context_length", 0), \
+             patch.object(_pc, "_live_context_provider", ""), \
+             patch.object(doctor_cmd, "check_endpoint_reachability", return_value=(True, 8.4, None)), \
              patch("requests.get") as mock_get:
             mock_models_resp = MagicMock()
             mock_models_resp.status_code = 200

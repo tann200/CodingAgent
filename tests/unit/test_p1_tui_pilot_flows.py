@@ -151,3 +151,57 @@ async def test_tui_pilot_inline_diff_accept_and_reject_buttons() -> None:
 
         # InlineDiff widgets remove themselves after Accept / Reject
         assert list(chat_log.query(InlineDiff)) == []
+
+
+@pytest.mark.asyncio
+async def test_tui_pilot_slash_revert_by_snapshot_id_and_unknown_id(tmp_path: Path) -> None:
+    from src.core.orchestration.rollback_manager import RollbackManager
+
+    target = tmp_path / "demo.py"
+    target.write_text("VALUE = 1\n", encoding="utf-8")
+    rm = RollbackManager(tmp_path)
+    snap_id = rm.snapshot_files([str(target)], snapshot_id="snap_revert_ok")
+    target.write_text("VALUE = 999\n", encoding="utf-8")
+
+    app = AgentApp()
+    async with app.run_test(size=(120, 35)) as pilot:
+        app._bridge.working_dir = str(tmp_path)
+        if getattr(app._bridge, "_orchestrator", None) is not None:
+            app._bridge._orchestrator.working_dir = tmp_path
+
+        # Valid snapshot ID restores file on disk
+        app.post_message(SlashCommand(command="revert", args=snap_id))
+        await pilot.pause(0.1)
+        assert target.read_text(encoding="utf-8") == "VALUE = 1\n"
+
+        # Unknown snapshot ID mounts a clear error message
+        app.post_message(SlashCommand(command="revert", args="nonexistent_snap_99"))
+        await pilot.pause(0.1)
+        chat_log = app.query_one("#chat_log", VerticalScroll)
+        texts = [str(w.render()) for w in chat_log.query(Static)]
+        assert any("Revert failed" in t for t in texts)
+
+
+@pytest.mark.asyncio
+async def test_tui_pilot_slash_interrupt_reasoning_mcp_and_skill_commands(tmp_path: Path) -> None:
+    app = AgentApp()
+    async with app.run_test(size=(120, 35)) as pilot:
+        app._bridge.working_dir = str(tmp_path)
+        if getattr(app._bridge, "_orchestrator", None) is not None:
+            app._bridge._orchestrator.working_dir = tmp_path
+
+        interrupted = {"count": 0}
+        app._bridge.force_interrupt = lambda: interrupted.__setitem__("count", interrupted["count"] + 1)
+
+        app.post_message(SlashCommand(command="interrupt", args=""))
+        app.post_message(SlashCommand(command="reasoning", args="status"))
+        app.post_message(SlashCommand(command="mcp", args="list"))
+        app.post_message(SlashCommand(command="skills", args="quality-engineering"))
+        await pilot.pause(0.15)
+
+        assert interrupted["count"] == 1
+        chat_log = app.query_one("#chat_log", VerticalScroll)
+        joined = "\n".join(str(w.render()) for w in chat_log.query(Static))
+        assert "Reasoning" in joined or "reasoning" in joined.lower()
+        assert "quality-engineering" in joined
+

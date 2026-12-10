@@ -171,6 +171,9 @@ jobs:
             tests/unit/test_ergonomics_and_headless.py \
             tests/unit/test_tui_critical_fixes.py \
             tests/unit/test_tui_modernization.py \
+            tests/unit/test_quality_engineering_and_security.py \
+            tests/unit/test_moe_offload_planner.py \
+            tests/unit/test_startup_scripts.py \
             -q -p no:logging
       - name: Run real macOS sandbox-exec acceptance tests
         if: matrix.os == 'macos-latest'
@@ -192,9 +195,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e .[dev]
-      - name: Run mock-backed integration tests
+      - name: Run mock-backed integration and hotpath benchmark tests
         run: |
-          python -m pytest tests/integration -q -p no:logging -m "not real_llm and not lmstudio and not ollama"
+          python -m pytest tests/integration tests/benchmarks -q -p no:logging -m "not real_llm and not lmstudio and not ollama"
 
   integration-real:
     runs-on: ubuntu-latest

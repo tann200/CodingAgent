@@ -136,3 +136,70 @@ def test_distill_context_excludes_leading_system_prompt_and_anchors_user(tmp_pat
 
     assert "ACTUAL_USER_TASK_ANCHOR" in captured["prompt"]
     assert "SECRET_SYSTEM_IDENTITY_HEADER" not in captured["prompt"]
+
+
+def test_distiller_injects_small_model(monkeypatch):
+    from typing import Any
+
+    monkeypatch.setattr("src.core.config_loader.get_small_model", lambda: "tiny-model")
+    recorded: dict[str, Any] = {"kwargs": None}
+
+    def fake_call_model(*args, **kwargs):
+        recorded["kwargs"] = dict(kwargs)
+        body = json.dumps({"current_task": "t", "current_state": "s", "next_step": "n"})
+        return {"choices": [{"message": {"content": body}}]}
+
+    monkeypatch.setattr("src.core.inference.llm_manager.call_model", fake_call_model)
+    res = distill_context([{"role": "user", "content": "Do something"}], working_dir=None)
+    assert isinstance(res, dict)
+    assert recorded["kwargs"] is not None
+    assert recorded["kwargs"].get("model") == "tiny-model"
+
+
+def test_distiller_writes_file_summaries(tmp_path, monkeypatch):
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "big.py").write_text("\n".join([f"line {i}" for i in range(400)]), encoding="utf-8")
+    ac = tmp_path / ".codingAgent"
+    ac.mkdir()
+    (ac / "repo_index.json").write_text(
+        json.dumps({"files": [{"path": "src/big.py"}], "symbols": []}),
+        encoding="utf-8",
+    )
+
+    def _dummy_sync(msgs, format_json=False, **kw):
+        return json.dumps({"current_task": "X", "completed_steps": [], "next_step": "Y"})
+
+    monkeypatch.setattr("src.core.memory.distiller._call_llm_sync", _dummy_sync)
+    _ = distill_context([{"role": "user", "content": "summarize"}], working_dir=tmp_path)
+    s_path = ac / "file_summaries.json"
+    assert s_path.exists()
+    js = json.loads(s_path.read_text(encoding="utf-8"))
+    assert "src/big.py" in js
+    assert "[...skipped...]" in js["src/big.py"]
+
+
+def test_distiller_executor_timeout_does_not_kill_thread() -> None:
+    import concurrent.futures
+    import threading
+    import time
+    from src.core.memory.distiller import _get_distiller_executor
+
+    ex = _get_distiller_executor()
+    completed = threading.Event()
+
+    def _worker() -> str:
+        time.sleep(0.05)
+        completed.set()
+        return "done"
+
+    fut = ex.submit(_worker)
+    try:
+        fut.result(timeout=0.001)
+        assert False, "Expected TimeoutError from fut.result(timeout=...)"
+    except concurrent.futures.TimeoutError:
+        pass
+
+    assert completed.wait(timeout=1.0), "Worker thread did not finish after timeout"
+    assert ex is _get_distiller_executor()
+
