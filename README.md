@@ -20,7 +20,21 @@ The project metadata is authoritative for dependencies. `requirements.txt` exist
 
 ## Run
 
-Launch the terminal UI:
+Launch using the OS startup script (auto-bootstraps Python 3.11+ `.venv` from `pyproject.toml`, preserves your current working directory, and forwards all CLI arguments):
+
+```bash
+# macOS
+./scripts/start_macos.sh
+
+# Generic Linux (Debian/Ubuntu, Fedora/RHEL, Arch, Alpine, WSL2)
+./scripts/start_linux.sh
+
+# Windows (PowerShell or Command Prompt)
+.\scripts\start_windows.ps1
+scripts\start_windows.bat
+```
+
+Or launch directly once installed into your active environment:
 
 ```bash
 codingagent
