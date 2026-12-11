@@ -310,4 +310,4 @@ def test_security_scan_diff_scopes_to_path(tmp_path: Path, monkeypatch):
     scoped = ss.run_security_scan(workdir=tmp_path, action="diff", path="pkg_a")
     assert scoped["status"] == "ok"
     assert scoped["files_scanned"] == 1
-    assert [f["file"] for f in scoped["findings"]] == ["pkg_a/a.py"]
+    assert [f["file"].replace("\\", "/") for f in scoped["findings"]] == ["pkg_a/a.py"]

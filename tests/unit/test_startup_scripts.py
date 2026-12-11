@@ -20,13 +20,16 @@ _WIN_BAT = _SCRIPTS_DIR / "start_windows.bat"
 def test_all_startup_scripts_exist_and_shell_scripts_are_executable():
     for path in (_MACOS_SH, _LINUX_SH, _WIN_PS1, _WIN_BAT):
         assert path.is_file(), f"Missing startup script: {path}"
-    for sh in (_MACOS_SH, _LINUX_SH):
-        mode = sh.stat().st_mode
-        assert mode & stat.S_IXUSR, f"Startup script is not executable: {sh}"
+    if os.name != "nt":
+        for sh in (_MACOS_SH, _LINUX_SH):
+            mode = sh.stat().st_mode
+            assert mode & stat.S_IXUSR, f"Startup script is not executable: {sh}"
 
 
 @pytest.mark.parametrize("script", [_MACOS_SH, _LINUX_SH])
 def test_unix_startup_scripts_pass_bash_syntax_check(script: Path):
+    if os.name == "nt":
+        pytest.skip("bash -n startup script syntax check is Unix-shell specific")
     res = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True, check=False)
     assert res.returncode == 0, f"bash -n failed for {script.name}: {res.stderr}"
 
