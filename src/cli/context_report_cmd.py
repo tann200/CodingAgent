@@ -8,12 +8,11 @@ and OpenAI tool JSON schemas per tier without contacting any LLM provider.
 from __future__ import annotations
 
 import json
-import math
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 
-from src.core.orchestration.graph.tool_budget import budget_violations, get_tool_budget
+from src.core.orchestration.graph.tool_budget import budget_violations, estimate_tokens, get_tool_budget
 
 
 _VALID_TIERS: Tuple[str, ...] = (
@@ -40,13 +39,6 @@ _TIER_TO_POLICY: Dict[str, str] = {
     "standard-flat": "standard",
     "frontier-flat": "frontier",
 }
-
-
-def estimate_tokens(text: str) -> int:
-    """Fast deterministic token estimate (~4 chars/token, matching ContextBuilder)."""
-    if not text:
-        return 0
-    return math.ceil(len(text) / 4)
 
 
 def _offline_mcp_tool(**_kwargs: Any) -> Dict[str, Any]:

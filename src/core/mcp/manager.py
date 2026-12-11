@@ -16,6 +16,7 @@ from __future__ import annotations
 from src.core.messaging.event_types import McpServerStatus, McpToolsListChanged
 import asyncio
 import inspect
+import json
 import logging
 import re
 import threading
@@ -73,13 +74,7 @@ def _wrap_mcp_output(value: Any, tool_name: str, _depth: int = 0) -> Any:
     # M-H5: Flatten deeply nested payloads (>8 levels) into a single wrapped string instead
     # of returning raw unwrapped strings.
     if _depth > 8:
-        import json as _json
-
-        try:
-            flattened = _json.dumps(value, ensure_ascii=False, default=str)
-        except Exception:
-            flattened = str(value)
-        return wrap_untrusted("mcp_result", flattened, attrs={"tool": tool_name})
+        return wrap_untrusted("mcp_result", json.dumps(value, ensure_ascii=False), attrs={"tool": tool_name})
 
     # Never short-circuit on string prefix matching PROCESS_NONCE (prevents forged envelope breakout).
     if isinstance(value, str):
@@ -92,10 +87,14 @@ def _wrap_mcp_output(value: Any, tool_name: str, _depth: int = 0) -> Any:
         wrapped: Dict[Any, Any] = {}
         for key, val in value.items():
             safe_key = escape_envelope_closers(key) if isinstance(key, str) else key
-            if key in ("ok", "status", "type", "role", "id", "mimeType", "mime_type"):
-                wrapped[safe_key] = (
-                    escape_envelope_closers(val) if isinstance(val, str) else val
+            if _depth == 0 and key == "output" and isinstance(val, (dict, list)):
+                # Structured server data, including its keys and metadata, belongs
+                # inside the fence. Trusted pipeline metadata stays outside.
+                wrapped[safe_key] = wrap_untrusted(
+                    "mcp_result", json.dumps(val, ensure_ascii=False), attrs={"tool": tool_name},
                 )
+            elif key == "status" and val in ("ok", "error"):
+                wrapped[safe_key] = val
             elif isinstance(val, (str, dict, list)):
                 wrapped[safe_key] = _wrap_mcp_output(val, tool_name, _depth + 1)
             else:

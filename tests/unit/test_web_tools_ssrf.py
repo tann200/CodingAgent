@@ -84,6 +84,10 @@ class _Resp:
         self.status_code = status_code
         self.headers = headers or {}
         self.text = text
+        self.closed = False
+
+    def close(self):
+        self.closed = True
 
     def raise_for_status(self):
         if self.status_code >= 400:
@@ -137,6 +141,22 @@ def test_read_web_page_follows_validated_redirect(monkeypatch):
     assert res["url"] == "https://example.com/final"
     assert "Hello" in res["content"]
     assert all(c[1].get("allow_redirects") is False for c in calls)
+
+
+def test_read_web_page_rejects_empty_dns_and_failed_redirect(monkeypatch):
+    with patch("requests.get") as request:
+        monkeypatch.setattr(web_tools.socket, "getaddrinfo", lambda *_a: [])
+        assert web_tools.read_web_page("https://example.com/")["status"] == "error"
+        request.assert_not_called()
+
+    monkeypatch.setattr(web_tools.socket, "getaddrinfo", _resolver())
+    response = _Resp(302)
+    with patch("requests.get", return_value=response) as request:
+        result = web_tools.read_web_page("https://example.com/")
+        assert result["status"] == "error"
+        assert "redirect" in result["error"]
+        request.assert_called_once()
+    assert response.closed
 
 
 def test_read_web_page_too_many_redirects(monkeypatch):

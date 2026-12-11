@@ -18,6 +18,7 @@ from src.core.orchestration.pipeline.permissions import (
     get_effective_workdir,
 )
 from src.core.orchestration.tool_constants import _write_permission_audit
+from src.tools.constants import WRITE_TOOL_NAMES
 
 logger = logging.getLogger("src.core.orchestration.tool_execution_pipeline")
 
@@ -364,8 +365,6 @@ def _run_sandbox_and_snapshot(
     except Exception as exc:
         guilogger.error(f"Sandbox validation failed (fail-closed): {exc}")
         return {"ok": False, "error": f"Sandbox validation aborted: {exc}. Write operation blocked for safety."}
-
-    from src.tools.constants import WRITE_TOOL_NAMES
     paths_to_snap: list[str] = [str(path_arg)] if path_arg else []
     for key in ("paths", "files", "target_files", "file_paths"):
         val = args.get(key)
@@ -384,6 +383,7 @@ def _run_sandbox_and_snapshot(
             step_id = getattr(orch, "_step_snapshot_id", None)
             orch._current_snapshot_id = orch.rollback_manager.capture_preimages(
                 paths_to_snap, snapshot_id=step_id if isinstance(step_id, str) else None,
+                create_directories=name == "create_directory",
             )
         except Exception as exc:
             guilogger.warning("Snapshot capture denied write: %s", type(exc).__name__)

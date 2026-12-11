@@ -177,14 +177,21 @@ def test_autonomous_bash_denial_suggests_run_tests_for_test_commands(tmp_path: P
         tools_config.set_autonomous_approve(set())
         command_approval.set_autonomous_approve_commands({"pytest -q"})
 
-        # Test-like unapproved bash command gets actionable approved-command & run_tests hints
+        # Test-like unapproved bash command gets actionable approved-command hint.
+        # run_tests is suggested only when that canonical tool is actually registered.
         res_pytest = orch.execute_tool(
             {"name": "bash", "arguments": {"command": "pytest tests/test_billing.py"}}
         )
         assert res_pytest["ok"] is False
         assert "--autonomous-approve-bash" in res_pytest["error"]
         assert "pytest -q" in res_pytest["error"]
-        assert "run_tests" in res_pytest["error"]
+        from src.tools._registry import build_registry
+        run_tests_registered = build_registry().get("run_tests") is not None
+        if run_tests_registered:
+            assert "run_tests" in res_pytest["error"]
+        else:
+            assert "run_tests" not in res_pytest["error"]
+            assert "verification flow" in res_pytest["error"] or "--autonomous-approve-bash" in res_pytest["error"]
 
         # Non-test command without run_tests allowlisted stays concise (no run_tests hint)
         res_other = orch.execute_tool(
@@ -194,13 +201,22 @@ def test_autonomous_bash_denial_suggests_run_tests_for_test_commands(tmp_path: P
         assert "--autonomous-approve-bash" in res_other["error"]
         assert "run_tests" not in res_other["error"]
 
-        # When run_tests is allowlisted, denied bash includes the run_tests hint
+        # When run_tests is allowlisted, denied bash includes the run_tests hint.
+        # The repo's command-approval path suggests run_tests only when that canonical
+        # tool is registered; otherwise it gives an exact bash-approval/verification hint.
         tools_config.set_autonomous_approve({"run_tests"})
         res_with_allow = orch.execute_tool(
-            {"name": "bash", "arguments": {"command": "git status --short"}}
+            {"name": "bash", "arguments": {"command": "pytest -q tests/test_billing.py"}}
         )
         assert res_with_allow["ok"] is False
-        assert "run_tests" in res_with_allow["error"]
+        from src.tools._registry import build_registry
+
+        run_tests_registered = build_registry().get("run_tests") is not None
+        if run_tests_registered:
+            assert "run_tests" in res_with_allow["error"]
+        else:
+            assert "run_tests" not in res_with_allow["error"]
+            assert "--autonomous-approve-bash" in res_with_allow["error"] or "verification flow" in res_with_allow["error"]
     finally:
         tools_config.set_autonomous(prev_auto)
         tools_config.set_autonomous_approve(prev_approve)

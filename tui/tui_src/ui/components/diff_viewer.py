@@ -140,9 +140,9 @@ class SideBySideDiff(Widget):
 
         left_lines, right_lines = _parse_sidebyside(self._diff)
 
-        # Cap at 50 lines per panel to avoid huge widgets
+        # Required reviews show all lines supplied by the bounded backend preview.
         cap = 50
-        if len(left_lines) > cap:
+        if not self._requires_confirmation and len(left_lines) > cap:
             left_lines = left_lines[:cap] + [
                 f"[dim]… {len(left_lines) - cap} more lines[/]"
             ]
@@ -250,7 +250,7 @@ class InlineDiff(Widget):
 
         inline_lines = _render_inline(self._diff)
         cap = 100
-        if len(inline_lines) > cap:
+        if not self._requires_confirmation and len(inline_lines) > cap:
             inline_lines = inline_lines[:cap] + [
                 f"[dim]… {len(inline_lines) - cap} more lines[/]"
             ]

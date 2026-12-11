@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any, Dict, List
 
@@ -9,6 +10,7 @@ from src.core.orchestration.graph import runtime_policy as rp
 from src.core.orchestration.graph.tool_budget import (
     budget_violations,
     effective_tool_limit,
+    estimate_tokens,
     get_tool_budget,
     prioritize_tool_names,
 )
@@ -119,6 +121,42 @@ def test_exposed_mcp_tools_count_toward_effective_limit(tmp_path, monkeypatch) -
     visible_mcp = [name for name in names if name.startswith("srv/tool-")]
     assert 0 < len(visible_mcp) <= rp.mcp_tool_limit(rp.COMPACT_RUNTIME_POLICY)
     assert "srv/hidden" not in names
+
+
+def test_live_registry_skips_oversized_and_unknown_mcp_schemas(tmp_path):
+    from src.core.mcp.tool_names import register_mcp_tool
+    from src.core.orchestration.orchestrator import Orchestrator
+
+    orch = Orchestrator(working_dir=str(tmp_path))
+    try:
+        reg = orch.tool_registry
+        for name, exposure, schema in (
+            ("big", "direct", {"type": "object", "properties": {"field": {"enum": ["x" * 24_000]}}}),
+            ("small", "direct", _EMPTY_SCHEMA),
+            ("unknown", "unrecognized-mode", _EMPTY_SCHEMA),
+        ):
+            register_mcp_tool(
+                reg, server="fixture", tool=name, fn=_noop, description="Fixture schema",
+                input_schema=schema, policy={"exposure": exposure, "tools": [name]},
+            )
+        policy = rp.COMPACT_RUNTIME_POLICY
+        schemas = rp.resolve_effective_tool_schemas(orch, policy)
+        names = _schema_names(schemas)
+        assert {"read_file", "mcp__fixture__small"} <= names
+        assert {"mcp__fixture__big", "mcp__fixture__unknown"}.isdisjoint(names)
+        assert estimate_tokens(json.dumps(schemas, ensure_ascii=False)) <= get_tool_budget("compact").max_schema_tokens
+    finally:
+        orch.close()
+
+
+def test_live_registry_does_not_fall_back_to_unfiltered_schemas(tmp_path, monkeypatch):
+    reg = _clean_registry(tmp_path)
+
+    def fail(_toolset):
+        raise RuntimeError("no toolset")
+
+    monkeypatch.setattr("src.config.toolsets.loader.get_tools_for_toolset", fail)
+    assert rp.resolve_effective_tool_schemas(_orchestrator(reg, tmp_path), rp.FRONTIER_RUNTIME_POLICY) == []
 
 
 def test_only_one_tool_group_is_exposed_per_turn(tmp_path, monkeypatch) -> None:

@@ -380,7 +380,9 @@ def create_directory(path: str, workdir: Path | None = None) -> Dict[str, Any]:
         pass
     try:
         if p.exists():
-            return {"path": str(p), "status": "ok", "created": False, "already_exists": True}
+            if p.is_dir():
+                return {"path": str(p), "status": "ok", "created": False, "already_exists": True}
+            return {"path": str(p), "status": "error", "error": f"Path exists and is not a directory: {p}"}
         from src.tools._diff_gate import review_write_preview
         preview = f"--- /dev/null\n+++ {p}\n@@\n+CREATE DIRECTORY: {p}\n"
         _reviewed, rejection = review_write_preview(p, preview, original=None, expect="missing")
@@ -389,8 +391,12 @@ def create_directory(path: str, workdir: Path | None = None) -> Dict[str, Any]:
     except Exception as e:
         return {"path": str(p), "status": "rejected", "error": f"Could not verify directory creation preview: {e}"}
     try:
-        p.mkdir(parents=True, exist_ok=True)
+        p.mkdir(parents=True, exist_ok=False)
         return {"path": str(p), "status": "ok", "created": True}
+    except FileExistsError:
+        if p.is_dir():
+            return {"path": str(p), "status": "ok", "created": False, "already_exists": True}
+        return {"path": str(p), "status": "error", "error": f"Path exists and is not a directory: {p}"}
     except Exception as e:
         return {"status": "error", "error": str(e)}
 

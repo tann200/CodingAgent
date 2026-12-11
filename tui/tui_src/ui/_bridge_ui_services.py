@@ -575,6 +575,22 @@ class BridgeUiServicesMixin(BridgeProviderServicesMixin, AgentBridgeProtocol):
         result = mgr.rollback(snapshot_id)
         return dict(result) if isinstance(result, dict) else {"ok": False, "error": "rollback failed"}
 
+    @staticmethod
+    def list_snapshots(workdir: Any) -> list[dict[str, Any]]:
+        mod = _load_backend_module(
+            "src.core.orchestration.rollback_manager",
+            "src/core/orchestration/rollback_manager.py",
+        )
+        mgr = mod.RollbackManager(Path(workdir or "."))
+        items = mgr.list_snapshots()
+        if not isinstance(items, list):
+            return []
+        out: list[dict[str, Any]] = []
+        for it in items:
+            if isinstance(it, dict):
+                out.append(dict(it))
+        return out
+
     def publish_model_routing(
         self, provider: str, selected: str, available_models: list[str]
     ) -> None:

@@ -6,6 +6,8 @@ AgentApp to a ≤400-line core.
 
 from __future__ import annotations
 
+import asyncio
+
 from rich.markup import escape
 from textual import on
 from textual.widgets import Label, Static
@@ -26,7 +28,7 @@ Available commands:
   /new  /reset   — new session (clears history)
   /compact       — compact conversation context
   /undo          — undo last user message (removes it from history)
-  /revert [id]   — revert file mutations to a saved workspace snapshot
+  /revert [id]   — list snapshots, or restore an existing saved workspace snapshot
   /continue      — restore & re-run previous task
   /interrupt     — cancel running agent
   /status        — show agent/provider/model status & runtime policy
@@ -415,12 +417,46 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
         await self._mount_chat_widget(w)
 
     async def _slash_revert(self: AgentAppProtocol, args: str) -> None:
-        """Revert workspace mutations to a saved snapshot ID, or open SessionScreen."""
+        """Revert workspace mutations to an existing saved snapshot ID, or list snapshots."""
         snap_id = args.strip()
-        if not snap_id:
-            from .screens.session_screen import SessionScreen
 
-            self.push_screen(SessionScreen())
+        from ._bridge_ui_services import BridgeUiServicesMixin as _Services
+
+        wdir = (
+            getattr(getattr(self._bridge, "_orchestrator", None), "working_dir", None)
+            or getattr(self._bridge, "working_dir", None)
+            or "."
+        )
+
+        if not snap_id:
+            try:
+                snaps = await asyncio.to_thread(_Services.list_snapshots, wdir)
+            except Exception as exc:
+                w = Static(
+                    f"[bold red]Could not list snapshots:[/] {escape(str(exc))}",
+                    classes="system_msg",
+                    markup=True,
+                )
+                await self._mount_chat_widget(w)
+                return
+            if not snaps:
+                w = Static(
+                    "[yellow]No workspace snapshots available.[/] `/revert` can only restore an existing saved snapshot.",
+                    classes="system_msg",
+                    markup=True,
+                )
+                await self._mount_chat_widget(w)
+                return
+            lines = ["[bold]Available snapshots[/] (use `/revert <id>`):"]
+            for s in snaps[:20]:
+                sid = escape(str(s.get('snapshot_id') or ''))
+                ts = escape(str(s.get('timestamp') or ''))
+                n = int(s.get('file_count') or 0)
+                lines.append(f"  • {sid}  [dim]{ts}[/]  ({n} file(s))")
+            if len(snaps) > 20:
+                lines.append(f"  [dim]… and {len(snaps) - 20} more[/]")
+            w = Static("\n".join(lines), classes="system_msg", markup=True)
+            await self._mount_chat_widget(w)
             return
 
         if self.agent_running:
@@ -430,15 +466,8 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
             )
             return
 
-        from ._bridge_ui_services import BridgeUiServicesMixin as _Services
-
-        wdir = (
-            getattr(getattr(self._bridge, "_orchestrator", None), "working_dir", None)
-            or getattr(self._bridge, "working_dir", None)
-            or "."
-        )
         try:
-            res = _Services.rollback_snapshot(wdir, snap_id)
+            res = await asyncio.to_thread(_Services.rollback_snapshot, wdir, snap_id)
         except Exception as exc:
             w = Static(
                 f"[bold red]Revert failed:[/] {escape(str(exc))}",
@@ -457,8 +486,17 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
             )
         else:
             err = str(res.get("error") or "Snapshot not found or could not be restored")
+            # Show available snapshots for discoverability.
+            extra = ""
+            try:
+                snaps = await asyncio.to_thread(_Services.list_snapshots, wdir)
+                if snaps:
+                    ids = ", ".join(escape(str(s.get('snapshot_id') or '')) for s in snaps[:8])
+                    extra = f"\n[dim]Available snapshots:[/] {ids}"
+            except Exception:
+                pass
             w = Static(
-                f"[bold red]Revert failed ({escape(snap_id)}):[/] {escape(err)}",
+                f"[bold red]Revert failed ({escape(snap_id)}):[/] {escape(err)}{extra}",
                 classes="system_msg",
                 markup=True,
             )

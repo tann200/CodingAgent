@@ -27,6 +27,7 @@ class FileSnapshot:
     exists: bool = True
     encoding: str = "utf-8"
     mode: Optional[int] = None
+    remove_empty_directory: bool = False
 
 
 def _validate_snapshot_id(snapshot_id: Optional[str]) -> str:
@@ -87,6 +88,8 @@ def _snapshot_to_dict(s: FileSnapshot) -> Dict[str, Any]:
     }
     if getattr(s, "mode", None) is not None:
         d["mode"] = s.mode
+    if s.remove_empty_directory:
+        d["remove_empty_directory"] = True
     return d
 
 
@@ -99,4 +102,5 @@ def _snapshot_from_dict(f: Dict[str, Any]) -> FileSnapshot:
         exists=f.get("exists", True if f.get("content") is not None else False),
         encoding=f.get("encoding", "utf-8"),
         mode=f.get("mode"),
+        remove_empty_directory=f.get("remove_empty_directory") is True,
     )

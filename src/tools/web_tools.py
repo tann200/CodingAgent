@@ -148,9 +148,7 @@ def _is_ssrf_blocked(url: str) -> None:
     configuration key ``web.ssrf_allowlist`` (list) first; any matching
     hostname, domain suffix, IP, or CIDR in the allowlist permits the URL.
 
-    On parse or resolution failures we err on the side of permissive (allow the
-    request) so that transient DNS issues do not block normal operation.  When a
-    blocked address is detected a PermissionError is raised.
+    Parse failures, DNS failures and empty DNS answers raise PermissionError.
     """
     try:
         from urllib.parse import urlparse
@@ -214,6 +212,8 @@ def _is_ssrf_blocked(url: str) -> None:
             raise PermissionError(
                 f"DNS resolution failed for host '{host}' (SSRF guard fail-closed): {exc}"
             ) from exc
+        if not infos:
+            raise PermissionError(f"DNS resolution returned no addresses for host '{host}'")
 
         for info in infos:
             addr_str = str(info[4][0])
@@ -262,7 +262,16 @@ def validate_mcp_url(
 
     if not url or not isinstance(url, str):
         raise PermissionError("Blocked empty or invalid MCP URL")
-    parsed = urlparse(url)
+    if "\\" in url or any(ord(c) < 0x20 or ord(c) == 0x7F for c in url):
+        raise PermissionError("Blocked MCP URL containing forbidden characters")
+    try:
+        parsed = urlparse(url)
+        if parsed.username is not None or parsed.password is not None:
+            raise PermissionError("Blocked MCP URL containing userinfo")
+        if parsed.port == 0:
+            raise PermissionError("Blocked MCP URL containing invalid port")
+    except ValueError as exc:
+        raise PermissionError("Blocked malformed MCP URL") from exc
     scheme = (parsed.scheme or "").lower()
     if scheme not in allowed_schemes:
         raise PermissionError(f"Blocked MCP URL scheme: {parsed.scheme!r}")
@@ -275,6 +284,8 @@ def validate_mcp_url(
     # are NOT in _EXPLICIT_LOOPBACK_HOSTS and will be blocked by _is_ssrf_blocked.
     if allow_localhost and host in _EXPLICIT_LOOPBACK_HOSTS:
         return
+    if host in _EXPLICIT_LOOPBACK_HOSTS:
+        raise PermissionError("Blocked MCP loopback URL under current policy")
 
     norm_scheme = {"ws": "http", "wss": "https"}.get(scheme, scheme)
     norm_url = f"{norm_scheme}://{parsed.netloc}{parsed.path or ''}"
@@ -315,9 +326,11 @@ def resolve_and_validate_mcp_url(
                         loopback_ips.append(ip_str)
                 except ValueError:
                     continue
-        except OSError:
-            pass
-        return host, loopback_ips or ["127.0.0.1"]
+        except OSError as exc:
+            raise PermissionError("Could not resolve MCP localhost") from exc
+        if not loopback_ips:
+            raise PermissionError("MCP localhost has no validated loopback addresses")
+        return host, loopback_ips
 
     # Direct IP literal (already validated by validate_mcp_url)
     try:
@@ -515,8 +528,11 @@ def _fetch_with_validated_redirects(url: str, timeout: int = 15) -> Tuple[Any, s
 
         if resp.status_code in (301, 302, 303, 307, 308):
             location = resp.headers.get("Location")
-            if not location:
-                return resp, current
+            if not location or not location.strip() or "\\" in location or any(
+                ord(c) < 0x20 or ord(c) == 0x7F for c in location
+            ):
+                resp.close()
+                raise PermissionError("Blocked malformed redirect location")
             next_url = urljoin(current, location)
             # Block HTTPS -> HTTP downgrade across redirect hops
             parsed_current = urlparse(current)
@@ -531,6 +547,9 @@ def _fetch_with_validated_redirects(url: str, timeout: int = 15) -> Tuple[Any, s
                 resp.close()
             current = next_url
             continue
+        if 300 <= resp.status_code < 400:
+            resp.close()
+            raise PermissionError("Blocked unsupported redirect response")
         return resp, current
     raise PermissionError(
         f"Too many redirects (>{_MAX_REDIRECTS}) for URL '{url}'"

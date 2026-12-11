@@ -752,9 +752,8 @@ def delete_file(
         except Exception:
             pass
 
-        from src.tools._diff_gate import review_write_preview
-
-        preview = f"--- {p}\n+++ /dev/null\n@@\n-DELETE {'directory' if p.is_dir() else 'file'}: {p}\n"
+        scope = "directory and all its contents" if p.is_dir() else "file"
+        preview = f"--- {p}\n+++ /dev/null\n@@\n-DELETE {scope}: {p}\n"
         _reviewed, rejection = review_write_preview(p, preview, original=None, expect="exists")
         if rejection:
             return {"path": str(p), "status": "rejected", "error": rejection}
@@ -880,9 +879,12 @@ def rename_file(
         except Exception:
             pass
 
-        from src.tools._diff_gate import review_write_preview
+        if src_resolved == dst_resolved:
+            return {"ok": True, "status": "ok", "renamed": str(dst_resolved)}
         preview = f"--- {src_resolved}\n+++ {dst_resolved}\n@@\n-RENAME: {src_resolved}\n+RENAME TO: {dst_resolved}\n"
-        _reviewed, rejection = review_write_preview(src_resolved, preview, original=None, expect="exists")
+        _reviewed, rejection = review_write_preview(
+            src_resolved, preview, original=None, expect="exists", expected_absent=(dst_resolved,),
+        )
         if rejection:
             return {"path": str(src_resolved), "status": "rejected", "error": rejection}
 

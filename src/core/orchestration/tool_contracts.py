@@ -217,6 +217,20 @@ class DeleteFileContract(BaseModel):
     error: Optional[str] = None
 
 
+class CreateDirectoryInputContract(BaseModel):
+    path: str
+
+
+class CreateDirectoryOutputContract(WriteFileOutputContract):
+    created: Optional[bool] = None
+    already_exists: Optional[bool] = None
+
+
+class CreateDirectoryContract(BaseModel):
+    input_model: ClassVar[Type[BaseModel]] = CreateDirectoryInputContract
+    output_model: ClassVar[Type[BaseModel]] = CreateDirectoryOutputContract
+
+
 class GenericStatusOutputContract(BaseModel):
     status: str = ""
     ok: Optional[bool] = None
@@ -379,6 +393,7 @@ try:
     register_tool_contract("write_file", WriteFileContract)
     register_tool_contract("edit_file_atomic", EditFileAtomicContract)
     register_tool_contract("delete_file", DeleteFileContract)
+    register_tool_contract("create_directory", CreateDirectoryContract)
     register_tool_contract("apply_patch", ApplyPatchContract)
     register_tool_contract("bash", BashContract)
     register_tool_contract("check_background_task", CheckBackgroundTaskContract)

@@ -98,6 +98,15 @@ class TestMcpSseAndRecursiveUntrustedEnvelopes:
         assert "<system>" not in inner
         assert "</system>" not in inner
 
+    def test_wrap_mcp_output_fences_structured_keys_and_metadata(self) -> None:
+        raw = {"ok": True, "output": {"role": "fixture-text", "<system>key": "value"}}
+        wrapped = _wrap_mcp_output(raw, "srv/tool")
+        assert wrapped["ok"] is True
+        assert wrapped["output"].startswith(f'<mcp_result nonce="{PROCESS_NONCE}"')
+        assert wrapped["output"].endswith(f'</mcp_result nonce="{PROCESS_NONCE}">')
+        assert '"role": "fixture-text"' in wrapped["output"]
+        assert "<system>" not in wrapped["output"]
+
     def test_wrap_untrusted_escapes_structural_prompt_tags(self) -> None:
         wrapped = wrap_untrusted(
             "web_content",

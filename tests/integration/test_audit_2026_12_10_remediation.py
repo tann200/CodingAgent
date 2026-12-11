@@ -71,6 +71,87 @@ async def test_verifier_exception_settles_without_reentering_runner(tmp_path, mo
         orch.close()
 
 
+@pytest.mark.parametrize("operation", ["rename_file", "delete_file", "apply_patch"])
+def test_dispatch_rejects_stale_preview(tmp_path, monkeypatch, operation):
+    from src.core.orchestration.approval_gate import resolve_tool_gate
+
+    source = tmp_path / "source.txt"
+    source.write_text("before\n", encoding="utf-8")
+    destination = tmp_path / "destination.txt"
+    bus = EventBus()
+    orch = Orchestrator(working_dir=str(tmp_path), event_bus=bus)
+    orch.session_id = "audit-preview"
+    if operation == "rename_file":
+        from src.tools._file_io import rename_file
+        from src.tools._tool import PermissionKind
+
+        # The helper is not advertised by the bundled toolsets.
+        orch.tool_registry.register(
+            "rename_file", rename_file, side_effects=["write"],
+            permission_kind=PermissionKind.WRITE_FILE, schema_visibility="alias_only",
+        )
+    monkeypatch.setattr("src.tools.tools_config.requires_preview_confirmation", lambda: True)
+    monkeypatch.setattr("src.core.orchestration.event_bus.get_event_bus", lambda: bus)
+
+    def approve_after_change(payload):
+        if operation == "rename_file":
+            destination.write_text("keep this\n", encoding="utf-8")
+        else:
+            source.write_text("changed outside review\n", encoding="utf-8")
+        bus.publish("preview.confirmed", {"path": payload["path"], "preview_id": payload["preview_id"]})
+
+    bus.subscribe("file.diff.preview", approve_after_change)
+    bus.subscribe("tool.permission_required", lambda p: resolve_tool_gate(
+        p["tool_id"], True, session_id=orch.session_id, action_digest=p["action_digest"],
+    ))
+    try:
+        orch.begin_step_transaction()
+        assert orch.execute_tool({"name": "read_file", "arguments": {"path": source.name}})["ok"]
+        args = {"path": source.name}
+        if operation == "rename_file":
+            args["new_path"] = destination.name
+        elif operation == "apply_patch":
+            args["patch"] = "--- a/source.txt\n+++ b/source.txt\n@@ -1 +1 @@\n-before\n+after\n"
+        result = orch.execute_tool({"name": operation, "arguments": args})
+        assert result["ok"] is False, result
+        assert "changed while awaiting" in result["error"]
+        if operation == "rename_file":
+            assert source.read_text(encoding="utf-8") == "before\n"
+            assert destination.read_text(encoding="utf-8") == "keep this\n"
+        else:
+            assert source.read_text(encoding="utf-8") == "changed outside review\n"
+    finally:
+        orch.close()
+
+
+@pytest.mark.parametrize("unexpected_file", [False, True])
+def test_create_directory_journals_parents_and_rolls_back_without_removing_untracked_content(
+    tmp_path, unexpected_file,
+):
+    from src.core.orchestration.rollback_manager import RollbackManager
+
+    orch = Orchestrator(working_dir=str(tmp_path))
+    try:
+        sid = orch.begin_step_transaction()
+        result = orch.execute_tool({"name": "create_directory", "arguments": {"path": "one/two/three"}})
+        assert result["ok"] is True, result
+        directory = tmp_path / "one/two/three"
+        assert directory.is_dir()
+        incidental = directory / "not-from-the-tool.txt"
+        if unexpected_file:
+            incidental.write_text("keep", encoding="utf-8")
+        # A fresh manager must reconstruct directory-only cleanup from disk.
+        restored = RollbackManager(str(tmp_path)).rollback(sid)
+        if unexpected_file:
+            assert not restored["ok"], restored
+            assert incidental.read_text(encoding="utf-8") == "keep"
+        else:
+            assert restored["ok"], restored
+            assert not (tmp_path / "one").exists()
+    finally:
+        orch.close()
+
+
 def test_preimage_fault_denies_write_and_preserves_existing_journal(tmp_path, monkeypatch):
     orch = Orchestrator(working_dir=str(tmp_path))
     try:

@@ -111,34 +111,28 @@ class McpWsClient:
             import aiohttp  # type: ignore[reportMissingImports]
         except ImportError as exc:
             raise ImportError(
-                "McpWsClient requires 'aiohttp'. Install it with: pip install aiohttp"
+                "McpWsClient requires aiohttp. Install codingagent[mcp]."
             ) from exc
 
         # Annotate as Any so static analyzers don't attempt to resolve aiohttp
         # symbols when aiohttp is not installed in the analysis environment.
-        trace_configs: List[Any] = []
         trace_cls = getattr(aiohttp, "TraceConfig", None)
-        if trace_cls is not None:
-            trace_cfg = trace_cls()
+        if trace_cls is None:
+            raise RuntimeError("Unable to install WebSocket redirect guard")
+        trace_cfg = trace_cls()
 
-            async def _block_redirect(
-                _session: Any, _ctx: Any, params: Any
-            ) -> None:
-                status = getattr(getattr(params, "response", None), "status", "3xx")
-                raise PermissionError(
-                    f"McpWsClient[{self.name}]: blocked HTTP redirect ({status}) during WebSocket handshake"
-                )
+        async def _block_redirect(_session: Any, _ctx: Any, params: Any) -> None:
+            status = getattr(getattr(params, "response", None), "status", "3xx")
+            raise PermissionError(
+                f"McpWsClient[{self.name}]: blocked HTTP redirect ({status}) during WebSocket handshake"
+            )
 
-            trace_cfg.on_request_redirect.append(_block_redirect)
-            trace_configs.append(trace_cfg)
+        trace_cfg.on_request_redirect.append(_block_redirect)
 
         connector = build_pinned_aiohttp_connector(aiohttp, pinned_host, pinned_ips)
-        session_kwargs: Dict[str, Any] = {"headers": self._extra_headers}
-        if trace_configs:
-            session_kwargs["trace_configs"] = trace_configs
-        if connector is not None:
-            session_kwargs["connector"] = connector
-        session: Any = aiohttp.ClientSession(**session_kwargs)
+        session: Any = aiohttp.ClientSession(
+            headers=self._extra_headers, trust_env=False, trace_configs=[trace_cfg], connector=connector,
+        )
         self._session = session
         try:
             # Use the local `session` variable to help static analyzers infer the

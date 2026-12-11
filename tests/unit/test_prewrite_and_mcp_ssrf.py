@@ -156,6 +156,9 @@ class TestMcpRemoteSsrfProtection:
             "http://192.168.1.10/mcp",
             "file:///etc/passwd",
             "ftp://example.com/mcp",
+            "http://operator@localhost:3000/mcp",
+            "http://localhost:99999/mcp",
+            "http://localhost:3000/mcp\n",
         ],
     )
     def test_validate_mcp_url_blocks_ssrf_and_obfuscated_loopback(self, bad_url: str):
@@ -201,6 +204,19 @@ class TestMcpRemoteSsrfProtection:
                 await client.connect()
             _, init_kwargs = mock_cls.call_args
             assert init_kwargs.get("follow_redirects") is False
+            assert init_kwargs.get("trust_env") is False
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("client", [McpSseClient, McpWsClient])
+    async def test_optional_transport_requires_pinned_connector(self, client, monkeypatch):
+        aiohttp = pytest.importorskip("aiohttp")
+        constructor = MagicMock()
+        monkeypatch.setattr(aiohttp, "TCPConnector", None)
+        monkeypatch.setattr(aiohttp, "ClientSession", constructor)
+        url = "http://127.0.0.1:8080" if client is McpSseClient else "ws://127.0.0.1:8080/ws"
+        with pytest.raises(RuntimeError, match="pinned aiohttp connector"):
+            await client(name="fixture", url=url).connect()
+        constructor.assert_not_called()
 
     def test_mcp_sse_client_blocks_ssrf_url_synchronously(self):
         sse = McpSseClient(name="evil-sse", url="http://169.254.169.254/sse")

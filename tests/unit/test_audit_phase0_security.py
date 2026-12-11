@@ -434,7 +434,18 @@ class TestStep5OrchestrationAndToolSchemaCriticals:
         msg_denied = format_autonomous_bash_denial("pytest", run_tests_allowed=False)
         assert "run_tests(" not in msg_denied
         msg_allowed = format_autonomous_bash_denial("pytest", run_tests_allowed=True)
-        assert "workdir=" not in msg_allowed and "run_tests(" in msg_allowed
+        # Suggest run_tests only when the canonical tool is actually registered.
+        try:
+            from src.tools._registry import build_registry
+
+            run_tests_registered = build_registry().get("run_tests") is not None
+        except Exception:
+            run_tests_registered = False
+        if run_tests_registered:
+            assert "workdir=" not in msg_allowed and "run_tests" in msg_allowed
+        else:
+            assert "run_tests(" not in msg_allowed
+            assert "--autonomous-approve-bash" in msg_allowed or "verification flow" in msg_allowed
 
         res = ask_user("Proceed?")
         assert res["status"] == "error"
@@ -528,6 +539,7 @@ class TestStep6TierKvCacheAndCompaction:
                 side_effects=["read"],
             )
             reg._tools[mcp_name]["allowlisted"] = True
+            reg._tools[mcp_name]["exposure"] = "direct"
 
         orch = SimpleNamespace(
             tool_registry=reg,
@@ -640,5 +652,4 @@ class TestStep6TierKvCacheAndCompaction:
             text = (skills_dir / fname).read_text(encoding="utf-8")
             assert text.startswith("---\nname:"), f"{fname} missing YAML frontmatter"
             assert "\ndescription:" in text, f"{fname} missing description"
-
 

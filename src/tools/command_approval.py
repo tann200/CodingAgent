@@ -164,14 +164,27 @@ def format_autonomous_bash_denial(
         )
     cmd_low = str(command or "").lower()
     is_test_like = any(tok in cmd_low for tok in ("pytest", "unittest", "python", "test"))
-    if run_tests_allowed:
+    # Only suggest run_tests when the canonical tool is actually registered.
+    run_tests_registered = False
+    try:
+        from src.tools._registry import build_registry
+
+        run_tests_registered = build_registry().get("run_tests") is not None
+    except Exception:
+        run_tests_registered = False
+    if is_test_like and run_tests_allowed and run_tests_registered:
         msg += (
-            " To run tests without shell approval, call the `run_tests` tool "
-            "directly (e.g. run_tests(test_files=[\"tests/test_example.py\"])) instead of retrying blocked bash commands."
+            " To run tests without shell approval, call the registered `run_tests` tool "
+            "directly instead of retrying blocked bash commands."
+        )
+    elif is_test_like and run_tests_registered:
+        msg += (
+            " To run tests without shell approval, allowlist the registered `run_tests` tool "
+            "via --autonomous-approve run_tests instead of retrying blocked bash commands."
         )
     elif is_test_like:
         msg += (
-            " To run tests without shell approval, allowlist the `run_tests` tool "
-            "via --autonomous-approve run_tests instead of retrying blocked bash commands."
+            " To run tests without shell approval, allowlist the exact bash command "
+            "via --autonomous-approve-bash or run verification through the normal verification flow."
         )
     return msg

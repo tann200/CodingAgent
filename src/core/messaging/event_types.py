@@ -628,6 +628,8 @@ class FileDiffPreview(Event):
     is_new_file: bool = False
     requires_confirmation: bool = False
     preview_id: str = ""
+    preview_truncated: bool = False
+    preview_redacted: bool = False
 
 
 @dataclass

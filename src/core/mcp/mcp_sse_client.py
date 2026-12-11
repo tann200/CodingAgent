@@ -101,7 +101,7 @@ class McpSseClient:
         except ImportError as exc:
             # Raise synchronously so callers that evaluate c.connect() see the ImportError
             raise ImportError(
-                "McpSseClient requires 'aiohttp'. Install it with: pip install aiohttp"
+                "McpSseClient requires aiohttp. Install codingagent[mcp]."
             ) from exc
 
         async def _connect_impl() -> None:
@@ -115,10 +115,9 @@ class McpSseClient:
                 self.url, allowed_schemes=("http", "https")
             )
             connector = build_pinned_aiohttp_connector(aiohttp, pinned_host, pinned_ips)
-            session_kwargs: Dict[str, Any] = {"headers": self._extra_headers}
-            if connector is not None:
-                session_kwargs["connector"] = connector
-            self._session = aiohttp.ClientSession(**session_kwargs)
+            self._session = aiohttp.ClientSession(
+                headers=self._extra_headers, trust_env=False, connector=connector,
+            )
             self._sse_task = asyncio.create_task(
                 self._sse_read_loop(), name=f"mcp-sse-{self.name}"
             )
@@ -200,9 +199,8 @@ class McpSseClient:
                         msg = json.loads(data_str)
                     except json.JSONDecodeError:
                         logger.debug(
-                            "McpSseClient[%s]: malformed SSE data: %r",
+                            "McpSseClient[%s]: rejected malformed SSE data",
                             self.name,
-                            data_str[:120],
                         )
                         continue
                     self._dispatch_message(msg)

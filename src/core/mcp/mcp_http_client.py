@@ -123,6 +123,7 @@ class McpHttpClient:
             },
             timeout=httpx.Timeout(self.timeout),
             follow_redirects=False,
+            trust_env=False,
             transport=transport,
         )
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import os
+import stat
 import threading
 import time
 import uuid
@@ -192,7 +193,7 @@ def _bounded_preview_diff(diff: str) -> tuple[str, bool, bool]:
         omitted = len(redacted) - _MAX_PREVIEW_DIFF_CHARS
         redacted = (
             redacted[:_MAX_PREVIEW_DIFF_CHARS]
-            + f"\n\n[diff preview truncated: {omitted} chars omitted; review the full file on disk before approval]"
+            + f"\n\n[diff preview truncated: {omitted} chars omitted; unapplied changes may not be visible]"
         )
     if redaction_applied:
         redacted += "\n\n[diff preview redacted: sensitive values were masked before display]"
@@ -246,15 +247,54 @@ def _read_preview_current(path: Path) -> str | None:
         return None
 
 
+_MAX_PREVIEW_TREE_ENTRIES = 4096
+
+
+def _review_revision(path: Path, *, tree: bool = False) -> dict[Path, tuple[int, ...]]:
+    """Bound a filesystem review to the currently observed targets and parents."""
+    if path.resolve() != path:
+        raise ValueError("review target no longer resolves to its original path")
+    revision: dict[Path, tuple[int, ...]] = {}
+    for parent in path.parents:
+        try:
+            info = parent.lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISDIR(info.st_mode):
+            raise ValueError("review target has a non-directory parent")
+        revision[parent] = (info.st_dev, info.st_ino)
+
+    def collect(target: Path) -> None:
+        try:
+            info = target.lstat()
+        except FileNotFoundError:
+            if target == path:
+                return
+            raise
+        if len(revision) >= _MAX_PREVIEW_TREE_ENTRIES:
+            raise ValueError("review tree exceeds the entry limit")
+        revision[target] = (
+            info.st_dev, info.st_ino, info.st_mode, info.st_nlink,
+            info.st_size, info.st_mtime_ns, info.st_ctime_ns,
+        )
+        if tree and stat.S_ISDIR(info.st_mode):
+            with os.scandir(target) as children:
+                for child in children:
+                    collect(Path(child.path))
+
+    collect(path)
+    return revision
+
+
 def review_write_preview(
     path: Path, diff: str, *, original: str | None,
-    expect: str = "content",
+    expect: str = "content", expected_absent: tuple[Path, ...] = (),
 ) -> tuple[bool, str | None]:
     """Return whether review is required and a reason if the write must not run.
 
     expect:
       - "content": existing file content (or None for new file) must match original.
-      - "exists": path must exist (used for delete/rename source reviews).
+      - "exists": path (and its subtree for directories) must remain unchanged.
       - "missing": path must not exist.
     """
     from src.core.orchestration.event_bus import get_event_bus
@@ -268,6 +308,17 @@ def review_write_preview(
             return False, None
         if not get_event_bus().has_subscribers("file.diff.preview"):
             return True, "Write preview requires an interactive responder."
+        if expect not in ("content", "exists", "missing"):
+            return True, "Could not verify the required write preview."
+        tree = expect == "exists"
+        revision = _review_revision(path, tree=tree)
+        missing_revisions = {p: _review_revision(p) for p in expected_absent}
+        if (
+            (tree and path not in revision)
+            or (expect == "missing" and path in revision)
+            or any(p in rev for p, rev in missing_revisions.items())
+        ):
+            return True, "File changed before preview approval."
 
         key = f"file-preview:{uuid.uuid4().hex}"
         event = register_preview_gate(key)
@@ -283,18 +334,12 @@ def review_write_preview(
                     return True, "Write preview cancelled or timed out."
             if is_current_tool_cancelled() or pop_preview_rejection(key):
                 return True, "Write was rejected or cancelled."
-            if expect == "content":
-                current = _read_preview_current(path)
-                if current != original or path.resolve() != path:
-                    return True, "File changed while awaiting preview approval."
-            elif expect == "exists":
-                if not path.exists() or path.resolve() != path:
-                    return True, "File changed while awaiting preview approval."
-            elif expect == "missing":
-                if path.exists():
-                    return True, "File changed while awaiting preview approval."
-            else:
-                return True, "Could not verify the required write preview."
+            if (
+                _review_revision(path, tree=tree) != revision
+                or any(_review_revision(p) != rev for p, rev in missing_revisions.items())
+                or (expect == "content" and _read_preview_current(path) != original)
+            ):
+                return True, "File changed while awaiting preview approval."
             return True, None
         finally:
             with _preview_gate_lock:

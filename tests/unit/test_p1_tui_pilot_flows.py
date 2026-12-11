@@ -160,6 +160,25 @@ async def test_tui_pilot_inline_diff_accept_and_reject_buttons() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("style", ["inline", "side-by-side"])
+async def test_tui_pilot_required_diff_displays_tail_and_preview_limitations(style: str) -> None:
+    app = AgentApp()
+    async with app.run_test(size=(120, 35)) as pilot:
+        app._settings.set("diff_style", style)
+        diff = "+line\n" * 110 + "+tail-of-preview\n"
+        app.post_message(DiffPreviewEvent(
+            "a.txt", diff, requires_confirmation=True, preview_id="file-preview:large",
+            truncated=True, redacted=True,
+        ))
+        await pilot.pause()
+        chat_log = app.query_one("#chat_log", VerticalScroll)
+        rendered = " ".join(str(w.render()) for w in chat_log.query(Static))
+        assert "tail-of-preview" in rendered
+        assert "full content not shown" in rendered
+        assert "sensitive values redacted" in rendered
+
+
+@pytest.mark.asyncio
 async def test_tui_pilot_slash_revert_by_snapshot_id_and_unknown_id(tmp_path: Path) -> None:
     from src.core.orchestration.rollback_manager import RollbackManager
 

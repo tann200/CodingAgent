@@ -488,6 +488,7 @@ class TestGetToolsForRoleMcp:
             "srv/tool1": {
                 "description": "mcp tool",
                 "origin": "mcp",
+                "exposure": "direct",
                 "allowlisted": True,
             },
         }

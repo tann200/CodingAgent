@@ -321,6 +321,13 @@ class RollbackManager:
         else:
             snapshots = all_snapshots
 
+        # Remove newly created directories only after restoring/removing files,
+        # and clean up nested directories before their parents.
+        snapshots = [s for s in snapshots if not s.remove_empty_directory] + sorted(
+            (s for s in snapshots if s.remove_empty_directory),
+            key=lambda s: len(Path(s.path).parts),
+            reverse=True,
+        )
         restored_files = []
         failed_files: list = []
         for snap in snapshots:
@@ -333,6 +340,21 @@ class RollbackManager:
                 failed_files.append({"path": snap.path, "error": "path escapes workspace"})
                 continue
             try:
+                if snap.remove_empty_directory:
+                    expected = (self.workdir.resolve() / snap.path).resolve()
+                    if file_path.resolve() != expected:
+                        raise OSError("directory rollback target changed")
+                    if file_path.is_symlink() or not file_path.is_dir():
+                        if not file_path.exists() and not file_path.is_symlink():
+                            restored_files.append(snap.path)
+                            continue
+                        raise OSError("directory rollback target changed")
+                    try:
+                        file_path.rmdir()  # Never recursively remove unjournaled contents.
+                    except FileNotFoundError:
+                        pass
+                    restored_files.append(snap.path)
+                    continue
                 # Case 1: Path did not exist at snapshot time -> delete newly created file/dir
                 if not snap.exists or snap.content is None:
                     if file_path.is_dir():
@@ -470,6 +492,7 @@ class RollbackManager:
 
     def capture_preimages(
         self, file_paths: List[str], snapshot_id: Optional[str] = None,
+        *, create_directories: bool = False,
     ) -> str:
         """Require complete preimages of named targets before dispatching a write.
 
@@ -499,7 +522,25 @@ class RollbackManager:
             try:
                 file_stat = path.stat()
             except FileNotFoundError:
-                entries[key] = FileSnapshot(path=key, timestamp=now, exists=False)
+                if not create_directories:
+                    entries[key] = FileSnapshot(path=key, timestamp=now, exists=False)
+                    continue
+                # mkdir(parents=True) can create more than the declared leaf.
+                for candidate in (path, *path.parents):
+                    try:
+                        candidate.lstat()
+                    except FileNotFoundError:
+                        if not _is_safe_snapshot_target(candidate, self.workdir):
+                            raise OSError("cannot capture preimage for unsafe directory")
+                        directory_key = self._normalize_rel_path(candidate)
+                        entries.setdefault(directory_key, FileSnapshot(
+                            path=directory_key, timestamp=now, exists=False,
+                            remove_empty_directory=True,
+                        ))
+                        continue
+                    if candidate == path or not candidate.is_dir() or candidate.is_symlink():
+                        raise OSError("directory creation target changed during capture")
+                    break
                 continue
             if path.is_dir():
                 entries[key] = FileSnapshot(path=key, timestamp=now, content="__DIRECTORY__")

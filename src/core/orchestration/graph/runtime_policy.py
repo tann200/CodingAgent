@@ -25,6 +25,7 @@ from src.core.orchestration.graph.tool_budget import (
     is_model_visible_mcp,
     mcp_tool_limit,
     prioritize_tool_names,
+    select_bounded_schemas,
 )
 from src.tools._tool import PermissionKind
 
@@ -538,7 +539,7 @@ def _is_tool_permitted_for_context(
         try:
             perm_kind = reg.get_permission_kind(tool_name)
         except Exception:
-            perm_kind = PermissionKind.NONE
+            return False
 
     if explore_mode or norm_role in _STRICT_READONLY_ROLES:
         if tool_name in _STRICT_READONLY_BLOCKED_NAMES:
@@ -580,7 +581,7 @@ def _is_tool_permitted_for_context(
             if not active_agent.is_tool_permitted(tool_name):
                 return False
         except Exception:
-            pass
+            return False
 
     return True
 
@@ -770,39 +771,31 @@ def resolve_effective_tool_schemas(
                 logger.info("Visible MCP tools capped at %d for %s (%d registered)", mcp_cap, policy_tier_str, len(mcp_names))
                 mcp_names = mcp_names[:mcp_cap]
 
-            candidate_names = prioritize_tool_names(base_names, [*dynamic_extras, *mcp_names])
-            if candidate_names:
-                eff_limit = effective_tool_limit(policy_tier_str, tool_limit)
-                selected_set = set(list(dict.fromkeys(candidate_names))[:eff_limit])
-                # Preserve KV-cache prefix: baseline tools stay in YAML order; extras tail-append.
-                bounded_names: List[str] = [
-                    *(n for n in base_names if n in selected_set),
-                    *(n for n in dynamic_extras if n in selected_set),
-                    *(n for n in mcp_names if n in selected_set),
-                ]
-                from src.core.orchestration.pipeline.permissions import assert_lethal_trifecta_isolated
+            # MCP entries cannot crowd the core tools out of the token budget.
+            extras = [*dynamic_extras, *mcp_names]
+            priority = prioritize_tool_names(base_names, dynamic_extras, remote_names=mcp_names)
+            wire_order = [*base_names, *extras]
+            schemas = reg.filter_by_names(wire_order).get_openai_functions(
+                compact=use_compact_schemas
+            )
+            schemas = select_bounded_schemas(schemas, priority, policy_tier_str, tool_limit)
+            from src.core.orchestration.pipeline.permissions import assert_lethal_trifecta_isolated
 
-                assert_lethal_trifecta_isolated(
-                    bounded_names,
-                    role=active_role,
-                    explore_mode=bool(getattr(orchestrator, "explore_mode", False)),
-                )
-                return reg.filter_by_names(bounded_names).get_openai_functions(
-                    compact=use_compact_schemas
-                )
-            if getattr(orchestrator, "explore_mode", False) or (active_role or "operational") not in ("operational", "general"):
-                return []
+            assert_lethal_trifecta_isolated(
+                [schema["function"]["name"] for schema in schemas],
+                role=active_role,
+                explore_mode=bool(getattr(orchestrator, "explore_mode", False)),
+            )
+            return schemas
         except Exception as exc:
             logger.warning("resolve_effective_tool_schemas: flat toolset resolution error: %s", exc)
-            if getattr(orchestrator, "explore_mode", False) or (active_role or "operational") not in ("operational", "general"):
-                # Fail closed on restricted roles / explore_mode
-                return []
+            return []  # Never fall back to an unfiltered registry after a policy fault.
 
     # Fallback path (e.g. SimpleNamespace mock registries in unit tests)
     if hasattr(reg, "get_openai_functions") and callable(reg.get_openai_functions):
         try:
             schemas = list(reg.get_openai_functions() or [])
-            return schemas[: max(1, tool_limit)] if schemas else []
+            return schemas[:effective_tool_limit(policy_tier_str, tool_limit)] if schemas else []
         except Exception:
             return []
 

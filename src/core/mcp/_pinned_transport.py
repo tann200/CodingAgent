@@ -90,7 +90,7 @@ def build_pinned_httpx_transport(host: str, pinned_ips: Sequence[str]) -> Any:
     """Create an ``httpx.AsyncHTTPTransport`` pinned to *pinned_ips* for *host*."""
     import httpx
 
-    transport = httpx.AsyncHTTPTransport()
+    transport = httpx.AsyncHTTPTransport(trust_env=False)
     pool = getattr(transport, "_pool", None)
     inner_backend = getattr(pool, "_network_backend", None)
     if pool is None or inner_backend is None:
@@ -103,17 +103,16 @@ def build_pinned_httpx_transport(host: str, pinned_ips: Sequence[str]) -> Any:
 
 def build_pinned_aiohttp_connector(
     aiohttp_mod: Any, host: str, pinned_ips: Sequence[str]
-) -> Optional[Any]:
+) -> Any:
     """Create an ``aiohttp.TCPConnector`` whose resolver only returns *pinned_ips* for *host*.
 
-    Returns ``None`` only when *aiohttp_mod* is a lightweight unit-test stub without
-    ``TCPConnector`` or ``abc.AbstractResolver``.
+    Never fall back to an unpinned connector.
     """
     tcp_connector_cls = getattr(aiohttp_mod, "TCPConnector", None)
     abc_mod = getattr(aiohttp_mod, "abc", None)
     abstract_resolver_cls = getattr(abc_mod, "AbstractResolver", None) if abc_mod else None
-    if tcp_connector_cls is None or abstract_resolver_cls is None:
-        return None
+    if tcp_connector_cls is None or abstract_resolver_cls is None or not pinned_ips:
+        raise RuntimeError("Unable to install IP-pinned aiohttp connector")
 
     pinned_host = _normalize_host(host)
     validated_ips = list(pinned_ips)

@@ -26,10 +26,13 @@ def _measure_retrieval() -> dict[str, dict[str, Any]]:
         started = time.perf_counter()
         result = find_references(name=name, workdir=str(_ROOT))
         elapsed_ms = (time.perf_counter() - started) * 1000
+        status = str(result.get("status") or "")
+        matches = len(result.get("results") or [])
         measurements[name] = {
             "elapsed_ms": round(elapsed_ms, 2),
-            "status": str(result.get("status") or ""),
-            "matches": len(result.get("results") or []),
+            "status": status,
+            "matches": matches,
+            "ok": status == "ok" and matches > 0,
         }
     return measurements
 
@@ -61,18 +64,36 @@ def _measure_stale_output_waste() -> dict[str, Any]:
     }
 
 
-def main() -> None:
-    print(
-        json.dumps(
-            {
-                "retrieval": _measure_retrieval(),
-                "stale_output_waste": _measure_stale_output_waste(),
-            },
-            indent=2,
-            sort_keys=True,
-        )
-    )
+def main() -> int:
+    retrieval = _measure_retrieval()
+    payload: dict[str, Any] = {
+        "retrieval": retrieval,
+        "stale_output_waste": _measure_stale_output_waste(),
+    }
+    def _entry_ok(v: Any) -> bool:
+        if not isinstance(v, dict):
+            return False
+        if "ok" in v:
+            return bool(v.get("ok"))
+        status = str(v.get("status") or "")
+        matches = v.get("matches")
+        if matches is None:
+            return status == "ok"
+        try:
+            n = int(matches)
+        except Exception:
+            n = 0
+        return status == "ok" and n > 0
+    ok = bool(retrieval) and all(_entry_ok(v) for v in retrieval.values())
+    payload["ok"] = ok
+    print(json.dumps(payload, indent=2, sort_keys=True))
+    if not ok:
+        raise SystemExit(1)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        raise SystemExit(main())
+    except SystemExit:
+        raise

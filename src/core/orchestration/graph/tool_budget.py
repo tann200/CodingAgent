@@ -9,6 +9,7 @@ These limits are guardrails, not provider tokenizers or service-level targets.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping
 
@@ -61,22 +62,22 @@ def is_model_visible_mcp(entry: Any) -> bool:
     exposure = str(
         entry.get("exposure") or entry.get("model_exposure") or ""
     ).strip().lower()
-    if exposure in {"hidden", "none", "off"}:
+    if exposure not in {"direct", "deferred", "codemode"}:
         return False
     # M-H6: Respect explicit policy allowlist exclusion even when exposure is direct/deferred.
     if entry.get("allowlisted") is False:
         return False
-    if entry.get("allowlisted") is True:
-        return True
-    return exposure in {"direct", "deferred", "codemode"}
+    return True
 
 
-def prioritize_tool_names(base_names: List[str], extra_names: List[str]) -> List[str]:
+def prioritize_tool_names(
+    base_names: List[str], extra_names: List[str], *, remote_names: List[str] | None = None,
+) -> List[str]:
     """Order tool names so bounded selection keeps core tools before extras.
 
     Explicitly unlocked tools are placed first because they were requested by
-    live state or the model. Protected baseline tools follow. Displaceable
-    baseline tools come last, so they lose a slot before core tools do.
+    live state or the model. Protected baseline tools follow, then MCP tools.
+    Displaceable baseline tools come last.
     """
     seen: set[str] = set()
     ordered_extras: List[str] = []
@@ -96,7 +97,9 @@ def prioritize_tool_names(base_names: List[str], extra_names: List[str]) -> List
         else:
             ordered_base.append(name)
 
-    return [*ordered_extras, *ordered_base, *ordered_displaceable]
+    return list(dict.fromkeys([
+        *ordered_extras, *ordered_base, *(remote_names or []), *ordered_displaceable,
+    ]))
 
 
 def get_tool_budget(policy_tier: str | Mapping[str, Any] | None) -> ToolBudget:
@@ -144,3 +147,36 @@ def effective_tool_limit(
     """Clamp a configured tool limit to the explicit model-facing budget."""
     budget = get_tool_budget(policy_tier)
     return max(1, min(max(1, int(configured_limit)), budget.max_visible_tools))
+
+
+def estimate_tokens(text: str) -> int:
+    """Deterministic four-characters-per-token estimate used by diagnostics."""
+    return (len(text) + 3) // 4
+
+
+def select_bounded_schemas(
+    schemas: List[Dict[str, Any]],
+    priority: List[str],
+    policy_tier: str,
+    configured_limit: int,
+) -> List[Dict[str, Any]]:
+    """Select whole schemas by priority, keeping the original wire order."""
+    by_name = {s["function"]["name"]: s for s in schemas}
+    char_limit = get_tool_budget(policy_tier).max_schema_tokens * 4
+    tool_limit = effective_tool_limit(policy_tier, configured_limit)
+    selected: set[str] = set()
+    chars = 2  # JSON list brackets
+    for name in priority:
+        if name not in by_name or name in selected:
+            continue
+        if len(selected) >= tool_limit:
+            break
+        try:
+            size = len(json.dumps(by_name[name], ensure_ascii=False, allow_nan=False))
+        except (TypeError, ValueError, RecursionError):
+            continue  # Malformed schema is not model-visible.
+        size += 2 if selected else 0  # JSON list separator
+        if chars + size <= char_limit:
+            chars += size
+            selected.add(name)
+    return [s for s in schemas if s["function"]["name"] in selected]
