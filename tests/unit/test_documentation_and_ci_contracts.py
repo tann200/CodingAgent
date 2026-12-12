@@ -1,0 +1,90 @@
+"""Freshness checks for active docs and CI, not historical audit evidence."""
+
+import ast
+from pathlib import Path
+import re
+from urllib.parse import unquote
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+LINK_CHECKED = (
+    "README.md",
+    "ARCHITECTURE.md",
+    "docs/README.md",
+    "docs/TASKLIST.md",
+    "docs/plan/2026-12-12-consolidated-development-plan.md",
+    "tests/exercises/README.md",
+    "docs/archive/README.md",
+    "docs/audit/2026-12-12-full-stack-and-tui-audit.md",
+    "docs/measurements/2026-12-12-google-cli-tui-exercises.md",
+    "docs/plan/2026-11-29-python-viability-tools-mcp-plan.md",
+    "docs/plan/2026-12-01-local-first-tui-and-configuration.md",
+    "docs/plan/2026-12-02-lean-local-agent-plan.md",
+)
+
+
+@pytest.mark.parametrize("name", LINK_CHECKED)
+def test_active_document_links_resolve(name: str):
+    source = ROOT / name
+    for target in re.findall(r"\[[^\]]*\]\(([^)]+)\)", source.read_text()):
+        if "://" in target or target.startswith(("#", "mailto:")):
+            continue
+        path = unquote(target.split("#", 1)[0])
+        assert (source.parent / path).exists(), f"{name}: broken link {target}"
+
+
+def test_archived_plans_have_current_redirects():
+    for name in (
+        "2026-11-29-python-viability-tools-mcp-plan.md",
+        "2026-12-01-local-first-tui-and-configuration.md",
+        "2026-12-02-lean-local-agent-plan.md",
+    ):
+        active = (ROOT / "docs/plan" / name).read_text()
+        assert "consolidated-development-plan.md" in active
+        assert (ROOT / "docs/archive" / name).is_file()
+        assert len(active.splitlines()) < 15
+
+
+def test_ci_pytest_file_arguments_exist():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    for job in workflow["jobs"].values():
+        for step in job.get("steps", []):
+            run = step.get("run", "")
+            if "pytest" not in run:
+                continue
+            for name in re.findall(r"\btests/[\w./-]+\.py", run):
+                assert (ROOT / name).is_file(), f"CI references missing test: {name}"
+
+
+@pytest.mark.parametrize("job_name", ["unit-tests", "integration-mock", "e2e-mock", "acceptance"])
+def test_offline_ci_jobs_exclude_live_markers(job_name: str):
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    steps = workflow["jobs"][job_name]["steps"]
+    pytest_steps = [step["run"] for step in steps if "pytest " in step.get("run", "")]
+    assert pytest_steps
+    for run in pytest_steps:
+        for marker in ("real_llm", "lmstudio", "ollama"):
+            assert f"not {marker}" in run
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["tests/e2e/test_stack_exercises_live.py", "tests/e2e/test_tui_google_live.py"],
+)
+def test_paid_exercise_entrypoints_remain_live_marked_and_opted_in(name: str):
+    source = (ROOT / name).read_text()
+    tree = ast.parse(source)
+    global_live = any(
+        isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "pytestmark" for target in node.targets)
+        and "pytest.mark.real_llm" in ast.unparse(node.value)
+        for node in tree.body
+    )
+    tests = [node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+             and node.name.startswith("test_")]
+    assert tests
+    for test in tests:
+        assert global_live or any("pytest.mark.real_llm" in ast.unparse(dec) for dec in test.decorator_list)
+    assert "pytest.skip" in source and '!= "1"' in source

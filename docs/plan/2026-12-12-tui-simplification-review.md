@@ -1,5 +1,9 @@
 # TUI simplification review and execution plan — 2026-12-12
 
+**Review record:** the active queue is now the
+[consolidated development plan](2026-12-12-consolidated-development-plan.md).
+The findings and validation history below are retained as evidence.
+
 ## Decision and scope
 
 Keep Textual and the AgentBridge boundary. Separate maintainability work from
@@ -50,7 +54,7 @@ the helper extractions have not materially reduced total TUI size.
 | TUI-2 | P1 / implemented locally | Consolidate command lookup and expand behavioral tests | All registered aliases dispatch exactly once; unknown-command fallback; no provider required |
 | TUI-3 | P1 / live smoke passed | Opt-in Google full-stack TUI edit test | `gemini-3.5-flash-lite`: 1 passed in 128.04s; keyboard submission, real tools, rendered response/history, independent pytest verification; no provider/model fallback |
 | TUI-9 | P1 / observed, open | Audit shutdown/reloader ownership and test isolation | No callbacks or provider probes after bridge shutdown; no host-home/config access from isolated tests |
-| TUI-10 | P1 / matrix implemented, expanded live runs pending | Shared polyglot exercises for CLI/TUI | Six exercises across Python, Node, TypeScript and Go; one catalog/grader; 12 interface cases; see `tests/exercises/README.md` |
+| TUI-10 | P1 / matrix run, noncompletion unresolved | Shared polyglot exercises for CLI/TUI | Google: 2 passed, 6 failed, 4 skipped; see the dated measurement and consolidated DP-5/10 |
 | TUI-4 | P1 / open | Establish runtime baseline | Reproducible cold/warm mount time, peak RSS, chunk-update count/latency, and long-chat bounds at fixed sizes; distinguish UI from backend cost |
 | TUI-5 | P1 / open | Extract cohesive approval controller/widget responsibilities | Preserve Textual registrations, correlation/digests, deny feedback, always-allow restrictions, cancellation; tests post messages and click/press keys |
 | TUI-6 | P2 / open | Split settings and remaining command presentation by feature | Preserve save failures, provider refresh, credential redaction and bridge-only imports; test real screen transitions |
@@ -91,15 +95,17 @@ verdict.
 The Google greeting entrypoint has since been refactored to use the shared
 exercise driver with stricter terminal-receipt and sandboxed grading checks.
 The historical 128.04-second pass applies to the earlier standalone test, not
-the new six-exercise/two-interface matrix. Expanded live outcomes remain
-unverified until explicitly run.
+the new six-exercise/two-interface matrix. The matrix subsequently produced
+**2 passed, 6 failed, 4 skipped**; only Python headless cases completed.
+See [analysis](../measurements/2026-12-12-google-cli-tui-exercises.md).
 
 Shared exercise validation plus related TUI regressions: **44 passed, 15
 skipped**. Skips comprise two unavailable toolchains (`tsc`, `go`) and 13
 non-opted-in live cases (12 matrix cases plus the compatibility smoke).
 Python/Node broken fixtures fail and reference repairs pass; TypeScript/Go
 reference execution remains unverified on this host. Ruff and mypy for the
-shared exercise support code pass. No additional paid provider run was made.
+shared exercise support code pass. This offline checkpoint preceded the
+separately recorded paid matrix run above.
 Live Google testing uses a disposable repository and separate
 preferences/history/session paths; credentials stay in memory/environment, not
 copied into test preferences. Background provider probes and both model and

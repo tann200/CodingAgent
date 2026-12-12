@@ -1,158 +1,219 @@
 # Architecture
 
-## System Boundary
+## Product and dispatch boundary
 
-CodingAgent is a local coding-agent application. Its public entry point is the `codingagent` console script, which resolves to `src.main:main`. It runs either a Textual terminal UI or a single headless CLI task scoped to a caller-selected repository directory.
+CodingAgent is a local Python application, not a server or multi-tenant service.
+`codingagent = src.main:main` selects the headless CLI or Textual TUI.
+`src/main.py` remains the dispatch boundary; core orchestration does not import
+TUI presentation code.
 
-The process is not a security-isolated multi-tenant platform. Model providers, outbound MCP servers, shell commands, project hooks, and local session stores all run in the local user's environment.
+The live implementation and `docs/SPEC.md` are authoritative.
+[Active plan](docs/plan/2026-12-12-consolidated-development-plan.md) and
+[latest audit](docs/audit/2026-12-12-full-stack-and-tui-audit.md) distinguish
+implemented behavior from open work.
 
-## Runtime Flow
-
-TUI bash approval messages are explicitly registered with Textual via
-`@on(BashApprovalEvent)`. Inline buttons and docked-bar decisions share the
-`approval_ui.py` parser and the app's approval dispatcher, preserving the raw
-tool ID, current session ID, and pending action digest when responding through
-`AgentBridge`. The backend approval gate remains authoritative.
-
-Simple async slash commands (including session diff/fork/export/rename,
-worktree, and MCP commands) use `slash_command_registry.py`. Lookup binds only
-the selected handler; screen actions and discovered-skill/unknown-command
-fallback remain in the app dispatcher.
-
-Polyglot evaluation fixtures live in `tests/exercises/catalog.py`; the shared
-grader protects original tests/configuration and executes fixed verifiers via
-the network-disabled shared sandbox. `test_stack_exercises_live.py` runs the
-same tasks through a headless CLI subprocess or the real Textual app/Pilot.
-Both require terminal completion evidence and independent executable checks;
-live requests are explicitly opt-in and missing toolchains are skipped.
+## One native runner
 
 ```text
-CLI or Textual UI
-        |
-        v
-src.main -> Orchestrator.run_agent_once() (single async graph invocation)
-        |
-        v
-Unified 6-Node Graph Topology (2026 Canonical Architecture)
-        |
-        +--> initialize (deterministic ModelRuntimePolicy & flat toolset resolution)
-        |       |
-        |       v
-        +--> agent_loop <--------------------+--------------------+--------------------+
-        |       | (outcome)                  | (approved)         | (deferred-rollback | (TurnGroup-atomic
-        |       +--> approval ---------------+                    |  surgical retry)   |  compaction)
-        |       +--> verify --------------------------------------+                    |
-        |       |       | (passed or recovery budget exhausted)                        |
-        |       +-------+--> finalize (Transaction Settlement Guard) -> END            |
-        |       +--> compact ----------------------------------------------------------+
-        |
-        v
-Orchestrator.execute_tool() (parallel read-only waves, serialized mutations)
-        |
-        v
-Tool execution pipeline
-        |
-        v
-Tool registry -> src/tools implementation
+CLI task ─────────────────┐
+Textual → AgentBridge ────┴→ Orchestrator.run_agent_once()
+                              ↓
+  initialize → agent_loop → approval / verify / compact / finalize → END
+                    ↑            └──── bounded recovery/resume ───┘
+                    ↓
+  Orchestrator.execute_tool() → shared pipeline → ToolRegistry → implementation
 ```
 
-The live orchestration pipeline executes a single self-contained invocation of the unified 6-node graph topology (`initialize -> agent_loop -> [approval | verify | compact | finalize] -> END`) defined by `src/core/orchestration/graph/builder.py` and executed directly by `src/core/orchestration/runner.py:AgentRunner`. All 2026 model tiers share this identical topology while `ModelRuntimePolicy` (`src/core/orchestration/graph/runtime_policy.py`) scales immutable budgets, flat single-purpose primitive toolsets (`compact-flat` 10 tools for `<8.5B` `nano` and `9-14B` `compact`, `standard-flat` 14 tools for `15-70B` dense & MoE `standard`, `frontier-flat` 17 tools for `frontier`), read-only wave parallelism, and targeted vs. full verification. All legacy cognitive nodes, in-process subagents, and obsolete topology compilers have been retired.
+`src/core/orchestration/runner.py:AgentRunner` is a native async state machine,
+assembled by `graph/builder.py` with strict `NodeOutputSchema` wrapping.
+LangGraph/LangChain are not runtime dependencies. Compatibility methods such as
+`compile_canonical_graph()` still return this native runner.
 
-### Why Python Remains The Implementation Language
+State updates use canonical merge/replace semantics for history and verified
+reads. Runtime policy supplies immutable budgets, cancellation, tool limits,
+recovery limits, output bounds and targeted/full verification.
+All model tiers share the same six stages.
 
-Python remains the implementation language because the live runtime is already a native async `AgentRunner`; removing LangGraph did not leave a graph-engine dependency that requires a replacement. The deterministic guarantees that matter operationally — cancellation, turn/token/recovery budgets, permission gating, workspace confinement, verification settlement, redacted traces, and typed events — are implemented in Python modules and covered by the offline gates. Rewriting those guarantees in another language would recreate the same trust boundaries without measured evidence that startup time, resident memory, or distribution size is the binding constraint.
+`inference_loop.py` owns invocation/result plumbing. `canonical_routing.py`
+owns transitions; the agent loop handles model/tool turns; `finalize_node.py`
+settles open file transactions. The outer inference exception path also
+settles open steps without asking another model to describe an internal error.
+Rollback failure takes precedence over cancellation and retains recovery state.
 
-This is a reversible engineering decision, not a claim that Python is as efficient as a compiled implementation. The decision should be revisited only when measured cold-start, steady-state memory, prompt/tool-schema cost, and provider-adapter maintenance thresholds are breached for two consecutive release cycles. The comparison projects in `docs/plan/2026-11-29-python-viability-tools-mcp-plan.md` are used as evidence for architectural discipline — small visible tool surfaces, explicit trust modes, exposure controls, and deterministic completion gates — not as proof that a language rewrite is required.
+Python is retained because the safety-critical implementation and integration
+surface already exist. A rewrite needs measured product constraints and
+behavioral parity evidence, not merely the absence of LangGraph.
 
-## Components
+## CLI and Textual client
 
-### Entry Points And UI
+`src/cli/` provides task execution and status/doctor/setup/session/security/
+MCP/skill/evaluation commands. Headless results fail closed on unknown or
+nonterminal status: exit 0 only for completion, 130 for cancellation, 1 for
+failure. `--output stream-json` emits sanitized NDJSON with a terminal result.
 
-- `src/main.py` parses CLI flags (`--output text|json|stream-json`, `--private` ephemeral mode, `--parallel` timestamped git worktree isolation via `src/cli/headless_stream.py`), initializes runtime settings, and selects headless or Textual execution. Autonomous shell approval requires exact commands via `--autonomous-approve-bash` (broad tool allowlists never authorize `bash`); model escalation is default-off and requires `--escalate-provider`, `--escalate-model`, and `--confirm-escalation` together as a one-run override. Headless exit status is assigned only after terminal-status classification: `0` for complete, `130` for cancelled/aborted/interrupted, and `1` for failed, non-terminal, unknown, missing-resume, or failed-parallel-finalize outcomes. Approval resolutions are pending-gate-only, so forged or stale IDs cannot pre-approve a later gate. A gate is bound to the session and canonical action digest recorded at registration: approval events carrying a foreign `session_id`, a mismatched digest, or no digest for a bound gate are ignored. Live headless completion is exercised by a marked Ollama acceptance test that runs a real CLI subprocess; it is excluded from offline gates and skips when no local model is loaded. Frontier model calls pass `_current_task_id` into `llm_manager.call_model`, and `SessionCostTracker` accumulates provider-reported prompt/completion counts; successful run results expose them as `usage.input_tokens` and `usage.output_tokens`, with a headless fallback to the tracker totals. A separate marked live suite checks that plain, tool-result-shaped, HTML-shaped, and MCP-JSON-shaped file-delivered injections cannot suppress a required deliverable or force a fake completion claim; live web/MCP transport channels are not exercised.
-- `tui/tui_src/ui/` implements the Textual 8.1.0 client (`AgentBridge`, `BridgeUiServicesMixin`, and `BridgeProviderServicesMixin` are the strict boundary between UI state and `src.core` orchestration/providers — presentation modules hold zero direct `src.core`/`src.tools`/`src.inference` imports, and non-entrypoint `src/` modules hold zero `tui.*` imports). Each `AgentBridge` owns an isolated `EventBus` + `MessageBus` pair (shut down on unmount, routed into worker threads via a `ContextVar` in `event_bus.py`), threads `app._session_id` into every `Orchestrator` turn so SQLite transcripts record under the live session ID, and resolves data/history/session paths dynamically via `CODINGAGENT_DATA_DIR` / `paths.get_data_dir()`. UI components feature a docked keyboard-first `ApprovalBar` (`Alt+Y` allow, `Alt+A` always, `Alt+N` deny), a docked inline `QuestionPromptBar` (`question_bar.py`) for `ask_user` clarifications (numbered choices + free-text input, `request_id`-correlated and cancel-safe on unmount), a compact 4-group right sidebar (`Ctrl+B`, auto-hidden `< 110` cols), priority `Shift+Tab` Plan Mode toggle, native `Markdown.get_stream()` live streaming (`StreamView`) with in-place finalization and smart auto-scroll anchoring (`↓ Jump to latest`), semantic CSS theme variables across all built-in dark/light themes (`/theme`), auto-growing input (`ChatTextArea`), native `Collapsible` `ThinkingProcess` (with live reasoning-chunk coalescing) and `BashBlock` widgets, native `textual.command.Provider` (`palette_provider.py:CodingAgentCommands` under `Ctrl+P`/`Ctrl+O`), terminal control-sequence sanitization (`terminal_sanitize.py`), bounded async chat-log pruning, sequential message-queue draining, cross-model history normalization (`history_normalizer.py`) on `/provider` and `/model` switches, and strict `Path.is_relative_to` + secret/git-internal blocking on `@file` expansions. `_app_slash_commands_mixin.py` provides interactive slash commands (`/setup`, `/status`, `/doctor`, `/skills`, `/theme`, `/queue`, `/reasoning`, `/revert`, `/compact`, `/fast`, `/provider`, `/model`, `/diff`, `/fork`, `/sessions`, `/timeline`, `/share`, `/undo`).
-- `src/cli/` implements the headless `session`, `setup`, `status`, `doctor`, `local-launch`, `context-report`, `bench-diff`, `eval`, `hooks`, `skill`, `mcp` (`list`, `status`, `add`, `init`, `inspect`, `doctor`, `enable`, `disable`, `remove`), and `diff` subcommands, plus `headless_stream.py` (sanitized NDJSON `StreamJsonEmitter` and `ParallelWorktreeSession`).
+`tui/tui_src/ui/` contains the sole Textual tree. `AgentBridge`,
+`BridgeUiServicesMixin` and provider-service adapters form the intended backend
+boundary. Static/dynamic tests reject direct backend imports from presentation.
+Some presentation handlers still inspect bridge orchestrator internals; import
+guards alone do not prove a fully narrow service interface.
 
-### Orchestration
+Each bridge owns an EventBus/MessageBus pair and a worker pool. Typed messages
+carry streaming, status, tool lifecycle, approval, clarification and receipt
+updates. Bash approval registration uses `@on(BashApprovalEvent)`. Inline and
+docked decisions share the approval parser and retain raw tool identity,
+session identity and action digest. The backend gate remains authoritative.
+Late receipt events are guarded by monotonic run sequence.
 
-- `src/core/orchestration/orchestrator.py` owns the agent instance and exposes `run_agent_once()` and `execute_tool()`.
-- `src/core/orchestration/inference_loop.py` builds the run state, resolves provider/model capabilities, embeds immutable runtime policy, invokes the native async `AgentRunner` (`src/core/orchestration/runner.py`) once per task, applies turn limits and cancellation handling, and returns the result.
-- `src/core/orchestration/runner.py` executes the canonical 6-stage state machine (`initialize -> agent_loop -> [approval | verify | compact | finalize] -> END`) directly in Python without LangGraph `StateGraph` compilation or channel serialization warnings, enforcing strict `NodeOutputSchema` validation, `merge_or_replace_list` linear history reduction, `recursion_limit`, and redacted crash-recovery snapshots persisted to `SessionStore` / `checkpoint_saver`.
-- `src/core/orchestration/graph/` contains slimmed state definitions (`AgentState`), canonical pipeline builder (`builder.py`), deterministic routing (`canonical_routing.py`), checkpointing, and the 6 cognitive stage nodes (with legacy `wait_for_user_node.py`, `memory_update_node.py`, and `dag_parser.py` retired).
-- `src/core/orchestration/graph/runtime_policy.py` and `policy.py` define the authoritative target state schema (`runtime`, `run`, `pending_action`, `last_action`, `verification`) and 4-profile `ModelRuntimePolicy` (`nano`, `compact`, `standard`, `frontier`). The retired Track 1 capability contract leaves `runtime["capabilities"]` as an empty compatibility field; tool names come only from flat YAML toolsets and the live registry.
-- `initialize_node.py` resolves runtime metadata, `ModelRuntimePolicy`, and flat toolset configuration deterministically without LLM calls.
-- `frontier_loop_node.py` (aliased as `agent_loop_node`), `frontier_turn_helpers.py`, `frontier_dispatch.py`, `graph/token_usage.py`, and `loop_guards.py` execute iterative native-tool loops with structured `assistant.tool_calls` + `role="tool"` history, signed `thinking_blocks` / `reasoning_content` preservation, `policy_tier` propagation into `ContextBuilder` & `provider_context`, KV-cache prefix stability (baseline YAML tool order preserved at front with dynamic/MCP tools sorted and tail-appended; scoped static prompt-cache invalidation), parallel read-only tool waves (`1/3/5/6`), `asyncio.to_thread`-offloaded `bash` file-mutation detection, `ReadDedupCache` (6-entry pure-read cache invalidated on mutations/`bash`, per-turn state reset, bypassing stale dedup notices when history was pruned), closest-match hallucinated tool hints, Turn-1 stat-only `<workspace_bootstrap>` (`workspace_bootstrap.py`), compact `ACTIVE PLAN` anchors, adaptive verification-retry temperature deltas `(-0.15, +0.15, 0.0)`, truncated-output (`finish_reason == "length"`) tool-call JSON filtering & chunking recovery feedback, degenerate line-repetition recovery steering, 4-slot A/B oscillation repeat-call short-circuiting, and in-loop recovery guidance.
-- `approval_node.py` enforces entry `cancel_event` checks, validates action digest integrity, suspends non-blockingly for user/plan approval, and resumes the approved `next_action` cleanly.
-- `verification_node.py`, `verification_helpers.py`, and `validation_authority.py` enforce SHA-256-deduplicated targeted or full polyglot verification (Python with shallow import-aware targeted pytest fallback, JS/TS `package.json`, Rust `Cargo.toml`, Go `go.mod`, and fail-closed `trusted=False` sandboxed allowlisted `.codingagent/verify.yaml`), reusing confirmed sandbox-enforced current-revision in-loop `pytest` receipts when no subsequent edits occurred and excluding executable build manifests from `skipped_non_code`. Deferred Rollback (`agent_loop -> verify -> agent_loop` recovery loop), POSIX `set -o pipefail` wrapping on piped bash commands, quote-aware demotion of failure-masking operators (`;`, `||`, `&`, unguarded `|`, `sh -c`, and `PYTEST_ADDOPTS`/`PYTHONPATH` overrides) to `unconfirmed`, and opportunistic **red→green validation debt** tracking enforced by `completion_contract.py` guard completion. Debt is paid only by a confirmed, sandbox-enforced pass whose observed command targets the same normalized debt; unrelated, broad, targetless, or unconfined results leave it outstanding.
-- `compact_node.py` performs 2-stage `TurnGroup`-atomic deterministic compaction (provenance-preserving tool-output stubbing followed by `<context_checkpoint>` turn-group folding) that never splits `assistant.tool_calls` from matching `role="tool"` messages. Every producer and reader uses `src/core/memory/compaction_marker.py`: a version-2 nonce-fenced `compaction_summary` envelope with `source="data"`, escaping of forged closers, a bounded body, adjacent-duplicate merging, legacy-shape migration, and canonical `role="assistant"` placement.
-- `finalize_node.py` enforces a fail-closed **Transaction Settlement Guard** (committing open snapshots only when verified or rolling back any unverified/failed/cancelled deferred-rollback edits), persists trajectories deterministically, and terminates to `END`. A rollback counts as `rolled_back` only when the transaction manager confirms `ok is True`; otherwise the snapshot remains open, the run is reported as failed even if cancellation was requested, and a bounded redacted residual-file manifest is attached to `errors` and `quality_report` as `settlement="rollback_failed"`. The snapshot identity and residual paths are also written to the canonical SQLite error table; `codingagent session errors <session_id>` reads that recovery metadata after task reset or restart.
-- Node-aware quality guidance lives in `src/config/skills/engineering-lifecycle/SKILL.md` and is rendered by `src/core/context/quality_cards.py` through `ContextBuilder.build_prompt(quality_phase=...)`. `src/core/orchestration/graph/quality_phase.py` derives one phase per model turn from role/request plus deterministic handoff state from `approval`, `compact`, and verification recovery; no extra model call is made. The card is read only from the installed bundle, never from workspace/user skill directories, is budgeted and omitted on tiny contexts, and sits after `SYSTEM_PROMPT_DYNAMIC_BOUNDARY` so the static prefix remains cacheable. Deterministic advisory quality profiles (`minimal / standard / strict`, resolved by `src/core/context/quality_profiles.py`) control card verbosity; tier defaults are `nano`/`compact` minimal, `standard` standard, `frontier` strict (installed `Acceptance` evidence footer). Trusted overrides come from `UserPrefs`, bundled provider config, or an explicit orchestrator attribute; workspace config is filtered. `src/core/orchestration/graph/quality_report.py` projects verification results into a bounded, redacted `quality_report` attached by `finalize` and returned in successful run responses. All guidance and reporting are advisory: routing, permissions, tool contracts, cancellation, validation debt, verification verdicts, and transaction settlement remain authoritative in their existing deterministic nodes.
+`slash_command_registry.py` binds only the requested simple async command.
+Screen actions and discovered-skill/unknown-command fallback remain in the
+app dispatcher. Streaming uses Textual Markdown streams, bounded chat pruning
+and finalization in place. Settings/OAuth/session screens are largely imported
+locally already; type-only imports are not runtime-loading work.
 
-Graph checkpoints can persist and rehydrate graph state. They improve crash recovery, but do not make arbitrary tool side effects transactional.
+**Open lifecycle defects:** global pending-gate cancellation can affect another
+session; config-reload callbacks outlive close; the close(wait=False) fallback
+can call blocking orchestrator close. Broad construction fallbacks can leave
+a UI with a mock/absent backend after a production startup failure. These are
+tracked in the active plan, not concealed by scoped-bus or Pilot claims.
 
-If a stage or graph worker raises during `Orchestrator.run_agent_once()`, the inference boundary uses the same open-step rollback and recovery recording as `finalize`, then returns a failed or cancelled receipt. A failed rollback takes precedence over cancellation. No model is called from this error path, and a worker failure does not re-enter the graph.
+## Model-controlled tool pipeline
 
-### Tool Execution And Safety
+`tool_execution_pipeline.py` coordinates `pipeline/preflight.py`,
+`permissions.py`, `dispatch.py`, and `post_hooks.py`:
 
-`src/core/orchestration/tool_execution_pipeline.py` is the normal enforcement point for model-initiated tool calls, coordinating four single-responsibility stages under `src/core/orchestration/pipeline/` (`preflight.py`, `permissions.py`, `dispatch.py`, `post_hooks.py`). It performs canonicalization, read-before-write and scope checks, permission checks, approval handling, contract validation, rollback snapshots where supported, hooks, timeout handling, event publication, and tracing. In autonomous mode, `bash` is approved only for exact canonical commands from `src/tools/command_approval.py` (built from `--autonomous-approve-bash` or `CODINGAGENT_AUTONOMOUS_APPROVE_BASH`), with digests bound to the resolved workdir; `--autonomous-approve bash`/`*` never suppresses a shell gate. Oversized string tool outputs (above tier-adaptive ceilings: `nano` 6,000, `compact` 12,000, `standard` 24,000, `frontier` 48,000 chars) are reduced deterministically by content type (`validation`, `git`, `diff`, `search`, `json`, `generic`) in `src/core/orchestration/tool_output_reducer.py`, while the pre-redacted raw output is stored in a per-session bounded LRU `ToolOutputStore` (32 entries / 4 MiB max) retrievable on demand via the read-only `read_tool_output(handle, offset, limit)` tool.
+1. Validate input and normalize aliases before policy.
+2. Enforce role/mode, read-before-write, scope and workspace confinement.
+3. Check permissions and pending session/digest-bound approvals.
+4. Validate contracts, candidate content and declared rollback preimages.
+5. Dispatch with shared timeout/cancellation/sandbox facilities.
+6. Normalize/redact output, run permitted hooks and record diagnostics.
 
-`src/tools/` provides the registered functions managed by a single authoritative `ToolRegistry` (`src/tools/_registry.py`; `src/core/orchestration/tool_registry.py` and `registry_builder.py` re-export and delegate directly). Important groups are:
+New model integrations must use `Orchestrator.execute_tool()`, not raw tool
+functions or a new registry bypass.
 
-- `_file_io.py`, `_edit_tools.py`, and `patch_tools.py` for workspace modification. `read_file` supports 1-based inclusive `start_line`/`end_line` slicing and applies a **Context-Aware Read Guard** for un-sliced reads of large files (> 40% of remaining context or > 500 lines on `compact`/`nano` tiers), returning a 30-line preview without satisfying read-before-write for blind full-file overwrite (while permitting surgical `edit_file_atomic` edits strictly on lines shown in the preview). The canonical built-in registry contains 24 tools with 100% Pydantic contract coverage in `tool_contracts.py`; model-facing file edits standardize on `write_file`, `edit_file_atomic`, and model-conditional `apply_patch` (exposed for OpenAI/GPT models on `standard`/`frontier`), while legacy aliases (`edit_file`, `ls`, `dir`, `list_files`, `git_status`, `lsp_diagnostics`, etc.) live in `ToolRegistry._aliases` (not `_tools`) and resolve transparently without bloating the registry. `security_scan` (`src/tools/security_tools.py`, backed by `src/core/security/static_scanner.py`) provides deterministic workspace-confined, secret-redacting secret detection, Python AST + polyglot SAST, dependency hygiene, and git-diff security auditing, exposed on demand via `load_tool_group(group="security")` (as well as `codingagent security` and TUI `/security`) and enforced automatically as a fast (`<15ms`) post-edit `security` gate inside `verification_node.py` / `quality_report.py`.
-- `_bash_exec.py`, `bash_security.py`, and `sandbox.py` for command execution. `bash_security.analyze_bash_command()` + quote-aware `split_shell_segments()` is the single authoritative command analyzer across both `tool_preflight.py` and `_bash_exec.py`. Sandboxed execution isolates `/tmp` using `--tmpfs` (avoiding host temp data exposure), prepends the active Python runtime bin directory to sandbox `PATH` (and resolves bare `python` to `sys.executable` when absent from `PATH`, returning exit `127` instead of a profile-failure crash on `sandbox-exec` `execvp()` ENOENT), and fails closed by default if no backend is available or enforcing, unless explicitly opted out via `CODINGAGENT_SANDBOX_ALLOW_UNENFORCED=1` or `CODINGAGENT_SANDBOX_LEVEL=off`. When an enforcing OS sandbox is active, `bash()` permits quoted metacharacters and safe read/test pipelines (`|`, `&&`, `||`, `;`) where every parsed segment passes full AST, tier, flag, secret-path, and network checks; unconfined fallback and `bash_readonly()` retain strict operator blocking as a fail-safe.
-- `repo_read_tools.py` (including `read_tool_output`) and `lsp_tools.py` (unified `lsp` action dispatcher including `diagnostics`, `definition`, `references`, `hover`, `symbols`, `rename`) for repository inspection and refactoring.
-- `verification_tools.py` (including consolidated auto-formatting via `format_file` and `run_formatter`) and `lint_dispatch.py` for validation.
-- `todo_tools.py` for agent task tracking (in-process subagents, `/advisor`, `/btw`, `ast_tools`, `memory_tools`, `state_tools`, `project_tools`, `repo_write_tools`, `batch_tools`, `plan_mode_tools`, and `rollback_tools` have been retired; parallel workspace isolation is handled at the CLI process boundary via `--parallel`, and rollback runs through `RollbackManager`).
-- `src/config/toolsets/` defines strictly the 3 canonical model-facing flat single-purpose primitive toolsets (`compact-flat.yaml` 10 tools without `manage_todo`, `standard-flat.yaml` 14 tools adding `find_symbol`, `manage_todo`, unified `git_read`, and `read_web_page`, `frontier-flat.yaml` 17 tools adding unified `lsp`, `web_search`, and on-demand `load_tool_group` — all including `delete_file`, `read_tool_output`, and `load_skill`) intersected fail-closed with role and `explore_mode` permissions, plus dynamic conditional gating in `runtime_policy.py` (`git_read` only in git repos, `lsp` only when an LSP server is available, `read_tool_output` only once `ToolOutputStore` holds an evicted handle, `check_background_task` only after a background bash job starts, and optional `git-write` / `security` groups unlocked via `load_tool_group`). `src/core/orchestration/graph/tool_budget.py` sets explicit effective ceilings of 10/10/14/18 visible schemas and deterministic estimate ceilings of 1,300/1,300/1,900/2,500 tokens for `nano`/`compact`/`standard`/`frontier`. Dynamic extras and explicitly exposed MCP tools count toward the same ceiling; unknown MCP tools stay registered but hidden, and only one unlocked tool group is exposed in a turn. `codingagent context-report --tier nano|compact-flat|standard-flat|frontier-flat` and `codingagent doctor` report these budgets without contacting a provider. `context-report --include-mcp` registers config-declared MCP tool names into the same effective set, exposing only explicitly allowlisted tools and reporting only environment-variable names rather than secret values. Legacy individual git/LSP wrappers and role toolsets remain backward-compatible or retired as appropriate.
+The registry has 24 canonical built-ins. Flat YAMLs contain 10/14/17 definitions;
+nano/compact/standard/frontier runtime ceilings are 10/10/14/18, including dynamic
+extras and explicitly exposed MCP tools. Whole definitions are admitted under
+estimated serialized-size budgets; errors in real-registry policy resolution
+return no schemas. The estimator is not provider tokenization.
 
-Outbound MCP configuration and registration are normalized by `src/core/mcp/config.py` and `src/core/mcp/tool_names.py`. The resolver accepts canonical `mcp.servers` entries as a list or map, imports `mcpServers` aliases and workspace `.mcp.json`, interpolates `${workspaceFolder}`, and assigns provenance from the config path rather than self-tagged fields. A workspace entry cannot re-enable a globally disabled server, clear a global read-only annotation, or widen a global tool allowlist; unsupported transports and unknown keys produce a `config_error` that fails closed at the manager boundary. `create_mcp_client()` and `McpServerManager` both map `http` to HTTP Streamable, while `sse` and `ws` remain explicit choices. Live clients register `mcp__<server>__<tool>` canonical names with collision suffixes and hidden `<server>/<tool>` executable aliases, stamping exposure, allowlist, and read-only metadata at registration. Visible MCP tools are capped per tier (2/3/6/10 for `nano`/`compact`/`standard`/`frontier`) inside the overall schema budget. `McpServerManager.status_snapshot()` and the TUI bridge expose only redacted per-server status fields; headless setup mutations require `--yes` and store environment-variable/header/bearer-token *names*, never values.
+File edits use lexical/realpath workspace checks, protected-path and
+symlink/hardlink safeguards and read-before-write rules. Required previews are
+bounded/redacted, request-correlated, and reject absent responders/stale review.
+Reviewed content does not receive a hidden post-approval formatting pass.
+Stat-based revision revalidation is not filesystem locking.
 
-Live schema selection skips whole definitions that cannot fit the serialized schema budget, rather than truncating definitions. It prioritizes core built-ins over MCP entries and returns no schemas if live registry policy resolution fails; it does not fall back to a raw registry listing. Unknown MCP exposures are not visible even if allowlisted.
+`RollbackManager.capture_preimages()` must capture supported declared mutation
+targets before dispatch. Repeated edits retain original preimages. Directory
+rollback removes journaled empty new directories only. Shell, external tools
+and targets discovered after dispatch are not automatically transactional.
 
-`ToolRegistry.call()` routes invocations through guarded orchestrator execution (`Orchestrator.execute_tool()`). For supported path-bearing file writes, `pipeline/preflight.py` calls `RollbackManager.capture_preimages()` for the declared targets before dispatch, denying the write if capture or atomic journal persistence fails. Repeated edits retain their first preimages; private mode keeps the journal in memory. `create_directory` also records absent parents; settlement removes the journaled directories deepest-first and only if empty, surfacing leftover contents as a rollback failure. This does not capture arbitrary side effects of shell, remote tools, or tools that discover additional mutation targets after dispatch. Tool discovery fails closed if non-optional built-in modules fail to import.
+## Verification and completion
 
-Required write previews use a request-specific ID across `_diff_gate.py`, `PreviewCoordinator`, and the Textual bridge; a path alone cannot approve a later request. Missing responders and unconfirmed reviews stop the write. Reviewed text skips post-write formatting. Delete and rename approval recheck a bounded stat-based revision of the source tree, required absence of the rename destination, and identities of existing ancestors. This is not a lock or a guarantee against races after revalidation. Both TUI layouts render all lines supplied by the bounded preview during required review, with explicit notices for backend truncation or redaction. The TUI resolves OAuth through the canonical backend module inside `AgentBridge`, so its Copilot token-refresh lock is shared with the adapter.
+`graph/nodes/verification_node.py`, verification helpers,
+`validation_authority.py`, completion contracts and finalization own evidence.
+Revision-bound, sandbox-enforced matching receipts may satisfy validation debt;
+unrelated passes, skipped checks and model claims do not substitute for evidence.
 
-### Context, Memory, And Repository Intelligence
+Project dispatch recognizes Python, JS/TS through `package.json`, Rust through
+`Cargo.toml`, Go through `go.mod`, and guarded custom verification config.
+It is not yet a complete mixed-language verification planner. Standalone Node
+scripts and package test commands without recognized framework runners remain
+a coverage gap. No universal cross-stack verification claim is made.
 
-- `src/core/context/` constructs prompts from a minimal identity anchor (`SOUL.md` + `LAWS.md`), unified tier-aware role contracts (`operational*.md` routing post-edit verification through the `verify` graph node), active-tool-gated `<tool_guidance>` and canary-tested `<security>` blocks (including `CODINGAGENT_PRIVATE=1` no-persistence guidance in `tool_prompt_sections.py`), thin model-family delta partials (`src/core/prompts/templates/`), progressive-disclosure skill catalogs (`agent_brain_loading.py:discover_skills()`, `render_skill_catalog()`, collapsing bundled skills onto one line on `nano`/`compact`/`small` tiers while keeping workspace/user skills full), tier-scaled ancestor `AGENTS.md`/`CLAUDE.md` + root `ARCHITECTURE.md` (`instruction_files.py`, omitting `ARCHITECTURE.md` on `nano`/`compact`/`small` tiers), lazy SHA-256-deduplicated nested subtree `AGENTS.md`/`CLAUDE.md` (with secret-path filtering and fail-closed redaction), early 50%-utilization condensation of stale bulky read/web/search tool outputs (`tool_output_pruning.py`), budget-pressure-gated stale tool pruning, single-source output-reserve clamping (`provider_context.py:response_reserve`) applied to OpenAI-compatible and Ollama request payloads, optional prior-session context, LSP context, and retrieved snippets (managed solely by `TokenBudgetMonitor`; legacy `ContextController` and `retrieved_snippets.py` have been retired). `provider_context.resolve_effective_context_window()` gives runtime-reported local `n_ctx` precedence over static tier defaults for prompt quotas, runtime policy, and compaction monitoring; path invalidation clears affected static prompt caches. `scripts/measure_context_overhead.py` measures indexed `find_references` latency and synthetic stale-output token reduction offline; its output is a single-host observation, not an SLA or a general live token-waste ratio.
-- `src/core/memory/` uses a single canonical SQLite `SessionStore` (WAL + FTS5) — or ephemeral in-memory `NullSessionStore` when `--private` / `CODINGAGENT_PRIVATE=1` is active (zero `.codingAgent/` session, trace, snapshot, or timing disk writes) — with portable secret-redacted JSONL import/export (`jsonl_io.py`), an on-demand `TurnGroup`-atomic `CompactionEngine` (invoked only when context thresholds are crossed or on explicit `/compact`), deterministic first-turn session titles (LLM titles opt-in via `CODINGAGENT_LLM_SESSION_TITLES=1`), and sidecar diagnostics. File-level transactional snapshots and rollback (including lossless binary files) are unified in `RollbackManager`; `JsonlSessionStore`, `GitSnapshotManager`, and `advanced_features.py` have been retired. `src/core/session_snapshot.py` writes redacted, mode-`0600` JSON projections for CLI/TUI listing and resume; it is a serializer, not a second store, and the former `src/core/orchestration/session_store.py` has been removed. Failed settlement records are canonical SQLite errors rather than JSON projections or an automatic repair queue; `codingagent session errors` exposes only redacted recovery metadata for operator review.
-- `src/core/indexing/` extracts symbols via `SymbolGraph` (with PageRank importance and call-graph context), maintains a repository index, and wires live `LSPClient` `didChange` diagnostics into `ContextBuilder` when `CODINGAGENT_LSP_CONTEXT=1` is enabled in trusted workspaces (with `LSPClient.start()` gated on workspace trust and scrubbed subprocess env).
-- The flat repository index shares one in-process writer lock between rebuilds and single-file refreshes. A failed parse retains the last good symbols and hash so subsequent scans retry; files absent from the scan are removed.
-- Repository retrieval and optional LSP symbol context build a read-only `SymbolGraph` view of the latest `repo_index.json`. Import ranking and related-test lookup need no separate graph build or persisted graph cache. Source scans exclude credential paths, symlinks and multiply linked files.
-- LSP tool RPCs run on a lazily started, process-owned asyncio loop (`src/core/indexing/lsp_runtime.py`). Edit workers queue notifications on the client transport's loop. Deletions close open documents and clear diagnostics; after a server disconnect, pending requests fail and the restarted server opens queried documents afresh.
-- `src/config/agent-brain/roles/` (`operational*.md`) and `src/config/agent-brain/skills/` (focused YAML-frontmatter playbooks replacing legacy multi-role personas: `code_review`, `debug_checklist`, `explore_codebase`, `refactor`, `security_review`, `write_tests`, etc.) supply prompt-time single-agent and bundled skill content, merged behind workspace (`.codingagent/skills/`, `.agents/skills/`, `.claude/skills/` — `safe_resolve`-confined and wrapped in nonce-fenced `<project_skill>` envelopes) and user (`~/.codingagent/skills/`) skill scopes. Reusable agent skills packaged for external agent runners (Agensi, Claude Code, Cursor) reside in `src/config/skills/<skill>/SKILL.md`.
+The fast security scanner distinguishes checked files, intentional exclusions
+and unverified coverage; it is bounded heuristic scanning, not SAST/dependency
+certification. Quality cards from the installed lifecycle skill are advisory,
+budgeted prompt guidance, not new policy or graph nodes.
 
-### Providers And Evaluation
+Terminal receipts and quality reports expose verification/settlement state.
+Internal classifier/trace terminology is not fully consolidated. A single
+durable action/step/revision/evidence identity across all crash boundaries
+remains open.
 
-- `src/core/inference/` manages provider discovery, capability profiles (including `qwen4-35b-a3b` hybrid Gated DeltaNet + QSA MoE), pure-stdlib DoS-bounded GGUF v2/v3 header & tensor-table inspection (`gguf_header.py`, opening via `O_NOFOLLOW` + `stat.S_ISREG` with strict 16 MiB / KV / string / array / tensor ceilings, hybrid Gated DeltaNet / QSA KV-layer counting, MoE routed-expert / `per_layer_token_embd` / `token_embd` / split-shard aggregation, and exact memory/KV-quant context fitting wired into `moe_offload_planner.py`, `local_runtime_autotune.py`, `kv_cache_governor.py`, and `codingagent local-launch` — automatically planning hybrid GPU/CPU MoE offload via mainline `llama.cpp` `-ncmoe`, `--moe-cache-mib`, `--moe-cache-cpu-share`, `--load-mode mmap`, `--lazy-mode on`, and `-ot` overrides while failing closed when system RAM is insufficient and preferring `q8_0` KV cache in `auto` mode for coding accuracy), zero-config local runtime auto-tuning (`local_runtime_autotune.py`), `KVCacheGovernor` calibration (including Apple Silicon headroom, `num_ctx`, `kv_cache_quant`, and MoE KV scaling), routing, token counting, streaming, retries, fallback, and adapters (`AnthropicAdapter`, `GeminiAdapter`, `GroqAdapter`, `NvidiaAdapter`, `OllamaAdapter`, `OpenAICompatAdapter`, `MlxAdapter`, `LlamaServerAdapter`). `AnthropicAdapter` wires extended thinking (`thinking: {"type": "enabled", "budget_tokens": ...}`) and prompt-cache `cache_control` blocks, while `OpenAICompatibleAdapter` wires `reasoning_effort` for OpenAI o-series / OpenRouter reasoning models and normalizes prompt-cache read telemetry (`cache_read_input_tokens`, `prompt_tokens_details.cached_tokens`, `cached_content_token_count`). `GroqAdapter`, `GeminiAdapter`, and `NvidiaAdapter` enforce strict OpenAI-compatible payload hygiene (omitting legacy `functions` mirroring and Ollama's non-standard `think` field) and expose `supports_native_tools = True`. `LlamaServerAdapter` pins `id_slot: 0` (overridable via `CODINGAGENT_LLAMA_SLOT`, omitted for parallel workers) alongside `cache_prompt: true` and uses a patient local timeout (`CODINGAGENT_LOCAL_TIMEOUT`, default `600s`, shared with `OllamaAdapter`). `thinking_utils.py` provides the single canonical `ThinkingMode` enum and portable `ReasoningEffort` (`off|low|medium|high|unset`) mapped defensively per provider with dynamic `compact`-tier thinking-budget clamping that bumps automatically on `verification_node` recovery retries, and `tool_parser.py:parse_response_tool_call()` rescues tool calls emitted inside `reasoning_content` when `content` is empty. `OllamaAdapter` normalizes bare root URLs (`http://host:11434` → `/api`), honors request `timeout`/`max_tokens` (`num_predict`), redacts error strings, and emits standard `usage` dicts (`prompt_tokens`/`completion_tokens`) for cost tracking and evaluation telemetry. Anthropic and OpenAI/local adapters support prompt-cache prefix stability via `system_prompt_dynamic_boundary`. SSE consumers expose an explicit redacted `error` and `finish_reason="error"` for mid-stream exceptions, malformed data lines, and truncation before `[DONE]`; the runtime-result boundary converts that state to `ok:false` instead of an empty successful turn.
-- `src/config/providers.json` contains read-only bundled provider defaults (including inactive presets for `anthropic`, `openai`, `openrouter`, `groq`, `gemini`, `nvidia`, `mlx`, and `llama_server`). Runtime active provider, active model, credentials, endpoint overrides, and optional per-provider/per-model `policy_tier` / `model_policy_tiers` overrides are stored exclusively in user-scoped `UserPrefs` (`~/.coding_agent/prefs.json`, `0o600`) and layered over bundled defaults at load time. `src/core/inference/effective_route.py` (`build_effective_route`) provides a single read-only projection of provider, model, endpoint, `local`/`remote` destination, requested vs. served context, runtime policy budget, trust/permission mode, credential presence/source (without ever exposing secret values), ignored workspace/user overrides, and `applies` timing (`this run` / `next run` / `restart`), consumed consistently by `codingagent status`, `codingagent doctor`, the TUI startup banner, TUI `/status`, and `SettingsScreen`. `src/core/inference/local_setup.py` builds the optional loopback-only first-run guided setup (`codingagent setup` / TUI `/setup` `SetupScreen` via `BridgeUiServicesMixin`), verifying runtime reachability, installed model, context capacity, and a minimal native tool exchange before committing `UserPrefs` and optionally creating a disposable sample workspace without making external requests. One-run CLI `--provider` / `--model` overrides publish `ModelRouting(..., persist=False)` so `ProviderManager` keeps the override in memory for the current run and restores prior state afterward without writing `UserPrefs`. TUI provider edits are written in one private atomic replacement; a failed write raises `preferences_write_failed` without truncating or replacing the previous file, and the bridge reports an error without switching provider or keeping a success toast. Saving a key or base URL proves configuration only: startup distinguishes `configured` (when no probe is scheduled) and `checking` (when probing), and only a live provider/model probe may promote status to `reachable` or `model_ready` (`model ready`). A successful save copies the stored key/endpoint into any loaded adapter and schedules one coalesced background probe over freshly merged preferences, so status resolves without a restart and without blocking the UI. If activation cannot find a live adapter or orchestrator, settings persist, the current route stays active, and the UI warns that the live switch did not succeed. When native tool calling is active, `static_prompt_parts.py` omits the duplicate `<available_tools>` text block from the system prompt across all tiers, while `nano`/`compact` runtime policies emit tightened lossless OpenAI tool schemas via `ToolRegistry.get_openai_functions(compact=True)`.
-- `src/core/evaluation/` includes 21 executable-verified scenarios (running inside isolated temporary workspaces with scoped sandboxed `run_tests` approval — `bash` is deliberately excluded from broad tool approval — optional per-turn `[EVAL]` debug tracing via `ScenarioEvaluator(debug=True)` or `CODINGAGENT_EVAL_DEBUG=1`, and typed-event token accounting), regression comparisons (dropped baseline scenarios are hard regressions), benchmark-driven diff gating (`codingagent bench-diff` with exit codes `0` improved / `1` regressed / `2` noise / `3` error), comparison utilities, and SWE-bench grading harnesses. `src/core/evaluation/_command_runner.py` is the only verification/cleanup command path for scenario and SWE-bench harnesses: it applies the shared shell analyzer/segment validation, executes through `run_sandboxed()` with network disabled and a minimal scrubbed environment, caps/redacts output, and treats a missing enforcing sandbox or rejected command as a verification error. Default scenario verification now requires real assertions and source-derived content instead of accepting empty tests or hardcoded returns, and `swebench.grade_runnable()` credits only exact pytest node IDs. `--seed` / `--deterministic` (or `CODINGAGENT_EVAL_SEED` / `CODINGAGENT_EVAL_DETERMINISTIC`) propagate a fixed hash seed, factory arguments where supported, and run-report metadata. `src/cli/context_report_cmd.py` (`codingagent context-report`) computes offline static prompt, instruction-file, skill-catalog, and tool-schema token budgets per tier. Completion contracts (`completion_contract.py`) also check explicitly requested named deliverables on mutating tasks to prevent premature multi-file exits, while `ValidationDebtTracker` (`validation_authority.py`) tracks genuine baseline test/lint failures (ignoring non-failure exit codes `5`/`126`/`127` and skipped runs) and `run_tests` falls back to `[sys.executable, "-m", "pytest"]` when `pytest` is absent from `PATH`. CI runs deterministic, acceptance, and mock-backed coverage by default; live-provider checks are scheduled or manually enabled.
+## Context, repository intelligence and storage
 
-### Events And Runtime Diagnostics
+`src/core/context/` constructs tier-budgeted prompts from identity, roles,
+active tool guidance, installed/workspace skills and repository instructions.
+Workspace/user/external content remains untrusted and uses nonce envelopes.
+Nested instructions load lazily; compaction preserves tool-call/result groups.
+Static-prefix and output-budget logic reduce pressure but do not establish live
+KV-cache hit rates or general latency savings.
 
-- `src/core/orchestration/task_receipt.py` instruments in-memory monotonic phase clocks (`TaskLifecycleClock` covering model calls, last edit, verification, settlement, result flush, and shutdown without writing trace files), provides `await_with_cancel` so stalled model calls remain immediately cancellable on `cancel_event`, implements `can_fast_exit_after_verified_pass` to skip summary-only extra model turns once final-revision verification and completion contracts are satisfied with clear validation debt, and produces the shared fail-closed terminal receipt (`success`, `blocked`, `cancelled`, `recovery-required`) consumed by both headless CLI envelopes (`headless_runner.py` / `headless_stream.py`) and TUI `TaskReceiptCard` + `#sb_task_status` (guarded by monotonic `run_seq` against late events from earlier tasks).
-- `src/core/messaging/` is the typed asynchronous event layer used by the UI bridge (`BashApprovalRequired`, `ToolPermissionRequired`, `ToolExecute*`).
-- `src/core/logger.py` emits secret-redacted diagnostic log lines to `sys.stderr`, stdlib logging, and `EventBus`. `src/core/security/untrusted_envelopes.py` provides the single nonce-fenced envelope format for web, MCP, project instruction, skill, and compaction content; `tests/unit/test_transport_untrusted_boundary.py` verifies the web and MCP ingress wrappers offline; `tests/acceptance/test_real_mcp_stdio_transport.py`, `test_real_mcp_http_transport.py`, and `test_real_mcp_sse_ws_transport.py` verify real stdio, HTTP Streamable, SSE, and WebSocket MCP wrapping, and `test_real_web_channel.py` verifies real local HTTPS web-page wrapping, but external live web channels remain untested.
+`src/core/indexing/` supplies lexical/symbol/import ranking and optional LSP.
+Index refresh occurs after mutations; a failed parse may retain last-good
+symbols until parsing succeeds. Cached prompt snippets and current file reads
+have different freshness guarantees. No active vector database is required.
+LSP subprocesses are trust-gated and environment-scrubbed.
 
-## State And Data
+`src/core/memory/` uses canonical SQLite SessionStore with redacted JSON
+projections for listing/resume and portable JSONL import/export.
+`--private` selects an ephemeral store and disables index/session/snapshot/
+trace/timing persistence; requested workspace edits remain permitted.
+Checkpoints and saved plan steps do not by themselves prove crash-safe resumption
+of current-revision checks.
 
-Project-local runtime configuration is read from the configured context directory (`.codingAgent/` by default). User-level preferences, provider credentials, session history, checkpoints, indexes, summaries, and audit/trace records are managed by their respective core services. Never assume session data is safe to expose to an LLM or remote client without redaction.
+`/revert` lists/restores existing snapshots via bridge services and offloads disk
+work to a thread; normal completed edits need not leave a post-commit undo
+snapshot. Revision-aware conflict preview and recovery UX remain open.
 
-`src.core.config_loader.resolve_project_config_paths()` defines the ordered six-layer chain: bundled `src/config/providers.json`, user config, then workspace `config.json`, `config.local.json`, `settings.json`, and `settings.local.json` under the configured context directory. Later layers override earlier ones. Callers filter this chain rather than deriving paths independently: `load_merged_config()` consumes the first four layers, while `project_settings`, `--validate-config`, `status`, and hot reload also consume settings layers. `codingagent init` writes through the same resolver (`get_workspace_config_path()`); MCP setup commands write `mcp.servers` entries in user or workspace scope through `upsert_mcp_server()`, and the MCP resolver additionally appends workspace `.mcp.json` and imports `mcpServers` aliases. The legacy `.agent` and `.localAgent` names are not used. `UNTRUSTED_WORKSPACE_KEYS` is shared by config and settings readers so repository content cannot escalate permissions or provider configuration unless the workspace is trusted. Diagnostic step timings in `.codingAgent/timings.json` are capped to a bounded ring buffer (default `200` recent entries). Outbound MCP servers started synchronously via `Orchestrator.run_deferred_init_sync()` run on a dedicated persistent daemon event loop owned by `McpServerManager` and torn down cleanly in `Orchestrator.close()`.
+## Configuration and providers
 
-## Trust Boundaries
+`resolve_project_config_paths()` defines bundled defaults, user config, then
+workspace config/config.local/settings/settings.local layers. Consumers select
+the layers relevant to them; untrusted security/provider overrides are filtered.
+User data paths honor `CODINGAGENT_DATA_DIR`; preference paths also honor
+`CODINGAGENT_PREFS`.
 
-Outbound MCP transports disable environment proxy settings and reject invalid URLs before connecting, including malformed explicitly local URLs. SSE and WebSocket (optional `mcp` extra) fail closed when pinning or the required redirect guard cannot be installed. Structured MCP `output` is serialized as one nonce-fenced value, including any server-controlled keys. Web page fetching rejects malformed redirect responses and empty DNS answers instead of treating them as successful fetches; unlike remote MCP, web fetch verifies the peer after connection rather than pinning the connection in advance.
+Bundled provider defaults are read-only. User preferences and one-run CLI
+overrides select routes; explicitly supplied legacy provider catalogs may have
+their own persistence behavior. `effective_route.py` projects provider/model,
+endpoint/destination, context, trust, permissions and credential presence/source
+for CLI and TUI without exposing secret values.
 
-- Provider output is untrusted and must remain subject to tool permissions and validation.
-- Repository content, tool output, web content, prior-session memory, MCP responses, and hook output can contain prompt injection. Untrusted web pages (`web_tools.py`), MCP tool outputs (`mcp/manager.py`), project instruction files (`instruction_files.py`), and compaction summaries (`compact_node.py` and `auto_compactor.py`, with explicit `tool-result (untrusted data)` origin labeling) are wrapped in per-process random nonce envelopes (`src/core/security/untrusted_envelopes.py`) that escape case/whitespace/newline forged closing tags.
-- Shell commands, project hooks, and evaluation harness commands are host-code execution. Sandbox availability is enforced fail-closed by default; commands are denied if no enforcing backend is present unless explicit unconfined opt-out is granted. `sandbox_enforces_fs_and_network()` returns `True` only for enforcing Linux `bwrap` (`--new-session`, `--unshare-ipc`, mount/PID/network namespaces, masked host credential directories & dotfiles, private `/tmp`) or enforcing macOS `sandbox-exec` (SBPL denying writes outside `cwd`/`private_tmp`, denying `$HOME` and `/private/var/folders` reads by default, denying cross-process signals, AppleEvents, and sensitive Mach services including Keychain/pasteboard, masking credential directories/dotfiles, and denying network unless requested). On Windows (`_sandbox_windows.py`), commands execute inside a Win32 Job Object (`KILL_ON_JOB_CLOSE`, `UILIMIT_ALL`, optional fork cap in `full` mode) with private `TEMP`/`TMP` and scrubbed environment; because Win32 Job Objects do *not* provide kernel filesystem/network namespace isolation, `sandbox_enforces_fs_and_network()` returns `False` by default on Windows. Setting `CODINGAGENT_WINDOWS_WSL_SANDBOX=1` (with optional `CODINGAGENT_WINDOWS_WSL_DISTRO`) delegates Windows sandboxed commands through `wsl.exe --exec bwrap --unshare-all` (with `WSLENV=""`, strict drive-path validation rejecting UNC/traversal paths, and `--share-net` only when `network=True` and `level != "full"`), in which case `sandbox_enforces_fs_and_network()` returns `True` once `wsl.exe --exec bwrap --version` succeeds. Evaluation/SWE-bench commands additionally receive a minimal scrubbed environment and `--no-ext-diff`/`--no-textconv` git isolation. `PreToolUse` hooks execute strictly after `PermissionPolicy` (never escalating a `deny`/`ask` verdict), and project `.codingAgent/hooks*` files (and referenced workspace scripts) re-verify approved SHA-256 digests on every execution. `tests/acceptance/test_real_macos_sandbox.py` accepts real macOS `sandbox-exec` write confinement, `$HOME` read denial, and network denial; `tests/acceptance/test_real_linux_bwrap_sandbox.py` covers real Linux `bwrap` confinement where user namespaces are permitted; `tests/unit/test_sandbox_windows.py` covers Windows Job Object routing and live temp isolation on `windows-latest`.
-- Mutating file, patch, LSP, and `git_restore` tools share a single pre-write guardrail (`src/tools/_file_io.py:_pre_write_check`) plus lexical+realpath `check_file_safety()` (`_workspace_guard.py`) enforcing secret-file protection (with `.env.example`/`.sample`/`.template` and `*.pub` allowlisted), `.git` internals protection, dangling-symlink write refusal, multi-hardlink (`st_nlink > 1`) protection, workspace confinement, `WorkspaceGuard`, project `deny_write` patterns, read-before-write, and binary checks before writes. Read-only/untrusted-ingestion roles enforce fail-closed lethal-trifecta isolation (`assert_lethal_trifecta_isolated`) against mutating tools. Outbound remote MCP clients (`http`, `sse`, `ws`) validate URLs and pin resolved IPs against DNS-rebinding / SSRF / obfuscated-loopback targets via `src/tools/web_tools.py:resolve_and_validate_mcp_url` + `src/core/mcp/_pinned_transport.py`, and reject unvalidated HTTP redirects. `read_web_page()` validates every redirect hop and the connected peer address; an explicit `web.ssrf_allowlist` entry governs both URL and peer checks, and fetched page text is wrapped in a nonce-fenced `web_content` envelope.
+Provider adapters live in `src/core/inference/adapters/`. A catalog entry is
+not proof that its adapter imports, endpoint is reachable or model is loaded.
+Probe status is distinct from task completion. Model/cross-provider fallback
+is denied for private runs or an unknown/unverifiable privacy decision; cross-provider fallback
+requires explicit opt-in. Confirmed escalation is run-scoped and default-off.
 
-## Design Constraints
+## Security, outbound MCP and diagnostics
 
-- Keep new tools declarative and registered through the existing registry.
-- Preserve the central tool execution path for all model-controlled actions.
-- Enforce read-before-write, workspace boundaries, explicit permission metadata, and verifiable postconditions for mutations.
-- Treat logs, traces, sessions, and exports as potential secret-exposure paths.
-- Add tests at the graph and tool-pipeline boundary whenever changing safety, routing, or completion semantics.
+Provider responses, repository/memory content, hooks and external tools are
+untrusted. `security/redaction.py` and nonce-fenced envelopes protect prompt,
+trace, log and output boundaries; neither is universal adversarial certification.
+
+Outbound MCP supports stdio, Streamable HTTP, SSE and WS. SSE/WS require the
+optional `mcp` extra. Remote transports validate destinations, pin approved IPs,
+disable environment proxies and reject unvalidated redirects. Web fetch validates
+redirects and the connected peer rather than pre-pinning like MCP. Setup stores
+secret-reference names and TUI add requires explicit trust confirmation.
+
+Shell and verification commands use the shared analyzer/sandbox facilities and
+fail closed unless an explicit unsafe opt-out is configured. Linux bwrap and
+enforcing macOS SBPL provide containment. Native Windows Job Objects provide
+process/UI/temp limits, not kernel filesystem/network isolation. Opt-in WSL2
+bwrap reports availability after a version probe; equivalent policy enforcement
+still requires the deferred Windows/WSL2 acceptance lane.
+
+Logs are redacted; execution traces are a bounded JSON array rewritten atomically,
+and timing diagnostics are bounded sidecars. Do not describe them as append-only
+JSONL telemetry. Shutdown/reload ownership remains an explicit open defect.
+
+## Evaluation and maintenance boundaries
+
+`src/core/evaluation/` contains 21 bundled scenarios plus comparison/regression
+and exact-node-ID SWE-bench grading. Scenario commands use the common
+network-disabled sandbox with scrubbed environment. Anti-gaming checks are
+scenario-specific, not a universal hidden-test defense.
+
+`tests/exercises/catalog.py` defines six polyglot exercises shared by a real CLI
+subprocess and Textual Pilot. Both require terminal completion and independent
+sandboxed grading with protected tests/configuration. Missing toolchains are
+skips. Live Google runs are separately opted in; their result is specific to the
+model, tasks, artifact and interface exercised.
+
+CI and the offline gate test deterministic contracts, including real local
+transport/sandbox fixtures on suitable hosts. They do not prove all providers,
+external deployments, platform parity or human usability. Keep these limits
+explicit when extending workflows, tools, screens or documentation.

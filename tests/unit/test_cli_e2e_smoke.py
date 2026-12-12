@@ -172,14 +172,16 @@ def test_cli_headless_private_stream_json_offline(tmp_path: Path, capsys):
 
 
 def test_docs_spec_and_readme_factual_consistency():
-    """Ensure SPEC.md has no stale LangGraph reference and README matches 10/14/17 flat toolsets."""
+    """Compare documented toolset counts with the live loader, not prose phrasing."""
+    from src.config.toolsets.loader import get_tools_for_toolset
+
     repo_root = Path(__file__).resolve().parents[2]
     spec_text = (repo_root / "docs" / "SPEC.md").read_text(encoding="utf-8")
     readme_text = (repo_root / "README.md").read_text(encoding="utf-8")
 
     assert "LangGraph node boundaries" not in spec_text
     assert "`AgentRunner` node boundaries" in spec_text
-    assert "10 flat tools" in readme_text
-    assert "14 flat tools" in readme_text
-    assert "17 flat tools" in readme_text
+    for name in ("compact-flat", "standard-flat", "frontier-flat"):
+        count = len(get_tools_for_toolset(name))
+        assert f"| `{name}` | {count} |" in readme_text
     assert "load_tool_group" in readme_text

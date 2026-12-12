@@ -84,4 +84,6 @@ Use existing approval/cancellation TUI tests for those separate workflows.
 Avoid running both the legacy smoke entrypoint and the new matrix if you do
 not want to pay for a duplicate greeting exercise. Live collection without
 the opt-in skips every case. Passing headless tests does not establish TUI
-success or vice versa, and no expanded live matrix result is claimed here.
+success or vice versa. The [December 12 result](../../docs/measurements/2026-12-12-google-cli-tui-exercises.md)
+was **2 passed, 6 failed, 4 skipped**; only Python headless cases completed.
+TUI approval/timeout handling and Node failures remain open follow-up work.

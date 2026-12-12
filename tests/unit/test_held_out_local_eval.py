@@ -1,8 +1,8 @@
 """Held-out local evaluation tasks and deterministic 7-class fault matrix.
 
 Covers the four held-out categories from
-``docs/plan/2026-12-01-local-first-tui-and-configuration.md`` ("How to decide
-whether local CodingAgent improved"):
+``docs/plan/2026-12-12-consolidated-development-plan.md`` and the historical
+local-first comparison protocol:
 
 1. Repository navigation (multi-module nested package)
 2. Stale edits (edit after test pass without re-verification)

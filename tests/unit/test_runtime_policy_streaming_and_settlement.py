@@ -1,4 +1,4 @@
-"""Comprehensive regression tests for the 2026 LangGraph & Model-Fit Architecture upgrades."""
+"""Native runtime policy, streaming, verification and settlement regressions."""
 
 from __future__ import annotations
 

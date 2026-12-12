@@ -1,5 +1,10 @@
 # December 10 audit remediation plan
 
+**Superseded as an active queue:** use the
+[consolidated December 12 plan](2026-12-12-consolidated-development-plan.md).
+The implementation record below is historical; its open B1/B2/C/D work is
+carried forward explicitly, not considered closed.
+
 Source: [full engineering audit](../audit/2026-12-10-full-engineering-audit.md), baseline `819a13d`. Use prior audits to retain regression coverage, not as evidence that the current gate is green. Implement in order; an item is complete only with evidence from the live boundary. Do not change the default provider or run live models without permission.
 
 | Task | Scope and dependencies | Acceptance criteria |

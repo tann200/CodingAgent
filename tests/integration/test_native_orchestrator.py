@@ -8,24 +8,10 @@ import itertools
 pytestmark = pytest.mark.integration
 
 
-def test_orchestrator_instantiation(tmp_path):
-    """Test that the orchestrator can be instantiated."""
-    orch = Orchestrator(working_dir=str(tmp_path))
-    assert orch is not None
-    assert orch.msg_mgr is not None
-
-
-def test_orchestrator_graph_compiles(tmp_path):
-    """Test that the canonical AgentRunner graph can be compiled."""
-    from src.core.orchestration.graph.builder import compile_agent_graph
-
-    graph = compile_agent_graph()
-    assert graph is not None
-
-
 def test_orchestrator_run_with_mocked_llm(tmp_path):
     """Test that orchestrator completes cleanly with a mocked LLM response."""
     orch = Orchestrator(working_dir=str(tmp_path), allow_external_working_dir=True)
+    assert orch.msg_mgr is not None
 
     simple_response = {
         "choices": [{"message": {"content": "Task completed successfully."}}]
