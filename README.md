@@ -111,6 +111,13 @@ In the interactive Textual TUI (`codingagent`), the prompt opens directly for in
 - `Esc` — Cancel the running agent / active prompt
 - `Alt+Y` / `Alt+A` / `Alt+N` — Allow / Always Allow / Deny in the docked Approval Bar
 
+Offline approval UI tests exercise inline bash buttons and keyboard decisions, checking that the tool ID, session ID, and action digest reach the bridge unchanged. These tests do not certify platform sandbox enforcement.
+
+Shared Python, Node/JavaScript, TypeScript, and Go coding exercises can be run
+through either the real headless CLI or the Textual TUI. See
+[`tests/exercises/README.md`](tests/exercises/README.md) for offline fixture checks,
+explicit live-Google opt-in, toolchain requirements, and pass criteria.
+
 Use slash commands in the prompt:
 - `/setup` — Open the keyboard-only guided loopback setup wizard (discover local runtimes, pick an installed model, verify context and a minimal tool exchange, save atomically, and optionally launch a disposable sample).
 - `/status` — Inspect active provider, model, `ModelRuntimePolicy` tier, flat toolset, verification mode, parallel read limit, and character output ceiling.

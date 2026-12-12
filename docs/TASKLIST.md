@@ -23,6 +23,11 @@
 
 ## Live Status Dashboard (Updated 2026-12-10 post-tool-slimming, QE/security stack, test-suite remediation & cross-platform hardening)
 
+Current TUI follow-up work is tracked separately in the
+[December 12 TUI review and task plan](plan/2026-12-12-tui-simplification-review.md).
+It does not amend the December 10 audit baseline or imply runtime performance
+improvements without measurements.
+
 Current audit findings and release gates are in the [December 10 audit](audit/2026-12-10-full-engineering-audit.md) and its [implementation plan](plan/2026-12-10-audit-remediation-plan.md). The dashboard below is a history of prior remediation, not a current release verdict.
 Live repository state uses the unified 6-stage `AgentRunner` single-agent architecture (`23` flat registered tools across `10/14/18` tiered toolsets including unified `lsp`, `ask_user`, and `security_scan`, `git-write` on-demand group, `21` executable-verified evaluation scenarios, NVIDIA NIM adapter, Qwen4/MoE offload planner, and cross-platform startup scripts).
 

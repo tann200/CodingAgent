@@ -11,6 +11,7 @@ from typing import Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .components import FilePickerOverlay
+    from .features.oauth.screen import OAuthDeviceFlowScreen
 
 from textual.app import App, ComposeResult
 from textual.binding import Binding
@@ -140,7 +141,7 @@ class AgentApp(
         self._at_file_scanning: bool = False
         self._palette_active: bool = False
         self._palette_matches: list[str] = []
-        self._oauth_screen: Optional[object] = None
+        self._oauth_screen: Optional[OAuthDeviceFlowScreen] = None
         self._device_flow_cancel: threading.Event = threading.Event()
         logger.info("AgentApp initialized")
 

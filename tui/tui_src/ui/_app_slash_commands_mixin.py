@@ -239,18 +239,6 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
                 from .screens.timeline import TimelineScreen
 
                 self.push_screen(TimelineScreen(self._bridge.history))
-            elif cmd == "diff":
-                await self._slash_diff()
-            elif cmd == "fork":
-                await self._slash_fork()
-            elif cmd in ("share", "export"):
-                await self._slash_share()
-            elif cmd == "rename":
-                await self._slash_rename(args)
-            elif cmd == "worktree":
-                await self._slash_worktree(args)
-            elif cmd == "mcp":
-                await self._slash_mcp(args)
             elif cmd == "quit":
                 self.action_quit_app()
             else:

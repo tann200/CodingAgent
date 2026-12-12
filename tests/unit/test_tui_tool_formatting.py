@@ -22,6 +22,13 @@ def test_render_question_block_handles_question_and_result() -> None:
 from tui.tui_src.ui.tool_formatting import safe_dom_id
 
 
+def test_safe_dom_id_preserves_valid_ids_and_handles_numeric_ids() -> None:
+    assert safe_dom_id("tool_123") == "tool_123"
+    assert safe_dom_id("123").startswith("id_123_")
+    assert safe_dom_id("").startswith("id__")
+    assert safe_dom_id("a:b") != safe_dom_id("a/b")
+
+
 def test_safe_dom_id_is_stable_and_dom_safe() -> None:
     raw = "tool:123/abc?x=1"
     dom = safe_dom_id(raw)

@@ -697,7 +697,13 @@ async def test_tui_e2e_role_cycle_at_file_picker_undo_compact_and_queue(
         _submit_chat(app, "/undo")
         undo_modal_open = await _wait_until(
             pilot,
-            lambda: any((b.id or "") == "btn_yes" for b in app.screen.query(Button)),
+            lambda: any(
+                b.id == "btn_yes"
+                and b.region.width > 0
+                and b.region.height > 0
+                and app.screen.region.contains_region(b.region)
+                for b in app.screen.query(Button)
+            ),
             timeout=8.0,
         )
         assert undo_modal_open, "/undo should push the real confirmation modal with #btn_yes"

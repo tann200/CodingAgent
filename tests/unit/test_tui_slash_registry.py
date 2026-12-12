@@ -37,3 +37,23 @@ def test_resolve_simple_slash_handler_maps_aliases() -> None:
     assert resolve_simple_slash_handler(d, "thinking").pass_args is True
     assert resolve_simple_slash_handler(d, "fast").pass_args is False
     assert resolve_simple_slash_handler(d, "unknown") is None
+
+
+def test_unknown_command_does_not_inspect_host() -> None:
+    class Host:
+        def __getattr__(self, name):
+            raise AssertionError(f"Unexpected handler lookup: {name}")
+
+    assert resolve_simple_slash_handler(Host(), "unknown") is None
+
+
+def test_resolution_only_binds_requested_handler() -> None:
+    class Host:
+        async def _slash_doctor(self):
+            pass
+
+    host = Host()
+    spec = resolve_simple_slash_handler(host, "DOCTOR")
+    assert spec is not None
+    assert spec.handler == host._slash_doctor
+    assert not spec.pass_args

@@ -15,6 +15,7 @@ from textual.widget import Widget
 
 from .bus import (
     AskUserEvent,
+    BashApprovalEvent,
     DiffPreviewEvent,
     PlanProgressEvent,
     PlanRequestedEvent,
@@ -401,6 +402,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
     def _safe_dom_id(raw_id: str) -> str:
         return _safe_dom_id(raw_id)
 
+    @on(BashApprovalEvent)
     async def handle_bash_approval(self: AgentAppProtocol, event) -> None:
         logger.warning(f"Bash tier-3 approval required: {event.command}")
         self._update_perm_badge(+1)
@@ -460,8 +462,12 @@ class AppToolHandlersMixin(AgentAppProtocol):
         )
 
     async def _dispatch_approval_button_id(self: AgentAppProtocol, btn_id: str) -> None:
+        parsed = parse_approval_button(btn_id)
+        if parsed is None:
+            return
+        action, safe_tid = parsed
 
-        if btn_id == "btn_approve_plan":
+        if action == "approve_plan":
             self._bridge.approve_plan()
             try:
                 self.query_one("#plan_approval").remove()
@@ -473,7 +479,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
             await self._mount_chat_widget(w)
             self.post_message(PlanApproved())
 
-        elif btn_id == "btn_reject_plan":
+        elif action == "reject_plan":
             self._bridge.reject_plan()
             try:
                 self.query_one("#plan_approval").remove()
@@ -485,8 +491,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
             await self._mount_chat_widget(w)
             self.post_message(PlanRejected())
 
-        elif btn_id.startswith("btn_bash_allow_"):
-            safe_tid = btn_id[len("btn_bash_allow_") :]
+        elif action == "bash_allow":
             self._dismiss_approval_bar_item(safe_tid, kind="bash")
             tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
             self._update_perm_badge(-1)
@@ -505,8 +510,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
             await self._mount_chat_widget(w)
             self.post_message(BashApproved(tool_id=tool_id))
 
-        elif btn_id.startswith("btn_bash_deny_"):
-            safe_tid = btn_id[len("btn_bash_deny_") :]
+        elif action == "bash_deny":
             self._dismiss_approval_bar_item(safe_tid, kind="bash")
             tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
             self._update_perm_badge(-1)
@@ -532,8 +536,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
             await self._mount_chat_widget(w)
             self.post_message(BashDenied(tool_id=tool_id))
 
-        elif btn_id.startswith("btn_tool_perm_allow_"):
-            safe_tid = btn_id[len("btn_tool_perm_allow_") :]
+        elif action == "tool_allow":
             self._dismiss_approval_bar_item(safe_tid, kind="tool")
             tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
             self._update_perm_badge(-1)
@@ -555,8 +558,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
             await self._mount_chat_widget(w)
             self.post_message(ToolPermissionApproved(tool_id=tool_id))
 
-        elif btn_id.startswith("btn_tool_perm_deny_"):
-            safe_tid = btn_id[len("btn_tool_perm_deny_") :]
+        elif action == "tool_deny":
             self._dismiss_approval_bar_item(safe_tid, kind="tool")
             tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
             self._update_perm_badge(-1)
@@ -601,8 +603,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
             )
             self.post_message(ToolPermissionDenied(tool_id=tool_id))
 
-        elif btn_id.startswith("btn_deny_fb_send_"):
-            safe_tid = btn_id[len("btn_deny_fb_send_") :]
+        elif action == "deny_feedback_send":
             tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
             feedback = ""
             try:
@@ -624,15 +625,13 @@ class AppToolHandlersMixin(AgentAppProtocol):
                 )
                 await self._mount_chat_widget(w)
 
-        elif btn_id.startswith("btn_deny_fb_skip_"):
-            safe_tid = btn_id[len("btn_deny_fb_skip_") :]
+        elif action == "deny_feedback_skip":
             try:
                 self.query_one(f"#tool_deny_fb_{safe_tid}").remove()
             except Exception:
                 pass
 
-        elif btn_id.startswith("btn_tool_perm_always_"):
-            safe_tid = btn_id[len("btn_tool_perm_always_") :]
+        elif action == "tool_always":
             self._dismiss_approval_bar_item(safe_tid, kind="tool")
             tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
             self._update_perm_badge(-1)
@@ -669,8 +668,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
             await self._mount_chat_widget(w)
             self.post_message(ToolPermissionApproved(tool_id=tool_id))
 
-        elif btn_id.startswith("btn_doom_allow_"):
-            safe_tid = btn_id[len("btn_doom_allow_") :]
+        elif action == "doom_allow":
             tid = self._get_perm_raw_ids().get(safe_tid, safe_tid)
             self._bridge.publish("tool.doom_loop_continue", {"tool_id": tid})
             try:
@@ -681,8 +679,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
                 "Continuing despite loop — monitor carefully", severity="warning"
             )
 
-        elif btn_id.startswith("btn_doom_deny_"):
-            safe_tid = btn_id[len("btn_doom_deny_") :]
+        elif action == "doom_deny":
             self._bridge.force_interrupt()
             try:
                 self.query_one(f"#doom_row_{safe_tid}").remove()

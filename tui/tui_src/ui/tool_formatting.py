@@ -96,6 +96,10 @@ def safe_dom_id(raw_id: str) -> str:
     import hashlib
     import re
 
-    return re.sub(r"[^a-zA-Z0-9_-]", "_", raw_id)[:40] + "_" + hashlib.sha1(
-        raw_id.encode()
-    ).hexdigest()[:8]
+    raw_str = str(raw_id or "")
+    cleaned = re.sub(r"[^A-Za-z0-9_-]", "_", raw_str)
+    if not cleaned or cleaned != raw_str or not (cleaned[0].isalpha() or cleaned[0] == "_"):
+        digest = hashlib.sha256(raw_str.encode("utf-8")).hexdigest()[:8]
+        prefix = cleaned if (cleaned and (cleaned[0].isalpha() or cleaned[0] == "_")) else f"id_{cleaned}"
+        return f"{prefix}_{digest}"
+    return cleaned

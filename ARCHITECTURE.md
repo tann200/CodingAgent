@@ -8,6 +8,24 @@ The process is not a security-isolated multi-tenant platform. Model providers, o
 
 ## Runtime Flow
 
+TUI bash approval messages are explicitly registered with Textual via
+`@on(BashApprovalEvent)`. Inline buttons and docked-bar decisions share the
+`approval_ui.py` parser and the app's approval dispatcher, preserving the raw
+tool ID, current session ID, and pending action digest when responding through
+`AgentBridge`. The backend approval gate remains authoritative.
+
+Simple async slash commands (including session diff/fork/export/rename,
+worktree, and MCP commands) use `slash_command_registry.py`. Lookup binds only
+the selected handler; screen actions and discovered-skill/unknown-command
+fallback remain in the app dispatcher.
+
+Polyglot evaluation fixtures live in `tests/exercises/catalog.py`; the shared
+grader protects original tests/configuration and executes fixed verifiers via
+the network-disabled shared sandbox. `test_stack_exercises_live.py` runs the
+same tasks through a headless CLI subprocess or the real Textual app/Pilot.
+Both require terminal completion evidence and independent executable checks;
+live requests are explicitly opt-in and missing toolchains are skipped.
+
 ```text
 CLI or Textual UI
         |

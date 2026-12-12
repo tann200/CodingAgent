@@ -12,23 +12,41 @@ class SlashHandler:
     pass_args: bool = False
 
 
+_SIMPLE_COMMANDS: dict[str, tuple[str, bool]] = {
+    "doctor": ("_slash_doctor", False),
+    "security": ("_slash_security", True),
+    "skills": ("_slash_skills", True),
+    "skill": ("_slash_skills", True),
+    "theme": ("_slash_theme", True),
+    "queue": ("_slash_queue", True),
+    "fast": ("_slash_fast", False),
+    "reasoning": ("_slash_reasoning", True),
+    "effort": ("_slash_reasoning", True),
+    "thinking": ("_slash_reasoning", True),
+    "provider": ("_slash_provider", True),
+    "model": ("_slash_model", True),
+    "diff": ("_slash_diff", False),
+    "fork": ("_slash_fork", False),
+    "share": ("_slash_share", False),
+    "export": ("_slash_share", False),
+    "rename": ("_slash_rename", True),
+    "worktree": ("_slash_worktree", True),
+    "mcp": ("_slash_mcp", True),
+}
+
+
 def build_simple_slash_handlers(mixin: object) -> dict[str, SlashHandler]:
-    """Return handlers for simple slash commands (no custom UI logic)."""
+    """Build the full catalog for callers that explicitly need it."""
     return {
-        "doctor": SlashHandler(mixin._slash_doctor),  # type: ignore[attr-defined]
-        "security": SlashHandler(mixin._slash_security, pass_args=True),  # type: ignore[attr-defined]
-        "skills": SlashHandler(mixin._slash_skills, pass_args=True),  # type: ignore[attr-defined]
-        "skill": SlashHandler(mixin._slash_skills, pass_args=True),  # type: ignore[attr-defined]
-        "theme": SlashHandler(mixin._slash_theme, pass_args=True),  # type: ignore[attr-defined]
-        "queue": SlashHandler(mixin._slash_queue, pass_args=True),  # type: ignore[attr-defined]
-        "fast": SlashHandler(mixin._slash_fast),  # type: ignore[attr-defined]
-        "reasoning": SlashHandler(mixin._slash_reasoning, pass_args=True),  # type: ignore[attr-defined]
-        "effort": SlashHandler(mixin._slash_reasoning, pass_args=True),  # type: ignore[attr-defined]
-        "thinking": SlashHandler(mixin._slash_reasoning, pass_args=True),  # type: ignore[attr-defined]
-        "provider": SlashHandler(mixin._slash_provider, pass_args=True),  # type: ignore[attr-defined]
-        "model": SlashHandler(mixin._slash_model, pass_args=True),  # type: ignore[attr-defined]
+        cmd: SlashHandler(getattr(mixin, name), pass_args)
+        for cmd, (name, pass_args) in _SIMPLE_COMMANDS.items()
     }
 
 
 def resolve_simple_slash_handler(mixin: object, cmd: str) -> Optional[SlashHandler]:
-    return build_simple_slash_handlers(mixin).get(cmd.lower())
+    """Bind only the requested handler; unknown commands touch no host state."""
+    spec = _SIMPLE_COMMANDS.get(cmd.lower())
+    if spec is None:
+        return None
+    name, pass_args = spec
+    return SlashHandler(getattr(mixin, name), pass_args)
