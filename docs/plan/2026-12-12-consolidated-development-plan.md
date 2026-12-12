@@ -26,8 +26,8 @@ tests, documentation, a green offline gate and hosted CI evidence.
 | ID / priority / state | Scope, prerequisites and locations | Acceptance tests and evidence | Complexity / impact |
 | --- | --- | --- | --- |
 | DP-0 / P0 / complete | Truthful docs, test freshness, auditable commit and CI. README, ARCHITECTURE, TASKLIST, docs index/archive, tests, CI. No product behavior rewrite. | Link/manifest/marker checks; preserve safety regressions; full suite, Ruff/F821/mypy; pushed SHA and every required CI job checked | Medium / establishes trustworthy baseline |
-| DP-1 / P0 / open | Own/unregister config-reload callbacks; reject callbacks after close. `orchestrator_config_reload.py`, `orchestrator.py`, config reloader. | Close a still-referenced real orchestrator, trigger config change: no provider reload, registry rebuild or publish; multiple owners remain independent | Medium / stops stale background work |
-| DP-2 / P0 / open | Session/run-scoped gate cancellation. `approval_gate.py`, `_bridge_subscriptions.py`. Depends on owner identity, not a process-global cleanup. | Two live app sessions, pending gates in both; close one: only its gates denied, the other's exact session/digest-bound approval still works | Medium / prevents cross-session interference |
+| DP-1 / P0 / complete | Own/unregister config-reload callbacks; reject callbacks after close. `orchestrator_config_reload.py`, `orchestrator.py`, config reloader. | Close a still-referenced real orchestrator, trigger config change: no provider reload, registry rebuild or publish; multiple owners remain independent | Medium / stops stale background work |
+| DP-2 / P0 / complete | Session/run-scoped gate cancellation. `approval_gate.py`, `_bridge_subscriptions.py`. Depends on owner identity, not a process-global cleanup. | Two live app sessions, pending gates in both; close one: only its gates denied, the other's exact session/digest-bound approval still works | Medium / prevents cross-session interference |
 | DP-3 / P0 / open | Bounded async shutdown. Bridge, app unmount and orchestrator executor lifecycle. After DP-1/2. | Pilot closes during slow model/tool/verification; bounded UI return, no post-close writes or publishes, no orphan process; honest recovery disposition | High / reliable cancel/exit |
 | DP-4 / P1 / open | Distinguish explicit mock/dev backend from production initialization failure. `core_bridge.py`, `app.py`. | Constructor/import/bus faults show a visible failure and disable submission; intentional mock tests still work; no permission/sandbox fallback | Medium / truthful startup |
 | DP-5 / P1 / open | Polyglot verifier/driver alignment and bounded redacted diagnostics. `verification_node.py`, `_verification_formatters.py`, validation authority, `tests/exercises`. | Same final revision verified via CLI and TUI; standalone Node tests, TS compile, Go tests; completion plus independent checks; failure/timeout/approval/toolchain categories; no installs or broad auto-approval | High / meaningful cross-stack completion |
@@ -52,6 +52,25 @@ Only Python headless cases passed; all TUI cases timed out and Node headless
 cases exited 1. [Analysis](../measurements/2026-12-12-google-cli-tui-exercises.md).
 DP-5/10 must improve diagnostics and explicit test-command approval before
 meaningful parity claims; these failures remain open, not hidden by CI markers.
+
+**DP-1 evidence:** commit `0530f25e0c7c98c83f483617d84a0e382eb26c12` added
+`unregister_config_reload_handlers()` so `Orchestrator.close()` removes its
+config reload callback from the shared ConfigReloader singleton. Closed
+orchestrators reject reload work (no provider reload, registry rebuild, or
+publish). Callbacks use weakrefs so the ConfigReloader does not prevent GC of
+closed orchestrators. Local unit tests pass (4,816 passed); Ruff/F821/mypy and
+`git diff --check` exit 0.
+
+**DP-2 evidence:** commit `0530f25e0c7c98c83f483617d84a0e382eb26c12` added
+`deny_all_for_session()` to `_GateRegistry` and `cancel_pending_gates_for_session()`
+as the public API. `Orchestrator.close()` cancels only its own session's pending
+gates, leaving other live sessions' approvals untouched. Local unit tests pass;
+new session-scoped cancellation tests cover same-session denial, cross-session
+isolation, unknown session no-op, and unbound-session matching.
+
+**DP-1/DP-2 hosted CI:** [run 49011849558](https://github.com/tann200/CodingAgent/actions/runs/49011849558)
+passed every required job for commit `0530f25`. The optional live-provider job
+was skipped by workflow condition.
 
 ### Dependency order
 
