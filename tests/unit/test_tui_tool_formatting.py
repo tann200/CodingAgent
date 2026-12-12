@@ -1,0 +1,20 @@
+from tui.tui_src.ui.tool_formatting import fmt_args, plan_bar, render_question_block
+
+
+def test_fmt_args_truncates_long_values_and_redacts_content() -> None:
+    out = fmt_args({"path": "a.py", "content": "hello", "query": "x" * 130})
+    assert 'path="a.py"' in out
+    assert "content=<5 chars>" in out
+    assert "…" in out
+
+
+def test_plan_bar_renders_progress() -> None:
+    assert plan_bar(3, 10) == "▓▓▓▒▒▒▒▒▒▒"
+    assert plan_bar(0, 0) == ""
+
+
+def test_render_question_block_handles_question_and_result() -> None:
+    block = render_question_block({"question": "Proceed?"}, '{"answer":"yes"}')
+    assert "# Questions" in block
+    assert "Proceed?" in block
+    assert "yes" in block
