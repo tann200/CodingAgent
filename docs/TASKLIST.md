@@ -7,7 +7,7 @@ tests; historical “DONE” rows are not release evidence.
 
 | Order | Task | State |
 | --- | --- | --- |
-| 0 | DP-0: documentation/test freshness, release validation, pushed CI | In progress |
+| 0 | DP-0: documentation/test freshness, release validation, pushed CI | Complete — commit `5552360`, [CI 49000143408](https://github.com/tann200/CodingAgent/actions/runs/49000143408) green |
 | 1 | DP-1: config callback ownership and shutdown deregistration | Open |
 | 2 | DP-2: session/run-scoped pending-gate cancellation | Open |
 | 3 | DP-3: bounded async bridge/orchestrator teardown | Open |

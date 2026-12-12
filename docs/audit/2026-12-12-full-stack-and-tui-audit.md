@@ -40,11 +40,13 @@ December 10 audit is frozen and has not been edited.
   `origin/main` tracking ref. At this freeze only this report and the lifecycle
   probe were untracked additions to C. Validation below was executed on T before
   commit; it is not misrepresented as a separate clean-C rerun.
-- **D (documentation/test consolidation tree):** adds this audit, the
+- **D (published documentation/test consolidation commit):**
+  `5552360a4ebf6136c1e677fe71ee0e9176d2d261`. It adds this audit, the
   consolidated backlog, dated measurement, archive/redirect set, factual
   README/architecture rewrite and maintained test renames. Product runtime code
-  is unchanged from C. D is a pre-commit working tree until DP-0 records its
-  published SHA and hosted CI result.
+  is unchanged from C. Hosted CI [run 49000143408](https://github.com/tann200/CodingAgent/actions/runs/49000143408)
+  passed every required job for D; the optional live-provider job was skipped
+  by its workflow condition.
 - Host: macOS, project Python 3.11 environment. Initial broad run inherited the
   host HOME and is not a hermetic release certification. A second fresh-HOME,
   credential-free repeat also passed, although some tests still wrote ignored
@@ -70,6 +72,8 @@ December 10 audit is frozen and has not been edited.
 | F4 | PASS — opt-in lock diagnostic | T; executed test; `RUN_LOCK_DIAG=1 python -m pytest tests/unit/test_lock_diag_runner.py -p no:logging --timeout=60 -o addopts='' -q --tb=short`; **1 passed in 0.73s** |
 | F5 | PASS — post-commit audit regressions | C; executed test; `python -m pytest tests/integration/test_audit_2026_12_10_remediation.py tests/integration/test_audit_b1_hardening.py tests/unit/test_repository_awareness.py tests/unit/test_tui_boundary_guard.py tests/unit/test_skill_consolidation.py tests/unit/test_progressive_skills_and_nested_agents.py tests/acceptance/test_real_mcp_http_transport.py tests/acceptance/test_real_mcp_sse_ws_transport.py tests/acceptance/test_real_web_channel.py tests/acceptance/test_real_macos_sandbox.py tests/e2e/test_tui_approval_dispatch_e2e.py tests/e2e/test_tui_slash_commands_e2e.py` with the F1 selector; **87 passed in 15.72s** |
 | F6 | PASS — final consolidation assertions | D; executed test; same offline selector as F1; **4,999 passed, 7 skipped, 28 deselected, 3 subtests passed in 127.71s**. Ruff E/F/W, isolated F821, mypy and `git diff --check` also exit 0; focused documentation/CLI checks **27 passed** |
+| F7 | PASS — installed wheel smoke | D; built with `uv build --wheel`, installed the wheel and declared base dependencies into an isolated temporary venv, then ran `codingagent --help` and imported the installed `src.main`, packaged TUI CSS and canonical Copilot auth module. This is packaging evidence, not provider/OS certification |
+| CI1 | PASS — hosted required jobs | D; hosted CI [49000143408](https://github.com/tann200/CodingAgent/actions/runs/49000143408); `quality`, unit tests on Python 3.11/3.12, macOS/Ubuntu/Windows platform smoke, mock/real integration, e2e, benchmarks and acceptance all succeeded. Platform smoke is not parity certification. `live-provider-checks` was skipped by workflow condition and is not claimed |
 | L1 | FAIL — defect (observed task/driver noncompletion, not isolated model attribution) | T/C-equivalent; live measurement/test; `CODINGAGENT_RUN_STACK_EXERCISES=1 python -m pytest tests/e2e/test_stack_exercises_live.py -p no:logging --timeout=300 -o addopts='' -q --tb=short -r fEs`; **2 passed, 6 failed, 4 skipped in 1,389.93s**; Google `gemini-3.5-flash-lite`, official AI Studio endpoint; details below |
 | M1 | PASS — inventory only | T; source measurement; 284 `src` Python files / 93,203 lines; 63 `tui` Python files / 14,809 lines; 453 test Python files / 88,737 lines; `get_default_scenarios()` returns 21. Counts do not establish usefulness or performance |
 
@@ -374,5 +378,6 @@ exercise repositories, not product source.
 Implemented locally: TUI event/ID corrections, command dispatch simplification,
 test timing fix, shared exercises and tests, documentation/plan updates.
 M1–M7 and H1 are findings/roadmap items, **not fixed by this audit**.
-No framework rewrite, toolchain installation, platform certification or hosted
-CI verification is claimed.
+Hosted CI for the consolidation commit is recorded in CI1; no framework
+rewrite, toolchain installation, platform certification or live-provider pass
+is claimed.

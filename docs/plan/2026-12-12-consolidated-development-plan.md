@@ -25,7 +25,7 @@ tests, documentation, a green offline gate and hosted CI evidence.
 
 | ID / priority / state | Scope, prerequisites and locations | Acceptance tests and evidence | Complexity / impact |
 | --- | --- | --- | --- |
-| DP-0 / P0 / in progress | Truthful docs, test freshness, auditable commit and CI. README, ARCHITECTURE, TASKLIST, docs index/archive, tests, CI. No product behavior rewrite. | Link/manifest/marker checks; preserve safety regressions; full suite, Ruff/F821/mypy; pushed SHA and every required CI job checked | Medium / establishes trustworthy baseline |
+| DP-0 / P0 / complete | Truthful docs, test freshness, auditable commit and CI. README, ARCHITECTURE, TASKLIST, docs index/archive, tests, CI. No product behavior rewrite. | Link/manifest/marker checks; preserve safety regressions; full suite, Ruff/F821/mypy; pushed SHA and every required CI job checked | Medium / establishes trustworthy baseline |
 | DP-1 / P0 / open | Own/unregister config-reload callbacks; reject callbacks after close. `orchestrator_config_reload.py`, `orchestrator.py`, config reloader. | Close a still-referenced real orchestrator, trigger config change: no provider reload, registry rebuild or publish; multiple owners remain independent | Medium / stops stale background work |
 | DP-2 / P0 / open | Session/run-scoped gate cancellation. `approval_gate.py`, `_bridge_subscriptions.py`. Depends on owner identity, not a process-global cleanup. | Two live app sessions, pending gates in both; close one: only its gates denied, the other's exact session/digest-bound approval still works | Medium / prevents cross-session interference |
 | DP-3 / P0 / open | Bounded async shutdown. Bridge, app unmount and orchestrator executor lifecycle. After DP-1/2. | Pilot closes during slow model/tool/verification; bounded UI return, no post-close writes or publishes, no orphan process; honest recovery disposition | High / reliable cancel/exit |
@@ -38,6 +38,14 @@ tests, documentation, a green offline gate and hosted CI evidence.
 | DP-10 / P1 / open | Revalidate inherited findings not covered by a current named receipt, including trace/receipt classifier consolidation and test/global-state isolation | Maintain the crosswalk below; fault tests for scenario autonomy restoration, streaming usage, bounded recovery counters, redaction sinks, shell aliases and session state. No “DONE” from an old addendum alone | High / prevents lost audit debt |
 | DP-11 / P2 / blocked, B1 deferred | Real Windows/WSL2 policy+capability parity and process-tree cleanup; native Windows confinement decision. Linux/macOS lanes on appropriate hosts. | Actual filesystem/network/process denials; WSL version probe is insufficient; OS evidence recorded separately; never relax sandbox to turn skips green | High / platform assurance |
 | DP-12 / P2 / blocked on prerequisites | Broader authorized provider/transport runs, current NVIDIA comparable-model run, held-out equal-context peer evaluation and five-user onboarding study | Exact artifacts/models/settings, verification and residual disk state; external MCP/web authorization; no readiness/cache-speed inference from one smoke | High / external validity |
+
+**DP-0 evidence:** consolidation commit
+`5552360a4ebf6136c1e677fe71ee0e9176d2d261` passed the final local offline gate
+(**4,999 passed, 7 skipped, 28 deselected, 3 subtests passed**), Ruff/F821,
+mypy, installed-wheel smoke and hosted CI
+[run 49000143408](https://github.com/tann200/CodingAgent/actions/runs/49000143408).
+Every required hosted job succeeded; the optional live-provider job was skipped
+by workflow condition. The recorded Google matrix below remains separate.
 
 The first Google matrix is now recorded: **2 passed, 6 failed, 4 skipped**.
 Only Python headless cases passed; all TUI cases timed out and Node headless
@@ -61,7 +69,7 @@ appropriate hardware/toolchains, and explicit live-provider authorization.
 | --- | --- |
 | C1, C2; M3; A1/A2 | Covered for verifier exceptions, worker propagation, preimage/journal fault denial by `tests/integration/test_audit_2026_12_10_remediation.py`; preserve these regressions. General crash durability and undeclared mutations remain DP-6/7 |
 | H3; A3 | Covered for required-preview bytes/responder/scoped request paths by `test_phase_a_preview_and_ask_user.py` and audit hardening tests; post-review race freedom is not claimed. Extend support under DP-7 |
-| H5, M6; A4 | Broad normal/fresh-HOME offline suites passed; corrected CI collection paths exist. Hosted result for the new pushed SHA is DP-0 |
+| H5, M6; A4 | Broad normal/fresh-HOME offline suites passed; corrected CI collection paths exist. Hosted CI for the consolidation SHA is green under DP-0 |
 | M7; A5 | Canonical Copilot auth import in bridge; preserve canonical-module and package smoke coverage. Installed artifact smoke remains part of DP-0 release verification |
 | H1, H4, M4, L1; B1 software subset | Covered privacy-fault, incomplete-scan, bounded schema and registered-tool guidance cases. DP-10 retains adversarial/error-path regression review |
 | H2; B1 platform remainder | DP-11, deferred/blocked. No availability-to-certification upgrade |
