@@ -1,4 +1,4 @@
-from tui.tui_src.ui.approval_ui import approval_button_id_for_item, is_handled_approval_button_id
+from tui.tui_src.ui.approval_ui import approval_button_id_for_item, is_handled_approval_button_id, parse_approval_button
 
 
 def test_approval_button_id_for_item_maps_decisions() -> None:
@@ -13,3 +13,10 @@ def test_is_handled_approval_button_id() -> None:
     assert is_handled_approval_button_id("btn_approve_plan")
     assert is_handled_approval_button_id("btn_doom_deny_1")
     assert not is_handled_approval_button_id("btn_random")
+
+
+def test_parse_approval_button() -> None:
+    assert parse_approval_button("btn_bash_allow_x") == ("bash_allow", "x")
+    assert parse_approval_button("btn_tool_perm_always_t1") == ("tool_always", "t1")
+    assert parse_approval_button("btn_approve_plan") == ("approve_plan", "")
+    assert parse_approval_button("btn_nope") is None

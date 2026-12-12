@@ -44,7 +44,7 @@ from .tool_formatting import (
     render_question_block as _render_question_block,
     safe_dom_id as _safe_dom_id,
 )
-from .approval_ui import approval_button_id_for_item, is_handled_approval_button_id
+from .approval_ui import approval_button_id_for_item, is_handled_approval_button_id, parse_approval_button
 
 class AppToolHandlersMixin(AgentAppProtocol):
     """Tool-call, subagent, diff, plan, and button-handler mixin.
