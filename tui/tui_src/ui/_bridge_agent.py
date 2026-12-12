@@ -226,7 +226,7 @@ class BridgeAgentMixin(AgentBridgeProtocol):
                 self.app.call_from_thread(
                     lambda r=_r, _app=self.app: setattr(_app, "_continue_state", r)
                 )
-            # else: mock mode — events come through EventBus from mock_engine
+            # else: mock mode — events come through the MockEventBus/dev path
         except Exception as exc:
             # Log full stack at ERROR level and preserve original behaviour
             _logger.exception(f"Agent error: {exc}")

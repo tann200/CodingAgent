@@ -18,3 +18,7 @@ wheels/
 
 # Environment
 .env
+
+# OS / editor cache
+.DS_Store
+.ruff_cache/

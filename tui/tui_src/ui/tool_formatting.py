@@ -1,0 +1,91 @@
+"""Pure formatting helpers for TUI tool/plan/question rendering."""
+
+from __future__ import annotations
+
+from typing import Any
+
+# Per-tool icons matching OpenCode's InlineTool icons.
+TOOL_ICONS: dict[str, str] = {
+    "read_file": "→",
+    "read": "→",
+    "write_file": "←",
+    "write": "←",
+    "edit_file": "←",
+    "edit": "←",
+    "apply_patch": "%",
+    "bash": "#",
+    "run_bash": "#",
+    "glob": "✱",
+    "grep": "✱",
+    "list_files": "→",
+    "ls": "→",
+    "list": "→",
+    "webfetch": "%",
+    "websearch": "◈",
+    "codesearch": "◇",
+    "todowrite": "⚙",
+    "question": "→",
+    "skill": "→",
+}
+
+
+def fmt_args(tool_args: dict[str, Any]) -> str:
+    """Format tool args per spec: truncate >120 chars; omit content/patch."""
+    parts = []
+    for k, v in list(tool_args.items())[:5]:
+        if k in ("content", "patch", "new_string", "old_string"):
+            parts.append(f"{k}=<{len(str(v))} chars>")
+        else:
+            sv = str(v)
+            if len(sv) > 120:
+                sv = sv[:117] + "…"
+            parts.append(f'{k}="{sv}"')
+    return "  ".join(parts)
+
+
+def plan_bar(step: int, total: int) -> str:
+    """ASCII progress bar."""
+    if total <= 0:
+        return ""
+    filled = int(10 * step / total)
+    bar = "▓" * filled + "▒" * (10 - filled)
+    return bar
+
+
+def render_question_block(args: dict[str, Any], result_text: str) -> str:
+    """Render question / ask_user call as a '# Questions' Q&A block."""
+    import json as _json
+
+    questions = args.get("questions")
+    if questions and isinstance(questions, list):
+        lines = ["[bold]# Questions[/]"]
+        try:
+            result_obj = (
+                _json.loads(result_text) if result_text.strip().startswith("{") else {}
+            )
+        except Exception:
+            result_obj = {}
+        for q in questions:
+            if isinstance(q, dict):
+                header = q.get("header", "")
+                qtext = q.get("question", "")
+                answer = result_obj.get(header, result_obj.get(qtext, ""))
+                lines.append(f"  [dim]{qtext}[/]")
+                if answer:
+                    lines.append(f"  {answer}")
+        return "\n".join(lines)
+
+    question = args.get("question", "")
+    if question:
+        lines = ["[bold]# Questions[/]", f"  [dim]{question}[/]"]
+        try:
+            result_obj = (
+                _json.loads(result_text) if result_text.strip().startswith("{") else {}
+            )
+            answer = result_obj.get("answer", "")
+        except Exception:
+            answer = result_text.strip()
+        if answer:
+            lines.append(f"  {answer}")
+        return "\n".join(lines)
+    return ""

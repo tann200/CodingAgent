@@ -138,6 +138,7 @@ class AgentApp(
         self._at_prefix: str = ""
         self._at_file_cache: list[str] = []
         self._at_file_cache_ts: float = 0.0
+        self._at_file_scanning: bool = False
         self._palette_active: bool = False
         self._palette_matches: list[str] = []
         self._oauth_screen: Optional[OAuthDeviceFlowScreen] = None

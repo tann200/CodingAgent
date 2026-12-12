@@ -6,8 +6,8 @@ The ``publish()`` convenience method still uses the old EventBus for
 outbound events (will be migrated in Phase 5c).
 
 When src.core is available, creates a real MessageBus and EventBus.
-Otherwise falls back to the MockEventBus so mock_engine.py keeps
-working in dev mode.
+Otherwise falls back to the MockEventBus so the mock UI/dev path keeps
+working when ``src.core`` is unavailable.
 
 Implements the full threading contract from §9 of the spec:
   _agent_lock, _cancel_event, _history_lock, send_prompt(), interrupt(),
