@@ -44,6 +44,7 @@ from .tool_formatting import (
     render_question_block as _render_question_block,
     safe_dom_id as _safe_dom_id,
 )
+from .approval_ui import approval_button_id_for_item, is_handled_approval_button_id
 
 class AppToolHandlersMixin(AgentAppProtocol):
     """Tool-call, subagent, diff, plan, and button-handler mixin.
@@ -447,38 +448,16 @@ class AppToolHandlersMixin(AgentAppProtocol):
     @on(Button.Pressed)
     async def on_any_button(self: AgentAppProtocol, event) -> None:
         btn_id = event.button.id or ""
-
-        _handled = (
-            btn_id in ("btn_approve_plan", "btn_reject_plan")
-            or btn_id.startswith("btn_bash_allow_")
-            or btn_id.startswith("btn_bash_deny_")
-            or btn_id.startswith("btn_tool_perm_allow_")
-            or btn_id.startswith("btn_tool_perm_deny_")
-            or btn_id.startswith("btn_tool_perm_always_")
-            or btn_id.startswith("btn_deny_fb_send_")
-            or btn_id.startswith("btn_deny_fb_skip_")
-            or btn_id.startswith("btn_doom_allow_")
-            or btn_id.startswith("btn_doom_deny_")
-        )
-        if _handled:
+        if is_handled_approval_button_id(btn_id):
             event.stop()
-
         await self._dispatch_approval_button_id(btn_id)
 
     async def on_approval_bar_decision(self: AgentAppProtocol, event) -> None:
         """Handle keyboard/button decisions from the docked ApprovalBar."""
         item = event.item
-        decision = event.decision
-        if item.kind == "bash":
-            btn_id = f"btn_bash_allow_{item.safe_tid}" if decision in ("allow", "always") else f"btn_bash_deny_{item.safe_tid}"
-        else:
-            if decision == "always":
-                btn_id = f"btn_tool_perm_always_{item.safe_tid}"
-            elif decision == "allow":
-                btn_id = f"btn_tool_perm_allow_{item.safe_tid}"
-            else:
-                btn_id = f"btn_tool_perm_deny_{item.safe_tid}"
-        await self._dispatch_approval_button_id(btn_id)
+        await self._dispatch_approval_button_id(
+            approval_button_id_for_item(item.kind, event.decision, item.safe_tid)
+        )
 
     async def _dispatch_approval_button_id(self: AgentAppProtocol, btn_id: str) -> None:
 
