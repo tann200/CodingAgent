@@ -6,8 +6,6 @@ to a ≤400-line core.
 
 from __future__ import annotations
 
-import hashlib
-import re
 
 from rich.markup import escape
 from textual import on
@@ -17,7 +15,6 @@ from textual.widget import Widget
 
 from .bus import (
     AskUserEvent,
-    BashApprovalEvent,
     DiffPreviewEvent,
     PlanProgressEvent,
     PlanRequestedEvent,
@@ -45,6 +42,7 @@ from .tool_formatting import (
     fmt_args as _fmt_args,
     plan_bar as _plan_bar,
     render_question_block as _render_question_block,
+    safe_dom_id as _safe_dom_id,
 )
 
 class AppToolHandlersMixin(AgentAppProtocol):
@@ -400,15 +398,8 @@ class AppToolHandlersMixin(AgentAppProtocol):
 
     @staticmethod
     def _safe_dom_id(raw_id: str) -> str:
-        raw_str = str(raw_id or "")
-        cleaned = re.sub(r"[^A-Za-z0-9_-]", "_", raw_str)
-        if not cleaned or cleaned != raw_str or not (cleaned[0].isalpha() or cleaned[0] == "_"):
-            digest = hashlib.sha256(raw_str.encode("utf-8")).hexdigest()[:8]
-            prefix = cleaned if (cleaned and (cleaned[0].isalpha() or cleaned[0] == "_")) else f"id_{cleaned}"
-            return f"{prefix}_{digest}"
-        return cleaned
+        return _safe_dom_id(raw_id)
 
-    @on(BashApprovalEvent)
     async def handle_bash_approval(self: AgentAppProtocol, event) -> None:
         logger.warning(f"Bash tier-3 approval required: {event.command}")
         self._update_perm_badge(+1)

@@ -18,3 +18,13 @@ def test_render_question_block_handles_question_and_result() -> None:
     assert "# Questions" in block
     assert "Proceed?" in block
     assert "yes" in block
+
+from tui.tui_src.ui.tool_formatting import safe_dom_id
+
+
+def test_safe_dom_id_is_stable_and_dom_safe() -> None:
+    raw = "tool:123/abc?x=1"
+    dom = safe_dom_id(raw)
+    assert dom == safe_dom_id(raw)
+    assert dom != raw
+    assert all(ch.isalnum() or ch in "-_" for ch in dom)

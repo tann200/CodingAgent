@@ -89,3 +89,13 @@ def render_question_block(args: dict[str, Any], result_text: str) -> str:
             lines.append(f"  {answer}")
         return "\n".join(lines)
     return ""
+
+
+def safe_dom_id(raw_id: str) -> str:
+    """Return a DOM-safe widget ID suffix for an arbitrary tool/approval id."""
+    import hashlib
+    import re
+
+    return re.sub(r"[^a-zA-Z0-9_-]", "_", raw_id)[:40] + "_" + hashlib.sha1(
+        raw_id.encode()
+    ).hexdigest()[:8]
