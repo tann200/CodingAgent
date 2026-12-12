@@ -18,6 +18,7 @@ from .logging import get_logger
 from ._app_protocol import AgentAppProtocol
 from ._slash_model_commands_mixin import _SlashModelCommandsMixin
 from ._slash_session_commands_mixin import _SlashSessionCommandsMixin
+from .slash_command_registry import resolve_simple_slash_handler
 
 logger = get_logger("app_slash")
 
@@ -222,125 +223,93 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
             )
             await self._mount_chat_widget(w)
 
-        elif cmd == "doctor":
-            await self._slash_doctor()
-
-        elif cmd == "security":
-            await self._slash_security(args)
-
-        elif cmd in ("skills", "skill"):
-            await self._slash_skills(args)
-
-        elif cmd == "theme":
-            await self._slash_theme(args)
-
-        elif cmd == "queue":
-            await self._slash_queue(args)
-
-        elif cmd == "fast":
-            await self._slash_fast()
-
-        elif cmd in ("reasoning", "effort", "thinking"):
-            await self._slash_reasoning(args)
-
-        elif cmd == "provider":
-            await self._slash_provider(args)
-
-        elif cmd == "model":
-            await self._slash_model(args)
-
-        elif cmd == "settings":
-            self.action_open_settings()
-
-        elif cmd == "setup":
-            self.action_open_setup()
-
-        elif cmd == "sessions":
-            self.action_open_sessions()
-
-        elif cmd == "timeline":
-            from .screens.timeline import TimelineScreen
-
-            self.push_screen(TimelineScreen(self._bridge.history))
-
-        elif cmd == "diff":
-            await self._slash_diff()
-
-        elif cmd == "fork":
-            await self._slash_fork()
-
-        elif cmd in ("share", "export"):
-            await self._slash_share()
-
-        elif cmd == "rename":
-            await self._slash_rename(args)
-
-        elif cmd == "worktree":
-            await self._slash_worktree(args)
-
-        elif cmd == "mcp":
-            await self._slash_mcp(args)
-
-        elif cmd == "quit":
-            self.action_quit_app()
-
         else:
-            # TASK-32: Check if /<cmd> matches a discovered skill before plain-text fallback
-            _skill_meta = None
-            try:
-                from ._bridge_ui_services import BridgeUiServicesMixin
+            simple = resolve_simple_slash_handler(self, cmd)
+            if simple is not None:
+                result = simple.handler(args) if simple.pass_args else simple.handler()
+                if asyncio.iscoroutine(result):
+                    await result
+            elif cmd == "settings":
+                self.action_open_settings()
+            elif cmd == "setup":
+                self.action_open_setup()
+            elif cmd == "sessions":
+                self.action_open_sessions()
+            elif cmd == "timeline":
+                from .screens.timeline import TimelineScreen
 
-                _wd = getattr(self._bridge, "working_dir", None)
-                _skill_meta = BridgeUiServicesMixin.find_skill(cmd, _wd)
-            except Exception:
+                self.push_screen(TimelineScreen(self._bridge.history))
+            elif cmd == "diff":
+                await self._slash_diff()
+            elif cmd == "fork":
+                await self._slash_fork()
+            elif cmd in ("share", "export"):
+                await self._slash_share()
+            elif cmd == "rename":
+                await self._slash_rename(args)
+            elif cmd == "worktree":
+                await self._slash_worktree(args)
+            elif cmd == "mcp":
+                await self._slash_mcp(args)
+            elif cmd == "quit":
+                self.action_quit_app()
+            else:
+                # TASK-32: Check if /<cmd> matches a discovered skill before plain-text fallback
                 _skill_meta = None
+                try:
+                    from ._bridge_ui_services import BridgeUiServicesMixin
 
-            if _skill_meta is not None:
-                if self.agent_running:
-                    self.notify(
-                        f"Cannot invoke skill /{_skill_meta.name} while agent is running",
-                        severity="warning",
-                    )
-                else:
-                    try:
-                        skill_body = BridgeUiServicesMixin.read_skill(_skill_meta)
-                    except Exception as exc:
-                        self.notify(f"Failed to load skill '{_skill_meta.name}': {exc}", severity="error")
-                        return
-                    notice = Static(
-                        f"[bold cyan]Skill loaded:[/] {escape(_skill_meta.name)} "
-                        f"[dim]({escape(_skill_meta.source_scope)})[/]",
-                        classes="system_msg",
-                        markup=True,
-                    )
-                    await self._mount_chat_widget(notice)
-                    if args:
-                        user_w = Label(
-                            f"[bold #3b82f6]You:[/] /{escape(_skill_meta.name)} {escape(args)}",
-                            classes="user_msg",
+                    _wd = getattr(self._bridge, "working_dir", None)
+                    _skill_meta = BridgeUiServicesMixin.find_skill(cmd, _wd)
+                except Exception:
+                    _skill_meta = None
+
+                if _skill_meta is not None:
+                    if self.agent_running:
+                        self.notify(
+                            f"Cannot invoke skill /{_skill_meta.name} while agent is running",
+                            severity="warning",
+                        )
+                    else:
+                        try:
+                            skill_body = BridgeUiServicesMixin.read_skill(_skill_meta)
+                        except Exception as exc:
+                            self.notify(f"Failed to load skill '{_skill_meta.name}': {exc}", severity="error")
+                            return
+                        notice = Static(
+                            f"[bold cyan]Skill loaded:[/] {escape(_skill_meta.name)} "
+                            f"[dim]({escape(_skill_meta.source_scope)})[/]",
+                            classes="system_msg",
                             markup=True,
                         )
-                        await self._mount_chat_widget(user_w)
-                        prompt_text = (
-                            f"Apply the `{_skill_meta.name}` skill below to this request:\n\n"
-                            f"{skill_body}\n\nUser request:\n{args}"
-                        )
-                        self._bridge.send_prompt(prompt_text)
-                    else:
-                        await self._slash_skills(_skill_meta.name)
-            elif not self.agent_running:
-                val = (
-                    event.command if not event.args else f"{event.command} {event.args}"
-                )
-                widget = Label(
-                    f"[bold #3b82f6]You:[/] /{escape(val)}",
-                    classes="user_msg",
-                    markup=True,
-                )
-                await self._mount_chat_widget(widget)
-                self._bridge.send_prompt(f"/{val}")
-            else:
-                self.notify(f"Unknown command: /{cmd}", severity="warning")
+                        await self._mount_chat_widget(notice)
+                        if args:
+                            user_w = Label(
+                                f"[bold #3b82f6]You:[/] /{escape(_skill_meta.name)} {escape(args)}",
+                                classes="user_msg",
+                                markup=True,
+                            )
+                            await self._mount_chat_widget(user_w)
+                            prompt_text = (
+                                f"Apply the `{_skill_meta.name}` skill below to this request:\n\n"
+                                f"{skill_body}\n\nUser request:\n{args}"
+                            )
+                            self._bridge.send_prompt(prompt_text)
+                        else:
+                            await self._slash_skills(_skill_meta.name)
+                elif not self.agent_running:
+                    val = (
+                        event.command if not event.args else f"{event.command} {event.args}"
+                    )
+                    widget = Label(
+                        f"[bold #3b82f6]You:[/] /{escape(val)}",
+                        classes="user_msg",
+                        markup=True,
+                    )
+                    await self._mount_chat_widget(widget)
+                    self._bridge.send_prompt(f"/{val}")
+                else:
+                    self.notify(f"Unknown command: /{cmd}", severity="warning")
 
     async def _slash_security(self: AgentAppProtocol, args: str) -> None:
         """Run deterministic workspace security scan via BridgeUiServicesMixin."""
