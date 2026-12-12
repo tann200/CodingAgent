@@ -135,8 +135,7 @@ def _make_orchestrator(
 #                            _on_delegation_start, _on_delegation_finish, _on_diff_preview,
 #                            _on_file_modified, _on_file_deleted, _on_plan_progress,
 #                            _on_plan_requested, _on_mcp_server_status,
-#                            _on_tool_permission_required (tool.permission_required),
-#                            _on_spawn_permission_required (ToolPermissionEvent / SpawnPermissionEvent),
+#                            _on_tool_permission_required (tool.permission_required / spawn_permission_required),
 #                            _on_doom_loop_detected, _on_agent_message,
 #                            approve_plan, reject_plan, bash_approved, bash_denied,
 #                            confirm_file_preview, reject_file_preview
