@@ -13,6 +13,10 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from src.core.orchestration.event_bus import EventBus, subscribe_stderr_fallback
+from src.core.orchestration.approval_gate import cancel_pending_gates_for_session
+from src.core.orchestration.orchestrator_config_reload import (
+    unregister_config_reload_handlers,
+)
 from src.core.orchestration.work_summary import _generate_work_summary
 from src.core.orchestration.tool_result_formatter import TOOL_RESULT_FORMATTERS
 from src.core.orchestration.tool_constants import (
@@ -140,6 +144,7 @@ class Orchestrator:
         self.plugin_dir = Path(plugin_dir) if plugin_dir else None
         self._deferred_init_done = False
         self._deferred_init_result = None
+        self._closed = False
         self.tool_registry = tool_registry if tool_registry else example_registry()
         # TASK-09: Filter tool registry using the active permission context (set by
         # --allowed-tools / --deny-tool / --deny-prefix CLI flags in main.py).
@@ -522,6 +527,23 @@ class Orchestrator:
 
     def close(self) -> None:
         """Release long-lived resources (subscriptions, executor pools, MCP)."""
+        # DP-1: Unregister config reload callback so a closed orchestrator no
+        # longer receives provider reloads, registry rebuilds, or events from
+        # the shared ConfigReloader singleton.  Mark closed first so any
+        # in-flight callback rejects work immediately.
+        self._closed = True
+        try:
+            unregister_config_reload_handlers(self)
+        except Exception:
+            pass
+        # DP-2: Cancel only this orchestrator's session gates so closing one
+        # session does not deny another live session's pending approvals.
+        try:
+            _sid = self._current_task_id
+            if _sid:
+                cancel_pending_gates_for_session(_sid)
+        except Exception:
+            pass
         _eb = getattr(self, "event_bus", None)
         try:
             _subs = getattr(self, "_event_bus_subscriptions", None)

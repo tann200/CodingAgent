@@ -15,6 +15,11 @@ def register_config_reload_handlers(orch: Any) -> None:
 
     This function is intentionally safe to call in tests and avoids heavy
     imports until the callback actually runs.
+
+    The callback is stored on ``orch._config_reload_callback`` so it can be
+    removed by :func:`unregister_config_reload_handlers` when the orchestrator
+    is closed.  Callbacks reject work once the orchestrator is closed
+    (``orch._closed`` is true).
     """
     # Avoid registering the same callback multiple times for the same
     # orchestrator instance. Use a weak set to avoid leaking memory when
@@ -43,7 +48,17 @@ def register_config_reload_handlers(orch: Any) -> None:
                 except Exception:
                     pass
                 return
+            # Reject work once the owning orchestrator has been closed.
+            if getattr(live_orch, "_closed", False):
+                try:
+                    reloader.remove_callback(_callback)
+                except Exception:
+                    pass
+                return
             _on_config_reloaded(live_orch, changed_paths)
+
+        # Store the callback on the orch so it can be unregistered on close.
+        orch._config_reload_callback = _callback  # type: ignore[attr-defined]
 
         try:
             reloader.add_callback(_callback)
@@ -51,6 +66,38 @@ def register_config_reload_handlers(orch: Any) -> None:
             guilogger.debug("Failed to register config reloader callback")
     except Exception:
         # No config reloader available; skip registration silently
+        pass
+
+
+def unregister_config_reload_handlers(orch: Any) -> None:
+    """Remove the config reload callback for an orchestrator instance.
+
+    Safe to call multiple times and safe when the callback was never
+    registered.  After unregistration, config reload events no longer trigger
+    provider reloads, registry rebuilds, or top-level events for this
+    orchestrator.
+    """
+    callback = getattr(orch, "_config_reload_callback", None)
+    if callback is not None:
+        try:
+            from src.core.config_hot_reload import get_config_reloader
+
+            reloader = get_config_reloader(initial_load=False)
+            reloader.remove_callback(callback)
+        except Exception:
+            pass
+        try:
+            delattr(orch, "_config_reload_callback")
+        except Exception:
+            pass
+
+    # Remove from the idempotency tracking set so a future re-registration
+    # of a (possibly recycled) orch object is allowed.
+    try:
+        registered = getattr(register_config_reload_handlers, "_registered", None)
+        if registered is not None:
+            registered.discard(orch)
+    except Exception:
         pass
 
 

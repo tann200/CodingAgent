@@ -97,3 +97,172 @@ def test_orchestrator_registers_config_reload_callback(monkeypatch):
     assert called["clear_cache"]
     assert called["registry_built"]
     assert called["provider_init"]
+
+
+# ---------------------------------------------------------------------------
+# DP-1: config callback ownership / unregistration
+# ---------------------------------------------------------------------------
+
+def test_unregister_config_reload_removes_callback(monkeypatch):
+    """unregister_config_reload_handlers removes the orch's callback from the
+    shared ConfigReloader so config changes no longer reach that orchestrator.
+    """
+    from src.core.orchestration.orchestrator_config_reload import (
+        register_config_reload_handlers,
+        unregister_config_reload_handlers,
+    )
+    from src.core.config_hot_reload import get_config_reloader
+
+    # Reset idempotency tracking for this test
+    reg = getattr(register_config_reload_handlers, "_registered", None)
+    if reg is not None:
+        try:
+            reg.clear()
+        except Exception:
+            pass
+
+    class Orch:
+        pass
+
+    orch = Orch()
+    orch.event_bus = _DummyEventBus()
+    orch.working_dir = None
+    orch.tool_registry = object()
+    orch._closed = False
+
+    register_config_reload_handlers(orch)
+
+    # The callback should be stored on the orch
+    assert hasattr(orch, "_config_reload_callback")
+
+    loader = get_config_reloader(initial_load=False)
+    callback_count_before = len(loader._callbacks)
+
+    unregister_config_reload_handlers(orch)
+
+    # After unregistration, the callback attribute should be gone
+    assert not hasattr(orch, "_config_reload_callback")
+
+    # The reloader should have one fewer callback
+    assert len(loader._callbacks) == callback_count_before - 1
+
+
+def test_closed_orchestrator_callback_rejects_work(monkeypatch):
+    """When orch._closed is True, the config reload callback returns without
+    invoking _on_config_reloaded (no provider reload, registry rebuild, or
+    publish).
+    """
+    from src.core.orchestration.orchestrator_config_reload import (
+        register_config_reload_handlers,
+        unregister_config_reload_handlers,
+    )
+    from src.core.config_hot_reload import ConfigReloader, get_config_reloader
+
+    # Use a fresh reloader so callbacks from other tests don't interfere.
+    reloader = ConfigReloader(initial_load=False)
+
+    def fake_get_config_reloader(initial_load=False):
+        return reloader
+
+    monkeypatch.setattr(
+        "src.core.config_hot_reload.get_config_reloader",
+        fake_get_config_reloader,
+        raising=True,
+    )
+
+    reg = getattr(register_config_reload_handlers, "_registered", None)
+    if reg is not None:
+        try:
+            reg.clear()
+        except Exception:
+            pass
+
+    called = {"on_reloaded": False}
+
+    class FakeAgentBrain:
+        def reload(self):
+            called["on_reloaded"] = True
+
+    monkeypatch.setattr(
+        "src.core.orchestration.agent_brain.get_agent_brain_manager",
+        lambda: FakeAgentBrain(),
+    )
+    monkeypatch.setattr("src.config.toolsets.loader.clear_cache", lambda: None)
+    monkeypatch.setattr(
+        "src.core.orchestration.registry_builder.example_registry",
+        lambda: object(),
+    )
+    monkeypatch.setattr(
+        "src.core.inference.llm_manager.get_provider_manager",
+        lambda: None,
+    )
+
+    class Orch:
+        pass
+
+    orch = Orch()
+    orch.event_bus = _DummyEventBus()
+    orch.working_dir = None
+    orch.tool_registry = object()
+    orch._closed = True  # closed before any reload
+
+    register_config_reload_handlers(orch)
+
+    # Simulate change set
+    reloader._invoke_callbacks({"/fake/path"})
+
+    # Closed orchestrator must not trigger reload work
+    assert not called["on_reloaded"]
+
+    # Clean up
+    reloader.stop()
+    unregister_config_reload_handlers(orch)
+
+
+def test_multiple_orchestrators_independent(monkeypatch):
+    """Registering callbacks for two orchestrator instances keeps them
+    independent: unregistering one does not remove the other's callback.
+    """
+    from src.core.orchestration.orchestrator_config_reload import (
+        register_config_reload_handlers,
+        unregister_config_reload_handlers,
+    )
+    from src.core.config_hot_reload import get_config_reloader
+
+    reg = getattr(register_config_reload_handlers, "_registered", None)
+    if reg is not None:
+        try:
+            reg.clear()
+        except Exception:
+            pass
+
+    class Orch:
+        pass
+
+    orch_a = Orch()
+    orch_a.event_bus = _DummyEventBus()
+    orch_a.working_dir = None
+    orch_a.tool_registry = object()
+    orch_a._closed = False
+
+    orch_b = Orch()
+    orch_b.event_bus = _DummyEventBus()
+    orch_b.working_dir = None
+    orch_b.tool_registry = object()
+    orch_b._closed = False
+
+    register_config_reload_handlers(orch_a)
+    register_config_reload_handlers(orch_b)
+
+    loader = get_config_reloader(initial_load=False)
+    count_before = len(loader._callbacks)
+
+    unregister_config_reload_handlers(orch_a)
+
+    # Only orch_a's callback removed
+    assert len(loader._callbacks) == count_before - 1
+    assert not hasattr(orch_a, "_config_reload_callback")
+    assert hasattr(orch_b, "_config_reload_callback")
+
+    # Clean up
+    unregister_config_reload_handlers(orch_b)

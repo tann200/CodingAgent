@@ -172,6 +172,24 @@ class _GateRegistry:
                 gate.set()
             return len(items)
 
+    def deny_all_for_session(self, session_id: str) -> int:
+        """Fail-closed deny and unblock pending gates bound to *session_id* only.
+
+        Gates bound to other sessions (or unbound gates when session_id is
+        non-empty) are left untouched.  Returns the number of gates denied.
+        """
+        with self._lock:
+            targets = [
+                (tool_id, gate, binding)
+                for tool_id, (gate, binding) in self._pending.items()
+                if binding.session_id == session_id
+            ]
+            for tool_id, gate, binding in targets:
+                self._pending.pop(tool_id, None)
+                self._denied[tool_id] = binding
+                gate.set()
+            return len(targets)
+
 
 _bash_registry = _GateRegistry()
 _tool_registry = _GateRegistry()
@@ -196,6 +214,20 @@ def reset_approval_gate() -> None:
 def cancel_all_pending_gates() -> int:
     """Fail-closed deny and unblock all pending bash/tool approval gates (e.g. on TUI shutdown)."""
     return _bash_registry.deny_all_pending() + _tool_registry.deny_all_pending()
+
+
+def cancel_pending_gates_for_session(session_id: str) -> int:
+    """Fail-closed deny and unblock all pending gates for *session_id* only.
+
+    Gates owned by other sessions remain pending.  This is the per-session
+    counterpart of :func:`cancel_all_pending_gates` and is used by
+    :meth:`Orchestrator.close` so closing one session does not interfere with
+    another live session's approval gates.
+    """
+    return (
+        _bash_registry.deny_all_for_session(session_id)
+        + _tool_registry.deny_all_for_session(session_id)
+    )
 
 
 def is_bash_pending(tool_id: str) -> bool:

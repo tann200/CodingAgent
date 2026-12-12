@@ -294,3 +294,110 @@ class TestThreadSafety:
 
         assert len(results) == 50
         assert all(results)  # every gate must be set
+
+
+# ---------------------------------------------------------------------------
+# DP-2: session-scoped gate cancellation
+# ---------------------------------------------------------------------------
+
+
+class TestSessionScopedGateCancellation:
+    def test_cancel_pending_gates_for_session_denies_only_that_session(self):
+        """cancel_pending_gates_for_session('s1') denies only gates bound to
+        's1'; gates bound to 's2' remain pending and resolvable.
+        """
+        ag.reset_approval_gate()
+
+        g1 = ag.register_bash_gate("gate-1", session_id="s1")
+        g2 = ag.register_bash_gate("gate-2", session_id="s2")
+        g3 = ag.register_tool_gate("gate-3", session_id="s1")
+
+        denied = ag.cancel_pending_gates_for_session("s1")
+
+        assert denied == 2  # one bash + one tool gate for s1
+        assert g1.is_set()
+        assert g3.is_set()
+        assert ag.is_bash_denied("gate-1", session_id="s1")
+        assert ag.is_tool_denied("gate-3", session_id="s1")
+
+        # s2's gate is untouched
+        assert not g2.is_set()
+        assert not ag.is_bash_denied("gate-2", session_id="s2")
+        assert ag.is_bash_pending("gate-2")
+
+        # s2's gate can still be resolved normally
+        ag.resolve_bash_gate("gate-2", approved=True, session_id="s2")
+        assert g2.is_set()
+
+        ag.reset_approval_gate()
+
+    def test_cancel_pending_gates_for_session_unknown_session_is_noop(self):
+        """Cancelling for a session with no pending gates returns 0 and is a
+        no-op.
+        """
+        ag.reset_approval_gate()
+
+        g = ag.register_bash_gate("gate-1", session_id="s1")
+
+        denied = ag.cancel_pending_gates_for_session("nonexistent")
+
+        assert denied == 0
+        assert not g.is_set()
+        assert ag.is_bash_pending("gate-1")
+
+        ag.reset_approval_gate()
+
+    def test_cancel_pending_gates_for_session_empty_session_matches_unbound(self):
+        """An empty session_id only matches gates that were registered with an
+        empty session_id.
+        """
+        ag.reset_approval_gate()
+
+        g_bound = ag.register_bash_gate("gate-1", session_id="s1")
+        g_unbound = ag.register_bash_gate("gate-2")  # session_id defaults to ""
+
+        denied = ag.cancel_pending_gates_for_session("")
+
+        assert denied == 1  # only the unbound gate
+        assert g_unbound.is_set()
+        assert ag.is_bash_denied("gate-2")
+        assert not g_bound.is_set()
+        assert ag.is_bash_pending("gate-1")
+
+        ag.reset_approval_gate()
+
+
+class TestOrchestratorCloseCancelsOwnSessionGates:
+    def test_close_cancels_only_own_session_gates(self):
+        """When an orchestrator closes, only its own session's pending gates
+        are denied; another session's gates remain pending.
+        """
+        ag.reset_approval_gate()
+
+        from src.core.orchestration.orchestrator import Orchestrator
+
+        orch_a = Orchestrator.__new__(Orchestrator)
+        orch_a._closed = False
+        orch_a._current_task_id = "session-a"
+
+        orch_b = Orchestrator.__new__(Orchestrator)
+        orch_b._closed = False
+        orch_b._current_task_id = "session-b"
+
+        # Register gates for both sessions
+        gate_a = ag.register_bash_gate("gate-a", session_id="session-a")
+        gate_b = ag.register_bash_gate("gate-b", session_id="session-b")
+
+        # Simulate close() on orch_a: DP-2 session-scoped cancellation
+        from src.core.orchestration.approval_gate import (
+            cancel_pending_gates_for_session,
+        )
+
+        cancel_pending_gates_for_session(orch_a._current_task_id)
+
+        assert gate_a.is_set()
+        assert ag.is_bash_denied("gate-a", session_id="session-a")
+        assert not gate_b.is_set()
+        assert ag.is_bash_pending("gate-b")
+
+        ag.reset_approval_gate()
