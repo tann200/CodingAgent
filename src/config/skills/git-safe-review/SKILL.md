@@ -1,6 +1,6 @@
 ---
 name: git-safe-review
-description: Non-destructive, read-only Git status, diff, and change inspection workflow designed to safeguard repository integrity during autonomous agent execution.
+description: Safe read-only git inspection/review workflow.
 author: CodingAgent
 tags: [git, diff, review, safety, secrets]
 compatibility: [Claude Code, Cursor, Copilot, CodingAgent, Agensi]

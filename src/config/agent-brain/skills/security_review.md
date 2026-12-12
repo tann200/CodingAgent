@@ -1,6 +1,6 @@
 ---
 name: security_review
-description: Security audit & SAST checklist (auth, injection, SSRF).
+description: Security review (auth/injection/SSRF).
 triggers: [security, vulnerability, injection, XSS, CSRF, SSRF, auth, credentials, secrets, CVE, CWE, OWASP, SAST]
 roles: [reviewer, analyst, operational]
 ---

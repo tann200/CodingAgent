@@ -1,6 +1,6 @@
 ---
 name: write_tests
-description: TDD & QE test playbook: red test, boundaries, green fix.
+description: TDD playbook: red, boundaries, green.
 triggers: [test, unit test, pytest, coverage, TDD, regression, quality, property test]
 roles: [reviewer, operational, debugger, tester]
 ---

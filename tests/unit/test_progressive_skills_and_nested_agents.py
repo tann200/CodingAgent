@@ -298,13 +298,24 @@ def test_skills_cover_retired_role_personas_and_brain_fallback() -> None:
 
     repo_root = Path(__file__).resolve().parents[2]
     catalog = discover_skills(repo_root)
-    for skill_name in ("code_review", "debug_checklist", "explore_codebase", "refactor", "security_review", "write_tests"):
+    for skill_name in (
+        "code_review",
+        "debug_checklist",
+        "explore_codebase",
+        "refactor",
+        "security_review",
+        "write_tests",
+        "runtime_incident",
+        "ci_failure_triage",
+    ):
         assert skill_name in catalog
         assert len(catalog[skill_name].description) >= 15
 
     assert load_skill("code-review")["status"] == "ok"
     assert load_skill("security-review")["status"] == "ok"
     assert load_skill("explore-codebase")["status"] == "ok"
+    assert load_skill("runtime-incident")["status"] == "ok"
+    assert load_skill("ci-failure-triage")["status"] == "ok"
 
     brain = get_agent_brain_manager()
     brain.reload()

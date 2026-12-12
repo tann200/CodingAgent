@@ -1,6 +1,6 @@
 ---
 name: context_hygiene
-description: Manage long sessions, avoid context rot, and prefer targeted search and reads to conserve tokens.
+description: Keep long sessions focused; avoid context rot.
 ---
 
 # Skill Name: Context Hygiene & Anti-Rot

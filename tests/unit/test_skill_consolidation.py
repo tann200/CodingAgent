@@ -27,8 +27,14 @@ class TestSingleAuthoritativeSkillsDir:
     def test_packaged_skills_dir_contains_standard_packages(self):
         packaged_dir = _REPO_ROOT / "src" / "config" / "skills"
         assert packaged_dir.exists(), "src/config/skills/ packaged skills directory must exist"
-        # Verify the 3 packaged skills for Agensi / Claude Code / Cursor exist with SKILL.md
-        for skill_name in ("polyglot-verify", "atomic-edit-rollback", "git-safe-review"):
+        # Verify packaged skills for Agensi / Claude Code / Cursor exist with SKILL.md
+        for skill_name in (
+            "polyglot-verify",
+            "atomic-edit-rollback",
+            "git-safe-review",
+            "tool-authoring-safety",
+            "agent-runner-workflow",
+        ):
             skill_file = packaged_dir / skill_name / "SKILL.md"
             assert skill_file.exists(), f"Skill bundle {skill_name}/SKILL.md missing"
             text = skill_file.read_text(encoding="utf-8")

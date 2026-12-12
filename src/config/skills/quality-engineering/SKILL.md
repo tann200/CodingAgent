@@ -1,6 +1,6 @@
 ---
 name: quality-engineering
-description: Risk-based QE, boundary/property tests & mutation mindset.
+description: Risk-based tests and mutation mindset.
 author: CodingAgent
 tags: [quality, testing, qe, tdd, property-testing, mutation, regression, reliability]
 compatibility: [CodingAgent]

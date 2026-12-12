@@ -1,6 +1,6 @@
 ---
 name: polyglot-verify
-description: Multi-language syntax, type, and test verification suite with zero-overhead compiler invocation across Python, TypeScript/JavaScript, Go, Rust, and C/C++.
+description: Multi-language syntax/type/test verification.
 author: CodingAgent
 tags: [verification, testing, syntax, polyglot, quality]
 compatibility: [Claude Code, Cursor, Copilot, CodingAgent, Agensi]

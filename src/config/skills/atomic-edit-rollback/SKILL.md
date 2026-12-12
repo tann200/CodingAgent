@@ -1,6 +1,6 @@
 ---
 name: atomic-edit-rollback
-description: Surgical, fault-tolerant file mutation with pre-write syntax validation, exact-match replacement, and deferred rollback recovery.
+description: Safe atomic file edits with validation and rollback.
 author: CodingAgent
 tags: [editing, safety, atomic-write, rollback, refactoring]
 compatibility: [Claude Code, Cursor, Copilot, CodingAgent, Agensi]

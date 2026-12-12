@@ -1,6 +1,6 @@
 ---
 name: security-testing
-description: Adversarial security testing, SAST/secrets scan & exploits.
+description: Adversarial security testing and scans.
 author: CodingAgent
 tags: [security, sast, pentest, owasp, cwe, threat-model, secrets, quality]
 compatibility: [CodingAgent]
