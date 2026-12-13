@@ -265,7 +265,8 @@ class ChatTextArea(TextArea):
                     self._tab_index = (self._tab_index + 1) % len(matches)
                     self.load_text(self._tab_matches[self._tab_index])
                     self.move_cursor(self.document.end)
-                    event.stop()
+                # An unmatched prefix is still a completion attempt, not focus traversal.
+                event.stop()
                 event.prevent_default()
                 return
             self._tab_matches = []

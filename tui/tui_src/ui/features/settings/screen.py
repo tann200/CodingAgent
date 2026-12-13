@@ -22,7 +22,6 @@ from textual.screen import ModalScreen
 from textual.widgets import Input, Label, Button, Select, Static
 from textual.containers import Vertical, Horizontal, VerticalScroll
 from textual import on
-from textual.events import Key
 
 from ...settings import AGENTS, TEXTUAL_THEMES, SettingsStore
 from ...events import (
@@ -635,10 +634,6 @@ class SettingsScreen(ModalScreen):
         self.app.theme = self._original_theme
         self.dismiss()
 
-    def on_key(self, event: Key) -> None:
-        if event.key == "escape":
-            self.action_cancel()
-
 
 class ProviderConfigScreen(ModalScreen):
     """Generic provider config dialog.
@@ -742,7 +737,3 @@ class ProviderConfigScreen(ModalScreen):
     @on(Button.Pressed, "#cancel_btn")
     def action_cancel(self) -> None:
         self.dismiss()
-
-    def on_key(self, event: Key) -> None:
-        if event.key == "escape":
-            self.dismiss()

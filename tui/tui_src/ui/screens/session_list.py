@@ -42,7 +42,7 @@ class SessionListScreen(ModalScreen[None]):
     #sessions_dialog {
         width: 72;
         height: auto;
-        max-height: 32;
+        max-height: 100vh;
         background: #252526;
         border: tall #007acc;
         padding: 1 2;
@@ -60,6 +60,7 @@ class SessionListScreen(ModalScreen[None]):
     #sessions_list {
         height: auto;
         max-height: 20;
+        text-wrap: nowrap;
         background: #252526;
     }
     #sessions_hint {
@@ -164,21 +165,23 @@ class SessionListScreen(ModalScreen[None]):
         # Hide "new session" entry when actively searching
         self._show_new_session = not q
         self._selected = 0
-        self._render_list()
 
     def _render_list(self) -> None:
         lines = []
-        # "Start new session" entry at the top (hidden when searching)
-        if self._show_new_session:
+        # Account for the title, search, buttons, hints, padding and borders.
+        rows = max(1, min(20, self.size.height - 16))
+        offset = int(self._show_new_session)
+        first = max(0, self._selected - rows + 1)
+        if self._show_new_session and first == 0:
             if self._selected == 0:
                 lines.append("[bold white on #005f87]  ➕ Start new session [/bold white on #005f87]")
             else:
                 lines.append("[bold #4fc1ff]  ➕ Start new session [/bold #4fc1ff]")
         if not self._filtered:
             lines.append("[dim]No sessions found.[/dim]")
-        # offset: if "new session" entry is shown, session items start at index 1
-        _offset = 1 if self._show_new_session else 0
-        for i, (_, data) in enumerate(self._filtered[:20]):
+        start = max(0, first - offset)
+        end = first + rows - offset
+        for i, (_, data) in enumerate(self._filtered[start:end], start=start):
             ts = data.get("timestamp", 0)
             date_str = (
                 time.strftime("%Y-%m-%d %H:%M", time.localtime(ts)) if ts else "?"
@@ -195,7 +198,7 @@ class SessionListScreen(ModalScreen[None]):
                 ok_tag = " [bold #22c55e]✓[/]" if ok else " [bold #ff5555]✗[/]"
                 role_tag = f"[dim #a78bfa] ↳ {role}[/] "
             indent = "  " if is_child else ""
-            if i + _offset == self._selected:
+            if i + offset == self._selected:
                 lines.append(
                     f"[bold white on #005f87]{indent}{role_tag}{date_str}  {task:<36} {msgs}m{ok_tag}[/bold white on #005f87]"
                 )
@@ -210,6 +213,10 @@ class SessionListScreen(ModalScreen[None]):
 
     def on_input_changed(self, event: Input.Changed) -> None:
         self._filter(event.value)
+        self._render_list()
+
+    def on_resize(self) -> None:
+        self._render_list()
 
     def action_delete_session(self) -> None:
         self._delete_selected()

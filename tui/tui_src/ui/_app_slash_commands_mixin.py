@@ -238,7 +238,21 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
             elif cmd == "timeline":
                 from .screens.timeline import TimelineScreen
 
-                self.push_screen(TimelineScreen(self._bridge.history))
+                async def show_turn(turn: tuple[str, str] | None) -> None:
+                    if turn is None:
+                        return
+                    role, content = turn
+                    label = "User" if role == "user" else "Asst"
+                    snippet = content[:200].replace("\n", " ")
+                    marker = Static(
+                        f"── timeline jump ──\n{label}: {snippet}",
+                        classes="system_msg timeline_jump", markup=False,
+                    )
+                    await self._mount_chat_widget(marker)
+                    marker.scroll_visible(animate=False)
+                    self._set_jump_banner_visible(False)
+
+                self.push_screen(TimelineScreen(self._bridge.history), show_turn)
             elif cmd == "quit":
                 self.action_quit_app()
             else:

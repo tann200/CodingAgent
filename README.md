@@ -85,6 +85,9 @@ questions, approvals, a command palette and a responsive sidebar.
 | `Alt+Y` / `Alt+A` / `Alt+N` | Allow / always allow where supported / deny |
 
 In chat, press `Tab` repeatedly to cycle through matching slash commands.
+`Esc` closes an open dropdown before closing its dialog. Closing a menu
+returns you to your draft. `/timeline` lets you filter the conversation and
+press `Enter` to show a preview of the selected turn in chat.
 Use `/help` for slash commands, including `/status`, `/doctor`, `/setup`,
 `/security`, `/skills`, `/theme`, `/queue`, `/reasoning`, `/compact`, `/diff`,
 `/sessions`, `/share` and `/revert`.

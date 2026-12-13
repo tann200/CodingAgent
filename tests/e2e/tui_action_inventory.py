@@ -26,6 +26,7 @@ _SELF = "tests/e2e/test_tui_action_inventory.py"
 _SYSTEM = "tests/e2e/test_tui_system_e2e.py"
 _SLASH = "tests/e2e/test_tui_slash_commands_e2e.py"
 _JOURNEYS = "tests/e2e/test_tui_user_journeys.py"
+_MENUS = "tests/e2e/test_tui_menu_focus.py"
 _APPROVAL = "tests/e2e/test_tui_approval_dispatch_e2e.py"
 _SHUTDOWN = "tests/e2e/test_tui_shutdown_e2e.py"
 _PILOT = "tests/unit/test_p1_tui_pilot_flows.py"
@@ -79,12 +80,12 @@ BINDING_COVERAGE: dict[str, Coverage] = {
         error=f"{_JOURNEYS}::test_menu_navigation_and_responsive_sidebar",
     ),
     "toggle_console": Coverage(
-        test=f"{_SELF}::test_binding_key_dispatches_once",
+        test=f"{_MENUS}::test_palette_keyboard_selection_and_drawers",
         error_na="Pure local visibility toggle; no persisted or external state.",
     ),
     "show_commands": Coverage(
-        test=f"{_SELF}::test_binding_key_dispatches_once",
-        error=f"{_PALETTE}::test_handle_palette_command_slash_dispatch",
+        test=f"{_MENUS}::test_palette_select_setup_by_mouse_then_cancel",
+        error=f"{_MENUS}::test_modal_escape_restores_draft_and_cursor",
     ),
     "open_settings": Coverage(
         test=f"{_SELF}::test_binding_key_dispatches_once",
@@ -99,8 +100,8 @@ BINDING_COVERAGE: dict[str, Coverage] = {
         error=f"{_SHUTDOWN}::test_expired_ui_deadline_does_not_restart_cleanup",
     ),
     "open_sessions": Coverage(
-        test=f"{_SELF}::test_binding_key_dispatches_once",
-        deferred="DP-13g",
+        test=f"{_MENUS}::test_session_arrows_move_one_row_and_search_resets",
+        error=f"{_MENUS}::test_modal_escape_restores_draft_and_cursor",
     ),
 }
 
@@ -109,7 +110,7 @@ BINDING_COVERAGE: dict[str, Coverage] = {
 INPUT_GESTURE_COVERAGE: dict[str, Coverage] = {
     "ctrl+p": Coverage(
         test=f"{_JOURNEYS}::test_menu_navigation_and_responsive_sidebar",
-        error_na="Native Textual palette binding; an empty search is a valid state.",
+        error=f"{_MENUS}::test_modal_escape_restores_draft_and_cursor",
     ),
     "escape twice": Coverage(
         test=f"{_SELF}::test_double_escape_interrupts_once",
@@ -133,7 +134,7 @@ INPUT_GESTURE_COVERAGE: dict[str, Coverage] = {
     ),
     "tab": Coverage(
         test=f"{_SELF}::test_slash_tab_completes_once",
-        error_na="Unknown prefixes insert nothing and leave the draft intact.",
+        error=f"{_MENUS}::test_unknown_tab_preserves_input_and_empty_timeline_dismisses",
     ),
     "@": Coverage(
         test=f"{_SELF}::test_file_completion_keeps_chat_focus",
@@ -145,7 +146,7 @@ INPUT_GESTURE_COVERAGE: dict[str, Coverage] = {
 # Palette actions that are not simple slash dispatch or a key binding.
 PALETTE_ACTION_COVERAGE: dict[str, Coverage] = {
     "action_open_setup": Coverage(
-        test=f"{_SYSTEM}::test_tui_e2e_real_settings_and_setup_screens_and_theme_persist",
+        test=f"{_MENUS}::test_palette_select_setup_by_mouse_then_cancel",
         error=f"{_JOURNEYS}::test_setup_route_failure_preserves_previous_and_save_reopens",
     ),
     "action_open_editor": Coverage(
@@ -218,11 +219,11 @@ SLASH_COVERAGE: dict[str, Coverage] = {
         error_na="Invalid values are ignored by the handler; no workspace effect.",
     ),
     "effort": Coverage(
-        test=f"{_SLASH}::test_registered_command_dispatches_once_without_prompt_fallback",
+        test=f"{_MENUS}::test_help_aliases_and_unknown_submission",
         error_na="Documented alias of /reasoning; same handler.",
     ),
     "thinking": Coverage(
-        test=f"{_SLASH}::test_registered_command_dispatches_once_without_prompt_fallback",
+        test=f"{_MENUS}::test_help_aliases_and_unknown_submission",
         error_na="Documented alias of /reasoning; same handler.",
     ),
     "theme": Coverage(
@@ -258,8 +259,8 @@ SLASH_COVERAGE: dict[str, Coverage] = {
         deferred="DP-13g",
     ),
     "timeline": Coverage(
-        test=f"{_SYSTEM}::test_tui_e2e_real_session_screen_timeline_fork_and_git_revert",
-        error_na="Read-only modal; Escape close is asserted in the same test.",
+        test=f"{_MENUS}::test_help_aliases_and_unknown_submission",
+        error=f"{_MENUS}::test_unknown_tab_preserves_input_and_empty_timeline_dismisses",
     ),
     "diff": Coverage(
         test=f"{_SYSTEM}::test_tui_e2e_slash_commands_diff_status_doctor_share_redaction_and_new",
@@ -434,12 +435,12 @@ SCREEN_COVERAGE: dict[tuple[str, str], Coverage] = {
         error_na="Skip/Close only dismisses the modal; no partial save is attempted.",
     ),
     ("sessions", "sessions_search"): Coverage(
-        test=f"{_JOURNEYS}::test_menu_navigation_and_responsive_sidebar",
-        error=f"{_DEADLOCKS}::TestSessionScreenFocusAndSort::test_session_screen_sorts_by_timestamp_and_forks_while_search_focused",
+        test=f"{_MENUS}::test_session_arrows_move_one_row_and_search_resets",
+        error=f"{_MENUS}::test_modal_escape_restores_draft_and_cursor",
     ),
     ("sessions", "sessions_list"): Coverage(
-        test=f"{_SYSTEM}::test_tui_e2e_real_session_screen_timeline_fork_and_git_revert",
-        deferred="DP-13g",
+        test=f"{_MENUS}::test_session_selection_stays_visible_beyond_first_page",
+        error=f"{_MENUS}::test_modal_escape_restores_draft_and_cursor",
     ),
     ("sessions", "btn_session_resume"): Coverage(
         test=f"{_SELF}::test_session_fields_are_reachable",
@@ -458,7 +459,7 @@ SCREEN_COVERAGE: dict[tuple[str, str], Coverage] = {
         deferred="DP-13g",
     ),
     ("sessions", "btn_session_new"): Coverage(
-        test=f"{_SELF}::test_session_fields_are_reachable",
+        test=f"{_MENUS}::test_empty_session_new_dispatches_once",
         deferred="DP-13g",
     ),
 }

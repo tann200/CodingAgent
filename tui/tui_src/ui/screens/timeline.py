@@ -16,7 +16,7 @@ from textual.widgets import Input, Label, Static
 from textual.events import Key
 
 
-class TimelineScreen(ModalScreen[None]):
+class TimelineScreen(ModalScreen[tuple[str, str] | None]):
     """Scrollable timeline of all (role, content) turns in the current session."""
 
     BINDINGS = [
@@ -32,6 +32,8 @@ class TimelineScreen(ModalScreen[None]):
     #timeline_dialog {
         width: 82;
         height: 42;
+        max-width: 100vw;
+        max-height: 100vh;
         background: #1e1e1e;
         border: tall #555555;
         padding: 1 2;
@@ -129,43 +131,21 @@ class TimelineScreen(ModalScreen[None]):
 
     def on_key(self, event: Key) -> None:
         if event.key == "up":
-            self._selected = max(0, self._selected - 1)
-            self._render_list()
+            self.action_prev_turn()
             event.prevent_default()
         elif event.key == "down":
-            self._selected = min(len(self._filtered) - 1, self._selected + 1)
-            self._render_list()
+            self.action_next_turn()
             event.prevent_default()
         elif event.key == "enter":
             self._jump_to_selected()
             event.prevent_default()
 
     def _jump_to_selected(self) -> None:
-        """Write a brief marker to the main chat output and close."""
-        if not self._filtered or self._selected >= len(self._filtered):
-            self.dismiss()
+        """Return the chosen turn to the chat screen after dismissal."""
+        if not 0 <= self._selected < len(self._filtered):
             return
         m = self._filtered[self._selected]
-        role = m["role"]
-        content = str(m["content"])
-        try:
-            # Best-effort: post a status message into the chat log via app
-            snippet = markup_escape(content[:200].replace("\n", " "))
-            prefix = "[blue]User:[/blue]" if role == "user" else "[green]Asst:[/green]"
-            from textual.widgets import Static as _Static
-
-            chat_log = self.app.query_one("#chat_log")
-            self.app.call_later(
-                lambda: chat_log.mount(
-                    _Static(
-                        f"[bold cyan]── timeline jump ──[/bold cyan]\n{prefix} {snippet}",
-                        markup=True,
-                    )
-                )
-            )
-        except Exception:
-            pass
-        self.dismiss()
+        self.dismiss((m["role"], str(m["content"])))
 
     def action_close_timeline(self) -> None:
         self.dismiss()
@@ -175,5 +155,5 @@ class TimelineScreen(ModalScreen[None]):
         self._render_list()
 
     def action_next_turn(self) -> None:
-        self._selected = min(len(self._filtered) - 1, self._selected + 1)
+        self._selected = min(max(0, len(self._filtered) - 1), self._selected + 1)
         self._render_list()

@@ -235,6 +235,7 @@ class AgentApp(
             pass
         try:
             inp = self.query_one("#user_input", ChatTextArea)
+            inp.focus()
             inp._prompt_history = self._bridge.load_prompt_history()
         except Exception:
             pass
@@ -258,13 +259,13 @@ class AgentApp(
         logger.info("TUI mounted and ready")
 
     def _apply_responsive_sidebar(self, width: int) -> None:
-        if getattr(self, "_sidebar_user_override", None) is not None:
-            return
-        try:
-            sidebar = self.query_one("#right_sidebar", VerticalScroll)
-            sidebar.set_class(width < _SIDEBAR_MIN_COLS, "hidden")
-        except Exception:
-            pass
+        if getattr(self, "_sidebar_user_override", None) is None:
+            self._set_panel_hidden(self.query_one("#right_sidebar"), width < _SIDEBAR_MIN_COLS)
+
+    def _set_panel_hidden(self, panel, hidden: bool) -> None:
+        if hidden and panel.has_focus_within:
+            self.query_one("#user_input").focus()
+        panel.set_class(hidden, "hidden")
 
     def on_resize(self, event) -> None:
         try:
@@ -647,10 +648,7 @@ class AgentApp(
             from .components import ConsolePanel
 
             console = self.query_one("#console_panel", ConsolePanel)
-            if "hidden" in console.classes:
-                console.remove_class("hidden")
-            else:
-                console.add_class("hidden")
+            self._set_panel_hidden(console, "hidden" not in console.classes)
         except Exception as e:
             logger.error(f"Error toggling console: {e}")
 
@@ -690,7 +688,7 @@ class AgentApp(
         try:
             sidebar = self.query_one("#right_sidebar", VerticalScroll)
             now_hidden = "hidden" not in sidebar.classes
-            sidebar.set_class(now_hidden, "hidden")
+            self._set_panel_hidden(sidebar, now_hidden)
             self._sidebar_user_override = not now_hidden
         except Exception as e:
             logger.error(f"Error toggling sidebar: {e}")

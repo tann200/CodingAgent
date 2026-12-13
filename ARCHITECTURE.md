@@ -77,6 +77,10 @@ if the final display replacement fails, the form reports which save succeeded.
 Live route updates follow successful saves. Setup invalidates verification
 on endpoint edits and applies verified selections via `AgentBridge`.
 
+The chat input preserves command spelling until dispatch. Known commands
+match case-insensitively; unknown prompts retain their original case.
+The timeline returns the selected turn on dismissal so the chat screen
+can render its preview through the usual bounded chat mount path.
 `slash_command_registry.py` binds only the requested simple async command.
 Screen actions and discovered-skill/unknown-command fallback remain in the
 app dispatcher. Streaming uses Textual Markdown streams, bounded chat pruning

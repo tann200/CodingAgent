@@ -138,3 +138,4 @@ TaskReceiptCard { margin: 1 0; padding: 0 1; height: auto; border: solid $panel;
 .task_receipt_summary { height: auto; }
 .task_receipt_evidence { height: auto; margin-top: 0; }
 #sessions_actions { height: auto; margin-top: 1; }
+#sessions_actions Button { width: 1fr; min-width: 8; }

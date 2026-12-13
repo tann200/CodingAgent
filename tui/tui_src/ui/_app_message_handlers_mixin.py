@@ -287,7 +287,8 @@ class AppMessageHandlersMixin(AgentAppProtocol):
 
         if raw_val.startswith("/"):
             parts = raw_val[1:].split(" ", 1)
-            cmd = parts[0].lower()
+            # Dispatch normalizes known names; unknown commands are literal prompts.
+            cmd = parts[0]
             args = parts[1] if len(parts) > 1 else ""
             self.post_message(SlashCommand(command=cmd, args=args))
             return

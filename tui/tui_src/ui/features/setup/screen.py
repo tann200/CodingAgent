@@ -11,7 +11,6 @@ from typing import Any, Callable, Optional
 
 from textual import on
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.events import Key
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Select, Static
 
@@ -318,7 +317,3 @@ class SetupScreen(ModalScreen):
 
     def action_cancel(self) -> None:
         self.dismiss(None)
-
-    def on_key(self, event: Key) -> None:
-        if event.key == "escape":
-            self.action_cancel()
