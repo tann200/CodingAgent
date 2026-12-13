@@ -23,7 +23,8 @@ cannot enforce its policy; no unconfined grading fallback is used.
 ## Validate the catalog offline
 
 ```bash
-python -m pytest tests/unit/test_shared_exercises.py \
+python -m pytest tests/unit/test_shared_exercises.py tests/unit/test_polyglot_verification.py \
+  tests/e2e/test_stack_exercises_offline.py \
   -p no:logging --timeout=90 -o addopts='' -q
 ```
 
@@ -31,7 +32,10 @@ For each installed stack, the initial fixture must fail its verifier and the
 reference repair must pass. Separate tests check test tampering, unchanged
 source, credential-free verifier environments, workspace overwrite refusal,
 and headless CLI argument compatibility. This validates the fixtures/grader,
-not the ability of a live agent to solve the exercises.
+not the ability of a live agent to solve the exercises. The offline stack
+test scripts the model only, then checks the actual CLI and Pilot receipts
+and independently grades the files. Controlled verifier tests also exercise
+missing tools, failed commands and stale revisions without installing tools.
 
 ## Run actual agent tasks (explicit paid opt-in)
 
@@ -64,21 +68,25 @@ shared `python-greeting` TUI exercise.
 ## Pass criteria and reporting
 
 - **Headless:** actual `python -m src.main` subprocess, successful exit, and
-  terminal JSON `status=completed`.
+  terminal JSON `status=completed` (or `complete`) and `receipt.outcome=success`.
 - **TUI:** real Textual app/Pilot and AgentBridge, keyboard submission,
-  assistant history, and rendered terminal receipt with `outcome=complete`.
+  assistant history, and rendered terminal receipt with `outcome=success`.
 - **Both:** at least one editable source changed; original tests/configuration
   unchanged; all fixed verification commands pass in the shared sandbox.
   CLI and TUI receive exactly the same request and fixture.
 - Preferences, history, sessions and HOME are redirected into a disposable
   test directory. Verifiers and git setup do not inherit API credentials.
   Background probes and model/cross-provider fallback are disabled.
-- JUnit properties identify exercise, stack, interface, provider/model, and
-  grading result. Assertions do not dump raw provider output or credentials.
+- JUnit properties identify exercise, stack, interface, provider, default
+  model or override, phase, category, final revision and independent grade.
+  The revision is a SHA-256 digest of catalog inputs, not a Git commit.
+  Grading runs on a fresh copy even for an incomplete turn; a changed
+  revision invalidates the grade. Setup skips record `not_run`.
 
 The drivers do **not** automatically approve arbitrary shell requests or
-always-allow tools. Unresolved interactive approvals cause a timeout/failure,
-not an implicit success. A changed file alone is insufficient for a pass.
+always-allow tools. Pending Pilot approvals stop the turn as `blocked_approval`.
+Other categories include `timeout`, `missing_toolchain`, `verifier_failed`
+and `incomplete_turn`. A changed file alone is insufficient for a pass.
 Use existing approval/cancellation TUI tests for those separate workflows.
 
 Avoid running both the legacy smoke entrypoint and the new matrix if you do
@@ -86,4 +94,4 @@ not want to pay for a duplicate greeting exercise. Live collection without
 the opt-in skips every case. Passing headless tests does not establish TUI
 success or vice versa. The [December 12 result](../../docs/measurements/2026-12-12-google-cli-tui-exercises.md)
 was **2 passed, 6 failed, 4 skipped**; only Python headless cases completed.
-TUI approval/timeout handling and Node failures remain open follow-up work.
+That historical run predates the new verifier and receipt checks.

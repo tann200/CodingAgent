@@ -156,7 +156,6 @@ class TestSettingsAndProviderSwitching:
             ],
             get=lambda k, d=None: d,
             get_api_key=lambda pid: "",
-            update=MagicMock(),
             save=MagicMock(),
         )
         posted: list[object] = []
@@ -174,7 +173,7 @@ class TestSettingsAndProviderSwitching:
             scr._do_save()
             await pilot.pause()
             assert posted == []
-            saved_updates = store.update.call_args[0][0]
+            saved_updates = store.save.call_args[0][0]
             assert all(v != "none" for v in saved_updates.values())
 
 

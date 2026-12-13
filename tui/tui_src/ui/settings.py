@@ -1,5 +1,7 @@
 import json
 import logging
+import tempfile
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -106,14 +108,24 @@ class SettingsStore:
             except OSError as e:
                 logger.warning("settings.json: read error — ignoring: %s", e)
 
-    def save(self) -> bool:
-        """Persist display settings, returning False instead of claiming success."""
+    def save(self, updates: Optional[Dict[str, Any]] = None) -> bool:
+        """Publish form edits only after the complete file has been replaced."""
+        candidate = {**self._data, **(updates or {})}
+        pending: Path | None = None
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self._path, "w", encoding="utf-8") as f:
-                json.dump(self._data, f, indent=2)
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=self._path.parent, delete=False,
+            ) as f:
+                pending = Path(f.name)
+                json.dump(candidate, f, indent=2)
+            pending.replace(self._path)
+            self._data.update(candidate)
             return True
-        except (OSError, TypeError) as exc:
+        except (OSError, TypeError, ValueError) as exc:
+            if pending is not None:
+                with suppress(OSError):
+                    pending.unlink(missing_ok=True)
             logger.error("Failed to save settings: %s", type(exc).__name__)
             return False
 

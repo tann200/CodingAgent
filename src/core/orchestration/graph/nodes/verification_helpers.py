@@ -224,34 +224,11 @@ def run_rust_verification(workdir: Path, run_full_suite: bool, is_cancelled: Cal
 
 def run_go_verification(workdir: Path, run_full_suite: bool, is_cancelled: Callable[[], bool]) -> Dict[str, Any]:
     """Run go vet (and go test when run_full_suite) inside sandbox."""
-    out: Dict[str, Any] = {}
-    if not shutil.which("go"):
-        return {"go": {"status": "skipped", "reason": "go not installed"}}
-    vet_cmd = ["go", "vet", "./..."]
-    proc = verification_tools._run_subprocess(
-        vet_cmd, cwd=str(workdir), capture_output=True, text=True, check=False, timeout=90
-    )
-    out["go_vet"] = {
-        "status": "ok" if proc.returncode == 0 else "fail",
-        "command": "go vet ./...",
-        "sandbox_enforced": getattr(proc, "sandbox_enforced", False) is True,
-        "returncode": proc.returncode,
-        "stdout": (proc.stdout or "")[-1200:],
-        "error": (proc.stderr or "")[-1500:] if proc.returncode != 0 else "",
-    }
-    if run_full_suite and proc.returncode == 0 and not is_cancelled():
-        test_cmd = ["go", "test", "./..."]
-        tproc = verification_tools._run_subprocess(
-            test_cmd, cwd=str(workdir), capture_output=True, text=True, check=False, timeout=120
-        )
-        out["go_test"] = {
-            "status": "ok" if tproc.returncode == 0 else "fail",
-            "command": "go test ./...",
-            "sandbox_enforced": getattr(tproc, "sandbox_enforced", False) is True,
-            "returncode": tproc.returncode,
-            "stdout": (tproc.stdout or "")[-1200:],
-            "error": (tproc.stderr or tproc.stdout or "")[-1500:] if tproc.returncode != 0 else "",
-        }
+    from src.tools._verification_formatters import run_required_check
+
+    out = {"go_vet": run_required_check(workdir, ["go", "vet", "./..."])}
+    if run_full_suite and out["go_vet"]["status"] == "ok" and not is_cancelled():
+        out["go_test"] = run_required_check(workdir, ["go", "test", "./..."])
     return out
 
 

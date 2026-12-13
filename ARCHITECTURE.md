@@ -64,6 +64,11 @@ docked decisions share the approval parser and retain raw tool identity,
 session identity and action digest. The backend gate remains authoritative.
 Late receipt events are guarded by monotonic run sequence.
 
+The settings form stages display edits until `SettingsStore.save` replaces
+the JSON file using a temporary file in the same directory. A failed write
+leaves the previous display preferences active and shows an inline error.
+Provider edits use a separate persistence path.
+
 `slash_command_registry.py` binds only the requested simple async command.
 Screen actions and discovered-skill/unknown-command fallback remain in the
 app dispatcher. Streaming uses Textual Markdown streams, bounded chat pruning
@@ -137,9 +142,14 @@ unrelated passes, skipped checks and model claims do not substitute for evidence
 
 Project dispatch recognizes Python, JS/TS through `package.json`, Rust through
 `Cargo.toml`, Go through `go.mod`, and guarded custom verification config.
-It is not yet a complete mixed-language verification planner. Standalone Node
-scripts and package test commands without recognized framework runners remain
-a coverage gap. No universal cross-stack verification claim is made.
+`standalone_js.py` handles trusted flat projects without `package.json`.
+It stages regular root JS/TS sources and `tsconfig.json` (512 files, 16 MiB
+total), compiles before `node test.cjs`, and checks staged and original
+inputs for changes. Nested projects and arbitrary package scripts need
+separate verification. Go vet and final Go tests run in the module root.
+These fixed checks use the network-disabled sandbox with a minimal environment.
+Missing tools, unchecked execution and edits during validation block success.
+They do not grant approval to model-submitted shell commands.
 
 The fast security scanner distinguishes checked files, intentional exclusions
 and unverified coverage; it is bounded heuristic scanning, not SAST/dependency

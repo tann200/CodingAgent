@@ -13,6 +13,7 @@ import os
 import re
 import shlex
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -23,6 +24,37 @@ def _vt() -> Any:
     from src.tools import verification_tools
 
     return verification_tools
+
+
+def run_required_check(workdir: Path, argv: list[str]) -> Dict[str, Any]:
+    """Run a fixed verifier stage. Never turn absent or unenforced checks green."""
+    from src.tools.sandbox import sandbox_enforces_fs_and_network
+
+    receipt: Dict[str, Any] = {"command": shlex.join(argv), "status": "error"}
+    if not _vt().shutil.which(argv[0]):
+        return {**receipt, "error": "missing_toolchain"}
+    if not sandbox_enforces_fs_and_network():
+        return {**receipt, "error": "verifier_unavailable"}
+    env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "WINDIR", "LANG") if k in os.environ}
+    try:
+        with tempfile.TemporaryDirectory(dir=workdir) as home:
+            env.update(HOME=home, TMPDIR=home, TMP=home, TEMP=home,
+                       GOTOOLCHAIN="local", GOPROXY="off", GOSUMDB="off",
+                       GOCACHE=str(Path(home) / "go-build"))
+            proc = _vt()._run_subprocess(
+                argv, cwd=str(workdir), capture_output=True, text=True, env=env,
+                check=False, timeout=120, sandbox_level="full",
+            )
+    except subprocess.TimeoutExpired:
+        return {**receipt, "error": "timeout"}
+    except Exception:
+        return {**receipt, "error": "verifier_unavailable"}
+    receipt.update(returncode=proc.returncode, sandbox_enforced=getattr(proc, "sandbox_enforced", False) is True)
+    if not receipt["sandbox_enforced"]:
+        return {**receipt, "error": "verifier_unavailable"}
+    if proc.returncode != 0:
+        return {**receipt, "status": "fail", "error": "verifier_failed"}
+    return {**receipt, "status": "ok"}
 
 
 def run_js_tests(

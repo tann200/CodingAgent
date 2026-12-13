@@ -8,6 +8,69 @@ from tests.exercises.catalog import EXERCISES
 from tests.exercises.harness import grade, headless_command, missing_tools, seed, verifier_env
 
 
+@pytest.mark.parametrize("interface", ["headless", "tui"])
+@pytest.mark.parametrize("category", [
+    "blocked_approval", "timeout", "missing_toolchain", "verifier_failed", "incomplete_turn", "passed",
+])
+def test_exercise_report_requires_both_signals(tmp_path, monkeypatch, interface, category):
+    import json
+    from tests.exercises import harness
+
+    exercise = EXERCISES[2]
+    seed(exercise, tmp_path)
+    (tmp_path / "page.cjs").write_text(exercise.solutions["page.cjs"])
+    (tmp_path / "build").mkdir()
+    secret = "sensitive-output" * 1000
+    receipt = {"outcome": "success", "reason": secret}
+    if category == "missing_toolchain":
+        receipt["evidence"] = [{"details": "missing_toolchain"}]
+    approval, timeout = category == "blocked_approval", category == "timeout"
+    finished = category != "incomplete_turn"
+    if interface == "headless":
+        payload = {"receipt": receipt, "status": "timeout" if timeout else "completed",
+                   "requires_approval": approval, "assistant_message": secret}
+        turn = harness.headless_turn(0 if finished else 1, json.dumps(payload))
+    else:
+        turn = harness.classify_turn(receipt, finished=finished, approval=approval, timed_out=timeout)
+
+    def independent(ex, snapshot):
+        assert not (snapshot / "build").exists()
+        assert snapshot != tmp_path
+        if category == "verifier_failed":
+            return harness.Grade(False, "verifier_failed")
+        return harness.Grade(True, "verified")
+
+    monkeypatch.setattr(harness, "grade", independent)
+    report = harness.assess(exercise, tmp_path, turn)
+    assert report["category"] == category
+    assert report["verification"] == ("verifier_failed" if category == "verifier_failed" else "verified")
+    assert report["final_revision"] == harness.revision(exercise, tmp_path)
+    assert len(json.dumps(report)) < 256 and "sensitive-output" not in str(report)
+
+
+def test_grading_rejects_late_source_change(tmp_path, monkeypatch):
+    from tests.exercises import harness
+
+    exercise = EXERCISES[2]
+    seed(exercise, tmp_path)
+
+    def change(*args):
+        (tmp_path / "page.cjs").write_text("different")
+        return harness.Grade(True, "verified")
+
+    monkeypatch.setattr(harness, "grade", change)
+    report = harness.assess(exercise, tmp_path, harness.Turn(True, "completed"))
+    assert report["verification"] == "revision_changed" and report["category"] == "verifier_failed"
+
+
+def test_headless_rejects_invalid_or_incomplete_receipts():
+    from tests.exercises.harness import headless_turn
+
+    for stdout in ("invalid", "[]", '{"status":"completed"}',
+                   '{"status":"completed","receipt":{"outcome":"blocked"}}'):
+        assert headless_turn(0, stdout).category == "incomplete_turn"
+
+
 @pytest.mark.parametrize("exercise", EXERCISES, ids=lambda ex: ex.id)
 def test_exercise_starts_broken_and_reference_solution_passes(exercise, tmp_path: Path):
     missing = missing_tools(exercise)

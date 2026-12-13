@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import os
+import hashlib
+import json
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 
 from tests.exercises.catalog import Exercise
@@ -16,6 +19,94 @@ from tests.exercises.catalog import Exercise
 class Grade:
     passed: bool
     reason: str
+
+
+@dataclass(frozen=True)
+class Turn:
+    completed: bool
+    category: str
+
+
+def classify_turn(receipt, *, finished: bool, approval: bool = False, timed_out: bool = False) -> Turn:
+    """Project untrusted terminal data onto fixed labels only."""
+    data = receipt if isinstance(receipt, dict) else {}
+    evidence = data.get("evidence")
+    details = [
+        item.get("details") for item in evidence[:15] if isinstance(item, dict)
+    ] if isinstance(evidence, list) else []
+    if approval or data.get("phase") == "awaiting_approval" or "blocked_approval" in details:
+        return Turn(False, "blocked_approval")
+    if timed_out or "timeout" in details:
+        return Turn(False, "timeout")
+    if "missing_toolchain" in details:
+        return Turn(False, "missing_toolchain")
+    if data.get("checks_failed") or "verifier_failed" in details:
+        return Turn(False, "verifier_failed")
+    if finished and data.get("outcome") == "success":
+        return Turn(True, "completed")
+    return Turn(False, "incomplete_turn")
+
+
+def headless_turn(returncode: int, stdout: str) -> Turn:
+    try:
+        payload = json.loads(stdout)
+    except (ValueError, RecursionError):
+        return Turn(False, "incomplete_turn")
+    if not isinstance(payload, dict):
+        return Turn(False, "incomplete_turn")
+    return classify_turn(
+        payload.get("receipt"),
+        finished=returncode == 0 and payload.get("status") in ("completed", "complete"),
+        approval=payload.get("requires_approval") is True or payload.get("status") == "awaiting_approval"
+        or payload.get("outcome") == "approval_required",
+        timed_out=payload.get("status") in ("timeout", "timed_out"),
+    )
+
+
+def revision(exercise: Exercise, workspace: Path) -> str:
+    """Hash only catalog inputs; generated files cannot impersonate a source edit."""
+    digest = hashlib.sha256()
+    try:
+        for name in sorted(exercise.files):
+            path = workspace / name
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > 1_000_000:
+                return "unavailable"
+            digest.update(name.encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest())
+    except OSError:
+        return "unavailable"
+    return digest.hexdigest()
+
+
+def assess(exercise: Exercise, workspace: Path, turn: Turn) -> dict[str, str]:
+    """Grade a fresh copy even on failure; never execute leftover builds or hooks."""
+    before = revision(exercise, workspace)
+    verdict = Grade(False, "invalid_inputs")
+    if before != "unavailable":
+        try:
+            with tempfile.TemporaryDirectory() as temp:
+                snapshot = Path(temp)
+                for name in exercise.files:
+                    target = snapshot / name
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(workspace / name, target, follow_symlinks=False)
+                if revision(exercise, snapshot) == before:
+                    verdict = grade(exercise, snapshot)
+                    if revision(exercise, snapshot) != before:
+                        verdict = Grade(False, "revision_changed")
+        except (OSError, ValueError, RuntimeError):
+            verdict = Grade(False, "verifier_environment_unavailable")
+    after = revision(exercise, workspace)
+    if before != after:
+        verdict = Grade(False, "revision_changed")
+    category = turn.category
+    if turn.completed:
+        category = "passed" if verdict.passed else "verifier_failed"
+        if verdict.reason == "verifier_timeout":
+            category = "timeout"
+    return {
+        "phase": "grading" if turn.completed else "turn",
+        "category": category, "final_revision": after, "verification": verdict.reason,
+    }
 
 
 def missing_tools(exercise: Exercise) -> list[str]:

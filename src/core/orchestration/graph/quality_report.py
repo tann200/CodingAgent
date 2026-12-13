@@ -14,7 +14,7 @@ from src.core.security.static_scanner import SCAN_EXCLUSIONS, SCAN_GAPS
 _CHECKS = (
     "tests", "syntax", "linter", "security", "js_tests", "ts_check", "eslint", "cargo",
     "cargo_check", "cargo_test", "go", "go_vet", "go_test", "deletion_verification",
-    "custom_verify", "command", "mutation", "red_green_debt",
+    "custom_verify", "command", "mutation", "red_green_debt", "revision", "standalone",
     *(f"custom_cmd_{i}" for i in range(1, 6)),
 )
 SETTLEMENTS = (

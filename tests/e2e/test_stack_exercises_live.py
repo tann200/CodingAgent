@@ -1,7 +1,6 @@
 """Same opt-in live Google exercises through CLI and real Textual UI."""
 
 import asyncio
-import json
 import os
 from pathlib import Path
 import subprocess
@@ -9,14 +8,16 @@ import subprocess
 import pytest
 
 from tests.exercises.catalog import EXERCISES
-from tests.exercises.harness import grade, headless_command, init_repo, missing_tools, seed
+from tests.exercises.harness import (
+    Turn, assess, classify_turn, headless_command, headless_turn, init_repo, missing_tools, seed,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 pytestmark = [pytest.mark.real_llm, pytest.mark.gemini, pytest.mark.scenario]
 
 
 @pytest.mark.asyncio
-@pytest.mark.timeout(300)
+@pytest.mark.timeout(380)
 @pytest.mark.parametrize("interface", ["headless", "tui"])
 @pytest.mark.parametrize("exercise", EXERCISES, ids=lambda ex: ex.id)
 async def test_live_stack_exercise(
@@ -35,8 +36,20 @@ async def run_google_exercise(
     record_property,
 ) -> None:
     """Shared driver, also used by the legacy single Google TUI smoke test."""
+    record_property("interface", interface)
+    record_property("exercise", exercise.id)
+    record_property("stack", exercise.stack)
+    record_property("provider", "gemini")
+
+    def unavailable(category):
+        record_property("phase", "preflight")
+        record_property("category", category)
+        record_property("final_revision", "unavailable")
+        record_property("verification", "not_run")
+
     missing = missing_tools(exercise)
     if missing:
+        unavailable("missing_toolchain")
         pytest.skip("Missing toolchain: " + ", ".join(missing))
 
     from src.core.user_prefs import UserPrefs
@@ -47,6 +60,7 @@ async def run_google_exercise(
         or UserPrefs.load().get_provider_key("gemini")
     )
     if not key:
+        unavailable("missing_credential")
         pytest.skip("No Google credential configured")
     model = os.getenv("CODINGAGENT_EXERCISE_MODEL", "gemini-3.5-flash-lite")
     _isolate_tui_env(monkeypatch, tmp_path)
@@ -66,12 +80,21 @@ async def run_google_exercise(
     workspace = tmp_path / "workspace"
     seed(exercise, workspace)
     init_repo(workspace)
-    record_property("interface", interface)
-    record_property("exercise", exercise.id)
-    record_property("stack", exercise.stack)
-    record_property("provider", "gemini")
-    record_property("model", model)
+    record_property("model", "gemini-3.5-flash-lite" if model == "gemini-3.5-flash-lite" else "override")
+    try:
+        turn = await _drive(interface, exercise, workspace, model)
+    except (TimeoutError, subprocess.TimeoutExpired):
+        turn = Turn(False, "timeout")
+    except Exception:
+        turn = Turn(False, "incomplete_turn")
+    report = await asyncio.to_thread(assess, exercise, workspace, turn)
+    for name, value in report.items():
+        record_property(name, value)
+    if report["category"] != "passed":
+        pytest.fail(f"{interface}/{exercise.id}: {report['category']} ({report['verification']})", pytrace=False)
 
+
+async def _drive(interface, exercise, workspace, model) -> Turn:
     if interface == "headless":
         # Forward only required process settings and this run's Google key.
         names = (
@@ -81,17 +104,11 @@ async def run_google_exercise(
             "LLM_MANAGER_ENABLE_MODEL_FALLBACK", "LLM_PROVIDER_FALLBACK_ENABLED",
         )
         env = {name: os.environ[name] for name in names if name in os.environ}
-        try:
-            result = await asyncio.to_thread(
-                subprocess.run, headless_command(exercise, workspace, model),
-                cwd=ROOT, env=env, capture_output=True, text=True, timeout=220,
-            )
-        except subprocess.TimeoutExpired:
-            pytest.fail("headless task timed out; no completion claim")
-        assert result.returncode == 0, "Headless agent returned a failure exit status"
-        # --output json has a top-level task status; do not treat exit alone as evidence.
-        payload = json.loads(result.stdout)
-        assert payload.get("status") == "completed", "Headless task did not complete"
+        result = await asyncio.to_thread(
+            subprocess.run, headless_command(exercise, workspace, model),
+            cwd=ROOT, env=env, capture_output=True, text=True, timeout=220,
+        )
+        return headless_turn(result.returncode, result.stdout)
     else:
         from src.core.inference.llm_manager import get_provider_manager
         from src.core.inference.adapters.gemini_adapter import GeminiAdapter
@@ -104,29 +121,26 @@ async def run_google_exercise(
         app.active_role = "full_stack_engineer"
         app._bridge.set_active_role("full_stack_engineer")
         orch = app._bridge._orchestrator
-        assert orch is not None and isinstance(orch.adapter, GeminiAdapter)
-        assert orch.adapter.default_model == model
         async with app.run_test(size=(120, 40)) as pilot:
+            if orch is None or not isinstance(orch.adapter, GeminiAdapter) or orch.adapter.default_model != model:
+                return Turn(False, "incomplete_turn")
             await pilot.click("#user_input")
             app.query_one("#user_input", ChatTextArea).load_text(exercise.prompt)
             await pilot.press("enter")
             try:
+                bar = app.query_one("#approval_bar")
                 finished = await _wait_until(
                     pilot,
-                    lambda: not app.agent_running and len(app._bridge.history) >= 2,
+                    lambda: bar.pending_count > 0 or (
+                        not app.agent_running and bool(getattr(app, "_latest_receipt", None))
+                    ),
                     timeout=220, interval=0.2,
                 )
-                assert finished, "TUI task timed out (including any unresolved approval)"
-                assert await _wait_until(
-                    pilot, lambda: bool(getattr(app, "_latest_receipt", None)), timeout=5,
-                ), "TUI did not render a terminal task receipt"
-                receipt = app._latest_receipt
-                assert receipt.get("outcome") == "complete", "TUI task receipt is not complete"
-                assert any(role == "assistant" and text for role, text in app._bridge.history)
+                return classify_turn(
+                    getattr(app, "_latest_receipt", None),
+                    finished=finished and any(role == "assistant" and text for role, text in app._bridge.history),
+                    approval=bar.pending_count > 0, timed_out=not finished,
+                )
             finally:
                 if app.agent_running:
                     app._bridge.force_interrupt()
-
-    verdict = await asyncio.to_thread(grade, exercise, workspace)
-    record_property("verification", verdict.reason)
-    assert verdict.passed, f"{interface}/{exercise.id}: {verdict.reason}"

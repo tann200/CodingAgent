@@ -76,6 +76,7 @@ questions, approvals, a command palette and a responsive sidebar.
 | Key | Action |
 | --- | --- |
 | `Ctrl+P` / `Ctrl+O` | Command palette |
+| `Ctrl+S` | Settings |
 | `Ctrl+B` | Toggle sidebar |
 | `Ctrl+L` | Console drawer |
 | `Ctrl+R` | Sessions |
@@ -86,6 +87,8 @@ questions, approvals, a command palette and a responsive sidebar.
 Use `/help` for slash commands, including `/status`, `/doctor`, `/setup`,
 `/security`, `/skills`, `/theme`, `/queue`, `/reasoning`, `/compact`, `/diff`,
 `/sessions`, `/share` and `/revert`.
+If display settings cannot be saved, the form stays open for retry. Cancel
+discards the pending display edits. Provider credentials are saved separately.
 `/undo` removes a conversation turn; it is **not workspace rollback**.
 `/revert [id]` lists or restores an **existing saved snapshot**, not an undo
 point guaranteed for every successful edit. It refuses restore during a run;
@@ -169,8 +172,18 @@ Shared Python, Node/JavaScript, TypeScript and Go exercises use identical tasks
 and executable grading for CLI and TUI:
 [exercise instructions](tests/exercises/README.md). Live Google runs require an
 explicit opt-in; missing toolchains and OS prerequisites are skips, not passes.
+For trusted, dependency-free projects without `package.json`, verification
+recognizes a root `test.cjs` and compiles root TypeScript sources with
+`tsc -p tsconfig.json` before running the script. It uses a fresh directory
+and requires installed tools. Go modules use `go vet` and final `go test ./...`.
 Pilot drives the real Textual message loop but is not a physical-terminal,
 accessibility or human-usability study.
+
+Run the Python TUI journeys with
+`python -m pytest tests/e2e/test_tui_user_journeys.py -p no:logging -o addopts='' -q`.
+They exercise settings across restarts, menus, sidebar resizing, chat,
+and Python edits. The conversation uses a local HTTP fixture with the
+production provider adapter. No API key, TypeScript or Go is required.
 
 CI checks quality, Python 3.11/3.12 unit tests, platform smoke, integrations,
 acceptance, e2e and synthetic benchmarks. Optional live-provider jobs are

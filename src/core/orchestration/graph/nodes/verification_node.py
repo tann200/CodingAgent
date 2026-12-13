@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Dict, Mapping
 
 from src.core.orchestration.graph.nodes.deletion_verification import verify_deletion
+from src.core.orchestration.graph.nodes.standalone_js import standalone_checks
 from src.core.orchestration.graph.nodes.node_utils import _resolve_orchestrator, cancellation_requested
 from src.core.orchestration.graph.nodes.verification_helpers import (
     build_deferred_rollback_feedback,
@@ -257,16 +258,17 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                 )
                 results["status"] = "skipped_non_code"
                 results["non_code_assets"] = True
+            elif (checks := standalone_checks(
+                wd, all_mod_paths, _ws_trusted, _is_cancelled, debt.unpaid_debt(), str(state.get("task") or "")
+            )) is not None:
+                results.update(checks)
             elif _has_js_project(wd):
                 js_code_exts = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"}
                 js_check_paths = all_mod_paths or unverified_paths
                 has_js_code_modified = any(
                     Path(p).suffix.lower() in js_code_exts for p in js_check_paths
                 )
-                if js_check_paths and not has_js_code_modified and is_purely_non_code:
-                    logger.debug("verification_node: modified files contain no JS/TS executable code — skipping js_tests")
-                    results["status"] = "skipped_non_code"
-                elif run_full_suite and verification_mode != "targeted":
+                if run_full_suite and verification_mode != "targeted":
                     results["js_tests"] = verification_tools.run_js_tests(str(wd))
                     if _is_cancelled():
                         return _cancelled_result(results)
@@ -372,6 +374,8 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                                 "checked_files": 1,
                                 "syntax_errors": [{"file": _mod_path, "error": str(_se)}],
                             }
+            if current_hashes and filter_unverified_files(session_modified, {}, wd)[1] != current_hashes:
+                results["revision"] = {"status": "fail", "error": "workspace_changed"}
             sec_targets = all_mod_paths or unverified_paths
             if sec_targets and not _is_cancelled():
                 results["security"] = scan_files_for_verification(
@@ -383,9 +387,9 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
 
     if _is_cancelled():
         return _cancelled_result(results)
-    verification_passed = True
-    if "error" in results:
-        verification_passed = False
+    if debt.revision != started_at:
+        results["revision"] = {"status": "fail", "error": "workspace_changed"}
+    verification_passed = "error" not in results
     for key, val in results.items():
         if key == "step_rollback":
             continue

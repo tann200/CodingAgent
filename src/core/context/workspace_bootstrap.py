@@ -60,6 +60,11 @@ def _detect_python(wd: Path) -> Optional[Tuple[str, str, str]]:
 def _detect_js(wd: Path) -> Optional[Tuple[str, str, str]]:
     pkg = wd / "package.json"
     if not pkg.is_file():
+        if (wd / "tsconfig.json").is_file():
+            tests = " && node test.cjs" if (wd / "test.cjs").is_file() else ""
+            return "TypeScript", "tsc", "tsc -p tsconfig.json" + tests
+        if (wd / "test.cjs").is_file():
+            return "JavaScript", "Node", "node test.cjs"
         return None
     raw = _read_small(pkg)
     try:

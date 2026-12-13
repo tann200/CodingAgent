@@ -319,6 +319,9 @@ class SettingsScreen(ModalScreen):
                                     classes="apikey_test_btn",
                                 )
 
+            error = Label("", id="settings_save_error", markup=False)
+            error.display = False
+            yield error
             with Horizontal(id="settings_actions"):
                 yield Button("Save", variant="primary", id="save_btn")
                 yield Button("Cancel", id="cancel_btn")
@@ -590,9 +593,12 @@ class SettingsScreen(ModalScreen):
                 return
             self._apply_runtime_edits(edits)
         try:
-            self.settings.update(updates)
-            if not self.settings.save():
-                self.app.notify("Could not save display settings. Check the settings directory and retry.", severity="error")
+            if not self.settings.save(updates):
+                error = self.query_one("#settings_save_error", Label)
+                message = "Could not save display settings. Check the directory and retry."
+                error.update(message)
+                error.display = True
+                self.app.notify(message, severity="error")
                 return
             logger.info(f"Settings saved: {len(updates)} fields")
             for change in role_changes:

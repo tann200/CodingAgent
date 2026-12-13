@@ -101,3 +101,14 @@ renders it without markup, and `on_mount` disables input before starting
 session services. `tests/unit/test_dp4_init_failure.py` covers direct and
 nested imports, both bus constructors, worker initialization, orchestrator
 construction and partial bootstrap, plus normal and explicit mock controls.
+
+### M5/M7 verifier and exercise follow-up
+
+The previous Pilot driver expected `complete`, while `build_task_receipt`
+emits `success`. The driver now checks the actual outcome and records a
+separate grade even when a turn fails. `standalone_js.py` stages flat sources
+for sandboxed TypeScript compilation and Node execution. Go checks and
+standalone checks require enforced, successful execution. `verification_node`
+rejects changed revisions before paying debt. See [DP-5 local evidence](../TASKLIST.md#dp-5a-and-dp-5b--make-live-failures-interpretable-m5m7-p1).
+Both Node exercises passed offline with scripted responses through both
+interfaces. This does not establish why the earlier live requests failed.

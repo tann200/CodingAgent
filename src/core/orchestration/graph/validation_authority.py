@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import shlex
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
@@ -57,7 +58,9 @@ def normalize_validation_command(command: str) -> str:
 def is_validation_command(command: str) -> bool:
     """Return True if *command* looks like a recognized test, lint, typecheck, or build command."""
     norm = normalize_validation_command(command)
-    return bool(norm and _VALIDATION_CMD_RE.search(norm))
+    return norm in ("node test.cjs", "node --unhandled-rejections=strict test.cjs") or bool(
+        norm and _VALIDATION_CMD_RE.search(norm)
+    )
 
 
 def _scan_unquoted_operators(command: str) -> Tuple[List[str], List[str]]:
@@ -213,6 +216,9 @@ def classify_shell_validation(command: str) -> Dict[str, Any]:
 
 def _validation_key(command: str) -> str:
     """Return a normalized comparison key, even if helper imports are unavailable."""
+    # Do not equate an alternate executable or environment with a fixed check.
+    if re.search(r"(?:^|[\s/])(?:tsc|go|node)\s", command):
+        return command.strip()
     try:
         from src.core.orchestration.graph.nodes.verification_helpers import (
             normalize_validation_command_key,
@@ -289,7 +295,7 @@ class ValidationDebtTracker:
             for st in val_stages:
                 self.red_debt.add(st)
         elif (passed and is_after and sandbox_enforced is True and not skipped
-              and exit_code == 0 and info["authority"] == "confirmed"
+              and type(exit_code) is int and exit_code == 0 and info["authority"] == "confirmed"
               and (started_at is None or self.revision == started_at)):
             keys = {_validation_key(st) for st in val_stages}
             for k in keys:
@@ -299,6 +305,8 @@ class ValidationDebtTracker:
                     self.proven_at[existing] = self.revision
         elif not passed and not _is_non_failure_exit:
             keys = {_validation_key(st) for st in val_stages}
+            for key in keys:
+                self.passed_at_revision.pop(key, None)
             for existing in self.red_debt:
                 if _validation_key(existing) in keys:
                     self.proven_at.pop(existing, None)
@@ -371,14 +379,15 @@ class ValidationDebtTracker:
                 and not name.startswith("custom_cmd_")
             ):
                 continue
-            if raw.get("status") != "ok" or raw.get("ok") is False or raw.get("error"):
+            if raw.get("status") != "ok" or raw.get("ok") is False or raw.get("error") or raw.get("skipped"):
                 continue
             commands: list[tuple[str, Any, bool]] = []
             command = raw.get("command")
             if isinstance(command, str):
                 commands.append((command, raw.get("returncode"), raw.get("sandbox_enforced") is True))
             for item in raw.get("commands") or []:
-                if not isinstance(item, Mapping):
+                if (not isinstance(item, Mapping) or item.get("skipped") or item.get("error")
+                        or item.get("ok") is False or item.get("status", "ok") != "ok"):
                     continue
                 cmd = item.get("command")
                 if isinstance(cmd, str):
@@ -427,6 +436,7 @@ def record_tool_validation_outcome(
     res: Any,
     *,
     started_at: int | None = None,
+    workdir: str | Path | None = None,
 ) -> None:
     """Record a validation tool result into *debt*, ignoring pre-execution denials.
 
@@ -438,6 +448,18 @@ def record_tool_validation_outcome(
         return
     raw_inner = res.get("result")
     inner: Dict[str, Any] = raw_inner if isinstance(raw_inner, dict) else res
+    # This tracker belongs to the task root. A check in another directory
+    # cannot prove (or create a baseline for) a same-named root command.
+    if workdir is not None:
+        try:
+            root = Path(workdir).resolve()
+            for source in (tool_args, inner):
+                for field_name in ("workdir", "working_dir", "cwd"):
+                    value = source.get(field_name)
+                    if value and (root / value).resolve() != root:
+                        return
+        except (OSError, RuntimeError, TypeError, ValueError):
+            return
     cmd_str = str(
         inner.get("command") or (tool_args.get("command") if tool_name == "bash" else "") or ""
     )
@@ -447,7 +469,7 @@ def record_tool_validation_outcome(
     if raw_rc is None:
         raw_rc = inner.get("exit_code")
     try:
-        exit_code = int(raw_rc) if raw_rc is not None else None
+        exit_code = int(raw_rc) if isinstance(raw_rc, (str, int)) and not isinstance(raw_rc, bool) else None
     except (TypeError, ValueError):
         exit_code = None
 
@@ -459,7 +481,7 @@ def record_tool_validation_outcome(
     ):
         return
 
-    is_skipped = status_low == "skipped"
+    is_skipped = status_low == "skipped" or inner.get("skipped") is True
     passed = (
         bool(exit_code == 0)
         if exit_code is not None
@@ -470,6 +492,10 @@ def record_tool_validation_outcome(
         passed=passed,
         exit_code=exit_code,
         skipped=is_skipped,
-        sandbox_enforced=inner.get("sandbox_enforced") is True and res.get("ok") is not False,
+        sandbox_enforced=(
+            inner.get("sandbox_enforced") is True and res.get("ok") is not False
+            and status_low not in ("fail", "failed", "error", "cancelled", "timeout")
+            and not inner.get("error") and not inner.get("requires_approval")
+        ),
         started_at=started_at,
     )

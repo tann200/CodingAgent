@@ -365,7 +365,9 @@ async def execute_raw_tool(
         record_tool_validation_outcome,
     )
 
-    record_tool_validation_outcome(debt, t_name, t_args, res, started_at=started_at)
+    record_tool_validation_outcome(
+        debt, t_name, t_args, res, started_at=started_at, workdir=getattr(orchestrator, "working_dir", None)
+    )
     return res
 
 
