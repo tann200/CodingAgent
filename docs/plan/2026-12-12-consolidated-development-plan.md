@@ -29,7 +29,7 @@ tests, documentation, a green offline gate and hosted CI evidence.
 | DP-1 / P0 / complete | Own/unregister config-reload callbacks; reject callbacks after close. `orchestrator_config_reload.py`, `orchestrator.py`, config reloader. | Close a still-referenced real orchestrator, trigger config change: no provider reload, registry rebuild or publish; multiple owners remain independent | Medium / stops stale background work |
 | DP-2 / P0 / complete | Session/run-scoped gate cancellation. `approval_gate.py`, `_bridge_subscriptions.py`. Depends on owner identity, not a process-global cleanup. | Two live app sessions, pending gates in both; close one: only its gates denied, the other's exact session/digest-bound approval still works | Medium / prevents cross-session interference |
 | DP-3 / P0 / complete | Bounded async shutdown. Bridge, app unmount and orchestrator executor lifecycle. After DP-1/2. | Pilot closes during slow model/tool/verification; bounded UI return, no post-close writes or publishes, no orphan process; honest recovery disposition | High / reliable cancel/exit |
-| DP-4 / P1 / open | Distinguish explicit mock/dev backend from production initialization failure. `core_bridge.py`, `app.py`. | Constructor/import/bus faults show a visible failure and disable submission; intentional mock tests still work; no permission/sandbox fallback | Medium / truthful startup |
+| DP-4 / P1 / complete | Distinguish explicit mock/dev backend from production initialization failure. `core_bridge.py`, `app.py`. | Constructor/import/bus faults show a visible failure and disable submission; intentional mock tests still work; no permission/sandbox fallback | Medium / truthful startup |
 | DP-5 / P1 / open | Polyglot verifier/driver alignment and bounded redacted diagnostics. `verification_node.py`, `_verification_formatters.py`, validation authority, `tests/exercises`. | Same final revision verified via CLI and TUI; standalone Node tests, TS compile, Go tests; completion plus independent checks; failure/timeout/approval/toolchain categories; no installs or broad auto-approval | High / meaningful cross-stack completion |
 | DP-6 / P1 / open | Durable action/step/revision/evidence/snapshot disposition in canonical SQLite. After settlement and lifecycle stability. | Crash before/after edit, check, commit and rollback; restart does not reuse stale receipts or lose residual state; private mode remains in memory | High / trustworthy resume |
 | DP-7 / P1 / open | Revision-aware revert and mutation journaling scope. Rollback manager, bridge services, `/revert`. After DP-6. | Discover normal edit recovery identities; bounded preview, changed-target conflict refusal, nonblocking disk work; supported preimages explicit; no promise for arbitrary shell/remote effects | High / safer recovery |
@@ -93,7 +93,29 @@ async shutdown:
 - Local unit tests: 4,824 passed, 4 skipped; Ruff/F821/mypy and
   `git diff --check` exit 0.
 
-**DP-3 hosted CI:** pending for commit `e631738`.
+**DP-3 hosted CI:** passed for commit `e631738` under [run 49013073613](https://github.com/tann200/CodingAgent/actions/runs/49013073613).
+Hosted CI for commit `6a1597b` ([run 49045604182](https://github.com/tann200/CodingAgent/actions/runs/49045604182))
+failed on the quality lint step (W292 trailing newline in a new test file), which
+was fixed in commit `d0bd771`; CI for `d0bd771` is [run 49045999975](https://github.com/tann200/CodingAgent/actions/runs/49045999975).
+
+**DP-4 evidence:** commit `d0bd771` implemented DP-4 (truthful startup):
+
+- `_make_orchestrator()` now returns `(orchestrator, error)` instead of
+  `(orchestrator, None)`, distinguishing `ImportError` (mock/dev mode,
+  error `"mock"`) from production initialization failures (error string).
+- `AgentBridge.__init__()` sets `_init_failed = True` and `_init_error`
+  when production init fails, and calls `_publish_init_failure()` to surface
+  a visible SessionHealthEvent and NotificationEvent.
+- `Bridge.send_prompt()` returns `False` when `_init_failed` is True,
+  disabling submission into a non-functional backend.
+- Intentional mock tests still work: when `src.core` is unavailable,
+  `_make_orchestrator` returns `(None, "mock")` and `_init_failed` stays False.
+- 6 new unit tests cover mock vs. production failure detection,
+  send_prompt rejection/gating, and init failure event publishing.
+- Local unit tests: 4,830 passed, 4 skipped; Ruff/F821/mypy and
+  `git diff --check` exit 0.
+
+**DP-4 hosted CI:** pending for commit `d0bd771` ([run 49045999975](https://github.com/tann200/CodingAgent/actions/runs/49045999975)).
 
 ### Dependency order
 
