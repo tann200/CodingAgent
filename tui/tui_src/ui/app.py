@@ -98,6 +98,7 @@ class AgentApp(
         working_dir: Optional[Path] = None,
         trusted: Optional[bool] = None,
         plugin_dir: Optional[str] = None,
+        *, mock_backend: bool = False,
     ) -> None:
         super().__init__()
         import uuid as _uuid
@@ -112,7 +113,7 @@ class AgentApp(
             self._initial_plugin_dir = plugin_dir
 
         _init_wd: Optional[Path] = getattr(self, "_initial_working_dir", None)
-        self._bridge = AgentBridge(self, working_dir=_init_wd)
+        self._bridge = AgentBridge(self, working_dir=_init_wd, mock_backend=mock_backend)
         self._session_id: str = str(_uuid.uuid4())
         self._session_custom_title: Optional[str] = None
         self._current_stream = None  # type: ignore[assignment]
@@ -158,6 +159,8 @@ class AgentApp(
         )
 
         yield Header(show_clock=False)
+        if self._bridge.startup_error:
+            yield Static(self._bridge.startup_error, id="startup_error", markup=False)
         yield Static("  connecting…", id="provider_banner")
         with Horizontal(id="main_workspace"):
             yield ConsolePanel(id="console_panel")
@@ -210,6 +213,10 @@ class AgentApp(
     def on_mount(self) -> None:
         from .components import ConsolePanel, FilePickerOverlay
 
+        if self._bridge.startup_error or self._bridge.mock_backend:
+            self.query_one("#provider_banner", Static).update("Offline" if self._bridge.startup_error else "Mock backend")
+            self.query_one("#user_input", ChatTextArea).disabled = bool(self._bridge.startup_error)
+            return
         self._bridge.setup_subscriptions()
         self._bridge.load_history()
         try:
@@ -234,7 +241,6 @@ class AgentApp(
         self.post_message(RequestSystemSettings())
         self._bridge.publish_session_request()
 
-        # TASK-37: Do not block startup with a modal unless user explicitly opts in.
         try:
             if self._settings.get("show_sessions_on_startup", False):
                 _sessions_dir = self._get_sessions_dir()
@@ -244,7 +250,6 @@ class AgentApp(
         except Exception:
             pass
 
-        # TASK-38: Responsive initial sidebar check for narrow terminals (< 110 cols)
         try:
             self._apply_responsive_sidebar(self.size.width)
         except Exception:

@@ -87,7 +87,14 @@ lifetime of arbitrary Python or third-party code. Unfinished stops are logged.
 Owner shutdown also fences staged config reloads, scoped event publication
 and cooperative tool writes. Registered sandbox processes are stopped by
 owner. Cancellation routes through finalization; rollback failure keeps its
-snapshot and recovery record. Production startup fallback remains [DP-4](docs/TASKLIST.md#implementation-cards).
+snapshot and recovery record.
+
+`AgentApp` and `AgentBridge` default to production. Only the explicit
+`mock_backend=True` constructor argument selects a separate development bus.
+Bus and orchestrator construction failures unwind owned resources. The
+bridge retains a fixed, stage-specific startup error for Textual to render
+directly, without a working bus. Unavailable sessions skip provider startup,
+reject input and skip snapshot/history writes on exit.
 
 ## Model-controlled tool pipeline
 

@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import re
 
-from src.core.messaging.event_types import BashApprovalDenied, BashApprovalGranted, PreviewConfirmed, PreviewRejected
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -309,11 +308,15 @@ class BridgeToolsMixin(AgentBridgeProtocol):
     # ── Plan approval ─────────────────────────────────────────────────────
 
     def approve_plan(self) -> None:
+        from src.core.messaging.event_types import PreviewConfirmed
+
         if self._orchestrator:
             self._orchestrator.approve_plan()
         self._bus.publish_typed(PreviewConfirmed(preview_id="plan"))
 
     def reject_plan(self) -> None:
+        from src.core.messaging.event_types import PreviewRejected
+
         if self._orchestrator:
             self._orchestrator.reject_plan()
         self._bus.publish_typed(PreviewRejected(preview_id="plan"))
@@ -333,7 +336,8 @@ class BridgeToolsMixin(AgentBridgeProtocol):
     def bash_approved(
         self, tool_id: str, session_id: str = "", action_digest: str = ""
     ) -> None:
-        # TUI-03: publish bash.approval_granted so the backend gate resolves
+        from src.core.messaging.event_types import BashApprovalGranted, PreviewConfirmed
+
         self._bus.publish_typed(
             BashApprovalGranted(
                 tool_id=tool_id,
@@ -347,7 +351,8 @@ class BridgeToolsMixin(AgentBridgeProtocol):
     def bash_denied(
         self, tool_id: str, session_id: str = "", action_digest: str = ""
     ) -> None:
-        # TUI-03: publish bash.approval_denied so the backend gate releases
+        from src.core.messaging.event_types import BashApprovalDenied, PreviewRejected
+
         self._bus.publish_typed(
             BashApprovalDenied(
                 tool_id=tool_id,
@@ -365,6 +370,8 @@ class BridgeToolsMixin(AgentBridgeProtocol):
         ``PreviewCoordinator._on_confirmed`` can resolve the threading.Event
         gate registered in ``file_tools.register_preview_gate()``.
         """
+        from src.core.messaging.event_types import PreviewConfirmed
+
         self._bus.publish_typed(PreviewConfirmed(preview_id=preview_id or path, path=path))
 
     def reject_file_preview(self, path: str, *, preview_id: str = "") -> None:
@@ -374,4 +381,6 @@ class BridgeToolsMixin(AgentBridgeProtocol):
         ``PreviewCoordinator._on_rejected`` can set the rejected flag in
         ``file_tools._preview_rejected`` and unblock the gate.
         """
+        from src.core.messaging.event_types import PreviewRejected
+
         self._bus.publish_typed(PreviewRejected(preview_id=preview_id or path, path=path))

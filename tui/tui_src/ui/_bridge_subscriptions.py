@@ -224,6 +224,13 @@ class BridgeSubscriptionsMixin(AgentBridgeProtocol):
 
     def cleanup(self, timeout: float = 3.0) -> None:
         """Drain owned resources once, sharing one deadline."""
+        if getattr(self, "_init_failed", False):
+            self.begin_shutdown()  # Startup already released all allocated resources.
+            return
+        if getattr(self, "mock_backend", False):
+            self.begin_shutdown()
+            self._thread_pool.shutdown(wait=False, cancel_futures=True)
+            return
         from src.core.shutdown import ShutdownBudget
 
         budget = ShutdownBudget(timeout)
@@ -263,6 +270,9 @@ class BridgeSubscriptionsMixin(AgentBridgeProtocol):
         self, deadline: float, save_snapshot: Callable[[], None], worktrees: tuple[Any, ...]
     ) -> None:
         """Worker-only final persistence; leave busy worktrees for recovery."""
+        if self._init_failed or self.mock_backend:
+            self.cleanup()
+            return
         drained = False
         try:
             self.cleanup(timeout=max(0.0, deadline - time.monotonic()))

@@ -188,6 +188,11 @@ An incomplete-shutdown warning means a worker or persistence operation may
 still be outstanding. Check the workspace and `codingagent session errors`
 before resuming interrupted edits.
 
+If the TUI shows **Backend unavailable**, input is disabled. Run
+`codingagent doctor` in a terminal, check the installation and restart.
+Startup errors identify the failing component without printing exception
+details. A failed launch does not replace saved conversation history.
+
 No general unattended, hostile-workspace, platform-parity or provider-accuracy
 certificate is claimed. Historical audits/benchmarks remain available through
 the [documentation index](docs/README.md), clearly separated from current

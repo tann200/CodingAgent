@@ -179,7 +179,11 @@ class Orchestrator:
         # Delegate all remaining subsystem wiring to bootstrap
         from src.core.orchestration.orchestrator_bootstrap import bootstrap_orchestrator
 
-        bootstrap_orchestrator(self, message_max_tokens)
+        try:
+            bootstrap_orchestrator(self, message_max_tokens)
+        except Exception:
+            self.close(timeout=1.0)
+            raise
 
     def _ensure_deferred_loop(self) -> Any:
         """Lazily create a persistent daemon event loop when mcp_manager has none."""

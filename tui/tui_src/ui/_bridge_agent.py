@@ -46,9 +46,6 @@ class BridgeAgentMixin(AgentBridgeProtocol):
         prompts into a non-functional backend.
         """
         if getattr(self, "_init_failed", False):
-            logger.warning(
-                f"send_prompt rejected: orchestrator init failed: {self._init_error}"
-            )
             return False
         with self._agent_lock:
             if getattr(self, "_closed", False):

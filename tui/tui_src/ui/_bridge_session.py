@@ -9,7 +9,6 @@ start_new_session, restore_and_continue.
 from __future__ import annotations
 
 
-from src.core.messaging.event_types import SessionNew, SessionRequestState
 import json
 import os
 import tempfile
@@ -317,6 +316,8 @@ class BridgeSessionMixin(AgentBridgeProtocol):
         the real provider state immediately instead of staying at
         "connecting…" / "disconnected".
         """
+        from src.core.messaging.event_types import SessionRequestState
+
         self._bus.publish_typed(SessionRequestState(session_id="default"))
         # Kick off the startup chain so the UI status indicators are updated.
         self._publish_system_settings()
@@ -345,6 +346,8 @@ class BridgeSessionMixin(AgentBridgeProtocol):
 
     def publish_session_new(self) -> None:
         """Publish session.new on /new command (§10.3)."""
+        from src.core.messaging.event_types import SessionNew
+
         self._bus.publish_typed(SessionNew(timestamp=time.time()))
 
     def start_new_session(self) -> None:

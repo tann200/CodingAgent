@@ -5,9 +5,7 @@ Phase 5: The bridge subscribes exclusively through the typed MessageBus.
 The ``publish()`` convenience method still uses the old EventBus for
 outbound events (will be migrated in Phase 5c).
 
-When src.core is available, creates a real MessageBus and EventBus.
-Otherwise falls back to the MockEventBus so the mock UI/dev path keeps
-working when ``src.core`` is unavailable.
+Production startup fails closed. Only explicit test/dev injection selects mock mode.
 
 Implements the full threading contract from §9 of the spec:
   _agent_lock, _cancel_event, _history_lock, send_prompt(), interrupt(),
@@ -69,27 +67,22 @@ def _make_scoped_buses() -> tuple[Any, Any, bool]:
 
     Scoping buses per AgentBridge prevents cross-talk between sequential or
     concurrent TUI sessions and avoids stale shut-down singleton state.
-    Falls back to MockEventBus when ``src.core`` is unavailable (dev/mock mode).
     """
-    try:
-        from src.core.messaging.bus import MessageBus  # type: ignore[import]
-        from src.core.orchestration.event_bus import EventBus  # type: ignore[import]
+    from src.core.messaging.bus import MessageBus
+    from src.core.orchestration.event_bus import EventBus
 
-        typed_bus = MessageBus(max_queue_size=512, worker_threads=2)
+    typed_bus = MessageBus(max_queue_size=512, worker_threads=2)
+    try:
         event_bus = EventBus(typed_bus=typed_bus)
         return event_bus, typed_bus, True
     except Exception:
-        from tui.tui_src.ui.mock_eventbus import get_mock_event_bus
-
-        return get_mock_event_bus(), None, False
+        typed_bus.shutdown(timeout=1.0)
+        raise
 
 
 def _get_orchestrator(app_obj):
     """Return the real Orchestrator if CodingAgentApp is present."""
-    try:
-        return getattr(app_obj, "orchestrator", None)
-    except Exception:
-        return None
+    return getattr(app_obj, "orchestrator", None)
 
 
 def _make_orchestrator(
@@ -97,46 +90,17 @@ def _make_orchestrator(
     event_bus,
     trusted: Optional[bool] = None,
     plugin_dir: Optional[Any] = None,
-) -> tuple["Optional[Any]", "Optional[str]"]:
-    """Create and return a real Orchestrator wired to *event_bus_.
+) -> Any:
+    from src.core.orchestration.orchestrator import Orchestrator
 
-    Returns ``(orchestrator, error)`` where ``error`` is:
-      - ``None`` on success
-      - ``"mock"`` when ``src.core`` is unavailable (dev/mock mode — expected)
-      - an error string when ``src.core`` IS available but Orchestrator
-        construction failed (production initialization failure — visible to user)
-
-    DP-4: distinguishes mock/dev mode from production initialization failure
-    so the latter can be surfaced as a visible error rather than silently
-    falling back to mock mode.
-    """
-    try:
-        from src.core.orchestration.orchestrator import Orchestrator  # type: ignore[import]
-    except ImportError:
-        # src.core not available at all — expected in dev/mock mode.
-        return None, "mock"
-
-    try:
-        # HIST-01: Pass message_max_tokens=None so MessageManager acts as a
-        # pure accumulator and never silently drops conversation turns.  The
-        # default of 4 000 tokens is less than the system prompt alone (~4 500),
-        # which caused _truncate_to_window to fire on every append and wipe
-        # history on every follow-up message.  The context_builder already
-        # handles fitting messages into the LLM's actual context window.
-        orch = Orchestrator(
-            working_dir=working_dir,
-            event_bus=event_bus,
-            message_max_tokens=None,
-            trusted=trusted,
-            plugin_dir=plugin_dir,
-            defer_provider_probe=True,
-        )
-        return orch, None
-    except Exception as exc:
-        # src.core IS available but Orchestrator construction failed —
-        # production initialization failure, not mock mode.
-        logger.warning(f"_make_orchestrator: production init failed: {exc}")
-        return None, str(exc)
+    return Orchestrator(
+        working_dir=working_dir,
+        event_bus=event_bus,
+        message_max_tokens=None,  # HIST-01: context_builder handles window fitting.
+        trusted=trusted,
+        plugin_dir=plugin_dir,
+        defer_provider_probe=True,
+    )
 
 
 # ── Mixin method index (for static analysis / test discovery) ────────────────
@@ -189,9 +153,12 @@ class AgentBridge(
     and cleanup() on unmount.
     """
 
-    def __init__(self, app: "AgentApp", working_dir: Optional[Path] = None) -> None:
+    def __init__(self, app: "AgentApp", working_dir: Optional[Path] = None, *, mock_backend: bool = False) -> None:
         self.app = app
-        self._bus, self._typed_bus, self._owns_typed_bus = _make_scoped_buses()
+        self._bus: Any = None
+        self._typed_bus: Any = None
+        self._orchestrator: Any = None
+        self._owns_typed_bus = False
         self._typed_subscriptions: list[tuple[type, Any]] = []
 
         # §9 threading contract
@@ -204,29 +171,9 @@ class AgentBridge(
         # Consumed by perception_node via pop_pending_injections().
         self._pending_injections: list[str] = []
 
-        # TUI-01: Use real Orchestrator wired to the real EventBus.
-        # Try the app's orchestrator attribute first (legacy path), then
-        # create one if missing.
-        self._orchestrator = _get_orchestrator(app)
+        self.mock_backend = mock_backend is True
         self._init_failed = False
         self._init_error: Optional[str] = None
-        if self._orchestrator is None:
-            _wd = working_dir or (Path.cwd())
-            _trusted = getattr(app, "_initial_trusted", None)
-            _plugin_dir = getattr(app, "_initial_plugin_dir", None)
-            self._orchestrator, _init_error = _make_orchestrator(
-                _wd,
-                self._bus,
-                trusted=_trusted,
-                plugin_dir=_plugin_dir,
-            )
-            # DP-4: distinguish mock/dev mode from production init failure.
-            # "mock" means src.core is unavailable — expected, no visible error.
-            # Any other error means production init failed — surface visibly.
-            if _init_error is not None and _init_error != "mock":
-                self._init_failed = True
-                self._init_error = _init_error
-                self._publish_init_failure(_init_error)
 
         self._working_dir: str = str(working_dir) if working_dir else ""
         self._continue_state: Optional[dict] = None
@@ -238,37 +185,41 @@ class AgentBridge(
         self._active_role: str = "lead_architect"
         self._deferred_init_done: bool = False
 
-    def _publish_init_failure(self, error: str) -> None:
-        """DP-4: Publish a visible failure when production orchestrator init fails.
+        if self.mock_backend:
+            from .mock_eventbus import MockEventBus
 
-        Posts a SessionHealthEvent and NotificationEvent so the user sees
-        that the backend could not initialize, rather than silently falling
-        back to mock mode where submissions would appear to work but do
-        nothing.
-        """
+            self._bus = MockEventBus()
+            return
+        stage = "event bus"
         try:
-            from tui.tui_src.ui.bus import SessionHealthEvent, NotificationEvent
-
-            self._post(
-                SessionHealthEvent(
-                    level="error",
-                    title="Backend initialization failed",
-                    message=(
-                        f"The CodingAgent backend could not start: {error}. "
-                        "Run /doctor to diagnose, or configure a provider in Settings."
-                    ),
+            self._bus, self._typed_bus, self._owns_typed_bus = _make_scoped_buses()
+            stage = "orchestrator"
+            self._orchestrator = _get_orchestrator(app)
+            if self._orchestrator is None:
+                self._orchestrator = _make_orchestrator(
+                    working_dir or Path.cwd(), self._bus,
+                    trusted=getattr(app, "_initial_trusted", None),
+                    plugin_dir=getattr(app, "_initial_plugin_dir", None),
                 )
-            )
-            self._post(
-                NotificationEvent(
-                    level="error",
-                    message=f"Backend initialization failed: {error}",
-                )
-            )
+            if self._orchestrator is None:
+                raise RuntimeError("Missing backend")
         except Exception:
-            # If we can't even post events, there's little more we can do.
-            logger.debug(f"_publish_init_failure: could not post events: {error}")
+            # Exceptions can contain credentials, terminal controls or markup.
+            self._init_failed = True
+            self._init_error = f"Backend unavailable ({stage}). Run codingagent doctor and restart."
+            logger.warning(self._init_error)
+            self._thread_pool.shutdown(wait=False, cancel_futures=True)
+            if self._owns_typed_bus:
+                try:
+                    self._typed_bus.shutdown(timeout=1.0)
+                except Exception:
+                    logger.warning("Startup cleanup incomplete")
+            self._owns_typed_bus = False
+            self._bus = self._typed_bus = None
 
+    @property
+    def startup_error(self) -> Optional[str]:
+        return self._init_error
 
     @property
     def active_role(self) -> str:
@@ -457,7 +408,7 @@ class AgentBridge(
     # ── Bus publish helper ────────────────────────────────────────────────
 
     def publish(self, event: str, payload: dict | None = None) -> None:
-        if getattr(self, "_closed", False):
+        if getattr(self, "_closed", False) or self._bus is None:
             return
         self._bus.publish(event, payload or {})
 

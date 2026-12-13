@@ -46,6 +46,7 @@ class AgentBridgeProtocol(Protocol):
     # DP-4: production initialization failure tracking
     _init_failed: bool
     _init_error: Optional[str]
+    mock_backend: bool
 
     # _HISTORY_VERSION is a class-level constant on BridgeSessionMixin
     _HISTORY_VERSION: int

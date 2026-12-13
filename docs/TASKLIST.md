@@ -2,7 +2,7 @@
 
 This is the only backlog. Update status in the [task table](#ordered-implementation-tasks)
 and keep implementation instructions and closure evidence here.
-**Next:** obtain matching hosted CI for DP-2/3. DP-4a can proceed independently.
+**Next:** verify DP-4a on hosted CI, then proceed to DP-5.
 
 [Implementation cards](#implementation-cards) ·
 [Audit crosswalk](#prior-finding-reconciliation) ·
@@ -28,9 +28,9 @@ tests, documentation, a green offline gate and hosted CI evidence.
 | --- | --- | --- | --- |
 | DP-0 / P0 / complete | Truthful docs, test freshness, auditable commit and CI. README, ARCHITECTURE, TASKLIST, docs index/archive, tests, CI. No product behavior rewrite. | Link/manifest/marker checks; preserve safety regressions; full suite, Ruff/F821/mypy; pushed SHA and every required CI job checked | Medium / establishes trustworthy baseline |
 | DP-1 / P0 / complete | Own/unregister config-reload callbacks; reject callbacks after close. `orchestrator_config_reload.py`, `orchestrator.py`, config reloader. | Close a still-referenced real orchestrator, trigger config change: no provider reload, registry rebuild or publish; multiple owners remain independent | Medium / stops stale background work |
-| DP-2 / P0 / partial | Owner-scoped gate cancellation implemented locally. `approval_gate.py`, `_bridge_subscriptions.py`. | Two mounted apps, task transition, Bash/tool gates, exact session/digest approval and denial; hosted evidence pending | Medium / prevents cross-session interference |
-| DP-3 / P0 / partial | Shared shutdown deadline and cooperative cancellation implemented locally. Bridge, app unmount and orchestrator lifecycle. | Pilot closes during slow model/tool/verification; check settlement, single cleanup and child exit. Hosted evidence pending | High / reliable cancel/exit |
-| DP-4 / P1 / reopened | Distinguish explicit mock/dev backend from production initialization failure. `core_bridge.py`, `app.py`. | Constructor/import/bus faults show a visible failure and disable submission; intentional mock tests still work; no permission/sandbox fallback | Medium / truthful startup |
+| DP-2 / P0 / complete | Owner-scoped gate cancellation. `approval_gate.py`, `_bridge_subscriptions.py`. | Two mounted apps, task transition, Bash/tool gates, exact session/digest approval and denial; CI `af1c16f` | Medium / prevents cross-session interference |
+| DP-3 / P0 / complete | Shared shutdown deadline and cooperative cancellation. Bridge, app unmount and orchestrator lifecycle. | Pilot closes during slow model/tool/verification; settlement, single cleanup and POSIX child exit; CI `af1c16f` | High / reliable cancel/exit |
+| DP-4 / P1 / partial | Explicit mock/dev selection and unavailable production state implemented in `core_bridge.py`, `app.py`. | Mounted tests cover import, bus, loop and bootstrap failures, normal startup and explicit mock. Hosted evidence pending. | Medium / truthful startup |
 | DP-5 / P1 / open | Polyglot verifier/driver alignment and bounded redacted diagnostics. `verification_node.py`, `_verification_formatters.py`, validation authority, `tests/exercises`. | Same final revision verified via CLI and TUI; standalone Node tests, TS compile, Go tests; completion plus independent checks; failure/timeout/approval/toolchain categories; no installs or broad auto-approval | High / meaningful cross-stack completion |
 | DP-6 / P1 / open | Durable action/step/revision/evidence/snapshot disposition in canonical SQLite. After settlement and lifecycle stability. | Crash before/after edit, check, commit and rollback; restart does not reuse stale receipts or lose residual state; private mode remains in memory | High / trustworthy resume |
 | DP-7 / P1 / open | Revision-aware revert and mutation journaling scope. Rollback manager, bridge services, `/revert`. After DP-6. | Discover normal edit recovery identities; bounded preview, changed-target conflict refusal, nonblocking disk work; supported preimages explicit; no promise for arbitrary shell/remote effects | High / safer recovery |
@@ -83,10 +83,12 @@ supersede the session-only cleanup approach.
 
 ### Lifecycle implementation evidence
 
-Working tree based on `2d59053`; no hosted run for these changes yet.
+Commit `af1c16f` passed all 11 required jobs in
+[CI 49051588782](https://github.com/tann200/CodingAgent/actions/runs/49051588782).
+The optional live-provider job was skipped.
 Normal and fresh-HOME offline suites each finished with **5,037 passed,
 7 skipped, 28 deselected, 3 subtests passed**. Ruff, isolated F821, mypy
-and `git diff --check` passed. DP-2/3 remain partial pending matching CI.
+and `git diff --check` passed.
 The [review addendum](audit/2026-12-13-remediation-review.md#implementation-follow-up)
 records scope and remaining limitations.
 
@@ -203,6 +205,12 @@ must run **while cleanup is blocked**; verify one close per owned resource,
 no repeated snapshot, bounded exit and no post-unmount UI callback.
 
 ### DP-4a — Explicit startup mode (M6, P1)
+
+**Implementation evidence:** `tests/unit/test_dp4_init_failure.py` exercises
+seven production faults with Pilot, including a failure after bus tasks are
+created. It checks visibility, disabled input, rejected queued and direct
+submissions, synthetic secret exclusion and cleanup. Two positive controls
+exercise production and explicit `mock_backend=True` startup.
 
 Start at `ui/core_bridge.py:_make_scoped_buses`, `_make_orchestrator` and
 `AgentBridge.__init__`. Select mock mode only by deliberate test/dev injection

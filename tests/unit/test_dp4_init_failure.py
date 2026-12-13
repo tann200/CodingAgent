@@ -1,159 +1,112 @@
-"""tests/unit/test_dp4_init_failure.py — DP-4 distinguish mock/dev from production init failure.
+"""DP-4a: startup failures must survive until mount without relying on a bus."""
 
-Covers:
-- _make_orchestrator returns (None, "mock") on ImportError (src.core unavailable).
-- _make_orchestrator returns (None, error) when Orchestrator construction fails.
-- Bridge.send_prompt() rejects submission when _init_failed is True.
-- Bridge.send_prompt() works normally when _init_failed is False.
-- Bridge._publish_init_failure() posts SessionHealthEvent and NotificationEvent.
-"""
-
-from __future__ import annotations
-
-from types import SimpleNamespace
+import builtins
+from importlib import import_module
+from unittest.mock import Mock
 
 import pytest
 
-
-# ---------------------------------------------------------------------------
-# DP-4: _make_orchestrator distinguishes mock mode from production failure
-# ---------------------------------------------------------------------------
-
-
-def test_make_orchestrator_import_error_returns_mock(monkeypatch):
-    """When src.core is unavailable (ImportError), returns (None, "mock")."""
-    from tui.tui_src.ui.core_bridge import _make_orchestrator
-
-    # Force ImportError by blocking the import
-    import builtins
-
-    real_import = builtins.__import__
-
-    def fake_import(name, *args, **kwargs):
-        if name == "src.core.orchestration.orchestrator":
-            raise ImportError("No module named 'src.core'")
-        return real_import(name, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "__import__", fake_import)
-
-    orch, error = _make_orchestrator(None, None)
-    assert orch is None
-    assert error == "mock"
+from tests.e2e.test_tui_system_e2e import _isolate_tui_env
+from tui.tui_src.ui.app import AgentApp
+from tui.tui_src.ui.mock_eventbus import MockEventBus
 
 
-def test_make_orchestrator_construction_error(monkeypatch):
-    """When Orchestrator construction fails, returns (None, error_string)."""
-    from tui.tui_src.ui.core_bridge import _make_orchestrator
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault", ["import", "dependency", "typed", "loop", "event", "orchestrator", "bootstrap"])
+async def test_production_unavailable(monkeypatch, tmp_path, fault):
+    _isolate_tui_env(monkeypatch, tmp_path)
+    secret = "synthetic-secret-734"
+    detail = f"[bold]{secret}[/]\x1b[2J" * 100
+    log = Mock()
+    # Other isolation tests reload bridge modules. Patch the live constructor's module.
+    core_bridge = import_module("tui.tui_src.ui.core_bridge")
+    monkeypatch.setattr(core_bridge, "logger", log)
+    typed = Mock()
+    pool = Mock()
+    if fault in ("import", "dependency"):
+        original = builtins.__import__
 
-    # Allow the import but make the constructor fail
-    import src.core.orchestration.orchestrator as orch_mod
+        def blocked(name, *args, **kwargs):
+            if name == "src.core.orchestration.orchestrator":
+                raise ModuleNotFoundError(detail, name=name if fault == "import" else "nested_dependency")
+            return original(name, *args, **kwargs)
 
-    real_orchestrator = orch_mod.Orchestrator
+        monkeypatch.setattr(builtins, "__import__", blocked)
+    elif fault == "loop":
+        from src.core.messaging.bus import MessageBus
 
-    class FailingOrchestrator:
-        def __init__(self, *args, **kwargs):
-            raise RuntimeError("provider config invalid")
+        initialize = MessageBus._initialize_loop
 
-    monkeypatch.setattr(orch_mod, "Orchestrator", FailingOrchestrator)
+        def broken_loop(bus):
+            initialize(bus)
+            pool.loop = bus._loop
+            raise RuntimeError(detail)
 
-    try:
-        orch, error = _make_orchestrator(None, None)
-        assert orch is None
-        assert error is not None
-        assert error != "mock"
-        assert "provider config invalid" in error
-    finally:
-        monkeypatch.setattr(orch_mod, "Orchestrator", real_orchestrator)
+        monkeypatch.setattr(MessageBus, "_initialize_loop", broken_loop)
+    elif fault == "bootstrap":
+        def fail(orch, *_):
+            orch._graph_executor = pool
+            raise RuntimeError(detail)
 
+        monkeypatch.setattr("src.core.orchestration.orchestrator_bootstrap.bootstrap_orchestrator", fail)
+    else:
+        target = {
+            "typed": "src.core.messaging.bus.MessageBus",
+            "event": "src.core.orchestration.event_bus.EventBus",
+            "orchestrator": "src.core.orchestration.orchestrator.Orchestrator",
+        }[fault]
+        if fault == "event":
+            monkeypatch.setattr("src.core.messaging.bus.MessageBus", Mock(return_value=typed))
+        monkeypatch.setattr(target, Mock(side_effect=RuntimeError(detail)))
 
-def test_make_orchestrator_success(monkeypatch):
-    """When Orchestrator construction succeeds, returns (orch, None)."""
-    from tui.tui_src.ui.core_bridge import _make_orchestrator
-
-    import src.core.orchestration.orchestrator as orch_mod
-
-    real_orchestrator = orch_mod.Orchestrator
-
-    class FakeOrchestrator:
-        def __init__(self, *args, **kwargs):
-            pass
-
-    monkeypatch.setattr(orch_mod, "Orchestrator", FakeOrchestrator)
-
-    try:
-        orch, error = _make_orchestrator(None, None)
-        assert orch is not None
-        assert error is None
-    finally:
-        monkeypatch.setattr(orch_mod, "Orchestrator", real_orchestrator)
-
-
-# ---------------------------------------------------------------------------
-# DP-4: Bridge.send_prompt() rejects when init failed
-# ---------------------------------------------------------------------------
-
-
-def test_send_prompt_rejected_when_init_failed():
-    """send_prompt() returns False when _init_failed is True."""
-    from tui.tui_src.ui.core_bridge import AgentBridge
-
-    bridge = AgentBridge.__new__(AgentBridge)
-    bridge._init_failed = True
-    bridge._init_error = "provider config invalid"
-
-    result = bridge.send_prompt("hello")
-    assert result is False
-
-
-def test_send_prompt_allowed_when_not_init_failed():
-    """send_prompt() proceeds normally when _init_failed is False."""
-    from tui.tui_src.ui.core_bridge import AgentBridge
-
-    bridge = AgentBridge.__new__(AgentBridge)
-    bridge._init_failed = False
-    bridge._init_error = None
-    bridge._agent_running = False
-    bridge._agent_lock = __import__("threading").Lock()
-    bridge._cancel_event = __import__("threading").Event()
-    bridge._history_lock = __import__("threading").Lock()
-    bridge.history = []
-    bridge._pending_injections = []
-    bridge._run_seq = 0
-    bridge._thread_pool = None
-    bridge._orchestrator = None
-    bridge.app = SimpleNamespace(_session_id="test-session")
-    bridge._schedule_callback = lambda fn, *a: None
-
-    # Should not reject - returns True (agent starts running)
-    result = bridge.send_prompt("hello")
-    assert result is True
+    app = AgentApp(working_dir=tmp_path)
+    bridge = app._bridge
+    assert bridge.startup_error and not bridge.mock_backend
+    assert bridge._bus is bridge._typed_bus is bridge._orchestrator is None
+    submit = Mock()
+    monkeypatch.setattr(bridge._thread_pool, "submit", submit)
+    save = Mock()
+    monkeypatch.setattr(bridge, "save_history", save)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        banner = app.query_one("#startup_error")
+        assert banner.is_on_screen and banner.visible
+        assert "Backend unavailable" in str(banner.render())
+        assert len(bridge.startup_error) < 120 and secret not in str(banner.render())
+        assert app.query_one("#user_input").disabled
+        await pilot.press("h", "i", "enter")
+        area = app.query_one("#user_input")
+        app.post_message(area.Submitted(text="late", text_area=area))
+        await pilot.pause()
+        assert not bridge.send_prompt("blocked")
+        assert not bridge.is_running() and not bridge.history
+        assert not app._queued_messages and not bridge._pending_injections
+        submit.assert_not_called()
+    save.assert_not_called()
+    assert log.warning.called and secret not in str(log.mock_calls)
+    if fault == "event":
+        typed.shutdown.assert_called_once()
+    if fault == "bootstrap":
+        pool.shutdown.assert_called_once()
+    if fault == "loop":
+        assert pool.loop.is_closed()
 
 
-# ---------------------------------------------------------------------------
-# DP-4: Bridge._publish_init_failure() posts visible events
-# ---------------------------------------------------------------------------
-
-
-def test_publish_init_failure_posts_events():
-    """_publish_init_failure() posts SessionHealthEvent and NotificationEvent."""
-    from tui.tui_src.ui.core_bridge import AgentBridge
-
-    bridge = AgentBridge.__new__(AgentBridge)
-    bridge._closed = False
-    bridge._bus = SimpleNamespace()
-    bridge._bus.published = []
-
-    def capture_publish(event, payload=None):
-        bridge._bus.published.append((event, payload))
-
-    bridge._bus.publish_typed = capture_publish
-    bridge._post = lambda msg: bridge._bus.published.append(("typed", msg))
-
-    bridge._publish_init_failure("test error")
-
-    # Should have posted at least 2 events (SessionHealthEvent + NotificationEvent)
-    assert len(bridge._bus.published) >= 2
-    # Check that error-level events were posted
-    posted_types = [type(e).__name__ for _, e in bridge._bus.published]
-    assert "SessionHealthEvent" in posted_types
-    assert "NotificationEvent" in posted_types
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mock_backend", [True, False])
+async def test_explicit_mode(monkeypatch, tmp_path, mock_backend):
+    _isolate_tui_env(monkeypatch, tmp_path)
+    if mock_backend:
+        core_bridge = import_module("tui.tui_src.ui.core_bridge")
+        monkeypatch.setattr(core_bridge, "_make_scoped_buses", lambda: pytest.fail("production bus"))
+        monkeypatch.setattr(core_bridge, "_make_orchestrator", lambda *a, **k: pytest.fail("production backend"))
+    app = AgentApp(working_dir=tmp_path, mock_backend=mock_backend)
+    bridge = app._bridge
+    async with app.run_test():
+        assert not bridge.startup_error and not app.query_one("#user_input").disabled
+        assert isinstance(bridge._bus, MockEventBus) is mock_backend
+        assert (bridge._orchestrator is None) is mock_backend
+        submit = Mock()
+        monkeypatch.setattr(bridge._thread_pool, "submit", submit)
+        assert bridge.send_prompt("hello")
+        submit.assert_called_once()

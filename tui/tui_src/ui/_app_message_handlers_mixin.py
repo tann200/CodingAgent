@@ -272,6 +272,8 @@ class AppMessageHandlersMixin(AgentAppProtocol):
 
     @on(ChatTextArea.Submitted)
     async def on_chat_text_area_submitted(self: AgentAppProtocol, event) -> None:
+        if self._bridge.startup_error:
+            return
         raw_val = event.text.strip()
         if not raw_val:
             return

@@ -90,3 +90,14 @@ deselections and 3 passing subtests. The full runs caught session context
 leakage and a deferred chat mount during teardown; the final runs include
 the context reset and detached-container guard. Ruff, F821, mypy and
 whitespace checks passed. No matching hosted CI or live model run is claimed.
+
+### M6 startup follow-up
+
+`AgentBridge.__init__` selects mock mode only by explicit constructor
+injection. `MessageBus._run_loop` closes partially initialized loops;
+`Orchestrator.__init__` closes resources on bootstrap failure. The bridge
+discards exception text and retains a fixed stage message. `AgentApp.compose`
+renders it without markup, and `on_mount` disables input before starting
+session services. `tests/unit/test_dp4_init_failure.py` covers direct and
+nested imports, both bus constructors, worker initialization, orchestrator
+construction and partial bootstrap, plus normal and explicit mock controls.

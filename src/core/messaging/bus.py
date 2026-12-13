@@ -126,12 +126,38 @@ class MessageBus:
             name="MessageBus-EventLoop",
             daemon=True,
         )
-        self._loop_thread.start()
-        self._started.wait(timeout=10.0)
-        if not self._started.is_set():
-            logger.error("MessageBus: event loop thread failed to start")
+        try:
+            self._loop_thread.start()
+        except Exception:
+            self._loop.close()
+            raise
+        if not self._started.wait(timeout=10.0):
+            self.shutdown(timeout=0)
+            raise RuntimeError("MessageBus startup timed out")
+        if self._loop.is_closed():
+            raise RuntimeError("MessageBus startup failed")
 
     def _run_loop(self) -> None:
+        assert self._loop is not None
+        try:
+            self._initialize_loop()
+        except Exception:
+            # Do not let thread exception reporting expose dependency errors.
+            tasks = asyncio.all_tasks(self._loop)
+            for task in tasks:
+                task.cancel()
+            if tasks:
+                self._loop.run_until_complete(asyncio.gather(*tasks, return_exceptions=True))
+            self._loop.close()
+            self._started.set()
+            return
+        self._started.set()
+        try:
+            self._loop.run_forever()
+        finally:
+            self._loop.close()
+
+    def _initialize_loop(self) -> None:
         assert self._loop is not None
         asyncio.set_event_loop(self._loop)
         self._dispatch_semaphores = {
@@ -149,11 +175,6 @@ class MessageBus:
             )
             for delivery_class in EventDeliveryClass
         }
-        self._started.set()
-        try:
-            self._loop.run_forever()
-        finally:
-            self._loop.close()
 
     @staticmethod
     def _event_from_item(item: Any) -> Optional[Event]:
