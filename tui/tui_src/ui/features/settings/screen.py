@@ -16,6 +16,7 @@ Improvements over the original:
 from __future__ import annotations
 
 import re
+from urllib.parse import urlsplit
 
 from textual.screen import ModalScreen
 from textual.widgets import Input, Label, Button, Select, Static
@@ -56,6 +57,18 @@ def _is_local_provider(p: dict) -> bool:
     return ptype in _LOCAL_PROVIDER_TYPES
 
 
+def _valid_endpoint(value: str) -> bool:
+    try:
+        url = urlsplit(value)
+        return bool(
+            url.scheme in ("http", "https") and url.hostname and url.port != 0
+            and url.username is None and not url.query and not url.fragment
+            and not re.search(r"[\s\\\x00-\x1f]", value)
+        )
+    except ValueError:
+        return False
+
+
 def _dot(has_key: bool) -> str:
     return "[bold #22c55e]●[/]" if has_key else "[dim]○[/]"
 
@@ -72,6 +85,7 @@ class SettingsScreen(ModalScreen):
     def __init__(self, settings_store, working_dir=None) -> None:
         super().__init__()
         self.settings = settings_store
+        self._initial_roles: dict[str, tuple[str, str]] = {}
         self._working_dir = working_dir
         # Build providers lookup: {provider_id: {name, models, ...}}
         # Filter out any entries with empty/missing names to avoid silent key errors.
@@ -99,6 +113,7 @@ class SettingsScreen(ModalScreen):
     # ── Compose ──────────────────────────────────────────────────────────────
 
     def compose(self):
+        self._original_theme = self.app.theme
         logger.debug(
             f"SettingsScreen.compose() start  providers={[p['name'] for p in self._providers]}"
             f"  copilot_auth={self._copilot_authenticated}"
@@ -209,6 +224,7 @@ class SettingsScreen(ModalScreen):
                     current_model = self.settings.get_agent_model(aid) or _NO_PROVIDER
                     if current_model not in [v for _, v in model_options]:
                         current_model = _NO_PROVIDER
+                    self._initial_roles[aid] = (current_prov, current_model)
                     yield Select(
                         model_options,
                         value=current_model,
@@ -337,8 +353,8 @@ class SettingsScreen(ModalScreen):
         try:
             mod = self._load_copilot_auth_module()
             return bool(mod.is_authenticated())
-        except Exception as exc:
-            logger.warning(f"_check_copilot_auth failed: {exc}")
+        except Exception:
+            logger.warning("Copilot authentication status unavailable")
             return False
 
     def _build_model_options(self, provider_id: str) -> list[tuple[str, str]]:
@@ -361,14 +377,22 @@ class SettingsScreen(ModalScreen):
         return opts
 
     def _update_model_select(self, aid: str, provider_id: str) -> None:
-        """Rebuild the model Select for the given agent to match the chosen provider."""
+        """Rebuild the model Select for the given agent to match the chosen provider.
+
+        A model that is still valid for the new provider is preserved: the
+        provider Select also fires ``Changed`` while it mounts, and resetting
+        the model unconditionally would discard a persisted per-role model
+        every time Settings was reopened.
+        """
         try:
             sel = self.query_one(f"#field_{aid}_model", Select)
         except Exception:
             return
         opts = self._build_model_options(provider_id)
+        current = sel.value
+        keep = current if any(value == current for _, value in opts) else _NO_PROVIDER
         sel.set_options(opts)
-        sel.value = _NO_PROVIDER
+        sel.value = keep
 
     # ── Reactive model filtering ──────────────────────────────────────────────
 
@@ -450,7 +474,7 @@ class SettingsScreen(ModalScreen):
             try:
                 BridgeUiServicesMixin.save_provider_credentials(provider_id, key)
             except Exception:
-                self.app.notify("Could not save provider settings. Check the user preferences file and retry.", severity="error")
+                self._show_save_error("Could not save provider settings. Check the user preferences file and retry.")
                 return
             self._apply_runtime_edits([(provider_id, key, None)])
             inp.value = ""
@@ -480,82 +504,78 @@ class SettingsScreen(ModalScreen):
                 timeout=6,
             )
             self.dismiss()
-        except Exception as exc:
-            logger.error(f"Copilot logout failed: {exc}")
-            self.app.notify(f"Logout failed: {exc}", severity="error", timeout=5)
+        except Exception:
+            logger.error("Copilot logout failed")
+            self._show_save_error("Could not disconnect GitHub Copilot. Retry.")
 
     # ── Save ──────────────────────────────────────────────────────────────────
 
+    def _show_save_error(self, message: str) -> None:
+        """Keep a failed save visible instead of dismissing with a draft lost."""
+        try:
+            error = self.query_one("#settings_save_error", Label)
+            error.update(message)
+            error.display = True
+            # The message lives at the end of a long form: bring it into view
+            # so the user does not have to scroll to discover the failure.
+            error.scroll_visible(animate=False)
+        except Exception:
+            pass
+        self.app.notify(message, severity="error")
+
+    def _validated_scroll_speed(self) -> int | None:
+        """Return the edited scroll speed, or None after reporting invalid input."""
+        try:
+            raw = self.query_one("#field_scroll_speed", Input).value.strip()
+        except Exception:
+            self._show_save_error("Could not read display settings. Reopen Settings and retry.")
+            return None
+        if not raw:
+            return 3
+        try:
+            value = int(raw)
+        except ValueError:
+            self._show_save_error("Scroll speed must be a whole number from 1 to 10.")
+            return None
+        if not 1 <= value <= 10:
+            self._show_save_error("Scroll speed must be between 1 and 10.")
+            return None
+        return value
+
     def _do_save(self) -> None:
+        # Validate every free-text field before writing anything so a rejected
+        # draft cannot leave provider credentials saved but display edits lost.
+        scroll_speed = self._validated_scroll_speed()
+        if scroll_speed is None:
+            return
+
         updates: dict = {}
         role_changes: list[UpdateRoleModel] = []
 
-        # Theme
-        try:
-            t = self.query_one("#field_theme", Select)
-            if t.value and t.value != Select.BLANK:
-                updates["theme"] = str(t.value)
-        except Exception:
-            pass
+        if len(self._initial_roles) != len(AGENTS):
+            self._show_save_error("Settings were not loaded completely. Reopen Settings and retry.")
+            return
+        updates["theme"] = str(self.query_one("#field_theme", Select).value)
 
         # Agent providers / models
         for agent in AGENTS:
             aid = agent["id"]
-            selected_provider = ""
-            try:
-                ps = self.query_one(f"#field_{aid}_provider", Select)
-                if ps.value and ps.value != Select.BLANK and str(ps.value) != _NO_PROVIDER:
-                    selected_provider = str(ps.value)
-                    updates[f"{aid}_provider"] = selected_provider
-            except Exception:
-                pass
-            try:
-                ms = self.query_one(f"#field_{aid}_model", Select)
-                if ms.value and ms.value != Select.BLANK and str(ms.value) != _NO_PROVIDER:
-                    mv = str(ms.value)
-                    updates[f"{aid}_model"] = mv
-                    role_changes.append(
-                        UpdateRoleModel(
-                            role=aid,
-                            model_id=mv,
-                            provider_id=selected_provider,
-                        )
-                    )
-            except Exception:
-                pass
+            provider = str(self.query_one(f"#field_{aid}_provider", Select).value)
+            model = str(self.query_one(f"#field_{aid}_model", Select).value)
+            if (provider, model) == self._initial_roles[aid]:
+                continue
+            # Keep the pair consistent even when a provider change clears the model.
+            updates[f"{aid}_provider"] = provider
+            updates[f"{aid}_model"] = model
+            if model != _NO_PROVIDER:
+                role_changes.append(UpdateRoleModel(
+                    role=aid, model_id=model, provider_id=provider if provider != _NO_PROVIDER else "",
+                ))
 
-        # Context window
-        try:
-            cs = self.query_one("#field_context_window", Select)
-            val = cs.value
-            if val and val != Select.BLANK and not isinstance(val, type(Select.BLANK)):
-                updates["context_window"] = int(str(val))
-        except Exception:
-            pass
-
-        # GAP-CONFIG-1: diff style
-        try:
-            ds = self.query_one("#field_diff_style", Select)
-            if ds.value and ds.value != Select.BLANK:
-                updates["diff_style"] = str(ds.value)
-        except Exception:
-            pass
-
-        # GAP-CONFIG-2: scroll speed
-        try:
-            ss_inp = self.query_one("#field_scroll_speed", Input)
-            ss_val = int(ss_inp.value.strip() or "3")
-            updates["scroll_speed"] = max(1, min(10, ss_val))
-        except Exception:
-            pass
-
-        # GAP-CONFIG-3: conceal sensitive
-        try:
-            conc = self.query_one("#field_conceal_sensitive", Select)
-            if conc.value and conc.value != Select.BLANK:
-                updates["conceal_sensitive"] = str(conc.value) == "true"
-        except Exception:
-            pass
+        updates["context_window"] = int(str(self.query_one("#field_context_window", Select).value))
+        updates["diff_style"] = str(self.query_one("#field_diff_style", Select).value)
+        updates["scroll_speed"] = scroll_speed
+        updates["conceal_sensitive"] = self.query_one("#field_conceal_sensitive", Select).value == "true"
 
         # API keys for cloud providers + base URLs for local providers
         edits: list[tuple[str, str, str | None]] = []
@@ -563,55 +583,56 @@ class SettingsScreen(ModalScreen):
             pid = SettingsStore._normalize_provider_id(p)
             dom_id = self._pid_to_dom.get(pid, _safe_dom_id(pid))
             if _is_local_provider(p):
-                # Local providers: save an updated base URL if the user changed it
-                try:
-                    inp = self.query_one(f"#baseurl_{dom_id}", Input)
-                    url = inp.value.strip()
-                    if url and url != p.get("base_url", ""):
-                        edits.append((pid, "", url))
-                except Exception:
-                    pass
-            else:
-                # Cloud providers that use OAuth (e.g. GitHub Copilot) have no
-                # API key input — their auth is handled via the login button.
-                if pid == _GITHUB_COPILOT_PID:
-                    continue
-                # Cloud providers: save API key if the user typed one
-                try:
-                    inp = self.query_one(f"#apikey_{dom_id}", Input)
-                    key = inp.value.strip()
-                    if key:
-                        edits.append((pid, key, None))
-                except Exception:
-                    pass
+                url = self.query_one(f"#baseurl_{dom_id}", Input).value.strip()
+                if url != (p.get("base_url") or ""):
+                    if not _valid_endpoint(url):
+                        self._show_save_error("Enter an HTTP or HTTPS base URL without credentials, query or fragment.")
+                        return
+                    edits.append((pid, "", url))
+            elif pid != _GITHUB_COPILOT_PID:
+                key = self.query_one(f"#apikey_{dom_id}", Input).value.strip()
+                if key:
+                    edits.append((pid, key, None))
 
-        if edits:
+        # A display-only save must never replay all previously configured routes.
+        route = next(
+            (r for r in role_changes if r.role == getattr(self.app, "active_role", "")),
+            role_changes[-1] if role_changes else None,
+        )
+        selection = (route.provider_id, route.model_id) if route and route.provider_id else None
+        provider_error = False
+        providers_saved = False
+
+        def save_providers() -> bool:
+            nonlocal provider_error, providers_saved
             try:
-                BridgeUiServicesMixin.save_provider_edits(edits)
+                BridgeUiServicesMixin.save_provider_edits(edits, route=selection)
             except Exception:
-                self.app.notify("Could not save provider settings. Check the user preferences file and retry.", severity="error")
-                return
+                provider_error = True
+                return False
+            providers_saved = True
+            return True
+
+        if not self.settings.save(updates, save_providers=save_providers if edits or selection else None):
+            if provider_error:
+                self._show_save_error("Could not save provider settings. Check the user preferences file and retry.")
+            else:
+                prefix = "Provider preferences were saved. " if providers_saved else ""
+                self._show_save_error(prefix + "Could not save display settings. Check the directory and retry.")
+            return
+        if edits:
+            for pid, _, new_url in edits:
+                self.settings.remember_endpoint(pid, new_url)
             self._apply_runtime_edits(edits)
-        try:
-            if not self.settings.save(updates):
-                error = self.query_one("#settings_save_error", Label)
-                message = "Could not save display settings. Check the directory and retry."
-                error.update(message)
-                error.display = True
-                self.app.notify(message, severity="error")
-                return
-            logger.info(f"Settings saved: {len(updates)} fields")
-            for change in role_changes:
-                self.post_message(change)
-            self.post_message(UpdateSettings(updates=updates))
-            self.dismiss()
-        except Exception as exc:
-            logger.error(f"Error saving settings: {exc}")
-            self.app.notify(f"Error saving settings: {exc}", severity="error")
+        if route:
+            self.post_message(route)
+        self.post_message(UpdateSettings(updates=updates))
+        self.dismiss()
 
     # ── Key / cancel ──────────────────────────────────────────────────────────
 
     def action_cancel(self) -> None:
+        self.app.theme = self._original_theme
         self.dismiss()
 
     def on_key(self, event: Key) -> None:
@@ -696,6 +717,9 @@ class ProviderConfigScreen(ModalScreen):
             if not base_url:
                 norm = self.provider_id.lower().replace("-", "_")
                 base_url = self._DEFAULT_URLS.get(norm, "http://127.0.0.1:1234/v1")
+            if not _valid_endpoint(base_url):
+                self.query_one("#validation_msg", Label).update("Enter a valid HTTP or HTTPS base URL.")
+                return
         else:
             key = self.query_one("#api_key_input", Input).value.strip()
             if not key:

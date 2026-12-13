@@ -88,8 +88,13 @@ In chat, press `Tab` repeatedly to cycle through matching slash commands.
 Use `/help` for slash commands, including `/status`, `/doctor`, `/setup`,
 `/security`, `/skills`, `/theme`, `/queue`, `/reasoning`, `/compact`, `/diff`,
 `/sessions`, `/share` and `/revert`.
-If display settings cannot be saved, the form stays open for retry. Cancel
-discards the pending display edits. Provider credentials are saved separately.
+Settings retains each role’s model when reopened. Changing providers clears
+an incompatible model. Saving display edits alone leaves the active route
+unchanged. Cancel restores the original theme. Scroll speed accepts whole
+numbers from 1 to 10. Provider base URLs must use HTTP or HTTPS and omit
+credentials, query strings and fragments. Failed saves keep the form open
+for retry. Provider preferences are saved separately from display settings.
+Changing the setup endpoint requires fresh discovery and verification.
 `/undo` removes a conversation turn; it is **not workspace rollback**.
 `/revert [id]` lists or restores an **existing saved snapshot**, not an undo
 point guaranteed for every successful edit. It refuses restore during a run;

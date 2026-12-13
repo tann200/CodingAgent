@@ -195,6 +195,16 @@ class SetupScreen(ModalScreen):
             "Select a model and press 'Verify Capacity & Tools'."
         )
 
+    @on(Input.Changed, "#setup_endpoint_input")
+    def _handle_endpoint_changed(self) -> None:
+        if self._runtimes:
+            self._runtimes.clear()
+            self._populate_models_for_runtime(_NONE_OPTION)
+            self.query_one("#setup_runtime_select", Select).set_options(
+                [("(run discovery first)", _NONE_OPTION)]
+            )
+            self._set_status("Endpoint changed. Discover local runtimes again.")
+
     @on(Select.Changed, "#setup_runtime_select")
     def _handle_runtime_changed(self, event: Select.Changed) -> None:
         if event.value is None or event.value == Select.BLANK:
@@ -258,6 +268,9 @@ class SetupScreen(ModalScreen):
             return None
 
         # Refresh live adapters & schedule a coalesced background probe if bridge exists.
+        settings = getattr(self.app, "_settings", None)
+        if settings is not None:
+            settings.remember_endpoint(provider, endpoint)
         bridge = getattr(self.app, "_bridge", None)
         if bridge is not None:
             apply_fn = getattr(bridge, "apply_provider_runtime_settings", None)
@@ -266,6 +279,9 @@ class SetupScreen(ModalScreen):
                     apply_fn([(provider, "", endpoint)])
                 except Exception:
                     pass
+            update = getattr(bridge, "update_role_model", None)
+            if callable(update):
+                update(model, provider_id=provider)
         return route
 
     @on(Button.Pressed, "#setup_save_btn")

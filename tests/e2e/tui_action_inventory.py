@@ -92,7 +92,7 @@ BINDING_COVERAGE: dict[str, Coverage] = {
     ),
     "open_model_picker": Coverage(
         test=f"{_SELF}::test_binding_key_dispatches_once",
-        deferred="DP-13b",
+        error=f"{_JOURNEYS}::test_model_menu_empty_and_missing_provider",
     ),
     "quit_app": Coverage(
         test=f"{_SHUTDOWN}::test_single_responsive_shutdown",
@@ -146,7 +146,7 @@ INPUT_GESTURE_COVERAGE: dict[str, Coverage] = {
 PALETTE_ACTION_COVERAGE: dict[str, Coverage] = {
     "action_open_setup": Coverage(
         test=f"{_SYSTEM}::test_tui_e2e_real_settings_and_setup_screens_and_theme_persist",
-        deferred="DP-13b",
+        error=f"{_JOURNEYS}::test_setup_route_failure_preserves_previous_and_save_reopens",
     ),
     "action_open_editor": Coverage(
         test=f"{_PALETTE}::test_handle_palette_command_action_dispatch",
@@ -235,11 +235,11 @@ SLASH_COVERAGE: dict[str, Coverage] = {
     ),
     "fast": Coverage(
         test=f"{_SLASH}::test_registered_command_dispatches_once_without_prompt_fallback",
-        deferred="DP-13b",
+        error=f"{_JOURNEYS}::test_model_menu_empty_and_missing_provider",
     ),
     "provider": Coverage(
         test=f"{_SLASH}::test_registered_command_dispatches_once_without_prompt_fallback",
-        deferred="DP-13b",
+        error=f"{_JOURNEYS}::test_model_menu_empty_and_missing_provider",
     ),
     "model": Coverage(
         test=f"{_JOURNEYS}::test_menu_navigation_and_responsive_sidebar",
@@ -346,61 +346,55 @@ SCREEN_CONTROLS: tuple[tuple[str, str], ...] = (
 SCREEN_COVERAGE: dict[tuple[str, str], Coverage] = {
     **{
         ("settings", control): Coverage(
-            test=f"{_SELF}::test_settings_fields_are_reachable", deferred="DP-13b"
+            test=f"{_JOURNEYS}::test_copilot_cancel_and_disconnect_retry",
+            error=f"{_JOURNEYS}::test_copilot_cancel_and_disconnect_retry",
         )
         for control in (
-            "baseurl_ollama", "apikey_openai", "test_openai",
             "copilot_login_btn", "copilot_logout_btn",
         )
     },
+    ("settings", "baseurl_ollama"): Coverage(
+        test=f"{_JOURNEYS}::test_settings_provider_route_persists_restarts_and_redacts",
+        error=f"{_JOURNEYS}::test_invalid_endpoint_and_failed_route_save_keep_active_adapter",
+    ),
+    **{
+        ("settings", control): Coverage(
+            test=f"{_JOURNEYS}::test_settings_rejects_invalid_input_and_recovers_provider_write_failure",
+            error=f"{_JOURNEYS}::test_settings_rejects_invalid_input_and_recovers_provider_write_failure",
+        )
+        for control in ("apikey_openai", "test_openai")
+    },
     ("settings", "active_route_summary"): Coverage(
-        test=f"{_SYSTEM}::test_tui_e2e_real_settings_and_setup_screens_and_theme_persist",
+        test=f"{_JOURNEYS}::test_settings_provider_route_persists_restarts_and_redacts",
         error_na="Read-only route projection; formatting failures degrade to a notice.",
     ),
     ("settings", "field_theme"): Coverage(
         test=f"{_JOURNEYS}::test_settings_save_cancel_restart",
         error=f"{_JOURNEYS}::test_settings_write_failure_cancel_and_retry",
     ),
-    ("settings", "field_diff_style"): Coverage(
-        test=f"{_SELF}::test_settings_fields_are_reachable",
-        deferred="DP-13b",
-    ),
+    **{
+        ("settings", control): Coverage(
+            test=f"{_JOURNEYS}::test_settings_display_fields_persist_and_reopen",
+            error=f"{_JOURNEYS}::test_settings_write_failure_cancel_and_retry",
+        )
+        for control in ("field_diff_style", "field_conceal_sensitive", "field_context_window")
+    },
     ("settings", "field_scroll_speed"): Coverage(
         test=f"{_JOURNEYS}::test_settings_save_cancel_restart",
         error=f"{_JOURNEYS}::test_settings_write_failure_cancel_and_retry",
     ),
-    ("settings", "field_conceal_sensitive"): Coverage(
-        test=f"{_SELF}::test_settings_fields_are_reachable",
-        deferred="DP-13b",
-    ),
-    ("settings", "field_lead_architect_provider"): Coverage(
-        test=f"{_SELF}::test_settings_fields_are_reachable",
-        deferred="DP-13b",
-    ),
-    ("settings", "field_lead_architect_model"): Coverage(
-        test=f"{_SELF}::test_settings_fields_are_reachable",
-        deferred="DP-13b",
-    ),
-    ("settings", "field_full_stack_engineer_provider"): Coverage(
-        test=f"{_SELF}::test_settings_fields_are_reachable",
-        deferred="DP-13b",
-    ),
-    ("settings", "field_full_stack_engineer_model"): Coverage(
-        test=f"{_SELF}::test_settings_fields_are_reachable",
-        deferred="DP-13b",
-    ),
-    ("settings", "field_qa_lead_provider"): Coverage(
-        test=f"{_SELF}::test_settings_fields_are_reachable",
-        deferred="DP-13b",
-    ),
-    ("settings", "field_qa_lead_model"): Coverage(
-        test=f"{_SELF}::test_settings_fields_are_reachable",
-        deferred="DP-13b",
-    ),
-    ("settings", "field_context_window"): Coverage(
-        test=f"{_SELF}::test_settings_fields_are_reachable",
-        deferred="DP-13b",
-    ),
+    **{
+        ("settings", f"field_{role}_{field}"): Coverage(
+            test=f"{_JOURNEYS}::{journey}",
+            error=f"{_JOURNEYS}::test_invalid_endpoint_and_failed_route_save_keep_active_adapter",
+        )
+        for role, journey in (
+            ("lead_architect", "test_settings_route_used_by_next_request"),
+            ("full_stack_engineer", "test_role_models_survive_mount_and_unrelated_save"),
+            ("qa_lead", "test_settings_provider_route_persists_restarts_and_redacts"),
+        )
+        for field in ("provider", "model")
+    },
     ("settings", "save_btn"): Coverage(
         test=f"{_JOURNEYS}::test_settings_save_cancel_restart",
         error=f"{_JOURNEYS}::test_settings_write_failure_cancel_and_retry",
@@ -410,60 +404,30 @@ SCREEN_COVERAGE: dict[tuple[str, str], Coverage] = {
         error_na="Cancel discards the draft; the restart assertion proves nothing persisted.",
     ),
     ("provider_config", "base_url_input"): Coverage(
-        test=f"{_SELF}::test_provider_config_fields_are_reachable",
-        deferred="DP-13b",
+        test=f"{_JOURNEYS}::test_provider_config_local_endpoint_validation",
+        error=f"{_JOURNEYS}::test_provider_config_local_endpoint_validation",
     ),
-    ("provider_config", "api_key_input"): Coverage(
-        test=f"{_SELF}::test_provider_config_fields_are_reachable",
-        deferred="DP-13b",
-    ),
-    ("provider_config", "validation_msg"): Coverage(
-        test=f"{_SELF}::test_provider_config_fields_are_reachable",
-        deferred="DP-13b",
-    ),
-    ("provider_config", "save_btn"): Coverage(
-        test=f"{_SYSTEM}::test_tui_e2e_real_settings_and_setup_screens_and_theme_persist",
-        deferred="DP-13b",
-    ),
-    ("provider_config", "cancel_btn"): Coverage(
-        test=f"{_SELF}::test_provider_config_fields_are_reachable",
-        deferred="DP-13b",
-    ),
-    ("setup", "setup_current_route"): Coverage(
-        test=f"{_SELF}::test_setup_fields_are_reachable",
-        deferred="DP-13b",
-    ),
-    ("setup", "setup_endpoint_input"): Coverage(
-        test=f"{_SYSTEM}::test_tui_e2e_real_settings_and_setup_screens_and_theme_persist",
-        deferred="DP-13b",
-    ),
-    ("setup", "setup_discover_btn"): Coverage(
-        test=f"{_SELF}::test_setup_fields_are_reachable",
-        deferred="DP-13b",
-    ),
-    ("setup", "setup_runtime_select"): Coverage(
-        test=f"{_SELF}::test_setup_fields_are_reachable",
-        deferred="DP-13b",
-    ),
-    ("setup", "setup_model_select"): Coverage(
-        test=f"{_SELF}::test_setup_fields_are_reachable",
-        deferred="DP-13b",
-    ),
-    ("setup", "setup_verify_btn"): Coverage(
-        test=f"{_SELF}::test_setup_fields_are_reachable",
-        deferred="DP-13b",
-    ),
-    ("setup", "setup_status"): Coverage(
-        test=f"{_SELF}::test_setup_fields_are_reachable",
-        deferred="DP-13b",
-    ),
-    ("setup", "setup_save_btn"): Coverage(
-        test=f"{_SELF}::test_setup_fields_are_reachable",
-        deferred="DP-13b",
-    ),
+    **{
+        ("provider_config", control): Coverage(
+            test=f"{_JOURNEYS}::test_provider_config_cloud_key_validation_save_and_cancel",
+            error=f"{_JOURNEYS}::test_provider_config_cloud_key_validation_save_and_cancel",
+        )
+        for control in ("api_key_input", "validation_msg", "save_btn", "cancel_btn")
+    },
+    **{
+        ("setup", control): Coverage(
+            test=f"{_JOURNEYS}::test_setup_route_failure_preserves_previous_and_save_reopens",
+            error=f"{_JOURNEYS}::test_setup_route_failure_preserves_previous_and_save_reopens",
+        )
+        for control in (
+            "setup_current_route", "setup_endpoint_input", "setup_discover_btn",
+            "setup_runtime_select", "setup_model_select", "setup_verify_btn",
+            "setup_status", "setup_save_btn",
+        )
+    },
     ("setup", "setup_sample_btn"): Coverage(
-        test=f"{_SELF}::test_setup_fields_are_reachable",
-        deferred="DP-13b",
+        test="tests/unit/test_local_setup.py::test_tui_setup_screen_keyboard_retry_and_start_sample",
+        error="tests/unit/test_local_setup.py::test_tui_setup_screen_keyboard_retry_and_start_sample",
     ),
     ("setup", "setup_skip_btn"): Coverage(
         test=f"{_SYSTEM}::test_tui_e2e_real_settings_and_setup_screens_and_theme_persist",

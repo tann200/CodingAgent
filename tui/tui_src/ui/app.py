@@ -361,7 +361,7 @@ class AgentApp(
     def handle_system_settings(self, event: SystemSettingsLoaded) -> None:
         logger.info(f"System settings loaded: {len(event.settings)} keys")
         self._settings.apply_system_settings(event.settings, event.providers)
-        ctx = event.settings.get("context_window", 32000)
+        ctx = self._settings.saved_context_window or event.settings.get("context_window", 32000)
         try:
             self.context_window = int(ctx)
         except (ValueError, TypeError):
@@ -460,11 +460,9 @@ class AgentApp(
                 event.on_saved(False)
             return
 
-        # Apply the persisted key/endpoint to an already-loaded adapter so the
-        # change does not silently wait for a restart. Activation below also
-        # schedules one coalesced probe, which resolves the status label.
+        self._settings.remember_endpoint(event.provider_id, event.base_url)
         self._bridge.apply_provider_runtime_settings(
-            [(event.provider_id, event.api_key or "", getattr(event, "base_url", None))]
+            [(event.provider_id, event.api_key or "", event.base_url)]
         )
 
         if self._activate_provider(event.provider_id):

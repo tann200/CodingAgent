@@ -2,7 +2,7 @@
 
 This is the only backlog. Update status in the [task table](#ordered-implementation-tasks)
 and keep implementation instructions and closure evidence here.
-**Next:** start [DP-13b: configuration journeys](#dp-13--tui-functional-completeness-and-reliability)
+**Next:** start [DP-13c: menus and focus](#dp-13--tui-functional-completeness-and-reliability)
 while finishing DP-5 evidence and DP-10a. Complete the DP-13 offline gate before DP-6.
 
 [Implementation cards](#implementation-cards) ·
@@ -33,7 +33,7 @@ tests, documentation, a green offline gate and hosted CI evidence.
 | DP-3 / P0 / complete | Shared shutdown deadline and cooperative cancellation. Bridge, app unmount and orchestrator lifecycle. | Pilot closes during slow model/tool/verification; settlement, single cleanup and POSIX child exit; CI `af1c16f` | High / reliable cancel/exit |
 | DP-4 / P1 / complete | Explicit mock/dev selection and unavailable production state implemented in `core_bridge.py`, `app.py`. | Mounted tests cover import, bus, loop and bootstrap failures, normal startup and explicit mock. [CI 49052429634](https://github.com/tann200/CodingAgent/actions/runs/49052429634) passed on `55fbc8a`; 5,040 local passes, 5,038 clean-checkout passes. | Medium / truthful startup |
 | DP-5 / P1 / partial | Polyglot verifier/driver alignment and bounded diagnostics. `verification_node.py`, `_verification_formatters.py`, validation authority, `tests/exercises`. | Scripted CLI and Pilot Node cases pass; real TS/Go toolchains and matching hosted evidence outstanding. No paid rerun. | High / meaningful cross-stack completion |
-| DP-13 / P1 / partial | [TUI functional completeness and reliability](#dp-13--tui-functional-completeness-and-reliability). Python/Textual, scheduled before DP-6. 13a inventory complete. | Inventory every advertised interaction; verify rendered results, backend state, persistence and recovery. Offline gate 13a–h; terminal and authorized provider evidence 13i–j. | High / confidence in everyday workflows |
+| DP-13 / P1 / partial | [TUI functional completeness and reliability](#dp-13--tui-functional-completeness-and-reliability). Python/Textual, scheduled before DP-6. 13a inventory and 13b configuration locally verified. | Inventory every advertised interaction; verify rendered results, backend state, persistence and recovery. Offline gate 13a–h; terminal and authorized provider evidence 13i–j. | High / confidence in everyday workflows |
 | DP-6 / P1 / open | Durable action/step/revision/evidence/snapshot disposition in canonical SQLite. Requires DP-13 offline gate and settlement stability. | Crash before/after edit, check, commit and rollback; restart does not reuse stale receipts or lose residual state; private mode remains in memory | High / trustworthy resume |
 | DP-7 / P1 / open | Revision-aware revert and mutation journaling scope. Rollback manager, bridge services, `/revert`. After DP-6. | Discover normal edit recovery identities; bounded preview, changed-target conflict refusal, nonblocking disk work; supported preimages explicit; no promise for arbitrary shell/remote effects | High / safer recovery |
 | DP-8 / P2 / open | Retrieval freshness/quality and valid cold/warm measurements. Repo index, LSP, `repo_context.py`, `measure_context_overhead.py`. | Stale prompt snippets cannot authorize edits; mixed-language fixtures; success-checked recall/test-selection and P95, not timing error results | Medium / repo-aware reliability |
@@ -261,7 +261,7 @@ launch through restart. Keep language-specific coding exercises in DP-5.
 Use a small Python workspace for these journeys; no Node, TypeScript, Go,
 provider credentials or external service should be required for 13a–h.
 
-**Baseline, partial:** `tests/e2e/test_tui_user_journeys.py` contains five
+**Original baseline:** `tests/e2e/test_tui_user_journeys.py` began with five
 mounted journeys: display save/cancel/restart, write failure/retry, menus and
 responsive sidebar, two-turn loopback HTTP chat, and a Python edit with
 expandable evidence. The focused run reported 203 passes and 2 deselections
@@ -274,6 +274,21 @@ Reuse `test_tui_system_e2e.py`, `test_tui_slash_commands_e2e.py`,
 module-size and documentation suites passed 439 tests with 2 live tests
 deselected. Ruff, isolated F821, mypy and whitespace checks passed. This is
 focused offline evidence, not the full DP-13 release gate.
+
+**DP-13b local evidence:** 16 mounted journeys now include
+`test_role_models_survive_mount_and_unrelated_save` (all three roles,
+unchanged active route and incompatible model clearing),
+`test_settings_route_used_by_next_request` (non-default model and endpoint
+verified on loopback HTTP, redacted Markdown export), display restart and
+theme cancellation, failed writes to both stores, credential masking in
+terminal cells and TUI logs, Copilot cancel/disconnect retry, and setup
+rediscovery after endpoint edits. Setup discovery/verification and Copilot
+auth are controlled fixtures. The focused TUI, local setup, provider,
+module-size and documentation suites passed **459 tests, 2 live tests
+deselected**; Ruff, isolated F821, mypy and whitespace checks passed.
+Provider and display saves are separate file replacements; the form reports
+partial persistence if the final display replacement fails. Hosted and
+full offline release evidence remains part of the phase gate.
 
 **Test contract:** use `AgentApp.run_test()` with real `AgentBridge`, buses,
 runner and stores. Drive keyboard, mouse, paste and resize through Pilot.
@@ -289,7 +304,7 @@ synthetic secrets, bounded waits and teardown even after assertion failure.
 | Card / status | Work and boundary | Required observations |
 | --- | --- | --- |
 | DP-13a / done — inventory | Compare `ui/app.py` bindings, `palette_provider.py`, slash registry, `/help`, settings fields, setup and session actions with README. Maintain a parametrized coverage table in `tests/e2e/` keyed by action and entry point. | Review of `6dbaeb6`: `tests/e2e/tui_action_inventory.py` maps 11 app bindings, 8 gestures, 34 slash commands, 41 controls and 11 README shortcuts. `test_tui_action_inventory.py` checks all 27 static palette callbacks, mounted controls (including local, cloud and both Copilot states), aliases, help and autocomplete. Pilot reproduced Tab moving focus to the sidebar; `test_slash_tab_completes_once` and `test_file_completion_keeps_chat_focus` guard the fix. Dispatch and control presence are inventory evidence; behavior and deferred errors remain with their owning cards. |
-| DP-13b / partial — configuration | Drive `features/settings/screen.py`, setup and `settings.py`. Change theme, display fields, context limit, role/provider/model selection, local URL and synthetic credentials. Exercise invalid input, failed writes, retry, Cancel and restart. | Compare saved values, active route, next request and reopened form. Failed edits stay recoverable; no false save notice, accidental route change or secret in rendered text, logs, history or exports. Check display and provider persistence separately. |
+| DP-13b / done locally — configuration | Drive `features/settings/screen.py`, setup and `settings.py`. Change theme, display fields, context limit, role/provider/model selection, local URL and synthetic credentials. Exercise invalid input, failed writes, retry, Cancel and restart. | Pilot checks persisted values, active route, next request and reopened form. Mount-time provider events preserve valid role models. Unchanged rows never trigger activation. See DP-13b evidence above and `tests/e2e/tui_action_inventory.py` for named cases. |
 | DP-13c / partial — menus and focus | Open palette, settings, sessions, setup, model list, console, help and slash autocomplete from chat. Search, navigate by arrows/Tab, select by Enter and mouse, dismiss with Escape, reopen. Exercise aliases, empty lists and unknown commands. | Each action fires once. Navigation preserves the draft and restores focus. Known commands never become prompts; unknown input follows its documented path exactly once. No hidden modal intercepts the next keystroke. |
 | DP-13d / partial — prompts and responses | Extend the loopback HTTP fixture through the production adapter. Type, paste, use Shift+Enter, history, Unicode, literal markup, long input and follow-ups. Stream split chunks; inject malformed data, disconnect, timeout, retry, double-Escape and a late reply. | Match submitted text and context to captured requests. Verify ordered partial text, one final response and matching receipt per completed turn. Cancellation or error restores usable input, suppresses stale chunks and allows a new turn. |
 | DP-13e / partial — sidebar | Compare `components/status_bar.py` and `_app_status_handlers_mixin.py` against a known workspace, route, usage, queue, tool calls, file edits and settlement. Switch roles and sessions. Resize through 109/110/111 columns and toggle Ctrl+B. | Check provider/model, context limit, token counts, cost, role, task phase, queued and pending counts, tool count and files against backend evidence. Missing usage stays distinguishable from measured zero. Manual visibility survives resize; new sessions clear stale state. |

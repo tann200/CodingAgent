@@ -67,7 +67,15 @@ Late receipt events are guarded by monotonic run sequence.
 The settings form stages display edits until `SettingsStore.save` replaces
 the JSON file using a temporary file in the same directory. A failed write
 leaves the previous display preferences active and shows an inline error.
-Provider edits use a separate persistence path.
+`SettingsScreen` compares role selections to their initial values so mount
+events and display-only saves do not switch adapters. When multiple model
+selections change, the active role takes precedence, otherwise the last
+changed role in form order supplies the route. `BridgeUiServicesMixin`
+writes the selected provider/model and provider edits together in user
+preferences after display staging. The two file replacements are separate:
+if the final display replacement fails, the form reports which save succeeded.
+Live route updates follow successful saves. Setup invalidates verification
+on endpoint edits and applies verified selections via `AgentBridge`.
 
 `slash_command_registry.py` binds only the requested simple async command.
 Screen actions and discovered-skill/unknown-command fallback remain in the

@@ -3,7 +3,7 @@ import logging
 import tempfile
 from contextlib import suppress
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 
 logger = logging.getLogger("settings")
@@ -92,12 +92,16 @@ class SettingsStore:
 
     def load(self) -> None:
         self._data = dict(DEFAULTS)
+        self.saved_context_window: int | None = None
         if self._path.exists():
             try:
                 with open(self._path, "r", encoding="utf-8") as f:
                     saved = json.load(f)
                 if isinstance(saved, dict):
                     self._data.update(saved)
+                    window = saved.get("context_window")
+                    if isinstance(window, int) and window > 0:
+                        self.saved_context_window = window
                 else:
                     logger.warning(
                         "settings.json: expected dict, got %s — ignoring",
@@ -108,31 +112,44 @@ class SettingsStore:
             except OSError as e:
                 logger.warning("settings.json: read error — ignoring: %s", e)
 
-    def save(self, updates: Optional[Dict[str, Any]] = None) -> bool:
-        """Publish form edits only after the complete file has been replaced."""
+    def save(
+        self, updates: Optional[Dict[str, Any]] = None, *,
+        save_providers: Callable[[], bool] | None = None,
+    ) -> bool:
+        """Stage display edits before committing separate provider preferences."""
         candidate = {**self._data, **(updates or {})}
         pending: Path | None = None
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
+            if self._path.exists() and not self._path.is_file():
+                return False
             with tempfile.NamedTemporaryFile(
                 mode="w", encoding="utf-8", dir=self._path.parent, delete=False,
             ) as f:
                 pending = Path(f.name)
                 json.dump(candidate, f, indent=2)
+            if save_providers and not save_providers():
+                return False
             pending.replace(self._path)
+            pending = None
             self._data.update(candidate)
+            if updates and "context_window" in updates:
+                self.saved_context_window = updates["context_window"]
             return True
         except (OSError, TypeError, ValueError) as exc:
+            logger.error("Failed to save settings: %s", type(exc).__name__)
+            return False
+        finally:
             if pending is not None:
                 with suppress(OSError):
                     pending.unlink(missing_ok=True)
-            logger.error("Failed to save settings: %s", type(exc).__name__)
-            return False
 
     def apply_system_settings(
         self, settings_dict: Dict[str, Any], providers: List[Dict[str, Any]]
     ) -> None:
         for k, v in settings_dict.items():
+            if k == "context_window" and self.saved_context_window:
+                continue
             if k not in self._data or self._data[k] == DEFAULTS.get(k):
                 self._data[k] = v
         self._available_providers = [
@@ -188,6 +205,11 @@ class SettingsStore:
             if self._provider_matches(p, provider_id):
                 return p
         return None
+
+    def remember_endpoint(self, provider_id: str, url: str | None) -> None:
+        """Keep the next Settings modal in sync with a successful provider save."""
+        if url and (provider := self.get_provider_by_id(provider_id)) is not None:
+            provider["base_url"] = url
 
     def get_models_for_provider(self, provider_name: str) -> List[str]:
         for p in self._available_providers:

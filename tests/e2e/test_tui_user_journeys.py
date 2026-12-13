@@ -16,6 +16,10 @@ pytestmark = pytest.mark.asyncio
 
 @pytest.fixture
 def workspace(tmp_path, monkeypatch):
+    from src.core.inference import llm_manager
+
+    # A saved endpoint or synthetic key must not outlive this test's app(s).
+    monkeypatch.setattr(llm_manager, "_provider_manager", llm_manager.ProviderManager())
     home = tmp_path / "home"
     home.mkdir()
     for key in ("HOME", "USERPROFILE", "XDG_DATA_HOME", "XDG_CONFIG_HOME"):
@@ -35,6 +39,53 @@ def screen_text(app):
     return "\n".join(strip.text for strip in app.screen._compositor.render_strips())
 
 
+def visible_text(app):
+    """Visible cells as one whitespace-normalised string (wrapping safe)."""
+    return " ".join(screen_text(app).split())
+
+
+async def type_text(pilot, text: str) -> None:
+    """Type *text* through real key events (Pilot maps single symbols)."""
+    await pilot.press(*text)
+
+
+async def pick_select(pilot, selector: str, index: int) -> None:
+    """Open a Select and move from its first option to *index*."""
+    select = pilot.app.screen.query_one(selector)
+    select.scroll_visible(animate=False)
+    await pilot.pause(0.05)
+    await pilot.click(selector, offset=(2, 1))
+    await pilot.press("home", *(["down"] * index), "enter")
+    await pilot.pause()
+
+
+async def focus_input(app, pilot, widget_id: str):
+    widget = app.screen.query_one(f"#{widget_id}")
+    widget.scroll_visible(animate=False)
+    await pilot.pause(0.05)
+    assert await pilot.click(f"#{widget_id}")
+    return widget
+
+
+async def retry_click(pilot, selector):
+    """Wait for Textual to accept a second press of the same button."""
+    button = pilot.app.screen.query_one(selector)
+    assert await _wait_until(pilot, lambda: not button.has_class("-active"), timeout=3)
+    assert await pilot.click(button)
+
+
+def provider_option_index(app, provider_id: str) -> int:
+    """Position of *provider_id* in the Settings provider Select."""
+    from tui.tui_src.ui.settings import SettingsStore
+
+    values = ["none"] + [
+        SettingsStore._normalize_provider_id(p)
+        for p in app._settings.available_providers
+        if p.get("name")
+    ]
+    return values.index(provider_id)
+
+
 @pytest.fixture
 def chat_endpoint(monkeypatch):
     """Only the remote service is simulated; the client sends real HTTP."""
@@ -42,6 +93,7 @@ def chat_endpoint(monkeypatch):
     monkeypatch.setenv("LLM_MANAGER_ENABLE_MODEL_FALLBACK", "0")
     monkeypatch.setenv("LLM_PROVIDER_FALLBACK_ENABLED", "0")
     turns = []
+    models = []
     release = threading.Event()
 
     class ChatHandler(BaseHTTPRequestHandler):
@@ -53,6 +105,7 @@ def chat_endpoint(monkeypatch):
                 self.send_error(404)
                 return
             payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            models.append(payload.get("model"))
             turns.append([m["content"] for m in payload["messages"] if m["role"] == "user"])
             if len(turns) == 1 and not release.wait(15):
                 self.send_error(504)
@@ -73,7 +126,7 @@ def chat_endpoint(monkeypatch):
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
-            yield f"http://127.0.0.1:{server.server_port}/v1", turns, release
+            yield f"http://127.0.0.1:{server.server_port}/v1", turns, release, models
         finally:
             release.set()
             server.shutdown()
@@ -184,10 +237,568 @@ async def test_settings_write_failure_cancel_and_retry(workspace, tmp_path):
         assert json.loads(settings.read_text())["scroll_speed"] == 7
 
 
+async def test_model_menu_empty_and_missing_provider(workspace, tmp_path, monkeypatch):
+    app = AgentApp(working_dir=workspace, trusted=True)
+    notices = []
+    notify = app.notify
+
+    def observe(message, **kwargs):
+        notices.append(str(message))
+        return notify(message, **kwargs)
+
+    monkeypatch.setattr(app, "notify", observe)
+    monkeypatch.setattr(app._bridge, "get_fast_model", lambda: {})
+    async with app.run_test(size=(140, 50)) as pilot:
+        assert await _wait_until(pilot, lambda: bool(app._settings.available_providers), timeout=5)
+        original = app._bridge._orchestrator.adapter
+        app._settings.apply_system_settings({}, [{"name": "Local", "type": "ollama", "models": []}])
+        await pilot.click("#user_input")
+        await pilot.press("ctrl+m")
+        assert "Current model:" in visible_text(app)
+        await pilot.press("slash", *"provider", "space", *"missing", "enter")
+        assert any("Provider not found" in text for text in notices)
+        await pilot.press("slash", *"fast", "enter")
+        assert any("No fast model configured" in text for text in notices)
+        assert not any("Fast mode:" in text for text in notices)
+        assert app._bridge._orchestrator.adapter is original
+        assert not app._bridge.history
+        assert not (tmp_path / "_tui_data" / "settings.json").exists()
+
+
+async def test_settings_display_fields_persist_and_reopen(workspace, tmp_path):
+    from tui.tui_src.ui.features.settings.screen import SettingsScreen
+
+    settings_path = tmp_path / "_tui_data" / "settings.json"
+
+    app = AgentApp(working_dir=workspace, trusted=True)
+    async with app.run_test(size=(140, 50)) as pilot:
+        await pilot.press("ctrl+s")
+        assert await _wait_until(pilot, lambda: isinstance(app.screen, SettingsScreen), timeout=5)
+
+        await pick_select(pilot, "#field_theme", 2)  # nord
+        assert app.theme == "nord"
+        await pick_select(pilot, "#field_diff_style", 1)  # inline
+        await pick_select(pilot, "#field_conceal_sensitive", 0)  # off
+        await pick_select(pilot, "#field_context_window", 1)  # 16,000
+
+        assert await pilot.click("#save_btn")
+        assert await _wait_until(pilot, lambda: not isinstance(app.screen, SettingsScreen), timeout=5)
+        assert app.theme == "nord"
+        assert app.context_window == 16000
+
+        saved = json.loads(settings_path.read_text(encoding="utf-8"))
+        assert saved["theme"] == "nord"
+        assert saved["diff_style"] == "inline"
+        assert saved["conceal_sensitive"] is False
+        assert saved["context_window"] == 16000
+
+    reopened = AgentApp(working_dir=workspace, trusted=True)
+    async with reopened.run_test(size=(140, 50)) as pilot:
+        assert reopened.theme == "nord"
+        await pilot.press("ctrl+s")
+        assert reopened.context_window == 16000
+        assert await _wait_until(
+            pilot, lambda: isinstance(reopened.screen, SettingsScreen), timeout=5
+        )
+        assert reopened.screen.query_one("#field_theme").value == "nord"
+        assert reopened.screen.query_one("#field_diff_style").value == "inline"
+        assert reopened.screen.query_one("#field_conceal_sensitive").value == "false"
+        assert reopened.screen.query_one("#field_context_window").value == "16000"
+        await pick_select(pilot, "#field_theme", 0)
+        assert reopened.theme == "textual-dark"
+        await pilot.press("escape")
+        assert reopened.theme == "nord"
+
+
+async def test_role_models_survive_mount_and_unrelated_save(workspace, tmp_path):
+    data = tmp_path / "_tui_data"
+    settings = data / "settings.json"
+    prefs = data / "prefs.json"
+    roles = {
+        "lead_architect": ("ollama", "qwen3.5:14b"),
+        "full_stack_engineer": ("lm_studio", "qwen4-35b-a3b"),
+        "qa_lead": ("ollama", "qwen3.5:9b"),
+    }
+    original = {
+        f"{role}_{field}": value
+        for role, pair in roles.items()
+        for field, value in zip(("provider", "model"), pair)
+    }
+    settings.write_text(json.dumps(original))
+    prefs.write_text(json.dumps({"selected_model_provider": "lm_studio",
+                                 "selected_model_name": "qwen4-35b-a3b"}))
+    before = prefs.read_bytes()
+    app = AgentApp(working_dir=workspace, trusted=True)
+    async with app.run_test(size=(150, 55)) as pilot:
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+        for field, value in original.items():
+            assert app.screen.query_one(f"#field_{field}").value == value
+        await pick_select(pilot, "#field_diff_style", 1)
+        assert await pilot.click("#save_btn")
+        await pilot.pause()
+        assert original.items() <= json.loads(settings.read_text()).items()
+        assert prefs.read_bytes() == before
+        await pilot.press("ctrl+s")
+        await pick_select(pilot, "#field_qa_lead_provider", provider_option_index(app, "lm_studio"))
+        assert app.screen.query_one("#field_qa_lead_model").value == "none"
+        assert await pilot.click("#save_btn")
+        saved = json.loads(settings.read_text())
+        assert saved["qa_lead_model"] == "none"
+        assert saved["qa_lead_provider"] == "lm_studio"
+        assert prefs.read_bytes() == before
+
+
+async def test_settings_route_used_by_next_request(workspace, tmp_path, chat_endpoint, monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "pyperclip", None)
+    secret = "sk-synthetic-dp13b-export"
+    endpoint, turns, release, models = chat_endpoint
+    release.set()
+    app = AgentApp(working_dir=workspace, trusted=True)
+    async with app.run_test(size=(150, 55)) as pilot:
+        await pilot.press("ctrl+s")
+        await pick_select(pilot, "#field_lead_architect_provider", provider_option_index(app, "lm_studio"))
+        await pick_select(pilot, "#field_lead_architect_model", 2)
+        model = app.screen.query_one("#field_lead_architect_model").value
+        assert model == "qwen4-35b-a3b"
+        await focus_input(app, pilot, "baseurl_lm_studio")
+        await pilot.press("end", "ctrl+u", *endpoint)
+        await focus_input(app, pilot, "apikey_openai")
+        await pilot.press(*secret)
+        assert await pilot.click("#save_btn")
+        await pilot.pause()
+        adapter = app._bridge._orchestrator.adapter
+        assert adapter.base_url == endpoint
+        assert adapter.default_model == model
+        prefs = json.loads((tmp_path / "_tui_data" / "prefs.json").read_text())
+        assert prefs["selected_model_provider"] == "lm_studio"
+        assert prefs["selected_model_name"] == model
+        await pilot.press("ctrl+s")
+        assert app.screen.query_one("#baseurl_lm_studio").value == endpoint
+        assert app.screen.query_one("#field_lead_architect_model").value == model
+        await pilot.press("escape")
+        assert await pilot.click("#user_input")
+        await pilot.press(*"number", "enter")
+        assert await _wait_until(pilot, lambda: "forty two" in screen_text(app), timeout=10)
+        assert models == [model]
+        assert "number" in turns[0][-1]
+        assert secret not in json.dumps(turns)
+        await pilot.press("slash", *"export", "enter")
+        exports = tmp_path / "_tui_data"
+        assert await _wait_until(pilot, lambda: any(exports.rglob("export_*.md")), timeout=3)
+        transcript = next(exports.rglob("export_*.md")).read_text()
+        assert "forty two" in transcript and secret not in transcript
+
+
+async def test_settings_provider_route_persists_restarts_and_redacts(workspace, tmp_path):
+    from tui.tui_src.ui.features.settings.screen import SettingsScreen
+    from tui.tui_src.ui.logging import get_memory_handler
+
+    data_dir = tmp_path / "_tui_data"
+    settings_path = data_dir / "settings.json"
+    prefs_path = data_dir / "prefs.json"
+    secret = "sk-synthetic-dp13b-secret"
+    local_url = "http://127.0.0.1:11435"
+    model = "qwen3.5:9b"
+
+    app = AgentApp(working_dir=workspace, trusted=True)
+    async with app.run_test(size=(150, 55)) as pilot:
+        assert await _wait_until(pilot, lambda: bool(app._settings.available_providers), timeout=5)
+        await pilot.press("ctrl+s")
+        assert await _wait_until(pilot, lambda: isinstance(app.screen, SettingsScreen), timeout=5)
+
+        await pick_select(pilot, "#field_qa_lead_provider", provider_option_index(app, "ollama"))
+        qa_model = app.screen.query_one("#field_qa_lead_model")
+        assert qa_model.value == "none"
+        await pick_select(pilot, "#field_qa_lead_model", 1)
+        assert qa_model.value == model
+
+        url_input = await focus_input(app, pilot, "baseurl_ollama")
+        assert url_input.value == "http://127.0.0.1:11434"
+        await pilot.press("end", "ctrl+u")
+        await type_text(pilot, local_url)
+        assert url_input.value == local_url
+
+        key_input = await focus_input(app, pilot, "apikey_openai")
+        await type_text(pilot, secret)
+        assert key_input.value == secret
+        assert secret not in screen_text(app), "masked key must not render in terminal cells"
+
+        assert await pilot.click("#save_btn")
+        assert await _wait_until(pilot, lambda: not isinstance(app.screen, SettingsScreen), timeout=5)
+
+        saved = json.loads(settings_path.read_text(encoding="utf-8"))
+        assert saved["qa_lead_provider"] == "ollama"
+        assert saved["qa_lead_model"] == model
+
+        prefs = json.loads(prefs_path.read_text(encoding="utf-8"))
+        assert prefs["providers"]["ollama"]["base_url"] == local_url
+        assert prefs["providers"]["openai"]["api_key"] == secret
+        assert prefs["selected_model_provider"] == "ollama"
+
+        adapter = app._bridge._orchestrator.adapter
+        assert adapter.default_model == model
+        assert secret not in settings_path.read_text(encoding="utf-8")
+        assert secret not in json.dumps(app._bridge.history)
+        lines = get_memory_handler().get_lines()
+        assert lines and all(secret not in line for line in lines)
+        history_file = data_dir / "tui_conversation_history.json"
+        if history_file.exists():
+            assert secret not in history_file.read_text(encoding="utf-8")
+
+    reopened = AgentApp(working_dir=workspace, trusted=True)
+    async with reopened.run_test(size=(150, 55)) as pilot:
+        await pilot.press("ctrl+s")
+        assert await _wait_until(
+            pilot, lambda: isinstance(reopened.screen, SettingsScreen), timeout=5
+        )
+        assert reopened.screen.query_one("#field_qa_lead_provider").value == "ollama"
+        assert reopened.screen.query_one("#field_qa_lead_model").value == model
+        assert reopened.screen.query_one("#baseurl_ollama").value == local_url
+        assert reopened.screen.query_one("#apikey_openai").value == ""
+        summary = str(reopened.screen.query_one("#active_route_summary").render())
+        assert "ollama" in summary, summary
+        assert local_url in summary, summary
+        assert model in summary, summary
+        assert secret not in screen_text(reopened)
+
+
+async def test_invalid_endpoint_and_failed_route_save_keep_active_adapter(workspace, tmp_path):
+    data = tmp_path / "_tui_data"
+    prefs = data / "prefs.json"
+    app = AgentApp(working_dir=workspace, trusted=True)
+    async with app.run_test(size=(150, 55)) as pilot:
+        original = app._bridge._orchestrator.adapter
+        await pilot.press("ctrl+s")
+        await pick_select(pilot, "#field_qa_lead_provider", provider_option_index(app, "ollama"))
+        await pick_select(pilot, "#field_qa_lead_model", 2)
+        endpoint = await focus_input(app, pilot, "baseurl_ollama")
+        await pilot.press("end", "ctrl+u", *"file:///tmp")
+        assert await pilot.click("#save_btn")
+        assert await _wait_until(pilot, lambda: "HTTP or HTTPS" in visible_text(app), timeout=3)
+        assert not prefs.exists()
+        await focus_input(app, pilot, "baseurl_ollama")
+        await pilot.press("end", "ctrl+u", *"http://127.0.0.1:12345")
+        settings = data / "settings.json"
+        settings.mkdir()
+        await retry_click(pilot, "#save_btn")
+        assert await _wait_until(pilot, lambda: "Could not save display" in visible_text(app), timeout=3)
+        assert not prefs.exists()
+        assert app._bridge._orchestrator.adapter is original
+        settings.rmdir()
+        prefs.mkdir()
+        await retry_click(pilot, "#save_btn")
+        assert await _wait_until(pilot, lambda: "Could not save provider" in visible_text(app), timeout=3)
+        assert endpoint.value == "http://127.0.0.1:12345"
+        assert app.screen.query_one("#field_qa_lead_model").value == "qwen3.5:14b"
+        assert app._bridge._orchestrator.adapter is original
+        assert not (data / "settings.json").exists()
+        prefs.rmdir()
+        assert await pilot.click("#cancel_btn")
+        await pilot.press("ctrl+s")
+        assert app.screen.query_one("#field_qa_lead_model").value == "none"
+        assert app.screen.query_one("#baseurl_ollama").value == "http://127.0.0.1:11434"
+        assert not prefs.exists()
+
+
+async def test_settings_rejects_invalid_input_and_recovers_provider_write_failure(
+    workspace, tmp_path, monkeypatch
+):
+    from tui.tui_src.ui.features.settings.screen import SettingsScreen
+
+    data_dir = tmp_path / "_tui_data"
+    settings_path = data_dir / "settings.json"
+    prefs_path = data_dir / "prefs.json"
+    secret = "sk-synthetic-dp13b-retry"
+
+    app = AgentApp(working_dir=workspace, trusted=True)
+    notices: list[tuple[str, dict]] = []
+    original_notify = app.notify
+
+    def capture_notice(message, **kwargs):
+        notices.append((str(message), kwargs))
+        return original_notify(message, **kwargs)
+
+    monkeypatch.setattr(app, "notify", capture_notice)
+
+    async with app.run_test(size=(150, 55)) as pilot:
+        assert await _wait_until(pilot, lambda: bool(app._settings.available_providers), timeout=5)
+        await pilot.press("ctrl+s")
+        assert await _wait_until(pilot, lambda: isinstance(app.screen, SettingsScreen), timeout=5)
+
+        speed = await focus_input(app, pilot, "field_scroll_speed")
+        await pilot.press("end", "ctrl+u")
+        await type_text(pilot, "fast")
+        assert await pilot.click("#save_btn")
+        assert await _wait_until(
+            pilot, lambda: "whole number from 1 to 10" in visible_text(app), timeout=3
+        )
+        assert isinstance(app.screen, SettingsScreen)
+        assert speed.value == "fast"
+        assert not settings_path.exists()
+
+        await pilot.click("#field_scroll_speed")
+        await pilot.press("end", "ctrl+u")
+        await type_text(pilot, "11")
+        assert await pilot.click("#save_btn")
+        assert await _wait_until(
+            pilot, lambda: "between 1 and 10" in visible_text(app), timeout=3
+        )
+        assert isinstance(app.screen, SettingsScreen)
+
+        await pilot.click("#field_scroll_speed")
+        await pilot.press("end", "ctrl+u")
+        await type_text(pilot, "7")
+        key_input = await focus_input(app, pilot, "apikey_openai")
+        await type_text(pilot, secret)
+        assert key_input.value == secret
+
+        # A directory at the destination produces a real write failure.
+        prefs_path.mkdir()
+        assert await pilot.click("#test_openai")
+        assert await _wait_until(
+            pilot,
+            lambda: any("Could not save provider settings" in m for m, _ in notices),
+            timeout=3,
+        )
+        assert isinstance(app.screen, SettingsScreen)
+        assert key_input.value == secret, "failed credential write must keep the draft"
+        assert not settings_path.exists(), "a failed credential write must not save display edits"
+        assert not any("saved" in m.lower() for m, _ in notices)
+
+        prefs_path.rmdir()
+        await retry_click(pilot, "#test_openai")
+        assert await _wait_until(
+            pilot, lambda: (data_dir / "prefs.json").is_file(), timeout=3
+        )
+        assert key_input.value == "", "saved credential input is cleared"
+        stored = json.loads(prefs_path.read_text(encoding="utf-8"))
+        assert stored["providers"]["openai"]["api_key"] == secret
+        assert secret not in screen_text(app)
+
+        assert await pilot.click("#save_btn")
+        assert await _wait_until(pilot, lambda: not isinstance(app.screen, SettingsScreen), timeout=5)
+        assert json.loads(settings_path.read_text())["scroll_speed"] == 7
+        assert secret not in settings_path.read_text(encoding="utf-8")
+        assert secret not in json.dumps(app._bridge.history)
+
+
+async def test_setup_route_failure_preserves_previous_and_save_reopens(workspace, tmp_path, monkeypatch):
+    from src.core.user_prefs import UserPrefs
+    from tui.tui_src.ui._bridge_ui_services import BridgeUiServicesMixin
+    from tui.tui_src.ui.features.settings.screen import SettingsScreen
+    from tui.tui_src.ui.features.setup.screen import SetupScreen
+
+    data_dir = tmp_path / "_tui_data"
+    prefs_path = data_dir / "prefs.json"
+    UserPrefs(
+        {
+            "selected_model_provider": "lm_studio",
+            "selected_model_name": "qwen/qwen3.5-9b",
+        },
+        path=prefs_path,
+    ).save()
+    prior = prefs_path.read_bytes()
+
+    online = {"value": False}
+
+    def discover(endpoint=None, provider=None):
+        if not online["value"]:
+            return (
+                [{"provider": "ollama", "endpoint": endpoint or "http://127.0.0.1:19999",
+                  "online": False, "models": [], "served_context": None}],
+                {"step": "discover", "ok": False, "detail": "No reachable local runtime found.",
+                 "remedy": "Start Ollama with `ollama serve`, then retry."},
+            )
+        return (
+            [{"provider": "ollama", "endpoint": "http://127.0.0.1:11434",
+              "online": True, "models": ["qwen3.5:9b"], "served_context": 32768}],
+            {"step": "discover", "ok": True, "detail": "Found ollama"},
+        )
+
+    def verify(**kwargs):
+        return {
+            "ok": True, "failed_step": "", "code": "",
+            "detail": "Capacity OK and minimal tool exchange passed.", "remedy": "",
+        }
+
+    monkeypatch.setattr(
+        BridgeUiServicesMixin, "discover_local_setup_runtimes", staticmethod(discover)
+    )
+    monkeypatch.setattr(
+        BridgeUiServicesMixin, "verify_local_setup_route", staticmethod(verify)
+    )
+
+    app = AgentApp(working_dir=workspace, trusted=True)
+    async with app.run_test(size=(140, 50)) as pilot:
+        await pilot.click("#user_input")
+        await pilot.press("slash", *"setup", "enter")
+        assert await _wait_until(pilot, lambda: isinstance(app.screen, SetupScreen), timeout=5)
+        assert "lm_studio" in str(app.screen.query_one("#setup_current_route").render())
+        assert await pilot.click("#setup_discover_btn")
+        assert await _wait_until(
+            pilot,
+            lambda: "No reachable local runtime" in str(app.screen.query_one("#setup_status").render()),
+            timeout=3,
+        )
+        assert app.screen.query_one("#setup_save_btn").disabled
+        assert prefs_path.read_bytes() == prior
+
+        online["value"] = True
+        await retry_click(pilot, "#setup_discover_btn")
+        assert await _wait_until(
+            pilot, lambda: not app.screen.query_one("#setup_verify_btn").disabled, timeout=3
+        )
+        assert app.screen.query_one("#setup_runtime_select").value == "ollama@http://127.0.0.1:11434"
+        assert app.screen.query_one("#setup_model_select").value == "qwen3.5:9b"
+        await focus_input(app, pilot, "setup_verify_btn")
+        assert await _wait_until(
+            pilot, lambda: not app.screen.query_one("#setup_save_btn").disabled, timeout=3
+        )
+        assert prefs_path.read_bytes() == prior, "verification alone must not change the route"
+        await focus_input(app, pilot, "setup_endpoint_input")
+        await pilot.press(*"http://127.0.0.1:11434")
+        assert app.screen.query_one("#setup_save_btn").disabled
+        assert app.screen.query_one("#setup_verify_btn").disabled
+        assert prefs_path.read_bytes() == prior
+        await focus_input(app, pilot, "setup_discover_btn")
+        await focus_input(app, pilot, "setup_verify_btn")
+        assert not app.screen.query_one("#setup_save_btn").disabled
+        assert await pilot.click("#setup_save_btn")
+        assert await _wait_until(pilot, lambda: not isinstance(app.screen, SetupScreen), timeout=3)
+        assert app._bridge._orchestrator.adapter.default_model == "qwen3.5:9b"
+
+    saved = json.loads(prefs_path.read_text(encoding="utf-8"))
+    assert saved["selected_model_provider"] == "ollama"
+    assert saved["selected_model_name"] == "qwen3.5:9b"
+
+    reopened = AgentApp(working_dir=workspace, trusted=True)
+    async with reopened.run_test(size=(140, 50)) as pilot:
+        await pilot.press("ctrl+s")
+        assert await _wait_until(
+            pilot, lambda: isinstance(reopened.screen, SettingsScreen), timeout=5
+        )
+        summary = str(reopened.screen.query_one("#active_route_summary").render())
+        assert "ollama" in summary, summary
+        assert "qwen3.5:9b" in summary, summary
+
+
+async def test_copilot_cancel_and_disconnect_retry(workspace, monkeypatch):
+    from tui.tui_src.ui.features.settings.screen import SettingsScreen
+    from tui.tui_src.ui.logging import get_memory_handler
+
+    class Auth:
+        connected = False
+        fail = True
+
+        @classmethod
+        def is_authenticated(cls):
+            return cls.connected
+
+        @classmethod
+        def clear_token(cls):
+            if cls.fail:
+                raise OSError("synthetic-private-diagnostic")
+            cls.connected = False
+
+    monkeypatch.setattr(SettingsScreen, "_load_copilot_auth_module", lambda self: Auth)
+    app = AgentApp(working_dir=workspace, trusted=True)
+    async with app.run_test(size=(150, 55)) as pilot:
+        await pilot.press("ctrl+s")
+        form = app.screen
+        await focus_input(app, pilot, "copilot_login_btn")
+        assert app.screen.query_one("#deploy_box").is_on_screen
+        await pilot.press("escape")
+        assert app.screen is form
+        assert not Auth.connected
+        await pilot.press("escape")
+        Auth.connected = True
+        await pilot.press("ctrl+s")
+        await focus_input(app, pilot, "copilot_logout_btn")
+        assert await _wait_until(pilot, lambda: "Could not disconnect" in visible_text(app), timeout=3)
+        assert Auth.connected
+        assert "synthetic-private-diagnostic" not in visible_text(app)
+        assert all("synthetic-private-diagnostic" not in line for line in get_memory_handler().get_lines())
+        Auth.fail = False
+        await retry_click(pilot, "#copilot_logout_btn")
+        assert not Auth.connected
+        await pilot.press("ctrl+s")
+        assert app.screen.query_one("#copilot_login_btn")
+
+
+async def test_provider_config_cloud_key_validation_save_and_cancel(workspace, tmp_path):
+    from tui.tui_src.ui.features.settings.screen import ProviderConfigScreen
+
+    data_dir = tmp_path / "_tui_data"
+    prefs_path = data_dir / "prefs.json"
+    secret = "sk-synthetic-dp13b-dialog"
+
+    app = AgentApp(working_dir=workspace, trusted=True)
+    async with app.run_test(size=(120, 40)) as pilot:
+        modal = ProviderConfigScreen("openai", "OpenAI")
+        await app.push_screen(modal)
+        await pilot.pause()
+        assert modal.query_one("#api_key_input").value == ""
+        assert await pilot.click("#save_btn")
+        assert await _wait_until(
+            pilot,
+            lambda: "cannot be empty" in str(modal.query_one("#validation_msg").render()),
+            timeout=3,
+        )
+        assert app.screen is modal
+        assert not prefs_path.exists()
+
+        await pilot.click("#api_key_input")
+        await type_text(pilot, secret)
+        assert modal.query_one("#api_key_input").value == secret
+        assert secret not in screen_text(app), "password input renders masked cells"
+        assert await pilot.click("#save_btn")
+        assert await _wait_until(pilot, lambda: app.screen is not modal, timeout=5)
+        stored = json.loads(prefs_path.read_text(encoding="utf-8"))
+        assert stored["providers"]["openai"]["api_key"] == secret
+        assert secret not in screen_text(app)
+
+        before = prefs_path.read_bytes()
+        second = ProviderConfigScreen("anthropic", "Anthropic")
+        await app.push_screen(second)
+        await pilot.pause()
+        await pilot.click("#api_key_input")
+        await type_text(pilot, secret)
+        assert await pilot.click("#cancel_btn")
+        assert await _wait_until(pilot, lambda: app.screen is not second, timeout=3)
+        assert prefs_path.read_bytes() == before
+        assert secret not in screen_text(app)
+
+
+async def test_provider_config_local_endpoint_validation(workspace, tmp_path):
+    from tui.tui_src.ui.features.settings.screen import ProviderConfigScreen
+
+    prefs = tmp_path / "_tui_data" / "prefs.json"
+    app = AgentApp(working_dir=workspace, trusted=True)
+    async with app.run_test(size=(120, 40)) as pilot:
+        modal = ProviderConfigScreen("ollama", "Ollama")
+        await app.push_screen(modal)
+        await focus_input(app, pilot, "base_url_input")
+        await pilot.press("end", "ctrl+u", *"http://localhost:bad")
+        assert await pilot.click("#save_btn")
+        assert "valid HTTP" in visible_text(app)
+        assert not prefs.exists()
+        await focus_input(app, pilot, "base_url_input")
+        endpoint = "http://127.0.0.1:12345"
+        await pilot.press("end", "ctrl+u", *endpoint)
+        assert await pilot.click("#save_btn")
+        assert await _wait_until(pilot, lambda: app.screen is not modal, timeout=3)
+        assert json.loads(prefs.read_text())["providers"]["ollama"]["base_url"] == endpoint
+        await pilot.press("ctrl+s")
+        assert app.screen.query_one("#baseurl_ollama").value == endpoint
+
+
 async def test_typed_prompt_response_receipt_and_history(workspace, chat_endpoint):
     from src.core.inference.adapters.openai_compat_adapter import OpenAICompatibleAdapter
 
-    endpoint, turns, release = chat_endpoint
+    endpoint, turns, release, _ = chat_endpoint
     app = AgentApp(working_dir=workspace, trusted=True)
     orch = app._bridge._orchestrator
     orch.adapter = OpenAICompatibleAdapter(base_url=endpoint, default_model="local-chat")

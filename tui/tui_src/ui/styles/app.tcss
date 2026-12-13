@@ -106,7 +106,7 @@ SideBySideDiff .sbs_prompt, InlineDiff .sbs_prompt { color: $text-muted; width: 
 .apikey_row   { height: auto; margin: 0 0; padding: 0; align: left middle; }
 .apikey_dot   { width: 2; content-align: center middle; }
 .apikey_name  { width: 18; color: $text-muted; content-align: left middle; }
-.apikey_input { width: 1fr; }
+.apikey_input, .apikey_status { width: 1fr; }
 .apikey_test_btn { width: auto; min-width: 10; }
 
 /* ── Screens ───────────────────────────────────────────────────────────── */

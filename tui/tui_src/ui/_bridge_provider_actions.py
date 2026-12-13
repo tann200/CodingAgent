@@ -78,8 +78,9 @@ def activate_provider_impl(bridge: Any, provider_id: str) -> bool:
 
         try:
             prefs = UserPrefs.load(strict=True)
-            prefs.selected_model_provider = norm_id
-            prefs.save()
+            if prefs.selected_model_provider != norm_id:
+                prefs.selected_model_provider = norm_id
+                prefs.save()
         except OSError:
             if is_bundled:
                 raise
@@ -132,10 +133,11 @@ def update_role_model_impl(
                 current_key = canonical_provider(
                     raw or getattr(current_adapter, "name", "") or ""
                 )
-            if current_key != norm_req:
-                bridge.activate_provider(provider_id)
+            if current_key != norm_req and not bridge.activate_provider(provider_id):
+                return
         except Exception as exc:
             logger.debug("update_role_model provider switch: %s", exc)
+            return
 
     try:
         orch = getattr(bridge, "_orchestrator", None)

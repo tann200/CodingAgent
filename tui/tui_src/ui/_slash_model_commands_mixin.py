@@ -195,12 +195,10 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
                     if any(kw in name_lower for kw in ("nano", "tiny", "1b", "3b")):
                         nano_model = m["model"]
                         break
-            if not nano_model:
-                nano_model = self._settings.get("default_model", "")
-
-            if nano_model:
-                self._settings.set("default_model", nano_model)
-                self._settings.save()
+            if nano_model and str(nano_model).lower() != "none":
+                if not self._settings.save({"default_model": nano_model}):
+                    self.notify("Could not save fast model settings.", severity="error")
+                    return
                 _prov = self._settings.get("default_provider", "")
                 if hasattr(self._bridge, "update_role_model"):
                     try:

@@ -137,6 +137,17 @@ class TestSessionScreenFocusAndSort:
 
 
 class TestSettingsAndProviderSwitching:
+    def test_failed_switch_does_not_change_previous_adapter(self) -> None:
+        adapter = SimpleNamespace(name="ollama", default_model="existing", models=["existing"])
+        bridge = SimpleNamespace(
+            _orchestrator=SimpleNamespace(_adapter=adapter),
+            activate_provider=MagicMock(return_value=False),
+        )
+        update_role_model_impl(bridge, "other-model", provider_id="lm_studio")
+        bridge.activate_provider.assert_called_once_with("lm_studio")
+        assert adapter.default_model == "existing"
+        assert adapter.models == ["existing"]
+
     def test_safe_dom_id_sanitizes_invalid_chars(self) -> None:
         assert _safe_dom_id("openai.compat/v1") == "openai_compat_v1"
 
@@ -155,6 +166,8 @@ class TestSettingsAndProviderSwitching:
                 {"name": "OpenAI.Compat", "type": "openai_compat", "models": ["gpt-4o"], "base_url": "http://localhost:8000/v1"}
             ],
             get=lambda k, d=None: d,
+            get_agent_provider=lambda _role: "none",
+            get_agent_model=lambda _role: "none",
             get_api_key=lambda pid: "",
             save=MagicMock(),
         )
