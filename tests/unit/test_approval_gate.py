@@ -47,6 +47,28 @@ def clean_gate_state():
     _cleanup()
 
 
+@pytest.mark.parametrize("kind", ["bash", "tool"])
+def test_cancel_owner_fences_late_worker_without_closing_next_turn(kind):
+    from contextvars import copy_context
+    from types import SimpleNamespace
+
+    owner = threading.Event()
+    orch = SimpleNamespace(_gate_closed=owner, _current_task_id="session", cancel_event=threading.Event())
+    register = getattr(ag, f"register_{kind}_gate")
+    with ag.gate_scope(orch):
+        late_worker = copy_context()
+        pending = register("pending")
+        orch.cancel_event.set()
+        ag.cancel_owner_gates(owner)
+        assert pending.is_set() and getattr(ag, f"is_{kind}_denied")("pending")
+    orch.cancel_event = threading.Event()
+    with ag.gate_scope(orch):
+        current = register("current")
+        with pytest.raises(RuntimeError, match="cancelled"):
+            late_worker.run(register, "late")
+        assert not current.is_set()
+
+
 # ---------------------------------------------------------------------------
 # AsyncGate unit tests
 # ---------------------------------------------------------------------------

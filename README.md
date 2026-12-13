@@ -94,6 +94,11 @@ session or switching sessions clears queued prompts and sidebar totals.
 | `Esc` twice | Interrupt current work from chat (within 500 ms) |
 | `Alt+Y` / `Alt+A` / `Alt+N` | Allow / always allow where supported / deny |
 
+For shell and file deletion requests, `Alt+A` leaves the decision pending.
+Use `Alt+Y` for one request or `Alt+N` to deny it. Interrupting a task
+denies its outstanding approvals. Check the receipt for rollback failures
+and any files that still need recovery.
+
 In chat, press `Tab` repeatedly to cycle through matching slash commands.
 `Esc` closes an open dropdown before closing its dialog. Closing a menu
 returns you to your draft. `/timeline` lets you filter the conversation and

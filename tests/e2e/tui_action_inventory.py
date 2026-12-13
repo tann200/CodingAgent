@@ -28,6 +28,7 @@ _SLASH = "tests/e2e/test_tui_slash_commands_e2e.py"
 _JOURNEYS = "tests/e2e/test_tui_user_journeys.py"
 _STREAM = "tests/e2e/test_tui_stream_journeys.py"
 _SIDEBAR = "tests/e2e/test_tui_sidebar_journeys.py"
+_SETTLEMENT = "tests/e2e/test_tui_settlement_journeys.py"
 _MENUS = "tests/e2e/test_tui_menu_focus.py"
 _APPROVAL = "tests/e2e/test_tui_approval_dispatch_e2e.py"
 _SHUTDOWN = "tests/e2e/test_tui_shutdown_e2e.py"
@@ -66,7 +67,7 @@ BINDING_COVERAGE: dict[str, Coverage] = {
         error=f"{_SYSTEM}::test_tui_e2e_role_cycle_at_file_picker_undo_compact_and_queue",
     ),
     "approve_active_permission": Coverage(
-        test=f"{_SELF}::test_binding_key_dispatches_once",
+        test=f"{_SETTLEMENT}::test_pending_gate_interrupt_and_other_session",
         error=f"{_APPROVAL}::test_bash_approval_preserves_identity_and_digest",
     ),
     "approve_active_permission_always": Coverage(
@@ -265,7 +266,7 @@ SLASH_COVERAGE: dict[str, Coverage] = {
         error=f"{_MENUS}::test_unknown_tab_preserves_input_and_empty_timeline_dismisses",
     ),
     "diff": Coverage(
-        test=f"{_SYSTEM}::test_tui_e2e_slash_commands_diff_status_doctor_share_redaction_and_new",
+        test=f"{_SETTLEMENT}::test_failed_edit_receipt_matches_disk",
         error=f"{_STREAM}::test_diff_outside_repository",
     ),
     "fork": Coverage(

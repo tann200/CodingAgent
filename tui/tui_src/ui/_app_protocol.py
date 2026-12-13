@@ -76,9 +76,7 @@ class AgentAppProtocol:
     _palette_matches: Any  # list[str]
     _palette_index: int
     _worktree_mgr: Any
-    _perm_tool_names: Any  # list[str]
     _perm_raw_ids: dict[str, str]
-    _perm_action_digests: dict[str, str]
     _at_file_scanning: bool
 
     # ── Methods that mixins define and call on each other via self ─────────
@@ -124,8 +122,6 @@ class AgentAppProtocol:
         raise NotImplementedError
     def _get_perm_raw_ids(self) -> dict[str, str]:
         raise NotImplementedError
-    def _get_perm_digests(self) -> dict[str, str]:
-        raise NotImplementedError
 
     # AppStatusHandlersMixin
     def _update_role_display(self, role: str) -> None: ...
@@ -161,8 +157,7 @@ class AgentAppProtocol:
     def action_quit_app(self) -> None: ...
 
     # AppToolHandlersMixin — docked approval bar helpers
-    def _dismiss_approval_bar_item(self, safe_tid: str, kind: str | None = None) -> None: ...
-    def _dispatch_approval_button_id(self, btn_id: str) -> Any: ...
+    def _dispatch_approval_button_id(self, btn_id: str, *, expected: Any = None) -> Any: ...
 
     # AppSlashCommandsMixin — slash handlers called via self.X dispatch
     def _slash_undo_with_confirm(self) -> Any: ...

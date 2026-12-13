@@ -71,12 +71,19 @@ logger = logging.getLogger(__name__)
 # Propagated by dispatch's copied context, including to Tier-3 Bash gates.
 # The event identifies the owner even across task changes and fences late
 # registrations under the same registry lock used to drain pending gates.
-_owner: ContextVar[tuple[threading.Event, str] | None] = ContextVar("gate_owner", default=None)
+@dataclass(frozen=True)
+class _GateScope:
+    owner: threading.Event
+    session_id: str
+    cancellation: threading.Event | None
+
+
+_owner: ContextVar[_GateScope | None] = ContextVar("gate_owner", default=None)
 
 
 def current_shutdown_event() -> threading.Event | None:
     scope = _owner.get()
-    return scope[0] if scope is not None else None
+    return scope.owner if scope is not None else None
 
 
 @contextmanager
@@ -88,7 +95,7 @@ def gate_scope(orch: Any) -> Iterator[None]:
     if owner is None:
         owner = vars(orch).setdefault("_gate_closed", threading.Event())
     session_token = set_session_id(sid or None)
-    token = _owner.set((owner, sid))
+    token = _owner.set(_GateScope(owner, sid, getattr(orch, "cancel_event", None)))
     try:
         yield
     finally:
@@ -135,13 +142,15 @@ class _GateRegistry:
         scope = _owner.get()
         owner = None
         if scope is not None:
-            owner, sid = scope
-            if not sid or sid != session_id:
+            owner = scope.owner
+            if not scope.session_id or scope.session_id != session_id:
                 raise RuntimeError("Missing or inconsistent approval owner")
         binding = _GateBinding(str(session_id or ""), str(action_digest or ""), owner)
         with self._lock:
             if owner is not None and owner.is_set():
                 raise RuntimeError("Approval owner closed")
+            if scope and scope.cancellation is not None and scope.cancellation.is_set() is True:
+                raise RuntimeError("Approval turn cancelled")
             if tool_id in self._pending:
                 raise RuntimeError("Duplicate pending approval ID")
             self._pending[tool_id] = (gate, binding)
@@ -235,6 +244,11 @@ _tool_registry = _GateRegistry()
 
 def close_gate_owner(owner: threading.Event) -> None:
     owner.set()
+    cancel_owner_gates(owner)
+
+
+def cancel_owner_gates(owner: threading.Event) -> None:
+    """Unblock only this orchestrator after its cancellation fence is set."""
     for registry in (_bash_registry, _tool_registry):
         registry.deny_matching(lambda binding: binding.owner is owner)
 
@@ -433,7 +447,7 @@ def _current_session_id() -> str:
     """Prefer the session captured before dispatch to a tool worker."""
     scope = _owner.get()
     if scope is not None:
-        return scope[1]
+        return scope.session_id
     try:
         from src.core.orchestration.event_bus import get_session_id
 

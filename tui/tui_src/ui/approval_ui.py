@@ -4,7 +4,9 @@ from __future__ import annotations
 
 def approval_button_id_for_item(kind: str, decision: str, safe_tid: str) -> str:
     if kind == "bash":
-        return f"btn_bash_allow_{safe_tid}" if decision in ("allow", "always") else f"btn_bash_deny_{safe_tid}"
+        if decision == "always":
+            return ""
+        return f"btn_bash_allow_{safe_tid}" if decision == "allow" else f"btn_bash_deny_{safe_tid}"
     if decision == "always":
         return f"btn_tool_perm_always_{safe_tid}"
     if decision == "allow":

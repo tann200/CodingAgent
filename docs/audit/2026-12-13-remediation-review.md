@@ -69,6 +69,11 @@ See [current task status and named tests](../TASKLIST.md#lifecycle-implementatio
 - **M3:** `approval_gate.py:gate_scope` binds an owner to Bash and tool gates
   independently of task changes. The two-app Pilot tests use a controlled
   dispatch seam, real gate registries, separate buses and live keyboard decisions.
+  DP-13f adds `tests/e2e/test_tui_settlement_journeys.py` through the real
+  dispatch pipeline. Both mounted apps request permission. Interrupt or quit
+  in A leaves B pending until a keyboard grant writes exactly once. The
+  owner-scoped drain and late-registration check in `approval_gate.py` are
+  also exercised by `test_cancel_owner_fences_late_worker_without_closing_next_turn`.
 - **M2:** `orchestrator_config_reload.py` coordinates registry swap and close;
   in-flight provider I/O may finish but must not publish the reload afterward.
 - **M4/R2:** `src/core/shutdown.py` and `Orchestrator.close` replace cumulative

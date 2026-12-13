@@ -23,7 +23,7 @@ from .bus import (
     ToolCallFinishEvent,
     ToolCallStartEvent,
 )
-from .components import PendingQuestion, QuestionPromptBar, SideBySideDiff
+from .components import ApprovalBar, PendingApproval, PendingQuestion, QuestionPromptBar, SideBySideDiff
 from .events import (
     BashApproved,
     BashDenied,
@@ -54,7 +54,6 @@ class AppToolHandlersMixin(AgentAppProtocol):
     - ``self._tool_widgets``, ``self._tool_args`` (dicts)
     - ``self._subagent_widgets`` (dict[str, SubagentProgress])
     - ``self._allow_always_tools`` (set[str])
-    - ``self._perm_tool_names`` (dict[str, str])
     - ``self._tool_call_count`` (int)
     - ``self._pending_perm_count`` (int)
     - ``self._bridge`` (AgentBridge)
@@ -390,21 +389,19 @@ class AppToolHandlersMixin(AgentAppProtocol):
             self._perm_raw_ids = mapping  # type: ignore[attr-defined]
         return mapping
 
-    def _get_perm_digests(self: AgentAppProtocol) -> dict[str, str]:
-        """Return action digests echoed back on approval/denial events."""
-        mapping = getattr(self, "_perm_action_digests", None)
-        if not isinstance(mapping, dict):
-            mapping = {}
-            self._perm_action_digests = mapping  # type: ignore[attr-defined]
-        return mapping
-
     @staticmethod
     def _safe_dom_id(raw_id: str) -> str:
         return _safe_dom_id(raw_id)
 
     @on(BashApprovalEvent)
     async def handle_bash_approval(self: AgentAppProtocol, event) -> None:
-        logger.warning(f"Bash tier-3 approval required: {event.command}")
+        raw_tid = str(event.tool_id)
+        safe_tid = self._safe_dom_id(raw_tid)
+        bar = self.query_one("#approval_bar", ApprovalBar)
+        if bar.find("bash", safe_tid) is not None:
+            return
+        session_id = self._bridge.current_session_id()
+        logger.warning("Bash tier-3 approval required")
         self._update_perm_badge(+1)
         chat_log = self.query_one("#chat_log", VerticalScroll)
         warn = Static(
@@ -413,39 +410,17 @@ class AppToolHandlersMixin(AgentAppProtocol):
             markup=True,
         )
         await chat_log.mount(warn)
-        raw_tid = str(event.tool_id)
-        safe_tid = self._safe_dom_id(raw_tid)
-        self._get_perm_raw_ids()[safe_tid] = raw_tid
-        self._get_perm_digests()[safe_tid] = str(event.action_digest or "")
         row = Horizontal(id=f"bash_approval_{safe_tid}", classes="approval_row")
         await chat_log.mount(row)
         await row.mount(Button("Allow", id=f"btn_bash_allow_{safe_tid}", variant="success"))
         await row.mount(Button("Deny", id=f"btn_bash_deny_{safe_tid}", variant="error"))
         chat_log.scroll_end(animate=False)
         self._prune_chat_log()
-        try:
-            from .components import ApprovalBar, PendingApproval
-
-            self.query_one("#approval_bar", ApprovalBar).enqueue(
-                PendingApproval(
-                    kind="bash",
-                    safe_tid=safe_tid,
-                    raw_tid=raw_tid,
-                    tool_name="bash",
-                    summary=str(event.command),
-                    allow_always=False,
-                )
-            )
-        except Exception:
-            pass
-
-    def _dismiss_approval_bar_item(self: AgentAppProtocol, safe_tid: str, kind: str | None = None) -> None:
-        try:
-            from .components import ApprovalBar
-
-            self.query_one("#approval_bar", ApprovalBar).remove_by_tid(safe_tid, kind=kind)
-        except Exception:
-            pass
+        bar.enqueue(PendingApproval(
+            kind="bash", safe_tid=safe_tid, raw_tid=raw_tid, tool_name="bash",
+            summary=str(event.command), allow_always=False, session_id=session_id,
+            action_digest=str(event.action_digest or ""),
+        ))
 
     @on(Button.Pressed)
     async def on_any_button(self: AgentAppProtocol, event) -> None:
@@ -457,15 +432,37 @@ class AppToolHandlersMixin(AgentAppProtocol):
     async def on_approval_bar_decision(self: AgentAppProtocol, event) -> None:
         """Handle keyboard/button decisions from the docked ApprovalBar."""
         item = event.item
+        if event.decision == "always" and not item.allow_always:
+            return
         await self._dispatch_approval_button_id(
-            approval_button_id_for_item(item.kind, event.decision, item.safe_tid)
+            approval_button_id_for_item(item.kind, event.decision, item.safe_tid), expected=item
         )
 
-    async def _dispatch_approval_button_id(self: AgentAppProtocol, btn_id: str) -> None:
+    async def _dispatch_approval_button_id(
+        self: AgentAppProtocol, btn_id: str, *, expected: PendingApproval | None = None
+    ) -> None:
         parsed = parse_approval_button(btn_id)
         if parsed is None:
             return
         action, safe_tid = parsed
+        if action.startswith(("tool_", "bash_")):
+            kind = action.split("_", 1)[0]
+            try:
+                bar = self.query_one("#approval_bar", ApprovalBar)
+                item = bar.find(kind, safe_tid)
+            except Exception:
+                return
+            if item is None or (expected is not None and expected is not item):
+                return
+            if item.session_id != self._bridge.current_session_id():
+                return
+            if action == "tool_always" and not item.allow_always:
+                return
+            bar.remove_by_tid(safe_tid, kind)
+            self._update_perm_badge(-1)
+            tool_id = item.raw_tid
+            session_id = item.session_id
+            digest = item.action_digest
 
         if action == "approve_plan":
             self._bridge.approve_plan()
@@ -492,13 +489,8 @@ class AppToolHandlersMixin(AgentAppProtocol):
             self.post_message(PlanRejected())
 
         elif action == "bash_allow":
-            self._dismiss_approval_bar_item(safe_tid, kind="bash")
-            tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
-            self._update_perm_badge(-1)
             self._bridge.bash_approved(
-                tool_id,
-                session_id=self._bridge.current_session_id(),
-                action_digest=self._get_perm_digests().get(safe_tid, ""),
+                tool_id, session_id=session_id, action_digest=digest,
             )
             try:
                 self.query_one(f"#bash_approval_{safe_tid}").remove()
@@ -511,13 +503,8 @@ class AppToolHandlersMixin(AgentAppProtocol):
             self.post_message(BashApproved(tool_id=tool_id))
 
         elif action == "bash_deny":
-            self._dismiss_approval_bar_item(safe_tid, kind="bash")
-            tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
-            self._update_perm_badge(-1)
             self._bridge.bash_denied(
-                tool_id,
-                session_id=self._bridge.current_session_id(),
-                action_digest=self._get_perm_digests().get(safe_tid, ""),
+                tool_id, session_id=session_id, action_digest=digest,
             )
             try:
                 self.query_one(f"#bash_approval_{safe_tid}").remove()
@@ -537,15 +524,12 @@ class AppToolHandlersMixin(AgentAppProtocol):
             self.post_message(BashDenied(tool_id=tool_id))
 
         elif action == "tool_allow":
-            self._dismiss_approval_bar_item(safe_tid, kind="tool")
-            tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
-            self._update_perm_badge(-1)
             self._bridge.publish(
                 "tool.permission_granted",
                 {
                     "tool_id": tool_id,
-                    "session_id": self._bridge.current_session_id(),
-                    "action_digest": self._get_perm_digests().get(safe_tid, ""),
+                    "session_id": session_id,
+                    "action_digest": digest,
                 },
             )
             try:
@@ -559,9 +543,10 @@ class AppToolHandlersMixin(AgentAppProtocol):
             self.post_message(ToolPermissionApproved(tool_id=tool_id))
 
         elif action == "tool_deny":
-            self._dismiss_approval_bar_item(safe_tid, kind="tool")
-            tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
-            self._update_perm_badge(-1)
+            self._get_perm_raw_ids()[safe_tid] = tool_id
+            self._bridge.publish("tool.permission_denied", {
+                "tool_id": tool_id, "session_id": session_id, "action_digest": digest,
+            })
             try:
                 self.query_one(f"#tool_perm_{safe_tid}").remove()
             except Exception:
@@ -592,14 +577,6 @@ class AppToolHandlersMixin(AgentAppProtocol):
             )
             await fb_row.mount(
                 Button("Skip", id=f"btn_deny_fb_skip_{safe_tid}", variant="default")
-            )
-            self._bridge.publish(
-                "tool.permission_denied",
-                {
-                    "tool_id": tool_id,
-                    "session_id": self._bridge.current_session_id(),
-                    "action_digest": self._get_perm_digests().get(safe_tid, ""),
-                },
             )
             self.post_message(ToolPermissionDenied(tool_id=tool_id))
 
@@ -632,20 +609,16 @@ class AppToolHandlersMixin(AgentAppProtocol):
                 pass
 
         elif action == "tool_always":
-            self._dismiss_approval_bar_item(safe_tid, kind="tool")
-            tool_id = self._get_perm_raw_ids().get(safe_tid, safe_tid)
-            self._update_perm_badge(-1)
             self._bridge.publish(
                 "tool.permission_granted",
                 {
                     "tool_id": tool_id,
-                    "session_id": self._bridge.current_session_id(),
-                    "action_digest": self._get_perm_digests().get(safe_tid, ""),
+                    "session_id": session_id,
+                    "action_digest": digest,
                 },
             )
-            _perm_names = getattr(self, "_perm_tool_names", {})
-            tool_name = _perm_names.get(safe_tid) or _perm_names.get(tool_id)
-            if tool_name and tool_name != "delete_file":
+            tool_name = item.tool_name
+            if tool_name:
                 self._allow_always_tools.add(tool_name)
                 try:
                     from ._bridge_ui_services import BridgeUiServicesMixin

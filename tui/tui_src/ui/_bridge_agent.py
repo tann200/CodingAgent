@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 import os
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -55,7 +56,8 @@ class BridgeAgentMixin(AgentBridgeProtocol):
                 # MID-INJ: buffer for mid-run injection
                 self._pending_injections.append(text)
                 return False
-            self._cancel_event.clear()  # clear inside lock to avoid race with interrupt()
+            # A copied worker context may still hold the previous turn's fence.
+            self._cancel_event = threading.Event()
             self._agent_running = True
             next_seq = int(getattr(self, "_run_seq", 0) or 0) + 1
             self._run_seq = next_seq
@@ -283,7 +285,13 @@ class BridgeAgentMixin(AgentBridgeProtocol):
 
     def force_interrupt(self) -> None:
         """Keep the worker busy until cancellation and settlement complete."""
-        self._cancel_event.set()
+        from src.core.orchestration.approval_gate import cancel_owner_gates
+
+        with self._agent_lock:
+            self._cancel_event.set()
+            owner = getattr(getattr(self, "_orchestrator", None), "_gate_closed", None)
+            if owner is not None:
+                cancel_owner_gates(owner)
 
     def pop_pending_injections(self) -> list[str]:
         """Return and clear all buffered mid-run messages (thread-safe)."""

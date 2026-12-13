@@ -19,7 +19,7 @@ from textual.message import Message
 from textual.widgets import Button, Static
 
 
-@dataclass
+@dataclass(frozen=True)
 class PendingApproval:
     kind: str  # "tool" | "bash"
     safe_tid: str
@@ -27,6 +27,8 @@ class PendingApproval:
     tool_name: str
     summary: str
     allow_always: bool = True
+    session_id: str = ""
+    action_digest: str = ""
 
 
 class ApprovalBar(Vertical):
@@ -124,15 +126,17 @@ class ApprovalBar(Vertical):
         self._queue.clear()
         self._refresh_view()
 
+    def find(self, kind: str, safe_tid: str) -> Optional[PendingApproval]:
+        return next((p for p in self._queue if p.kind == kind and p.safe_tid == safe_tid), None)
+
     def decide_active(self, decision: str) -> bool:
         """Emit a Decision for the active approval if one is pending."""
         item = self.active_item
         if item is None:
             return False
         if decision == "always" and not item.allow_always:
-            decision = "allow"
-        self._queue.popleft()
-        self._refresh_view()
+            return False
+        # Inline and docked decisions share one claim in the app handler.
         self.post_message(self.Decision(item=item, decision=decision))
         return True
 

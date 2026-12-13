@@ -63,6 +63,13 @@ updates. Bash approval registration uses `@on(BashApprovalEvent)`. Inline and
 docked decisions share the approval parser and retain raw tool identity,
 session identity and action digest. The backend gate remains authoritative.
 Late receipt events are guarded by monotonic run sequence.
+Each approval is claimed once from the docked queue. The app rejects
+decisions for a different session and does not convert an unsupported
+always-allow shortcut to a one-time grant. Interrupt sets the turn's
+cancellation event before denying gates owned by that orchestrator.
+The registry checks the captured event under its registration lock so a
+late worker cannot open a gate after cancellation. A new turn uses a fresh
+event; shutdown additionally closes the owner permanently.
 
 `CODINGAGENT_TUI_STREAM=1` opts the bridge into streaming `openai_compat`
 turns. The frontier node requests SSE through the normal timed model call.

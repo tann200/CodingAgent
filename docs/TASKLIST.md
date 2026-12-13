@@ -2,7 +2,7 @@
 
 This is the only backlog. Update status in the [task table](#ordered-implementation-tasks)
 and keep implementation instructions and closure evidence here.
-**Next:** continue [DP-13f: tools and approvals](#dp-13--tui-functional-completeness-and-reliability)
+**Next:** start [DP-13g: session lifecycle](#dp-13--tui-functional-completeness-and-reliability)
 while finishing DP-5 evidence and DP-10a. Complete the DP-13 offline gate before DP-6.
 
 [Implementation cards](#implementation-cards) ·
@@ -33,7 +33,7 @@ tests, documentation, a green offline gate and hosted CI evidence.
 | DP-3 / P0 / complete | Shared shutdown deadline and cooperative cancellation. Bridge, app unmount and orchestrator lifecycle. | Pilot closes during slow model/tool/verification; settlement, single cleanup and POSIX child exit; CI `af1c16f` | High / reliable cancel/exit |
 | DP-4 / P1 / complete | Explicit mock/dev selection and unavailable production state implemented in `core_bridge.py`, `app.py`. | Mounted tests cover import, bus, loop and bootstrap failures, normal startup and explicit mock. [CI 49052429634](https://github.com/tann200/CodingAgent/actions/runs/49052429634) passed on `55fbc8a`; 5,040 local passes, 5,038 clean-checkout passes. | Medium / truthful startup |
 | DP-5 / P1 / partial | Polyglot verifier/driver alignment and bounded diagnostics. `verification_node.py`, `_verification_formatters.py`, validation authority, `tests/exercises`. | Scripted CLI and Pilot Node cases pass; real TS/Go toolchains and matching hosted evidence outstanding. No paid rerun. | High / meaningful cross-stack completion |
-| DP-13 / P1 / partial | [TUI functional completeness and reliability](#dp-13--tui-functional-completeness-and-reliability). Python/Textual, scheduled before DP-6. 13a–d passed CI; 13e locally verified. | Inventory every advertised interaction; verify rendered results, backend state, persistence and recovery. Offline gate 13a–h; terminal and authorized provider evidence 13i–j. | High / confidence in everyday workflows |
+| DP-13 / P1 / partial | [TUI functional completeness and reliability](#dp-13--tui-functional-completeness-and-reliability). Python/Textual, scheduled before DP-6. 13a–d passed CI; 13e–f locally verified. | Inventory every advertised interaction; verify rendered results, backend state, persistence and recovery. Offline gate 13a–h; terminal and authorized provider evidence 13i–j. | High / confidence in everyday workflows |
 | DP-6 / P1 / open | Durable action/step/revision/evidence/snapshot disposition in canonical SQLite. Requires DP-13 offline gate and settlement stability. | Crash before/after edit, check, commit and rollback; restart does not reuse stale receipts or lose residual state; private mode remains in memory | High / trustworthy resume |
 | DP-7 / P1 / open | Revision-aware revert and mutation journaling scope. Rollback manager, bridge services, `/revert`. After DP-6. | Discover normal edit recovery identities; bounded preview, changed-target conflict refusal, nonblocking disk work; supported preimages explicit; no promise for arbitrary shell/remote effects | High / safer recovery |
 | DP-8 / P2 / open | Retrieval freshness/quality and valid cold/warm measurements. Repo index, LSP, `repo_context.py`, `measure_context_overhead.py`. | Stale prompt snippets cannot authorize edits; mixed-language fixtures; success-checked recall/test-selection and P95, not timing error results | Medium / repo-aware reliability |
@@ -331,6 +331,20 @@ settlement to the sidebar. Keyboard allow/deny checks pending approvals
 against the docked bar. The broader TUI, frontier, usage, startup, settings,
 module-size and documentation run passed **782 tests, 2 live tests
 deselected**. Ruff, isolated F821, mypy and whitespace checks passed.
+[CI 49180378305](https://github.com/tann200/CodingAgent/actions/runs/49180378305)
+for `54516bd` failed in `test_settings_route_used_by_next_request` (model
+remained `none`). The Pilot helper now waits for layout, focused dropdown,
+highlight and dismissal. All seven settings/role cases passed locally.
+
+**DP-13f local evidence:** `test_tui_settlement_journeys.py` drives a real
+failing Python check, successful rollback and injected rollback failure.
+It compares the receipt, expandable evidence, snapshot, disk and `/diff`.
+Two simultaneous mounted apps run independent permission-gated requests:
+wrong session/digest and restricted Alt+A leave the gate pending, interrupt
+or quit denies A, and Alt+Y in B appends exactly one character. Existing
+keyboard and mouse denial journeys verify no denied writes. The approval,
+shutdown, streaming, system and TUI unit suites passed **375 tests, 1
+deselected**. Ruff, isolated F821, mypy and whitespace checks passed.
 
 **Test contract:** use `AgentApp.run_test()` with real `AgentBridge`, buses,
 runner and stores. Drive keyboard, mouse, paste and resize through Pilot.
@@ -350,7 +364,7 @@ synthetic secrets, bounded waits and teardown even after assertion failure.
 | DP-13c / done — menus and focus | Open palette, settings, sessions, setup, model list, console, help and slash autocomplete from chat. Search, navigate by arrows/Tab, select by Enter and mouse, dismiss with Escape, reopen. Exercise aliases, empty lists and unknown commands. | Each action fires once. Navigation preserves the draft and restores focus. Known commands never become prompts; unknown input follows its documented path exactly once. No hidden modal intercepts the next keystroke. |
 | DP-13d / done — prompts and responses | Extend the loopback HTTP fixture through the production adapter. Type, paste, use Shift+Enter, history, Unicode, literal markup, long input and follow-ups. Stream split chunks; inject malformed data, disconnect, timeout, retry, double-Escape and a late reply. | Match submitted text and context to captured requests. Verify ordered partial text, one final response and matching receipt per completed turn. Cancellation or error restores usable input, suppresses stale chunks and allows a new turn. |
 | DP-13e / done locally — sidebar | Compare `components/status_bar.py` and `_app_status_handlers_mixin.py` against a known workspace, route, usage, queue, tool calls, file edits and settlement. Switch roles and sessions. Resize through 109/110/111 columns and toggle Ctrl+B. | Check provider/model, context limit, token counts, cost, role, task phase, queued and pending counts, tool count and files against backend evidence. Missing usage stays distinguishable from measured zero. Manual visibility survives resize; new sessions clear stale state. |
-| DP-13f / partial — tools and approvals | Drive read/edit/verify, failed verification, rollback, overlapping approvals, deny, restricted always-allow, cancellation and quit during a request. Use two mounted sessions and real keyboard decisions. | Confirm exact request/session/digest binding, no denied side effects, once-only execution, truthful diff and expandable receipt. Compare disk with settlement, including retained recovery data on rollback failure. Preserve existing permission and sandbox rules. |
+| DP-13f / done locally — tools and approvals | Drive read/edit/verify, failed verification, rollback, overlapping approvals, deny, restricted always-allow, cancellation and quit during a request. Use two mounted sessions and real keyboard decisions. | Confirm exact request/session/digest binding, no denied side effects, once-only execution, truthful diff and expandable receipt. Compare disk with settlement, including retained recovery data on rollback failure. Preserve existing permission and sandbox rules. |
 | DP-13g / open — session lifecycle | Create, save, search, resume, fork, rename, export and delete through supported UI paths. Restart with the same isolated store. Exercise cancelled deletion, missing/corrupt session, failed export and private mode. | Reopened history and workspace match the selected session. Forks are independent. Cancel preserves data, exports are redacted and private runs leave no persisted conversation. Track crash durability separately in DP-6. |
 | DP-13h / open — layout and endurance | Check 80×24, 110×32 and 160×50 in light/dark themes. Exercise long paths, Unicode, dialogs, overlays, scroll anchoring and jump-to-latest. Run 200 messages, 1,000 chunks, 20 resize cycles and 10 mount/quit cycles in a dedicated stress lane. | Inspect terminal cells and control bounds for clipping, overlap and unreachable actions. Record mount time, input/heartbeat latency, RSS, widget and worker counts before/after. Establish repeatable budgets on a named runner before enforcing timing limits. Fail on hangs, lost/duplicate output, leaked owned workers or unhandled exceptions. Share baseline with DP-9. |
 

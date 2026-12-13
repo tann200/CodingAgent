@@ -46,7 +46,6 @@ class AppMessageHandlersMixin(AgentAppProtocol):
     - ``self._settings`` (SettingsStore)
     - ``self._last_task_text`` (str)
     - ``self._palette_active``, ``self._palette_matches`` (list)
-    - ``self._perm_tool_names`` (dict[str, str])
     - ``self._allow_always_tools`` (set[str])
     - ``self._pending_perm_count`` (int)
     - ``self._update_status_bar``, ``self._update_perm_badge``
@@ -77,8 +76,19 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         except Exception:
             pass
 
-        if not event.running and self._queued_messages:
-            self.call_later(self._drain_message_queue)
+        if not event.running:
+            if self._pending_perm_count:
+                from .components import ApprovalBar
+
+                bar = self.query_one("#approval_bar", ApprovalBar)
+                while bar.active_item is not None:
+                    item = bar.active_item
+                    prefix = "bash_approval" if item.kind == "bash" else "tool_perm"
+                    self.query(f"#{prefix}_{item.safe_tid}").remove()
+                    bar.remove_by_tid(item.safe_tid, kind=item.kind)
+                self._update_perm_badge(-self._pending_perm_count)
+            if self._queued_messages:
+                self.call_later(self._drain_message_queue)
 
     def _drain_message_queue(self: AgentAppProtocol) -> None:
         # TASK-37: Dispatch strictly ONE queued message at a time and wait for
@@ -185,26 +195,22 @@ class AppMessageHandlersMixin(AgentAppProtocol):
 
         raw_tid = str(event.tool_id)
         safe_tid = AppToolHandlersMixin._safe_dom_id(raw_tid)
-        if not hasattr(self, "_perm_tool_names"):
-            self._perm_tool_names: dict[str, str] = {}
-        self._perm_tool_names[raw_tid] = event.tool
-        self._perm_tool_names[safe_tid] = event.tool
-        if not hasattr(self, "_perm_raw_ids") or not isinstance(getattr(self, "_perm_raw_ids", None), dict):
-            self._perm_raw_ids = {}  # type: ignore[attr-defined]
-        self._perm_raw_ids[safe_tid] = raw_tid
-        AppToolHandlersMixin._get_perm_digests(self)[safe_tid] = str(
-            event.action_digest or ""
-        )
-        if event.tool != "delete_file" and event.tool in self._allow_always_tools:
+        from .components import ApprovalBar, PendingApproval
+
+        bar = self.query_one("#approval_bar", ApprovalBar)
+        if bar.find("tool", safe_tid) is not None:
+            return
+        session_id = self._bridge.current_session_id()
+        digest = str(event.action_digest or "")
+        allow_always = str(event.tool).strip().lower() not in {"", "bash", "run_bash", "delete_file"}
+        if allow_always and event.tool in self._allow_always_tools:
             logger.info(f"Auto-approving {event.tool} (allow-always)")
             self._bridge.publish(
                 "tool.permission_granted",
                 {
                     "tool_id": raw_tid,
-                    "session_id": self._bridge.current_session_id(),
-                    "action_digest": AppToolHandlersMixin._get_perm_digests(self).get(
-                        safe_tid, ""
-                    ),
+                    "session_id": session_id,
+                    "action_digest": digest,
                 },
             )
             self.post_message(ToolPermissionApproved(tool_id=raw_tid))
@@ -225,27 +231,16 @@ class AppMessageHandlersMixin(AgentAppProtocol):
             Button("Allow", id=f"btn_tool_perm_allow_{safe_tid}", variant="success")
         )
         await row.mount(Button("Deny", id=f"btn_tool_perm_deny_{safe_tid}", variant="error"))
-        if event.tool != "delete_file":
+        if allow_always:
             await row.mount(
                 Button("Allow Always", id=f"btn_tool_perm_always_{safe_tid}", variant="warning")
             )
         chat_log.scroll_end(animate=False)
         self._prune_chat_log()
-        try:
-            from .components import ApprovalBar, PendingApproval
-
-            self.query_one("#approval_bar", ApprovalBar).enqueue(
-                PendingApproval(
-                    kind="tool",
-                    safe_tid=safe_tid,
-                    raw_tid=raw_tid,
-                    tool_name=str(event.tool),
-                    summary=args_fmt,
-                    allow_always=(event.tool != "delete_file"),
-                )
-            )
-        except Exception:
-            pass
+        bar.enqueue(PendingApproval(
+            kind="tool", safe_tid=safe_tid, raw_tid=raw_tid, tool_name=str(event.tool),
+            summary=args_fmt, allow_always=allow_always, session_id=session_id, action_digest=digest,
+        ))
 
     # ── Per-turn usage summary / doom loop ────────────────────────────────
 

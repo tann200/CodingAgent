@@ -51,12 +51,20 @@ async def type_text(pilot, text: str) -> None:
 
 async def pick_select(pilot, selector: str, index: int) -> None:
     """Open a Select and move from its first option to *index*."""
+    from textual.widgets import OptionList
+
     select = pilot.app.screen.query_one(selector)
+    overlay = select.query_one(OptionList)
+    await pilot.wait_for_scheduled_animations()
     select.scroll_visible(animate=False)
-    await pilot.pause(0.05)
-    await pilot.click(selector, offset=(2, 1))
-    await pilot.press("home", *(["down"] * index), "enter")
     await pilot.pause()
+    await pilot.click(selector, offset=(2, 1))
+    assert await _wait_until(pilot, lambda: select.expanded and overlay.has_focus, timeout=3), selector
+    assert overlay.option_count > index, selector
+    await pilot.press("home", *(["down"] * index))
+    assert await _wait_until(pilot, lambda: overlay.highlighted == index, timeout=3), selector
+    await pilot.press("enter")
+    assert await _wait_until(pilot, lambda: not select.expanded and select.has_focus, timeout=3), selector
 
 
 async def focus_input(app, pilot, widget_id: str):
@@ -364,6 +372,7 @@ async def test_settings_route_used_by_next_request(workspace, tmp_path, chat_end
     async with app.run_test(size=(150, 55)) as pilot:
         await pilot.press("ctrl+s")
         await pick_select(pilot, "#field_lead_architect_provider", provider_option_index(app, "lm_studio"))
+        assert app.screen.query_one("#field_lead_architect_provider").value == "lm_studio"
         await pick_select(pilot, "#field_lead_architect_model", 2)
         model = app.screen.query_one("#field_lead_architect_model").value
         assert model == "qwen4-35b-a3b"
