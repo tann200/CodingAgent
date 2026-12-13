@@ -1,0 +1,62 @@
+# December 13 remediation review
+
+## Decision and scope
+
+At `c104e7f` plus local edits: **2 complete, 3 reopened, 6 open, 2 blocked**.
+These are counts of the 13 plan items, not effort estimates. Keep the
+[December 12 deployment limits](2026-12-12-full-stack-and-tui-audit.md#deployment-decisions).
+Supervised trusted local use remains conditional; concurrent session isolation,
+unattended edits and cross-platform enforcement have not been established.
+
+This is a scoped follow-up, not a new full-stack audit. The
+[implementation cards](../TASKLIST.md#implementation-cards)
+are the work instructions. IDs M/H below refer to December 12; R1–R4 to
+the December 13 progress review. “Reopened” includes missing acceptance
+evidence even where the original failure no longer reproduces.
+
+## Findings and disposition
+
+| Finding | Severity / state | Evidence and next card |
+| --- | --- | --- |
+| Baseline and packaging | Complete for DP-0 | `5552360` recorded 4,999 offline passes and wheel smoke. Preserve the release gate; this is not a test count for the current tree. |
+| M2 callback retained | Medium / resolved, DP-1 | `0530f25` unregisters on close. Original lifecycle probe went from one retained callback to zero with a stub reloader. |
+| M2 concurrent callback | Medium / open risk | `orchestrator_config_reload.py:_callback` checks `_closed` before `_on_config_reloaded`; closing after that check is untested. DP-3a. |
+| M3 one session denies another | Medium / partial | At `e631738` A cleanup cleared B's pending Bash gate despite passing registry tests. `6a1597b` switched bridge cleanup to scoped denial. The local fake-bridge test has no orchestrator, no digest and no successful B resolution. DP-2a. |
+| M4/R1 duplicate shutdown body | High / resolved in source | Earlier working copy had 15 F821 errors (`self`, `_eb` in a static helper). That body is gone; isolated F821 passed. Preserve the check. |
+| M4/R2 cumulative waits | High / open | `_bridge_subscriptions.py:cleanup` uses separate 3s waits; `Orchestrator.close` repeats executor timeouts and joins; `src/core/mcp/manager.py:stop_sync` has a separate 5s future wait. DP-3b. |
+| M4/R3 worker survival | High / open risk | A timed daemon join does not stop running jobs. `send_prompt` can clear cancellation and recreate a pool. Bridge publish guards alone do not cover worker writes, core events or child processes. DP-3c. |
+| M4/R4 blocking and repeated teardown | Medium–high / open | `app.py:action_quit_app` and `on_unmount` both call synchronous cleanup. The unmount guard does not cover the quit call. Worktree removal also runs synchronously. DP-3d. |
+| M6 silent fallback | Medium / partial | Local constructor failure handling exists. `_make_scoped_buses` still catches broad faults; `_make_orchestrator` treats import failure as mock selection. No explicit opt-in or live failure-screen proof. DP-4a. |
+| M5/M7 live completion and verifier gaps | Medium / open | [Google matrix](../measurements/2026-12-12-google-cli-tui-exercises.md): 2 Python headless passes, 6 failures including TUI timeouts and Node headless exits, 4 skips. No isolated model attribution. DP-5a/b, DP-10a, DP-12. |
+| M1 recovery and revert | Medium / open | Existing snapshot restore and rollback-error records do not establish restart-safe work or conflict-safe undo. DP-6a then DP-7a. |
+| Retrieval, UI and inherited findings | Open | DP-8a, DP-9a, DP-10a. Preserve the [dated crosswalk](../TASKLIST.md#prior-finding-reconciliation); sampled passes do not close unmatched IDs. |
+| H1 and external evaluation | High platform risk / blocked | DP-11 requires suitable hosts; DP-12 requires stable prerequisites and authorization. |
+
+## Validation and attribution
+
+The local run included changes to `tests/unit/test_dp3_bounded_shutdown.py`
+and `tui/tui_src/ui/{_bridge_agent,_bridge_protocol,core_bridge}.py`.
+**72 passed** across the following five files; isolated F821 passed. The
+earlier 58 tests are included, not additional. No fresh full offline or live
+matrix run is claimed.
+
+```bash
+python -m pytest tests/unit/test_approval_gate.py \
+  tests/unit/test_orchestrator_config_reload_hooks.py \
+  tests/unit/test_dp3_bounded_shutdown.py tests/unit/test_dp4_init_failure.py \
+  tests/integration/test_audit_2026_12_10_remediation.py \
+  -p no:logging -o addopts='' -q --tb=short --timeout=60
+python -m ruff check src tests tui --isolated --select=F821 --no-cache
+```
+
+| Run | Actual SHA / observed result | What it covers |
+| --- | --- | --- |
+| [49011849558](https://github.com/tann200/CodingAgent/actions/runs/49011849558) | `0530f25` success | DP-1 and lower-level DP-2 work |
+| [49013073613](https://github.com/tann200/CodingAgent/actions/runs/49013073613) | `e631738` success | Documentation before DP-3 |
+| [49045604182](https://github.com/tann200/CodingAgent/actions/runs/49045604182) | `6a1597b` failure | Bridge and executor implementation; quality job failed |
+| [49045999975](https://github.com/tann200/CodingAgent/actions/runs/49045999975) | `d0bd771` cancelled | Added DP-4 test file, no corresponding runtime change in that commit |
+| [49046084146](https://github.com/tann200/CodingAgent/actions/runs/49046084146) | `c104e7f` queued at review | Documentation; local edits excluded |
+
+Before closing an item compare `git show --stat <sha>` with
+`gh run view <run-id> --json headSha,conclusion,jobs,url`. An earlier green
+ancestor, cancelled run or local-only patch cannot validate a later change.

@@ -50,7 +50,7 @@ This dataset therefore cannot rank speed. It does show that a model switch is
 not the first lever for the local timeout: the hosted failures were not a
 context-window or local-hardware problem, and the local process again reached
 the deadline even with correct files on disk. The useful next measurement is
-the phase clock in the [improvement plan](../plan/2026-12-01-local-first-tui-and-configuration.md),
+the phase clock in the [original proposal](https://github.com/tann200/CodingAgent/blob/c104e7f/docs/archive/2026-12-01-local-first-tui-and-configuration.md),
 not a wider model sweep.
 
 ## What varied
@@ -89,4 +89,4 @@ Flash-Lite. A direct diagnostic on the same small prompt returned no successful
 response for Flash and a nonempty response for Flash-Lite. Neither checks file
 editing. The offline config precedence, TUI provider identity, system settings
 and Textual Pilot suites passed (14 tests); they did not detect the failed-save
-case documented in the [improvement plan](../plan/2026-12-01-local-first-tui-and-configuration.md).
+case documented in the [original proposal](https://github.com/tann200/CodingAgent/blob/c104e7f/docs/archive/2026-12-01-local-first-tui-and-configuration.md).

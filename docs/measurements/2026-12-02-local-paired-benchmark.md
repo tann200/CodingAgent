@@ -1,7 +1,7 @@
 # Paired local Ollama invoice benchmark: CodingAgent vs. OpenCode (2026-12-02)
 
 This report measures whether the Deliverables 1–4 changes in the
-[local-first improvement plan](../plan/2026-12-01-local-first-tui-and-configuration.md)
+[local-first proposal](https://github.com/tann200/CodingAgent/blob/c104e7f/docs/archive/2026-12-01-local-first-tui-and-configuration.md)
 turned CodingAgent's earlier local Ollama `qwen3.5:9b` timeouts into verified
 terminal completions, and pairs CodingAgent against **OpenCode v2.4.1** on the
 exact same frozen fixture, hardware, and local model digest.

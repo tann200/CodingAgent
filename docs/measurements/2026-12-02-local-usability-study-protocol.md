@@ -2,7 +2,7 @@
 
 **Goal:** Validate Deliverables 1–4 with five first-time CodingAgent users before expanding settings or rearranging the TUI.
 
-**Acceptance bar (from [plan](../plan/2026-12-01-local-first-tui-and-configuration.md)):**
+**Acceptance bar (from the [original proposal](https://github.com/tann200/CodingAgent/blob/c104e7f/docs/archive/2026-12-01-local-first-tui-and-configuration.md)):**
 - At least **4 / 5** participants complete local setup and unaidedly identify:
   1. where their code is being sent (`local` vs. `remote` destination & endpoint),
   2. the current blocker during an interrupted or failed run, and

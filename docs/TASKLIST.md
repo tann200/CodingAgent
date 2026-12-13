@@ -1,32 +1,305 @@
-# CodingAgent active tasklist
+# CodingAgent tasklist
 
-The [consolidated development plan](plan/2026-12-12-consolidated-development-plan.md)
-is the single active backlog, including the disposition of earlier audit IDs.
-`docs/SPEC.md` defines mandatory invariants. Completion needs current source and
-tests; historical “DONE” rows are not release evidence.
+This is the only backlog. Update status in the [task table](#ordered-implementation-tasks)
+and keep implementation instructions and closure evidence here.
+**Next: DP-2a**, then DP-3a–d. DP-4a can proceed independently.
 
-| Order | Task | State |
-| --- | --- | --- |
-| 0 | DP-0: documentation/test freshness, release validation, pushed CI | Complete — commit `5552360`, [CI 49000143408](https://github.com/tann200/CodingAgent/actions/runs/49000143408) green |
-| 1 | DP-1: config callback ownership and shutdown deregistration | Complete — commit `0530f25`, [CI 49011849558](https://github.com/tann200/CodingAgent/actions/runs/49011849558) green |
-| 2 | DP-2: session/run-scoped pending-gate cancellation | Complete — commit `0530f25`, [CI 49011849558](https://github.com/tann200/CodingAgent/actions/runs/49011849558) green |
-| 3 | DP-3: bounded async bridge/orchestrator teardown | Complete — CI run 49013073613 green |
-| 4 | DP-4: explicit development fallback and visible production startup failure | Complete — CI run 49045999975 |
-| 5 | DP-5: polyglot verifier alignment and interpretable live results | Open |
-| 6 | DP-6: durable revision/evidence-bound task recovery in SQLite | Open |
-| 7 | DP-7: revision-aware revert/conflicts and explicit journal scope | Open |
-| 8 | DP-8: repository-context freshness and valid retrieval measurements | Open |
-| 9 | DP-9: cohesive TUI controllers and measured runtime cost | Open |
-| 10 | DP-10: inherited-finding revalidation, classifier/log/global-state cleanup | Open |
-| 11 | DP-11: Windows/WSL2/Linux policy/parity assurance (previous B1) | Deferred / host-blocked |
-| 12 | DP-12: broader providers, external channels, peer trials and usability study | Prerequisite/authorization-blocked |
+[Implementation cards](#implementation-cards) ·
+[Audit crosswalk](#prior-finding-reconciliation) ·
+[Validation commands](#release-and-validation-gate)
 
-The [December 12 audit](audit/2026-12-12-full-stack-and-tui-audit.md) records
-current scoped findings. The [December 10 audit](audit/2026-12-10-full-engineering-audit.md)
-remains frozen. [Historical task history](archive/TASKLIST-through-2026-12-12.md)
-is retained for traceability, not used as a current status dashboard.
+## Authority and completion rule
 
-## Validation commands
+[SPEC](SPEC.md) and live code/tests remain authoritative. The
+[December 13 review](audit/2026-12-13-remediation-review.md) reassesses the
+[December 12 audit](audit/2026-12-12-full-stack-and-tui-audit.md).
+[Earlier audits and measurements](README.md) are dated evidence.
+
+**No inherited finding is silently closed.** “Covered” below means the named
+regressions passed, not proof against every input. An old item without a
+specific current disposition is **open for revalidation under DP-10**.
+“Removed” applies to an intentionally retired subsystem, not an equivalent
+replacement capability. Each delivered task needs current source, boundary
+tests, documentation, a green offline gate and hosted CI evidence.
+
+## Ordered implementation tasks
+
+| ID / priority / state | Scope, prerequisites and locations | Acceptance tests and evidence | Complexity / impact |
+| --- | --- | --- | --- |
+| DP-0 / P0 / complete | Truthful docs, test freshness, auditable commit and CI. README, ARCHITECTURE, TASKLIST, docs index/archive, tests, CI. No product behavior rewrite. | Link/manifest/marker checks; preserve safety regressions; full suite, Ruff/F821/mypy; pushed SHA and every required CI job checked | Medium / establishes trustworthy baseline |
+| DP-1 / P0 / complete | Own/unregister config-reload callbacks; reject callbacks after close. `orchestrator_config_reload.py`, `orchestrator.py`, config reloader. | Close a still-referenced real orchestrator, trigger config change: no provider reload, registry rebuild or publish; multiple owners remain independent | Medium / stops stale background work |
+| DP-2 / P0 / reopened | Session/run-scoped gate cancellation. `approval_gate.py`, `_bridge_subscriptions.py`. Depends on owner identity, not a process-global cleanup. | Two live app sessions, pending gates in both; close one: only its gates denied, the other's exact session/digest-bound approval still works | Medium / prevents cross-session interference |
+| DP-3 / P0 / reopened | Bounded async shutdown. Bridge, app unmount and orchestrator executor lifecycle. After DP-1/2. | Pilot closes during slow model/tool/verification; bounded UI return, no post-close writes or publishes, no orphan process; honest recovery disposition | High / reliable cancel/exit |
+| DP-4 / P1 / reopened | Distinguish explicit mock/dev backend from production initialization failure. `core_bridge.py`, `app.py`. | Constructor/import/bus faults show a visible failure and disable submission; intentional mock tests still work; no permission/sandbox fallback | Medium / truthful startup |
+| DP-5 / P1 / open | Polyglot verifier/driver alignment and bounded redacted diagnostics. `verification_node.py`, `_verification_formatters.py`, validation authority, `tests/exercises`. | Same final revision verified via CLI and TUI; standalone Node tests, TS compile, Go tests; completion plus independent checks; failure/timeout/approval/toolchain categories; no installs or broad auto-approval | High / meaningful cross-stack completion |
+| DP-6 / P1 / open | Durable action/step/revision/evidence/snapshot disposition in canonical SQLite. After settlement and lifecycle stability. | Crash before/after edit, check, commit and rollback; restart does not reuse stale receipts or lose residual state; private mode remains in memory | High / trustworthy resume |
+| DP-7 / P1 / open | Revision-aware revert and mutation journaling scope. Rollback manager, bridge services, `/revert`. After DP-6. | Discover normal edit recovery identities; bounded preview, changed-target conflict refusal, nonblocking disk work; supported preimages explicit; no promise for arbitrary shell/remote effects | High / safer recovery |
+| DP-8 / P2 / open | Retrieval freshness/quality and valid cold/warm measurements. Repo index, LSP, `repo_context.py`, `measure_context_overhead.py`. | Stale prompt snippets cannot authorize edits; mixed-language fixtures; success-checked recall/test-selection and P95, not timing error results | Medium / repo-aware reliability |
+| DP-9 / P2 / open | Cohesive TUI approval/settings controllers and runtime profiling. Keep Textual/AgentBridge, no line-count rewrite. | Preserve message decorators, receipt identity, deny feedback, always restrictions, save failure/retry, focus/resize; before/after mount/RSS/chunk/long-chat measurements | Medium / lower regression risk and measured weight |
+| DP-10 / P1 / open | Revalidate inherited findings not covered by a current named receipt, including trace/receipt classifier consolidation and test/global-state isolation | Maintain the crosswalk below; fault tests for scenario autonomy restoration, streaming usage, bounded recovery counters, redaction sinks, shell aliases and session state. No “DONE” from an old addendum alone | High / prevents lost audit debt |
+| DP-11 / P2 / blocked, B1 deferred | Real Windows/WSL2 policy+capability parity and process-tree cleanup; native Windows confinement decision. Linux/macOS lanes on appropriate hosts. | Actual filesystem/network/process denials; WSL version probe is insufficient; OS evidence recorded separately; never relax sandbox to turn skips green | High / platform assurance |
+| DP-12 / P2 / blocked on prerequisites | Broader authorized provider/transport runs, current NVIDIA comparable-model run, held-out equal-context peer evaluation and five-user onboarding study | Exact artifacts/models/settings, verification and residual disk state; external MCP/web authorization; no readiness/cache-speed inference from one smoke | High / external validity |
+
+**DP-0 evidence:** consolidation commit
+`5552360a4ebf6136c1e677fe71ee0e9176d2d261` passed the final local offline gate
+(**4,999 passed, 7 skipped, 28 deselected, 3 subtests passed**), Ruff/F821,
+mypy, installed-wheel smoke and hosted CI
+[run 49000143408](https://github.com/tann200/CodingAgent/actions/runs/49000143408).
+Every required hosted job succeeded; the optional live-provider job was skipped
+by workflow condition. The recorded Google matrix below remains separate.
+
+The first Google matrix is now recorded: **2 passed, 6 failed, 4 skipped**.
+Only Python headless cases passed; all TUI cases timed out and Node headless
+cases exited 1. [Analysis](measurements/2026-12-12-google-cli-tui-exercises.md).
+DP-5/10 must improve diagnostics and explicit test-command approval before
+meaningful parity claims; these failures remain open, not hidden by CI markers.
+
+**DP-1 evidence:** commit `0530f25e0c7c98c83f483617d84a0e382eb26c12` added
+`unregister_config_reload_handlers()` so `Orchestrator.close()` removes its
+config reload callback from the shared ConfigReloader singleton. Callbacks
+entering after close reject work; already-running callbacks remain DP-3a.
+Callbacks use weakrefs so the ConfigReloader does not prevent GC of
+closed orchestrators. Local unit tests pass (4,816 passed); Ruff/F821/mypy and
+`git diff --check` exit 0.
+
+**DP-2 evidence:** commit `0530f25e0c7c98c83f483617d84a0e382eb26c12` added
+`deny_all_for_session()` to `_GateRegistry` and `cancel_pending_gates_for_session()`
+as the public API. `Orchestrator.close()` cancels only its own session's pending
+gates, leaving other live sessions' approvals untouched. Local unit tests pass;
+new session-scoped cancellation tests cover same-session denial, cross-session
+isolation, unknown session no-op, and unbound-session matching.
+
+**DP-1/DP-2 hosted CI:** [run 49011849558](https://github.com/tann200/CodingAgent/actions/runs/49011849558)
+passed every required job for commit `0530f25`. The optional live-provider job
+was skipped by workflow condition.
+
+**December 13 correction:** `0530f25` covered the registry and orchestrator,
+but bridge cleanup still cancelled all gates. `6a1597b` added scoped bridge
+cleanup, bridge publish guards and per-resource waits. `d0bd771` added
+startup tests only. See the [review ledger](audit/2026-12-13-remediation-review.md)
+for source and CI attribution. DP-2/3/4 require the boundary checks below.
+
+### Dependency order
+
+DP-0 → DP-1/2 → DP-3; DP-4 may proceed alongside ownership fixes.
+DP-5/10 protect completion before DP-6 → DP-7. DP-8/9 require measurements and
+boundary tests, not a new framework. DP-11 remains deferred as previously
+requested; it is retained, not marked fixed. DP-12 requires stable fault lanes,
+appropriate hardware/toolchains, and explicit live-provider authorization.
+
+## Implementation cards
+
+Use **one card per change**, in order within a DP. Read the corresponding
+row above and [SPEC](SPEC.md) §§3–4, 6–7 first. Paths below use `core/`
+for `src/core/`, `orch/` for `src/core/orchestration/`, and `ui/` for
+`tui/tui_src/ui/`. Test names marked “proposed” are new coverage to add.
+
+1. Record the SHA and local changes. Trace the production caller to its side
+   effect. Reproduce the failure at that boundary before changing code. If
+   already fixed, add missing coverage and report the current evidence.
+2. Keep the existing execution pipeline, permission checks, typed events and
+   bridge boundary. Use controlled events/barriers with finite waits and
+   `finally` cleanup, not sleeps, real providers or source-string assertions.
+3. Run focused tests, including the [review command](audit/2026-12-13-remediation-review.md#validation-and-attribution)
+   for lifecycle work. Update README/ARCHITECTURE when behavior changes.
+   Record `card | SHA | test::case | observed result | residual risk | CI URL`.
+   Use **partial** until every card in the row and the [release gate](#release-and-validation-gate)
+   pass. Update the corresponding task row here.
+
+### DP-2a — Verify approval ownership through the UI (M3, P0)
+
+1. Follow `orch/pipeline/permissions.py` (`_gate_sid`) through
+   `orch/approval_gate.py`, `orch/orchestrator_event_subscriptions.py`,
+   `ui/_bridge_subscriptions.py:cleanup` and `Orchestrator.close`.
+   Registration can fall back to `orch.session_id`; cleanup currently uses
+   task ID or app ID. Test differing IDs before changing how ownership is bound.
+2. Capture the effective owner at registration/run start. Keep cleanup scoped
+   to that owner across task changes. Never guess a foreign owner, cancel all
+   gates or use `""` as a wildcard: it matches unbound gates. Missing ownership
+   must fail closed for the request without denying unrelated sessions.
+3. Extend `tests/e2e/test_tui_approval_dispatch_e2e.py` with two live app
+   instances and independent buses. Parameterize Bash and tool gates with
+   distinct IDs and nonempty digests. Quit A via the app; A wakes denied,
+   B stays pending. Wrong session or digest cannot approve B; its exact UI
+   response succeeds once. Repeat cleanup; B stays valid. Reset registries
+   only in fixture teardown after assertions. Retain `test_approval_gate.py`.
+
+### DP-3a — Close versus reload (M2 remainder, P0)
+
+In `orch/orchestrator_config_reload.py`, pause `_on_config_reloaded` after
+callback entry and before registry swap. Close the owner, then release the
+callback. Coordinate closure and commit of staged state with an owner-local
+lifecycle guard; discard stale work before swap, provider refresh and
+`ConfigReloaded`. Do not hold a lock across provider I/O or block another
+owner. In `tests/unit/test_orchestrator_config_reload_hooks.py` assert unchanged
+registry identity, no late provider call/event, callback removed and a second
+owner still reloads. A callback already inside I/O must not publish on return.
+
+### DP-3b — One shutdown budget (R2, P0)
+
+1. At the outer shutdown entry compute `deadline = monotonic() + max(0, timeout)`.
+   Direct `Orchestrator.close(timeout=...)` callers also need a deadline.
+   Before each wait compute `max(0, deadline - monotonic())`. Never restart
+   the budget or impose a minimum wait after expiry.
+2. Pass the remaining budget through `ui/_bridge_subscriptions.py`, graph/tool
+   executors, title thread, `core/mcp/manager.py:stop_sync` (future and loop
+   join), deferred loop and owned bus. Signal cancellation and cleanup even
+   with zero time left. Bind each shutdown worker to its own executor; avoid
+   capturing a reassigned `_exe`. Preserve `shutdown(wait=True)` off the UI
+   thread. Record incomplete resources instead of reporting clean shutdown.
+3. Extend `tests/unit/test_dp3_bounded_shutdown.py`: use a fake clock and
+   multiple slow resources; verify decreasing budgets, zero/expired budget,
+   one stop per resource, and continued cleanup after one stop raises.
+   Also measure real elapsed time against one configured budget plus a stated
+   scheduling tolerance. A test of the method signature alone is insufficient.
+
+### DP-3c — Stop admission and settle active work (R3, P0)
+
+1. In `ui/_bridge_agent.py:send_prompt` serialize shutdown with admission.
+   Once closing, reject before clearing cancellation, queuing injections,
+   changing history or creating/submitting to a pool. Test the submission race.
+2. Signal the active run's actual cancellation event before waiting. Cancel
+   queued futures; check cancellation at model/tool/verification boundaries
+   and before committing a late result. Follow SPEC §3.2 and §3.4 through
+   `orch/graph/nodes/finalize_node.py`: cancel → finalize once; permit required
+   rollback and recovery records. Failed rollback stays failed with open
+   snapshot and redacted residuals. Do not equate join timeout with success.
+3. Proposed `tests/e2e/test_tui_shutdown_e2e.py`: separately block a model,
+   tool and verifier, request quit, release each, then inspect files, events,
+   worker completion and settlement. Assert no late edit, publish, next turn
+   or pool recreation. Use the existing sandbox/process-group test facilities
+   to verify child exit. A surviving worker or unverified child is an open
+   result even if the UI returned.
+
+### DP-3d — Responsive, single-owner quit (R4, P0)
+
+Route `ui/app.py:action_quit_app` and `on_unmount` through one shutdown
+operation. Mark closing before the first await. Repeated callers share its
+completion and deadline. Cancel pending questions, save once, and move blocking
+history, worktree and bridge cleanup off the UI loop. Keep widget access on
+the UI thread; never shut down a borrowed bus. Preserve sync core callers.
+Extend the proposed Pilot test: exercise quit followed by unmount and direct
+unmount, including a slow cleanup and a failure. A scheduled loop heartbeat
+must run **while cleanup is blocked**; verify one close per owned resource,
+no repeated snapshot, bounded exit and no post-unmount UI callback.
+
+### DP-4a — Explicit startup mode (M6, P1)
+
+Start at `ui/core_bridge.py:_make_scoped_buses`, `_make_orchestrator` and
+`AgentBridge.__init__`. Select mock mode only by deliberate test/dev injection
+before importing the backend. A production import failure (including a nested
+dependency), either bus constructor failure or orchestrator exception must
+release partial resources and set an unavailable state. Carry it through
+`ui/_bridge_protocol.py`, `ui/_bridge_agent.py` and the mounted app. Display
+a bounded redacted plain-text error even if the bus failed or mount was late.
+Disable input and reject submissions without history, queued work or fallback.
+Replace the implicit-import-mock expectation in `tests/unit/test_dp4_init_failure.py`
+with separate explicit mock and production cases. Pilot must see the error and
+disabled submission for each fault; verify normal startup and a synthetic
+secret absent from UI/logs. Run from a clean checkout containing runtime and tests.
+
+### DP-5a and DP-5b — Make live failures interpretable (M5/M7, P1)
+
+- **5a, offline first:** compare `tests/exercises/catalog.py` with
+  `orch/graph/nodes/verification_node.py`, `src/tools/_verification_formatters.py`
+  and `orch/graph/validation_authority.py`. Add standalone Node, TypeScript
+  compile and Go test fixtures. For each, test passing, failing, absent
+  toolchain and edit-after-pass. Only successful evidence for the final
+  revision clears validation debt. Keep exact command/workdir approvals.
+- **5b:** in `tests/exercises/harness.py` and `tests/e2e/test_stack_exercises_live.py`
+  record interface, exercise, phase, bounded redacted failure category, final
+  revision and independent `grade()` result. Distinguish blocked approval,
+  timeout, missing toolchain, verifier failure and incomplete turn. Reproduce
+  each offline before an authorized [live rerun](../tests/exercises/README.md).
+  Require both completion and independent checks; no auto-install, widened
+  approval or counting a skip as success.
+
+### Remaining implementation sequence
+
+| Card | First change and boundary test |
+| --- | --- |
+| DP-10a / P1, alongside DP-5 | Take one unmatched dated ID from the crosswalk at a time. Record source caller, fault, named test and residual. Start with scenario autonomy restoration after exceptions, then streaming usage, bounded recovery, redaction, shell aliases and session state. Run paired cases in both orders. Compare trace and receipt classifications for identical outcomes before consolidating them. |
+| DP-6a / P1, after DP-3/5/10 | Trace `core/memory/sqlite_store_schema.py`, `sqlite_session_store.py` and `orch/graph/nodes/finalize_node.py`. Add migration and restart tests before wiring step, revision, receipt and snapshot disposition. Interrupt before/after edit, check, commit and rollback; reopen the DB, reject stale evidence and retain failed recovery. Verify private mode creates no disk record. |
+| DP-7a / P1, after DP-6 | In `orch/rollback_manager.py` associate supported preimages with expected post-edit revisions. Via bridge services and `ui/_app_slash_commands_mixin.py:_slash_revert`, preview then revalidate before restore. Extend `tests/unit/test_rollback_manager.py` and Pilot coverage: a changed target must survive untouched; unchanged targets restore off-loop. Identify non-revertible effects explicitly. |
+| DP-8a / P2 | In `orch/graph/nodes/repo_context.py` exercise changed, removed and renamed files against index/LSP results. Require fresh reads before edits. In `scripts/measure_context_overhead.py` separate errors from successful cold/warm samples. Report sample size, recall, test selection and P95 on mixed-language fixtures. |
+| DP-9a / P2 | Record mount time, RSS, chunk handling and long-chat cost before extracting one approval or settings controller. Keep decorated dispatch on the app. Repeat Pilot approval identity/denial, restricted always, save failure/retry, focus and resize tests, then measure the same fixture again. |
+| DP-11 / blocked | Obtain actual target hosts and policy decision first. Record OS, backend, filesystem/network denial and process-tree cleanup separately. Unavailable capability remains blocked. |
+| DP-12 / blocked | After stable DP-5 diagnostics and explicit authorization, freeze fixtures, model/settings and equal context. Record each provider/transport outcome and residual disk state separately; retain peer and five-user studies as distinct deliverables. |
+
+## Prior finding reconciliation
+
+### TUI and onboarding work
+
+| Prior scope | Acceptance retained in the task table |
+| --- | --- |
+| TUI-1/2 | DP-9/10: preserve numeric DOM IDs, event dispatch, alias dispatch exactly once and unknown-command fallback. |
+| TUI-3/10 | DP-5/12: preserve keyboard submission, rendered history and independent grading; a single live smoke does not establish parity. |
+| TUI-4/5/6/7 | DP-9: measure cold/warm UI separately from backend cost. Verify provider refresh, credential redaction, final text, scroll and bounded widget growth at fixed workloads. |
+| TUI-8/9 | DP-4, DP-1/3/10: explicit fallback, shutdown ownership and isolated tests with no real home/config access or late provider probes. |
+| Mutation review beyond write/edit | DP-7: cover patch, rename and delete separately. Show truncated/redacted preview limits and verify approved bytes at dispatch. |
+| Held-out local comparison | DP-12: repository navigation, stale edits, cross-file regressions and cancellation/rollback failure; preserve `tests/unit/test_held_out_local_eval.py` and the [study protocol](measurements/2026-12-02-local-usability-study-protocol.md). |
+
+### December 10 IDs and remediation buckets
+
+| Original IDs | Current disposition / retained task |
+| --- | --- |
+| C1, C2; M3; A1/A2 | Covered for verifier exceptions, worker propagation, preimage/journal fault denial by `tests/integration/test_audit_2026_12_10_remediation.py`; preserve these regressions. General crash durability and undeclared mutations remain DP-6/7 |
+| H3; A3 | Covered for required-preview bytes/responder/scoped request paths by `test_phase_a_preview_and_ask_user.py` and audit hardening tests; post-review race freedom is not claimed. Extend support under DP-7 |
+| H5, M6; A4 | Broad normal/fresh-HOME offline suites passed; corrected CI collection paths exist. Hosted CI for the consolidation SHA is green under DP-0 |
+| M7; A5 | Canonical Copilot auth import in bridge; preserve canonical-module and package smoke coverage. Installed artifact smoke remains part of DP-0 release verification |
+| H1, H4, M4, L1; B1 software subset | Covered privacy-fault, incomplete-scan, bounded schema and registered-tool guidance cases. DP-10 retains adversarial/error-path regression review |
+| H2; B1 platform remainder | DP-11, deferred/blocked. No availability-to-certification upgrade |
+| M9; B2 packaging | `mcp` extra exists; base/extra clean-wheel evidence is dated December 11. Recheck on dependency changes under DP-0/10 |
+| L2; B2 remainder | DP-10: internal outcome classifier/receipt/trace consolidation remains open. Actual trace is a bounded JSON array, not append-only JSONL |
+| M1; C | DP-6 durable step/revision/evidence authority |
+| M2, M5; C | DP-7/8: revision-aware edits/retrieval, debugging taxonomy and valid measurements remain open |
+| M8; C | Listing and thread-offloaded existing-snapshot restore implemented; post-commit undo/conflict semantics remain DP-7 |
+| D | DP-12 external comparisons, transports, onboarding and broader provider confidence |
+
+### December 12 IDs
+
+H1 → DP-11; M1 → DP-6; M2 → DP-1; M3 → DP-2; M4 → DP-3;
+M5 → DP-5/10/12; M6 → DP-4; M7 → DP-5.
+TUI startup/stream/performance and service-boundary observations → DP-9;
+retrieval quality and authoritative memory gaps → DP-8/6.
+
+### October/November audit families
+
+These reports predate the current single-agent architecture and use IDs that
+must be read with their full date. Their historical `DONE` language is not
+closure evidence.
+
+| Source family | Reconciliation and retained task |
+| --- | --- |
+| Oct 9 `SPEC-01`–`SPEC-20` | Item-by-item current disposition remains required under DP-10. Preserve the current sandbox, permission, redaction, provider, TUI and session regressions that overlap the specifications; retired server/scheduler behavior is removed rather than reimplemented. |
+| Nov 3 tools/TUI audits and remediation roadmap (`SPEC-P1.*`–`SPEC-P4.*`) | Any item without a current named test or source receipt remains open under DP-10. The multi-file transaction/Pilot/command-dispatch goals remain DP-6/7/9; do not infer closure from the roadmap's historical phase labels. |
+| Nov 9 tools/TUI audits and remediation roadmap (`TOOL-*`, `TUI-*`, `SPEC-P1.*`–`SPEC-P4.*`) | Current file-I/O, registry, event-loop, markup, session and rollback behavior must be revalidated under DP-10, with any residual scoped to DP-5/7/9. |
+| Nov 16 and Nov 28 full audits plus Nov 28 follow-up (`CRIT-*`, `HIGH-*`, remaining medium/low findings) | Server/scheduler items are retired with their subsystems. Every other unmatched finding remains open under DP-10; live server, Windows/WSL2, TUI and evaluation gaps also remain DP-11/12 where applicable. |
+
+### November 29 / December 2 and earlier history
+
+Use the full date with every ID: the same shorthand means different findings
+in different reports. These are grouped for traceability, not blanket closure.
+
+| Historical IDs / subject | Disposition and current coverage / task |
+| --- | --- |
+| Nov29 C-1, H-5/H-7/H-14, M-2/M-8; server/inbound MCP/scheduler/OTel | Removed subsystem; no server or tenant-isolation capability is claimed. DP-10 checks no surviving live hooks |
+| Nov29 C-2, H-10/H-11/H-12/H-13/H-15, M-1/M-3/M-4/M-10/M-11/M-12/M-13/M-14; Dec2 N-1/N-2/N-4 | Covered subsets in `test_audit_2026_12_02_remediation.py`, shell/permission/redaction/MCP/TUI guards and real local acceptance; preserve tests. Platform H-11/WSL evidence DP-11; unsampled boundaries DP-10/12 |
+| Nov29 H-1/H-2/H-3/H-4/H-6/H-8/H-9, M-5/M-6/M-9; Nov30 P1–P5; Dec2 N-5/N-6 | Covered subsets in `test_h2_h3_h4_remediations.py`, settlement/validation/streaming/escalation/adapter/SWE-bench tests. Keep current invariant tests; usage/recovery/other paths not independently revalidated remain DP-10 |
+| Nov29 M-7 global scenario autonomy | Revalidation required DP-10; dated “fixed” status alone is not closure |
+| Nov29 M-15/M-16, L-1/L-4/L-5 | DP-0/10: honest size rules, scenario-specific anti-gaming, dead guards, transport wiring and fallback readiness checks |
+| Nov29 L-2/L-3 | pytest-timeout declared, CI has marker exclusions, pinned actions/least-privilege/timeouts; preserve CI-contract tests and recheck pushed workflow DP-0 |
+| Nov29 L-6/L-7/L-8/L-9/L-10 | DP-0/10: correct escalation/provider persistence wording, archive stale plan claims, report actual transports/tool budgets |
+| Dec2 N-3/N-7/N-8/N-9/N-10 | Current docs/tests and SQLite/private/index/LSP checks preserve covered behavior. Trace/log consolidation and global isolation remain DP-10; no append-only JSONL claim |
+| Dec2 Phase 4; Dec1 onboarding deliverable 5; Nov30 comparison | DP-12: target-hardware benchmark, equal-context peer trials and human usability remain open |
+| Dec7 R-C1/R-C2, V-C1/V-C3/V-C4, O-C1; T-C1/T-H2, P-C1/P-C3, T-M1/O-H1 | December 10 reassessment covers specific trust/snapshot/verification/schema/tier tests; preserve them, no imported quantitative speedups. Residuals DP-5/8/10/12 |
+| All other Dec7 `O-*`, `T-*`, `P-*`, `V-*`, `R-*`, `M-*`, `S-*` IDs, including Critical/High IDs not in the sampled row | **Open for explicit item-by-item revalidation DP-10**, preserve `test_audit_phase0_security.py` / `test_audit_phase1_residual.py` / `test_audit_phase3_optimizations.py`. Old remediation logs are not current closure evidence |
+| Any other Oct/Nov/Dec7 finding not explicitly matched above | **Open for inventory/revalidation DP-10**, not silently dropped or considered fixed by this consolidation |
+
+## Release and validation gate
+
+Run focused tests first. Preserve security, settlement, receipt and real-boundary
+coverage. Review old tests against production callers before retiring them.
 
 ```bash
 python -m pytest tests/unit tests/integration tests/integration_real \
@@ -39,6 +312,8 @@ python -m mypy src tui/tui_src --ignore-missing-imports --follow-imports=silent 
   --disable-error-code=import-untyped --no-error-summary
 ```
 
-See [shared exercises](../tests/exercises/README.md) for the separately opted-in
-live CLI/TUI matrix. No platform, provider, performance or production-readiness
-claim follows from offline passes alone.
+Preserve fresh-HOME verification. Live matrix results must name
+each interface and exercise separately; skipped/blocked cases are not passes.
+Push only reviewed changes; use `gh run watch` for the resulting SHA and fix
+actual failing jobs. Record the CI URL and final status; do not equate local
+green with hosted CI green or a live-provider certificate.

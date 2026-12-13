@@ -29,8 +29,6 @@ import pytest
 
 def test_close_accepts_timeout_parameter():
     """Orchestrator.close() accepts a timeout keyword argument."""
-    import inspect
-
     from src.core.orchestration.orchestrator import Orchestrator
 
     sig = inspect.signature(Orchestrator.close)
@@ -40,8 +38,6 @@ def test_close_accepts_timeout_parameter():
 
 def test_close_uses_shutdown_wait_true():
     """SCAN-10: close() source contains shutdown(wait=True)."""
-    import inspect
-
     from src.core.orchestration.orchestrator import Orchestrator
 
     src = inspect.getsource(Orchestrator.close)

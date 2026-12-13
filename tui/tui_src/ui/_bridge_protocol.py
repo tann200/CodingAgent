@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Callable, Protocol
+from typing import Any, Callable, Optional, Protocol
 
 
 class AgentBridgeProtocol(Protocol):
@@ -42,6 +42,10 @@ class AgentBridgeProtocol(Protocol):
 
     _active_role: str
     _deferred_init_done: bool
+
+    # DP-4: production initialization failure tracking
+    _init_failed: bool
+    _init_error: Optional[str]
 
     # _HISTORY_VERSION is a class-level constant on BridgeSessionMixin
     _HISTORY_VERSION: int

@@ -14,14 +14,10 @@ LINK_CHECKED = (
     "ARCHITECTURE.md",
     "docs/README.md",
     "docs/TASKLIST.md",
-    "docs/plan/2026-12-12-consolidated-development-plan.md",
+    "docs/audit/2026-12-13-remediation-review.md",
     "tests/exercises/README.md",
-    "docs/archive/README.md",
     "docs/audit/2026-12-12-full-stack-and-tui-audit.md",
     "docs/measurements/2026-12-12-google-cli-tui-exercises.md",
-    "docs/plan/2026-11-29-python-viability-tools-mcp-plan.md",
-    "docs/plan/2026-12-01-local-first-tui-and-configuration.md",
-    "docs/plan/2026-12-02-lean-local-agent-plan.md",
 )
 
 
@@ -35,16 +31,16 @@ def test_active_document_links_resolve(name: str):
         assert (source.parent / path).exists(), f"{name}: broken link {target}"
 
 
-def test_archived_plans_have_current_redirects():
-    for name in (
-        "2026-11-29-python-viability-tools-mcp-plan.md",
-        "2026-12-01-local-first-tui-and-configuration.md",
-        "2026-12-02-lean-local-agent-plan.md",
-    ):
-        active = (ROOT / "docs/plan" / name).read_text()
-        assert "consolidated-development-plan.md" in active
-        assert (ROOT / "docs/archive" / name).is_file()
-        assert len(active.splitlines()) < 15
+def test_tasklist_is_the_single_backlog():
+    docs = ROOT / "docs"
+    tasklist = docs / "TASKLIST.md"
+    assert list(docs.rglob("*TASKLIST*.md")) == [tasklist]
+    for source in (ROOT / "README.md", ROOT / "ARCHITECTURE.md", docs / "README.md"):
+        assert re.search(r"\]\((?:docs/)?TASKLIST\.md\)", source.read_text())
+    text = tasklist.read_text()
+    rows = re.findall(r"^\| (DP-\d+) /", text, re.MULTILINE)
+    assert len(rows) == len(set(rows))
+    assert set(re.findall(r"\bDP-\d+", text)) == set(rows)
 
 
 def test_ci_pytest_file_arguments_exist():

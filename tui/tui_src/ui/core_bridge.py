@@ -97,21 +97,33 @@ def _make_orchestrator(
     event_bus,
     trusted: Optional[bool] = None,
     plugin_dir: Optional[Any] = None,
-) -> "Optional[Any]":
-    """Create and return a real Orchestrator wired to *event_bus*.
+) -> tuple["Optional[Any]", "Optional[str]"]:
+    """Create and return a real Orchestrator wired to *event_bus_.
 
-    Falls back to None gracefully if ``src.core`` is unavailable (dev/mock mode).
+    Returns ``(orchestrator, error)`` where ``error`` is:
+      - ``None`` on success
+      - ``"mock"`` when ``src.core`` is unavailable (dev/mock mode — expected)
+      - an error string when ``src.core`` IS available but Orchestrator
+        construction failed (production initialization failure — visible to user)
+
+    DP-4: distinguishes mock/dev mode from production initialization failure
+    so the latter can be surfaced as a visible error rather than silently
+    falling back to mock mode.
     """
     try:
         from src.core.orchestration.orchestrator import Orchestrator  # type: ignore[import]
+    except ImportError:
+        # src.core not available at all — expected in dev/mock mode.
+        return None, "mock"
 
+    try:
         # HIST-01: Pass message_max_tokens=None so MessageManager acts as a
         # pure accumulator and never silently drops conversation turns.  The
         # default of 4 000 tokens is less than the system prompt alone (~4 500),
         # which caused _truncate_to_window to fire on every append and wipe
         # history on every follow-up message.  The context_builder already
         # handles fitting messages into the LLM's actual context window.
-        return Orchestrator(
+        orch = Orchestrator(
             working_dir=working_dir,
             event_bus=event_bus,
             message_max_tokens=None,
@@ -119,9 +131,12 @@ def _make_orchestrator(
             plugin_dir=plugin_dir,
             defer_provider_probe=True,
         )
+        return orch, None
     except Exception as exc:
-        logger.debug(f"_make_orchestrator: could not create Orchestrator: {exc}")
-        return None
+        # src.core IS available but Orchestrator construction failed —
+        # production initialization failure, not mock mode.
+        logger.warning(f"_make_orchestrator: production init failed: {exc}")
+        return None, str(exc)
 
 
 # ── Mixin method index (for static analysis / test discovery) ────────────────
@@ -193,16 +208,25 @@ class AgentBridge(
         # Try the app's orchestrator attribute first (legacy path), then
         # create one if missing.
         self._orchestrator = _get_orchestrator(app)
+        self._init_failed = False
+        self._init_error: Optional[str] = None
         if self._orchestrator is None:
             _wd = working_dir or (Path.cwd())
             _trusted = getattr(app, "_initial_trusted", None)
             _plugin_dir = getattr(app, "_initial_plugin_dir", None)
-            self._orchestrator = _make_orchestrator(
+            self._orchestrator, _init_error = _make_orchestrator(
                 _wd,
                 self._bus,
                 trusted=_trusted,
                 plugin_dir=_plugin_dir,
             )
+            # DP-4: distinguish mock/dev mode from production init failure.
+            # "mock" means src.core is unavailable — expected, no visible error.
+            # Any other error means production init failed — surface visibly.
+            if _init_error is not None and _init_error != "mock":
+                self._init_failed = True
+                self._init_error = _init_error
+                self._publish_init_failure(_init_error)
 
         self._working_dir: str = str(working_dir) if working_dir else ""
         self._continue_state: Optional[dict] = None
@@ -213,6 +237,38 @@ class AgentBridge(
         # AUTO-03: track active TUI role for system-prompt routing
         self._active_role: str = "lead_architect"
         self._deferred_init_done: bool = False
+
+    def _publish_init_failure(self, error: str) -> None:
+        """DP-4: Publish a visible failure when production orchestrator init fails.
+
+        Posts a SessionHealthEvent and NotificationEvent so the user sees
+        that the backend could not initialize, rather than silently falling
+        back to mock mode where submissions would appear to work but do
+        nothing.
+        """
+        try:
+            from tui.tui_src.ui.bus import SessionHealthEvent, NotificationEvent
+
+            self._post(
+                SessionHealthEvent(
+                    level="error",
+                    title="Backend initialization failed",
+                    message=(
+                        f"The CodingAgent backend could not start: {error}. "
+                        "Run /doctor to diagnose, or configure a provider in Settings."
+                    ),
+                )
+            )
+            self._post(
+                NotificationEvent(
+                    level="error",
+                    message=f"Backend initialization failed: {error}",
+                )
+            )
+        except Exception:
+            # If we can't even post events, there's little more we can do.
+            logger.debug(f"_publish_init_failure: could not post events: {error}")
+
 
     @property
     def active_role(self) -> str:

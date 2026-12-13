@@ -40,7 +40,16 @@ class BridgeAgentMixin(AgentBridgeProtocol):
         next LLM round (OpenCode-style system-reminder injection).  Returns
         False in that case so the caller knows the message was buffered, not
         immediately dispatched.
+
+        DP-4: Rejects submission when orchestrator initialization failed
+        (production backend unavailable), preventing the user from sending
+        prompts into a non-functional backend.
         """
+        if getattr(self, "_init_failed", False):
+            logger.warning(
+                f"send_prompt rejected: orchestrator init failed: {self._init_error}"
+            )
+            return False
         with self._agent_lock:
             if self._agent_running:  # type: ignore[has-type]
                 # MID-INJ: buffer for mid-run injection

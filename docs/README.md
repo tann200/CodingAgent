@@ -3,9 +3,10 @@
 ## Current sources
 
 1. [System specification](SPEC.md): mandatory invariants.
-2. [Development plan](plan/2026-12-12-consolidated-development-plan.md):
-   current ordered backlog and disposition of prior findings.
-3. [Tasklist](TASKLIST.md): index and historical implementation record.
+2. [Tasklist](TASKLIST.md): the only backlog, including priorities, status,
+   implementation cards, historical findings and validation commands.
+3. [December 13 review](audit/2026-12-13-remediation-review.md):
+   corrected CI attribution and the lifecycle issue map.
 4. [README](../README.md) / [architecture](../ARCHITECTURE.md):
    current commands, runtime boundaries and limitations.
 5. [December 12 full-stack/TUI audit](audit/2026-12-12-full-stack-and-tui-audit.md):
@@ -36,7 +37,5 @@
   [Nov 3](audit/2026-11-03-consolidated-remediation-roadmap.md) remediation
   roadmaps remain evidence, not active queues.
 - `measurements/`: dated provider/hardware/protocol observations, not SLAs.
-- [Archived plans](archive/README.md): superseded proposals, not active work.
-- Older audit and roadmap files remain at their original paths to preserve
-  baseline evidence. Only the consolidated plan defines current priorities;
-  unmatched historical findings remain open under DP-10.
+- Superseded plans and the task diary are available in Git history at
+  `c104e7f`. Unmatched historical findings remain open under DP-10.

@@ -1,7 +1,7 @@
 """Held-out local evaluation tasks and deterministic 7-class fault matrix.
 
 Covers the four held-out categories from
-``docs/plan/2026-12-12-consolidated-development-plan.md`` and the historical
+``docs/TASKLIST.md`` (DP-12) and the historical
 local-first comparison protocol:
 
 1. Repository navigation (multi-module nested package)

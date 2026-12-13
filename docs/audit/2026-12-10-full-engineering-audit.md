@@ -165,7 +165,7 @@ Only this dated audit report was added to T. The previous report, source, tests,
 
 ## Implementation follow-up — 2026-12-10
 
-The preceding audit is frozen at `819a13d`; the following is evidence from the **subsequent working tree**, not a change to the original results. See the [implementation plan](../plan/2026-12-10-audit-remediation-plan.md) for acceptance criteria and remaining tasks.
+The preceding audit is frozen at `819a13d`; the following is evidence from the **subsequent working tree**, not a change to the original results. See the [tasklist](../TASKLIST.md#december-10-ids-and-remediation-buckets) for acceptance criteria and remaining tasks.
 
 - **C1/M3:** `inference_loop_responses.py` shares emergency rollback with `finalize_node.py`; `inference_loop_rounds.py` no longer treats a worker `RuntimeError` as “no event loop.” `tests/integration/test_audit_2026_12_10_remediation.py::test_verifier_exception_settles_without_reentering_runner` checks restored bytes, one verifier visit, no additional model call, and persistent `recovery-required` on rollback failure.
 - **C2:** `pipeline/preflight.py` and `rollback_manager.py` require staged, atomic preimage capture for declared file targets; `::test_preimage_fault_denies_write_and_preserves_existing_journal` checks both the disk journal and the original preimage on repeat edit. This does not make all tool side effects transactional.

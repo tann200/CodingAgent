@@ -5,7 +5,7 @@
 **Scope:** offline CLI measurement only. No live provider, external web/MCP server, reverse proxy, or public deployment was exercised.
 
 This document records the first measurement cycle for the rewrite decision gate in
-[`docs/plan/2026-11-29-python-viability-tools-mcp-plan.md`](../plan/2026-11-29-python-viability-tools-mcp-plan.md).
+[original Python/MCP proposal](https://github.com/tann200/CodingAgent/blob/c104e7f/docs/archive/2026-11-29-python-viability-tools-mcp-plan.md).
 A language rewrite is not justified by this cycle alone; the plan requires a measured
 threshold to be breached for two consecutive release cycles.
 

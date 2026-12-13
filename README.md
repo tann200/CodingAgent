@@ -5,8 +5,8 @@ CLI. Both use the same native six-stage `AgentRunner` and guarded tool pipeline.
 It is not a server or a security-isolated multi-tenant service.
 
 [Architecture](ARCHITECTURE.md) · [Documentation](docs/README.md) ·
-[Development plan](docs/plan/2026-12-12-consolidated-development-plan.md) ·
-[Latest audit](docs/audit/2026-12-12-full-stack-and-tui-audit.md)
+[Tasklist](docs/TASKLIST.md) ·
+[Full audit](docs/audit/2026-12-12-full-stack-and-tui-audit.md)
 
 ## Install
 
@@ -183,7 +183,7 @@ audit work includes callback ownership after close, session-scoped cancellation,
 bounded TUI teardown, explicit production startup failures, standalone Node/
 mixed-stack verifier coverage, durable revision/evidence-bound recovery,
 revision-aware revert, and measured TUI/runtime cost. Follow the
-[active plan](docs/plan/2026-12-12-consolidated-development-plan.md); do not infer
+[tasklist](docs/TASKLIST.md); do not infer
 that these are fixed from passing general tests.
 
 No general unattended, hostile-workspace, platform-parity or provider-accuracy

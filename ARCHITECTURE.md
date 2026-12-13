@@ -8,8 +8,8 @@ CodingAgent is a local Python application, not a server or multi-tenant service.
 TUI presentation code.
 
 The live implementation and `docs/SPEC.md` are authoritative.
-[Active plan](docs/plan/2026-12-12-consolidated-development-plan.md) and
-[latest audit](docs/audit/2026-12-12-full-stack-and-tui-audit.md) distinguish
+[Tasklist](docs/TASKLIST.md) and
+[remediation review](docs/audit/2026-12-13-remediation-review.md) distinguish
 implemented behavior from open work.
 
 ## One native runner
