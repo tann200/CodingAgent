@@ -1,10 +1,4 @@
-"""Turn preparation, LLM invocation, and wave tool-dispatch helpers for frontier_loop_node.
-
-Extracted under TASK-43 so ``frontier_loop_node.py`` stays under the 600-LOC node
-budget while preserving all module-level monkeypatch entry points
-(``call_model``, ``_prepare_turn_messages``, ``_call_llm_for_turn``,
-``_dispatch_tool_calls``).
-"""
+"""Turn preparation, LLM invocation, and wave tool-dispatch helpers for frontier_loop_node."""
 
 from __future__ import annotations
 
@@ -170,6 +164,8 @@ async def call_llm_for_turn_impl(
         model=model_name,
         tools=tools_schema or None,
     )
+    if provider_name == "openai_compat" and getattr(orchestrator, "stream_responses", False) is True:
+        _call_kwargs["stream"] = True
     _session_id = getattr(orchestrator, "_current_task_id", None)
     if isinstance(_session_id, str) and _session_id:
         _call_kwargs["session_id"] = _session_id
@@ -200,6 +196,11 @@ async def call_llm_for_turn_impl(
     )
 
     record_turn_token_usage(orchestrator, response, model_name or provider_name)
+    if isinstance(response, dict) and response.get("ok") is False and (
+        response.get("streamed") or _call_kwargs.get("stream")
+    ):
+        # Never pass incomplete answer text to the fallback tool parser.
+        raise RuntimeError("Provider stream failed; retry the request")
 
     content_text = _extract_content_text(response)
 

@@ -7,6 +7,7 @@ pop_pending_injections, get_turn_count, get_usage_totals.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -183,6 +184,7 @@ class BridgeAgentMixin(AgentBridgeProtocol):
                 # MID-INJ: Attach self so inference_loop can expose
                 # pop_pending_injections() to the graph via initial_state.
                 self._orchestrator._injection_source = self
+                self._orchestrator.stream_responses = os.getenv("CODINGAGENT_TUI_STREAM") == "1"
                 result = self._orchestrator.run_agent_once(
                     system_prompt_name=prompt_name,
                     messages=messages,
@@ -280,16 +282,8 @@ class BridgeAgentMixin(AgentBridgeProtocol):
         self._cancel_event.set()
 
     def force_interrupt(self) -> None:
-        """Double-Escape — force stop (§9.5)."""
+        """Keep the worker busy until cancellation and settlement complete."""
         self._cancel_event.set()
-        with self._agent_lock:
-            running = self._agent_running
-            if running:
-                self._agent_running = False
-        if running:
-            from tui.tui_src.ui.bus import AgentRunningEvent
-
-            self._post(AgentRunningEvent(running=False))
 
     def pop_pending_injections(self) -> list[str]:
         """Return and clear all buffered mid-run messages (thread-safe)."""

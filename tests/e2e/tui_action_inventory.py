@@ -26,6 +26,7 @@ _SELF = "tests/e2e/test_tui_action_inventory.py"
 _SYSTEM = "tests/e2e/test_tui_system_e2e.py"
 _SLASH = "tests/e2e/test_tui_slash_commands_e2e.py"
 _JOURNEYS = "tests/e2e/test_tui_user_journeys.py"
+_STREAM = "tests/e2e/test_tui_stream_journeys.py"
 _MENUS = "tests/e2e/test_tui_menu_focus.py"
 _APPROVAL = "tests/e2e/test_tui_approval_dispatch_e2e.py"
 _SHUTDOWN = "tests/e2e/test_tui_shutdown_e2e.py"
@@ -113,12 +114,12 @@ INPUT_GESTURE_COVERAGE: dict[str, Coverage] = {
         error=f"{_MENUS}::test_modal_escape_restores_draft_and_cursor",
     ),
     "escape twice": Coverage(
-        test=f"{_SELF}::test_double_escape_interrupts_once",
+        test=f"{_STREAM}::test_stream_and_recovery",
         error=f"{_PILOT}::test_tui_pilot_ask_user_question_bar_roundtrip_and_escape",
     ),
     "enter": Coverage(
         test=f"{_JOURNEYS}::test_typed_prompt_response_receipt_and_history",
-        error=f"{_SYSTEM}::test_tui_e2e_mid_run_cancel_recovers_cleanly",
+        error=f"{_STREAM}::test_stream_and_recovery",
     ),
     "shift+enter": Coverage(
         test=f"{_JOURNEYS}::test_typed_prompt_response_receipt_and_history",
@@ -187,8 +188,8 @@ SLASH_COVERAGE: dict[str, Coverage] = {
         error=f"{_PILOT}::test_tui_pilot_slash_revert_by_snapshot_id_and_unknown_id",
     ),
     "continue": Coverage(
-        test=f"{_SELF}::test_explicit_slash_command_dispatches_once",
-        deferred="DP-13d",
+        test=f"{_STREAM}::test_stream_and_recovery",
+        error=f"{_STREAM}::test_stream_and_recovery",
     ),
     "interrupt": Coverage(
         test=f"{_PILOT}::test_tui_pilot_slash_interrupt_reasoning_mcp_and_skill_commands",
@@ -264,7 +265,7 @@ SLASH_COVERAGE: dict[str, Coverage] = {
     ),
     "diff": Coverage(
         test=f"{_SYSTEM}::test_tui_e2e_slash_commands_diff_status_doctor_share_redaction_and_new",
-        deferred="DP-13d",
+        error=f"{_STREAM}::test_diff_outside_repository",
     ),
     "fork": Coverage(
         test=f"{_SYSTEM}::test_tui_e2e_real_session_screen_timeline_fork_and_git_revert",

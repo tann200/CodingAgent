@@ -253,6 +253,8 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         if seq >= latest:
             setattr(self, "_latest_receipt_seq", seq)
         receipt = dict(getattr(event, "receipt", {}) or {})
+        if receipt.get("outcome") in {"blocked", "cancelled", "recovery-required"}:
+            self._finalize_stream(detach=True)
         setattr(self, "_latest_receipt", receipt)
         from .components.task_receipt import TaskReceiptCard
 

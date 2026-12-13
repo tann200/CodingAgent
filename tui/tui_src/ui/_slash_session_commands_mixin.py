@@ -296,13 +296,13 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
                             return "Tracked rollback snapshot files:\n" + "\n".join(
                                 f"  - {f}" for f in files
                             )
-                return ""
+                return "" if res.get("status") == "ok" else "Git diff unavailable for this workspace."
 
             diff_text = await _asyncio.wait_for(
                 _asyncio.to_thread(_compute_diff), timeout=5.0
             )
             if not diff_text or not diff_text.strip():
-                diff_text = "(no changes since last snapshot)"
+                diff_text = "(no unstaged changes to tracked files)"
 
             from rich.markup import escape as _escape
 
@@ -312,8 +312,8 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
                 markup=True,
             )
             await self._mount_chat_widget(w)
-        except Exception as exc:
-            self.notify(f"diff failed: {exc}", severity="error")
+        except Exception:
+            self.notify("Git diff unavailable for this workspace.", severity="error")
 
     async def _slash_fork(self: AgentAppProtocol) -> None:
         """Fork the current session to a new independent copy."""

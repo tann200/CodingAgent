@@ -132,8 +132,10 @@ class TestTypedEventRoutingTable:
     """UC-BS-02: Every entry in TYPED_EVENT_ROUTING resolves correctly."""
 
     def test_routing_has_expected_count(self):
-        """There should be 46 entries (including BashApprovalRequired and AgentWaitingForUser)."""
-        assert len(TYPED_EVENT_ROUTING) == 46
+        """Subscribe to the canonical stream only, not its duplicate token alias."""
+        assert len(TYPED_EVENT_ROUTING) == 45
+        assert ("ResponseStreamChunk", "_on_stream_chunk") in TYPED_EVENT_ROUTING
+        assert "ModelToken" not in dict(TYPED_EVENT_ROUTING)
 
     def test_all_entries_resolve_to_classes(self):
         """Every entry's event class is importable and is an Event subclass."""
@@ -234,7 +236,7 @@ class TestSetupTypedSubscriptions:
         bridge = FakeBridge()
         bridge._setup_typed_subscriptions()
 
-        assert len(subscribed) == 46
+        assert len(subscribed) == 45
         subscribed_classes = {cls for cls, _ in subscribed}
         expected_classes = {
             _resolve_event_class(name) for name, _ in TYPED_EVENT_ROUTING

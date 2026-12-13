@@ -64,6 +64,14 @@ docked decisions share the approval parser and retain raw tool identity,
 session identity and action digest. The backend gate remains authoritative.
 Late receipt events are guarded by monotonic run sequence.
 
+`CODINGAGENT_TUI_STREAM=1` opts the bridge into streaming `openai_compat`
+turns. The frontier node requests SSE through the normal timed model call.
+The TUI consumes `ResponseStreamChunk` once, ignoring its `ModelToken` alias.
+The adapter call owns a context-propagated event that revokes publication
+when the await ends, even if a blocking reader returns after another turn
+starts. Cancellation keeps the bridge busy until the worker settles. Failed
+streams cannot enter the text tool parser; the UI discards unfinished output.
+
 The settings form stages display edits until `SettingsStore.save` replaces
 the JSON file using a temporary file in the same directory. A failed write
 leaves the previous display preferences active and shows an inline error.

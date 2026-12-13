@@ -367,12 +367,12 @@ def test_truncated_stream_without_terminal_marker_is_an_error():
     assert result.finish_reason == "error"
 
 
-def test_clean_eof_with_terminal_finish_reason_is_allowed():
+def test_finish_reason_does_not_replace_required_sse_terminal_marker():
     chunk = _sse_line('{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}')
     result = consume_sse_stream(_IterLinesResponse(iter([chunk])), model="test-model")
     assert str(result) == "ok"
-    assert result.error is None
-    assert result.finish_reason == "stop"
+    assert "terminal marker" in result.error
+    assert result.finish_reason == "error"
 
 
 def test_clean_stream_has_no_error():

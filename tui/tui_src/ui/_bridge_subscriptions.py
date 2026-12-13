@@ -69,7 +69,7 @@ TYPED_EVENT_ROUTING: list[tuple[str, str]] = [
     ("ProviderModelsCached", "_on_models_list"),
     ("ModelRouting", "_on_model_routing"),
     ("ModelResponse", "_on_model_response"),
-    ("ModelToken", "_on_model_token"),
+    # ModelToken is a compatibility alias emitted alongside every answer chunk.
     ("ResponseStreamChunk", "_on_stream_chunk"),
     ("ToolExecuteStart", "_on_tool_start"),
     ("ToolExecuteFinish", "_on_tool_finish"),

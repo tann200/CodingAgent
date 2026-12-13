@@ -311,7 +311,7 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         val = self._expand_at_tokens(raw_val)
 
         display_val = val if len(val) <= 200 else val[:200] + f"… ({len(val)} chars)"
-        logger.info(f"User prompt: {val[:80]}")
+        logger.info(f"User prompt submitted ({len(val)} chars)")
 
         self._bridge.update_prompt_history(raw_val)
         try:
@@ -322,7 +322,7 @@ class AppMessageHandlersMixin(AgentAppProtocol):
 
         task_text = val[:80] + ("…" if len(val) > 80 else "")
         try:
-            self.query_one("#sb_task_status", Static).update(task_text)
+            self.query_one("#sb_task_status", Static).update(escape(task_text))
         except Exception:
             pass
 
@@ -346,6 +346,6 @@ class AppMessageHandlersMixin(AgentAppProtocol):
     def handle_interrupt(self: AgentAppProtocol, event) -> None:
         logger.warning("Double-Esc interrupt signal received")
         self._bridge.force_interrupt()
-        self._finalize_stream()
+        self._finalize_stream(detach=True)
         self.notify("Agent interrupted", severity="warning")
         self.post_message(AgentInterrupt())

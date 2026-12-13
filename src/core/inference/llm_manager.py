@@ -10,7 +10,7 @@ Design goals for tests:
 """
 
 import asyncio
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import contextvars
 import functools
 import os
@@ -619,23 +619,24 @@ async def _call_model_internal(
             adapter=adapter,
             messages=messages,
         )
-        return await _call_adapter_with_fallbacks(
-            adapter=adapter,
-            messages=messages,
-            model=model,
-            stream=stream,
-            format_json=format_json,
-            call_extra_args=call_extra_args,
-            run_with_correlation=run_with_correlation,
-            consume_sse_stream=_consume_sse_stream,
-        )
+        from src.core.inference.streaming import stream_scope
+
+        with stream_scope() if stream else nullcontext():
+            return await _call_adapter_with_fallbacks(
+                adapter=adapter,
+                messages=messages,
+                model=model,
+                stream=stream,
+                format_json=format_json,
+                call_extra_args=call_extra_args,
+                run_with_correlation=run_with_correlation,
+                consume_sse_stream=_consume_sse_stream,
+            )
     except Exception as e:
         # CRED-1: str(e) from adapter exceptions can include URLs with credentials.
         # Log only the exception type; return a generic error code to callers.
         guilogger.warning("_call_model_internal: %s", type(e).__name__)
         return {"ok": False, "error": "internal_error"}
-
-
 
 
 def _consume_sse_stream(raw_response: Any, model: Optional[str] = None) -> str:

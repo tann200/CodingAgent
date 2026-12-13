@@ -72,6 +72,10 @@ hardware capacity or current model performance.
 
 The TUI supports streaming chat, settings/setup, sessions, diff review,
 questions, approvals, a command palette and a responsive sidebar.
+For an `openai_compat` endpoint that supports server-sent events, set
+`CODINGAGENT_TUI_STREAM=1` to show partial answers. By default the TUI
+requests a complete response. A stream that ends before `[DONE]` is
+incomplete; wait for the receipt before retrying with `/continue`.
 
 | Key | Action |
 | --- | --- |

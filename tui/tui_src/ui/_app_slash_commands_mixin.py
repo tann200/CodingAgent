@@ -89,11 +89,16 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
             self.notify("Chat cleared")
 
         elif cmd in ("new", "reset"):
+            if self.agent_running:
+                self.notify("Wait for the current task to finish or interrupt it first", severity="warning")
+                return
             self._save_session_snapshot()
             self._bridge.clear_history()
             self._clear_chat_panel()
             self._reset_sidebar()
             self._session_custom_title = None
+            self._last_task_text = ""
+            self._continue_state = None
             try:
                 import uuid as _uuid
 
@@ -123,7 +128,9 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
             await self._mount_chat_widget(w)
 
         elif cmd == "continue":
-            if not self._last_task_text:
+            if self.agent_running:
+                self.notify("Task already running", severity="warning")
+            elif not self._last_task_text:
                 self.notify("No previous task to continue", severity="warning")
             else:
                 self._bridge.restore_and_continue(

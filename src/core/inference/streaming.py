@@ -4,7 +4,30 @@ from __future__ import annotations
 from src.core.messaging.event_types import LLMToken, ModelToken, ResponseStreamChunk, ResponseStreamEnd
 from src.core.security.redaction import redact_secrets
 import json
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from contextlib import contextmanager
+from contextvars import ContextVar
+from threading import Event
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
+
+
+_stream_closed: ContextVar[Optional[Event]] = ContextVar("stream_closed", default=None)
+
+
+@contextmanager
+def stream_scope() -> Iterator[None]:
+    """Revoke publication from executor readers that outlive their asyncio task."""
+    closed = Event()
+    token = _stream_closed.set(closed)
+    try:
+        yield
+    finally:
+        closed.set()
+        _stream_closed.reset(token)
+
+
+def stream_closed() -> bool:
+    closed = _stream_closed.get()
+    return closed is not None and closed.is_set()
 
 
 class StreamedTurnText(str):
@@ -368,7 +391,7 @@ def extract_stream_deltas(chunk: dict) -> Optional[Tuple[dict, str, str]]:
 
 
 def publish_stream_chunk(*, bus: Any, chunk: str, is_reasoning: bool) -> None:
-    if not bus or not chunk:
+    if not bus or not chunk or stream_closed():
         return
     try:
         bus.publish_typed(ResponseStreamChunk(chunk=chunk, is_reasoning=is_reasoning))
@@ -474,7 +497,7 @@ def split_thinking_content(
 
 def finalize_stream(*, bus: Any, accumulated: List[str]) -> str:
     full_text = "".join(accumulated)
-    if bus and full_text:
+    if bus and full_text and not stream_closed():
         try:
             bus.publish_typed(ModelToken(text="", partial=False, full=full_text))
             bus.publish_typed(LLMToken(text="", partial=False, full=full_text))

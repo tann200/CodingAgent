@@ -19,6 +19,7 @@ from src.core.inference.streaming import (
     parse_sse_chunk,
     publish_stream_chunk,
     split_thinking_content,
+    stream_closed,
 )
 
 _fallback_logger = logging.getLogger("coding_agent")
@@ -73,6 +74,9 @@ def consume_sse_stream(
 
     try:
         for raw_line in raw_response.iter_lines():
+            if stream_closed():
+                _fail("Stream cancelled")
+                break
             data = decode_sse_line(raw_line, carry=utf8_carry)
             if data is None:
                 continue
@@ -134,9 +138,7 @@ def consume_sse_stream(
                 accumulated.append(token_text)
                 _publish_chunk(token_text, False)
         if error is None and not saw_done:
-            terminal_finish = str(turn_acc.finish_reason or "").strip().lower()
-            if terminal_finish not in {"stop", "tool_calls", "length"}:
-                _fail("SSE stream ended before a terminal marker")
+            _fail("SSE stream ended before a terminal marker")
         if tag_buffer:
             trailing = "".join(tag_buffer)
             tag_buffer.clear()
@@ -150,8 +152,15 @@ def consume_sse_stream(
         safe_error = redact_secrets(f"{type(exc).__name__}: {exc}")[:500]
         _fail(safe_error)
         log.warning("_consume_sse_stream: stream iteration error: %s", safe_error)
+    finally:
+        close = getattr(raw_response, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:
+                _fail("Failed to close provider stream")
 
-    full_text = finalize_stream(bus=bus, accumulated=accumulated)
+    full_text = finalize_stream(bus=None if error else bus, accumulated=accumulated)
     finish_reason = "error" if error else (turn_acc.finish_reason or "stop")
     return StreamedTurnText(
         full_text,

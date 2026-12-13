@@ -425,6 +425,9 @@ async def test_settings_fields_are_reachable(
 
     app = AgentApp(working_dir=tmp_path, trusted=True)
     async with app.run_test(size=(120, 40)) as pilot:
+        # Let the asynchronous startup catalog arrive before installing the
+        # three representative providers whose controls are inventoried.
+        assert await _wait_until(pilot, lambda: bool(app._settings.available_providers), timeout=5)
         app._settings.apply_system_settings({}, [
             {"type": "ollama", "name": "Local"},
             {"type": "openai", "name": "Cloud"},
