@@ -77,6 +77,12 @@ For an `openai_compat` endpoint that supports server-sent events, set
 requests a complete response. A stream that ends before `[DONE]` is
 incomplete; wait for the receipt before retrying with `/continue`.
 
+The sidebar hides below 110 columns until you toggle it manually. It shows
+the current context budget separately from provider-reported input/output
+totals and estimated cost. A dash means no usage has been reported yet.
+`/queue` adds follow-ups to run after the current task. Starting a new
+session or switching sessions clears queued prompts and sidebar totals.
+
 | Key | Action |
 | --- | --- |
 | `Ctrl+P` / `Ctrl+O` | Command palette |

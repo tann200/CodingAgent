@@ -31,7 +31,15 @@ def record_turn_token_usage(
             or usage.get("output_tokens")
             or 0
         )
-        if prompt_tokens <= 0 and completion_tokens <= 0:
+        # Adapters also synthesize zero counters when a provider omits usage.
+        # Only an explicit usage block can confirm a measured zero.
+        raw = response.get("raw")
+        reported = usage or (raw.get("usage") if isinstance(raw, dict) else None)
+        measured_zero = isinstance(reported, dict) and (
+            (reported.get("prompt_tokens") == 0 and reported.get("completion_tokens") == 0)
+            or (reported.get("input_tokens") == 0 and reported.get("output_tokens") == 0)
+        )
+        if prompt_tokens <= 0 and completion_tokens <= 0 and not measured_zero:
             return
 
         tracker = getattr(orchestrator, "cost_tracker", None)

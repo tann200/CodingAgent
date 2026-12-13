@@ -134,6 +134,8 @@ class AgentApp(
         self._tool_call_count: int = 0
         self._session_input_tokens: int = 0
         self._session_output_tokens: int = 0
+        self._session_cost = 0.0
+        self._backend_queue_size = 0
         self._at_picker_active: bool = False
         self._at_picker_matches: list[str] = []
         self._at_picker_index: int = 0
@@ -179,16 +181,16 @@ class AgentApp(
                 yield Static("idle", id="sb_task_status")
                 yield Static("Status: idle", id="sb_status")
                 yield Static("system", id="sb_role")
-                yield Static(".", id="sb_workdir")
+                yield Static(str(self._bridge.working_dir or "."), id="sb_workdir", markup=False)
                 yield Static("○ —", id="sb_git")
                 yield Static("Pending: 0 | Queue: 0", id="sb_session")
                 yield Label("MODEL & BUDGET", classes="sb_title")
-                yield Static("disconnected", id="sb_provider")
-                yield Static("—", id="sb_model_info")
+                yield Static("disconnected", id="sb_provider", markup=False)
+                yield Static("—", id="sb_model_info", markup=False)
                 init_limit = getattr(self, "context_window", 32000) or 32000
                 yield Static(f"0 / {init_limit:,}  (0.0%)", id="sb_tokens")
-                yield Static("In: 0 | Out: 0", id="sb_context")
-                yield Static("$0.000", id="sb_cost")
+                yield Static("In: — | Out: —", id="sb_context")
+                yield Static("Est. cost: —", id="sb_cost")
                 yield Label("ACTIVITY", classes="sb_title")
                 yield Static("—", id="sb_plan_bar")
                 yield Static("", id="sb_plan_desc")

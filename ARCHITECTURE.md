@@ -72,6 +72,14 @@ when the await ends, even if a blocking reader returns after another turn
 starts. Cancellation keeps the bridge busy until the worker settles. Failed
 streams cannot enter the text tool parser; the UI discards unfinished output.
 
+The sidebar adds local `/queue` prompts to the current session's backend
+queue count and shows pending approvals separately. `TokenBudgetUpdate`
+describes context occupancy. Only `UsageTurnSummary` increments displayed
+session input/output and estimated cost. The graph checks the provider's
+usage block before treating two zero counters as measured usage because
+adapters can synthesize zeros when the block is missing. Session switches
+reset the displayed totals; they are not reconstructed from chat text.
+
 The settings form stages display edits until `SettingsStore.save` replaces
 the JSON file using a temporary file in the same directory. A failed write
 leaves the previous display preferences active and shows an inline error.

@@ -27,6 +27,7 @@ _SYSTEM = "tests/e2e/test_tui_system_e2e.py"
 _SLASH = "tests/e2e/test_tui_slash_commands_e2e.py"
 _JOURNEYS = "tests/e2e/test_tui_user_journeys.py"
 _STREAM = "tests/e2e/test_tui_stream_journeys.py"
+_SIDEBAR = "tests/e2e/test_tui_sidebar_journeys.py"
 _MENUS = "tests/e2e/test_tui_menu_focus.py"
 _APPROVAL = "tests/e2e/test_tui_approval_dispatch_e2e.py"
 _SHUTDOWN = "tests/e2e/test_tui_shutdown_e2e.py"
@@ -61,7 +62,7 @@ class Coverage:
 # Advertised app key bindings, keyed by the bound action name.
 BINDING_COVERAGE: dict[str, Coverage] = {
     "toggle_plan_mode": Coverage(
-        test=f"{_SELF}::test_binding_key_dispatches_once",
+        test=f"{_JOURNEYS}::test_edit_updates_sidebar_and_expandable_evidence",
         error=f"{_SYSTEM}::test_tui_e2e_role_cycle_at_file_picker_undo_compact_and_queue",
     ),
     "approve_active_permission": Coverage(
@@ -77,7 +78,7 @@ BINDING_COVERAGE: dict[str, Coverage] = {
         error=f"{_SYSTEM}::test_tui_e2e_interactive_bash_approval_deny_and_allow_buttons",
     ),
     "toggle_sidebar": Coverage(
-        test=f"{_SELF}::test_binding_key_dispatches_once",
+        test=f"{_SIDEBAR}::test_sidebar_breakpoint_override_and_queue",
         error=f"{_JOURNEYS}::test_menu_navigation_and_responsive_sidebar",
     ),
     "toggle_console": Coverage(
@@ -232,7 +233,7 @@ SLASH_COVERAGE: dict[str, Coverage] = {
         error=f"{_JOURNEYS}::test_settings_save_cancel_restart",
     ),
     "queue": Coverage(
-        test=f"{_SYSTEM}::test_tui_e2e_role_cycle_at_file_picker_undo_compact_and_queue",
+        test=f"{_SIDEBAR}::test_sidebar_provider_usage_and_new_session",
         error=f"{_DEADLOCKS}::TestSlashCommandsBridgeAndAppControls::test_slash_queue_preserves_deque_and_theme_saves",
     ),
     "fast": Coverage(

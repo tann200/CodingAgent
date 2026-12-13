@@ -371,8 +371,5 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
             q.append(raw)
             msg = f"Queued prompt #{len(q)}: {raw}"
 
-        try:
-            self.queue_size = len(q)  # type: ignore[attr-defined]
-        except Exception:
-            pass
+        self._update_queue_display()
         await self._mount_chat_widget(Static(msg, classes="system_msg queue_msg", markup=False))

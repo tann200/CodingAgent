@@ -87,7 +87,7 @@ def provider_option_index(app, provider_id: str) -> int:
 
 
 @pytest.fixture
-def chat_endpoint(monkeypatch):
+def chat_endpoint(monkeypatch, request):
     """Only the remote service is simulated; the client sends real HTTP."""
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
     monkeypatch.setenv("LLM_MANAGER_ENABLE_MODEL_FALLBACK", "0")
@@ -111,11 +111,15 @@ def chat_endpoint(monkeypatch):
                 self.send_error(504)
                 return
             answer = "The answer is **forty two**." if len(turns) == 1 else "The next number is 43."
-            body = json.dumps({
+            response = {
                 "model": "local-chat", "choices": [{"index": 0, "finish_reason": "stop",
                     "message": {"role": "assistant", "content": answer}}],
-                "usage": {"prompt_tokens": 23, "completion_tokens": 7, "total_tokens": 30},
-            }).encode()
+            }
+            usage = getattr(request, "param", (23, 7))
+            if usage is not None:
+                response["usage"] = {"prompt_tokens": usage[0], "completion_tokens": usage[1],
+                                     "total_tokens": sum(usage)}
+            body = json.dumps(response).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -838,6 +842,8 @@ async def test_typed_prompt_response_receipt_and_history(workspace, chat_endpoin
 
 async def test_edit_updates_sidebar_and_expandable_evidence(workspace, monkeypatch):
     app = AgentApp(working_dir=workspace, trusted=True)
+    starts = []
+    app._bridge._bus.subscribe("tool.execute.start", starts.append)
     _bind_scripted_llm(monkeypatch, app, [
         "```yaml\nname: read_file\narguments:\n  path: calc.py\n```",
         "```yaml\nname: edit_file_atomic\narguments:\n  path: calc.py\n"
@@ -866,10 +872,17 @@ async def test_edit_updates_sidebar_and_expandable_evidence(workspace, monkeypat
         assert "return a + b" in (workspace / "calc.py").read_text()
         assert "Fixed addition" in screen_text(app)
         assert "calc.py" in str(app.query_one("#sb_files").render())
-        assert int(str(app.query_one("#sb_tool_count").render())) >= 2
+        assert int(str(app.query_one("#sb_tool_count").render())) == len(starts) >= 2
+        assert str((workspace / "calc.py").resolve()) in app._latest_receipt["files"]
+        assert f"Settlement: {app._latest_receipt['settlement']}" in screen_text(app)
         evidence_title = app.query_one(".task_receipt_evidence CollapsibleTitle")
         evidence_title.scroll_visible(animate=False)
         await pilot.pause(0.05)
         assert await pilot.click(evidence_title)
         assert await _wait_until(pilot, lambda: "Checks & Evidence:" in screen_text(app), timeout=3)
         assert "tests: ok" in screen_text(app)
+        assert await pilot.click("#user_input")
+        await pilot.press(*"/new", "enter")
+        assert str(app.query_one("#sb_files").render()) == "None"
+        assert str(app.query_one("#sb_tool_count").render()) == "0"
+        assert "Settlement:" not in screen_text(app)

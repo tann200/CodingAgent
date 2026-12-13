@@ -63,6 +63,13 @@ class StatusBarMixin(AgentAppProtocol):
     # Permission badge (footer chip)
     # ------------------------------------------------------------------
 
+    def _update_queue_display(self: AgentAppProtocol) -> None:
+        self.queue_size = self._backend_queue_size + len(self._queued_messages)
+        approvals = f"\nApprovals: {self._pending_perm_count}" if self._pending_perm_count else ""
+        self.query_one("#sb_session", Static).update(
+            f"Pending: {self.pending_tasks} | Queue: {self.queue_size}{approvals}"
+        )
+
     def _update_perm_badge(self: AgentAppProtocol, delta: int = 0) -> None:
         """GAP-FOOTER-1: update the pending-permission count chip in the footer."""
         self._pending_perm_count = max(0, self._pending_perm_count + delta)
@@ -74,6 +81,7 @@ class StatusBarMixin(AgentAppProtocol):
                 )
             else:
                 chip.update("")
+            self._update_queue_display()
         except Exception:
             pass
 

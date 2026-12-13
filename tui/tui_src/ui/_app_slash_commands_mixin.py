@@ -97,8 +97,6 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
             self._clear_chat_panel()
             self._reset_sidebar()
             self._session_custom_title = None
-            self._last_task_text = ""
-            self._continue_state = None
             try:
                 import uuid as _uuid
 

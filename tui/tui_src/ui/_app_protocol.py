@@ -38,6 +38,7 @@ class AgentAppProtocol:
     context_window: int
     pending_tasks: int
     queue_size: int
+    _backend_queue_size: int
     is_streaming: bool
     agent_running: bool
     sub_title: str
@@ -107,6 +108,7 @@ class AgentAppProtocol:
     def _save_session_snapshot(self) -> None: ...
     def _clear_chat_panel(self) -> None: ...
     def _reset_sidebar(self) -> None: ...
+    def _update_queue_display(self) -> None: ...
     def _get_sessions_dir(self) -> Path:
         raise NotImplementedError
     def _list_workspace_files(self, query: str = "", max_results: int = 30) -> list:

@@ -42,8 +42,6 @@ if TYPE_CHECKING:
 
 logger = get_logger("app_status")
 
-_COST_INPUT_PER_1K: float = 0.001
-_COST_OUTPUT_PER_1K: float = 0.003
 
 def _budget_color(percent: float) -> str:
     if percent >= 86:
@@ -77,12 +75,10 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         color = _budget_color(event.percent)
         self.total_tokens = event.used
         self.context_window = event.limit
-        cost = event.used / 1000 * _COST_INPUT_PER_1K
         try:
             self.query_one("#sb_tokens", Static).update(
                 f"[bold {color}]{event.used:,} / {event.limit:,}  ({event.percent:.1f}%)[/]"
             )
-            self.query_one("#sb_cost", Static).update(f"${cost:.4f}")
         except Exception:
             pass
         if event.warning:
@@ -106,7 +102,7 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         dot = "[bold #22c55e]●[/]" if event.branch else "[dim]○[/]"
         try:
             self.query_one("#sb_git", Static).update(
-                f"{dot} {event.branch}{ahead_behind}{dirty_mark}",
+                f"{dot} {escape(event.branch or '')}{ahead_behind}{dirty_mark}",
             )
         except Exception:
             pass
@@ -123,19 +119,11 @@ class AppStatusHandlersMixin(AgentAppProtocol):
             else 0
         )
         color = _budget_color(used_pct)
-        self._session_input_tokens += event.system + event.task + event.tools
-        cost = (
-            self._session_input_tokens / 1000 * _COST_INPUT_PER_1K
-            + self._session_output_tokens / 1000 * _COST_OUTPUT_PER_1K
-        )
+        # Context occupancy is not provider-billed session usage.
         try:
             self.query_one("#sb_tokens", Static).update(
                 f"[bold {color}]{self.total_tokens:,} / {self.context_window:,}  ({used_pct:.1f}%)[/]"
             )
-            self.query_one("#sb_context", Static).update(
-                f"In: {event.system + event.task + event.tools:,} | Out: {self._session_output_tokens:,}"
-            )
-            self.query_one("#sb_cost", Static).update(f"${cost:.4f}")
             self._update_status_bar()
         except Exception as e:
             logger.error(f"Error updating token display: {e}")
@@ -211,14 +199,11 @@ class AppStatusHandlersMixin(AgentAppProtocol):
 
     @on(TaskQueueUpdatedEvent)
     def handle_task_queue(self: AgentAppProtocol, event) -> None:
+        if event.run_id and event.run_id not in {"default", self._session_id}:
+            return
         self.pending_tasks = event.pending_count
-        self.queue_size = event.queue_size
-        try:
-            self.query_one("#sb_session", Static).update(
-                f"Pending: {event.pending_count} | Queue: {event.queue_size}"
-            )
-        except Exception:
-            pass
+        self._backend_queue_size = event.queue_size
+        self._update_queue_display()
 
     @on(TaskLifecycleEvent)
     def handle_task_lifecycle(self: AgentAppProtocol, event) -> None:
@@ -236,7 +221,7 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         line = f"Phase: {phase} | {secs:.1f}s | Last: {prog} | Action: {act}"
         setattr(self, "_latest_status_line", line)
         try:
-            self.query_one("#sb_task_status", Static).update(line)
+            self.query_one("#sb_task_status", Static).update(escape(line))
         except Exception:
             pass
 
@@ -256,6 +241,8 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         if receipt.get("outcome") in {"blocked", "cancelled", "recovery-required"}:
             self._finalize_stream(detach=True)
         setattr(self, "_latest_receipt", receipt)
+        if receipt.get("settlement"):
+            self.query_one("#sb_status", Static).update(f"Settlement: {escape(str(receipt['settlement']))}")
         from .components.task_receipt import TaskReceiptCard
 
         card = TaskReceiptCard(receipt)
@@ -272,9 +259,9 @@ class AppStatusHandlersMixin(AgentAppProtocol):
             lines = []
             for fp in self._modified_files[-5:]:
                 if fp.startswith("[deleted]"):
-                    lines.append(f"[bold #ff5555]✗[/] {fp[9:].strip()}")
+                    lines.append(f"[bold #ff5555]✗[/] {escape(fp[9:].strip())}")
                 else:
-                    lines.append(f"[#22c55e]✓[/] {fp}")
+                    lines.append(f"[#22c55e]✓[/] {escape(fp)}")
             self.query_one("#sb_files", Static).update(
                 "\n".join(lines) if lines else "None"
             )

@@ -85,8 +85,9 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         # AgentRunningEvent(running=False) before popping the next.
         if self._queued_messages and not self.agent_running:
             msg = self._queued_messages.popleft()
+            self._update_queue_display()
             self.agent_running = True
-            logger.info(f"Draining queued message: {msg[:60]}")
+            logger.info("Draining queued message")
             self._bridge.send_prompt(msg)
 
     # ── Model routing ─────────────────────────────────────────────────────
@@ -261,7 +262,7 @@ class AppMessageHandlersMixin(AgentAppProtocol):
             self.query_one("#sb_context", Static).update(
                 f"In: {self._session_input_tokens:,} | Out: {self._session_output_tokens:,}"
             )
-            self.query_one("#sb_cost", Static).update(f"${self._session_cost:.4f}")
+            self.query_one("#sb_cost", Static).update(f"Est. cost: ${self._session_cost:.4f}")
         except Exception:
             pass
 

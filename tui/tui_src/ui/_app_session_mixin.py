@@ -128,6 +128,8 @@ class AppSessionMixin(AgentAppProtocol):
             except Exception:
                 if ev_wd != own_wd:
                     return
+        if event.session_id and event.session_id != "default" and event.session_id != self._session_id:
+            self._reset_sidebar()
         if not event.messages:
             if event.session_id and event.session_id != "default":
                 self._session_id = event.session_id
@@ -168,21 +170,28 @@ class AppSessionMixin(AgentAppProtocol):
         self._modified_files.clear()
         self.total_tokens = 0
         self.pending_tasks = 0
-        self.queue_size = 0
+        self._queued_messages.clear()
+        self._backend_queue_size = 0
+        self._pending_perm_count = 0
         self._tool_call_count = 0
         self._session_input_tokens = 0
         self._session_output_tokens = 0
+        self._session_cost = 0.0
+        self._last_task_text = ""
+        self._continue_state = None
+        setattr(self, "_latest_receipt", {})
+        setattr(self, "_latest_status_line", "")
         try:
             self.query_one("#sb_task_status", Static).update("idle")
             self.query_one("#sb_plan_bar", Static).update("—")
             self.query_one("#sb_plan_desc", Static).update("")
             self.query_one("#sb_tool_activity", Static).update("—")
-            self.query_one("#sb_session", Static).update("Pending: 0 | Queue: 0")
+            self._update_perm_badge()
+            self.query_one("#sb_workdir", Static).update(str(self._bridge.working_dir or "."))
             limit = getattr(self, "context_window", 32000) or 32000
             self.query_one("#sb_tokens", Static).update(f"0 / {limit:,}  (0.0%)")
-            self.query_one("#sb_context", Static).update("In: 0 | Out: 0")
-            self.query_one("#sb_cost", Static).update("$0.000")
-            self.query_one("#sb_git", Static).update("○ —")
+            self.query_one("#sb_context", Static).update("In: — | Out: —")
+            self.query_one("#sb_cost", Static).update("Est. cost: —")
             self.query_one("#sb_tool_count", Static).update("0")
             self.query_one("#sb_files", Static).update("None")
             self.query_one("#sb_status", Static).update("Status: idle")
