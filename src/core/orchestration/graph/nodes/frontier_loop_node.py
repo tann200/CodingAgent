@@ -48,6 +48,7 @@ from src.core.orchestration.graph.nodes.frontier_turn_helpers import (
     resume_pending_action,
 )
 from src.core.orchestration.graph.nodes.node_utils import (
+    cancellation_requested,
     _notify_provider_limit,
     _resolve_orchestrator,
 )
@@ -282,14 +283,7 @@ async def frontier_loop_node(
     lifecycle_clock = getattr(orchestrator, "_lifecycle_clock", None) if orchestrator else None
 
     def _loop_cancelled() -> bool:
-        try:
-            return bool(
-                cancel_event is not None
-                and hasattr(cancel_event, "is_set")
-                and cancel_event.is_set() is True
-            )
-        except Exception:
-            return False
+        return cancellation_requested(cancel_event)
 
     bus: Any = getattr(orchestrator, "event_bus", None) if orchestrator else None
     try:
@@ -369,6 +363,9 @@ async def frontier_loop_node(
 
             messages = augment_turn_messages(messages, state, turns_taken - 1)
             next_phase = ordinary
+            if _loop_cancelled():
+                cancelled = True
+                break
 
             try:
                 try:
@@ -399,6 +396,9 @@ async def frontier_loop_node(
                     last_result = {"ok": False, "error": llm_error}
                 break
 
+            if _loop_cancelled():
+                cancelled = True
+                break
             if response_triggers_compaction(
                 response, content_text, tool_calls, runtime_policy, kv_gov, _is_context_overflow
             ):
@@ -517,6 +517,9 @@ async def frontier_loop_node(
                 **dispatch_kwargs
             )
 
+        if _loop_cancelled():
+            cancelled = True
+            break
         if batch_result is not None:
             last_result = batch_result
         if batch_tool:

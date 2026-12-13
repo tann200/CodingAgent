@@ -2,7 +2,7 @@
 
 This is the only backlog. Update status in the [task table](#ordered-implementation-tasks)
 and keep implementation instructions and closure evidence here.
-**Next: DP-2a**, then DP-3a–d. DP-4a can proceed independently.
+**Next:** obtain matching hosted CI for DP-2/3. DP-4a can proceed independently.
 
 [Implementation cards](#implementation-cards) ·
 [Audit crosswalk](#prior-finding-reconciliation) ·
@@ -28,8 +28,8 @@ tests, documentation, a green offline gate and hosted CI evidence.
 | --- | --- | --- | --- |
 | DP-0 / P0 / complete | Truthful docs, test freshness, auditable commit and CI. README, ARCHITECTURE, TASKLIST, docs index/archive, tests, CI. No product behavior rewrite. | Link/manifest/marker checks; preserve safety regressions; full suite, Ruff/F821/mypy; pushed SHA and every required CI job checked | Medium / establishes trustworthy baseline |
 | DP-1 / P0 / complete | Own/unregister config-reload callbacks; reject callbacks after close. `orchestrator_config_reload.py`, `orchestrator.py`, config reloader. | Close a still-referenced real orchestrator, trigger config change: no provider reload, registry rebuild or publish; multiple owners remain independent | Medium / stops stale background work |
-| DP-2 / P0 / reopened | Session/run-scoped gate cancellation. `approval_gate.py`, `_bridge_subscriptions.py`. Depends on owner identity, not a process-global cleanup. | Two live app sessions, pending gates in both; close one: only its gates denied, the other's exact session/digest-bound approval still works | Medium / prevents cross-session interference |
-| DP-3 / P0 / reopened | Bounded async shutdown. Bridge, app unmount and orchestrator executor lifecycle. After DP-1/2. | Pilot closes during slow model/tool/verification; bounded UI return, no post-close writes or publishes, no orphan process; honest recovery disposition | High / reliable cancel/exit |
+| DP-2 / P0 / partial | Owner-scoped gate cancellation implemented locally. `approval_gate.py`, `_bridge_subscriptions.py`. | Two mounted apps, task transition, Bash/tool gates, exact session/digest approval and denial; hosted evidence pending | Medium / prevents cross-session interference |
+| DP-3 / P0 / partial | Shared shutdown deadline and cooperative cancellation implemented locally. Bridge, app unmount and orchestrator lifecycle. | Pilot closes during slow model/tool/verification; check settlement, single cleanup and child exit. Hosted evidence pending | High / reliable cancel/exit |
 | DP-4 / P1 / reopened | Distinguish explicit mock/dev backend from production initialization failure. `core_bridge.py`, `app.py`. | Constructor/import/bus faults show a visible failure and disable submission; intentional mock tests still work; no permission/sandbox fallback | Medium / truthful startup |
 | DP-5 / P1 / open | Polyglot verifier/driver alignment and bounded redacted diagnostics. `verification_node.py`, `_verification_formatters.py`, validation authority, `tests/exercises`. | Same final revision verified via CLI and TUI; standalone Node tests, TS compile, Go tests; completion plus independent checks; failure/timeout/approval/toolchain categories; no installs or broad auto-approval | High / meaningful cross-stack completion |
 | DP-6 / P1 / open | Durable action/step/revision/evidence/snapshot disposition in canonical SQLite. After settlement and lifecycle stability. | Crash before/after edit, check, commit and rollback; restart does not reuse stale receipts or lose residual state; private mode remains in memory | High / trustworthy resume |
@@ -57,7 +57,7 @@ meaningful parity claims; these failures remain open, not hidden by CI markers.
 **DP-1 evidence:** commit `0530f25e0c7c98c83f483617d84a0e382eb26c12` added
 `unregister_config_reload_handlers()` so `Orchestrator.close()` removes its
 config reload callback from the shared ConfigReloader singleton. Callbacks
-entering after close reject work; already-running callbacks remain DP-3a.
+entering after close reject work; see DP-3a for already-running callbacks.
 Callbacks use weakrefs so the ConfigReloader does not prevent GC of
 closed orchestrators. Local unit tests pass (4,816 passed); Ruff/F821/mypy and
 `git diff --check` exit 0.
@@ -77,7 +77,26 @@ was skipped by workflow condition.
 but bridge cleanup still cancelled all gates. `6a1597b` added scoped bridge
 cleanup, bridge publish guards and per-resource waits. `d0bd771` added
 startup tests only. See the [review ledger](audit/2026-12-13-remediation-review.md)
-for source and CI attribution. DP-2/3/4 require the boundary checks below.
+for source and CI attribution. `2d59053` subsequently committed the local
+bridge startup changes and shutdown test edits. The following local changes
+supersede the session-only cleanup approach.
+
+### Lifecycle implementation evidence
+
+Working tree based on `2d59053`; no hosted run for these changes yet.
+Normal and fresh-HOME offline suites each finished with **5,037 passed,
+7 skipped, 28 deselected, 3 subtests passed**. Ruff, isolated F821, mypy
+and `git diff --check` passed. DP-2/3 remain partial pending matching CI.
+The [review addendum](audit/2026-12-13-remediation-review.md#implementation-follow-up)
+records scope and remaining limitations.
+
+| Card | Local regression evidence | Result |
+| --- | --- | --- |
+| DP-2a | `test_tui_approval_dispatch_e2e.py::test_approval_ownership_scoped_to_session` | Both apps mounted; A quit after task change, B resolved once via keyboard. |
+| DP-3a | `test_orchestrator_config_reload_hooks.py::test_close_during_staging_and_provider_io` | Closed owner cannot swap staged registry or publish after provider return; B reloads. |
+| DP-3b | `test_dp3_bounded_shutdown.py::test_shared_deadline_continues_after_failure` and `test_close_marks_closed_before_slow_steps` | Zero and short budgets, two blocked executors, failing stop and diminishing remaining waits. |
+| DP-3c | `test_tui_shutdown_e2e.py::test_quit_during_turn` and `test_shutdown_reaps_registered_process` | Scripted model, delayed edit dispatch, blocked verifier, rollback failure and real POSIX process exit. |
+| DP-3d | `test_tui_shutdown_e2e.py::test_single_responsive_shutdown` and `test_expired_ui_deadline_does_not_restart_cleanup` | Heartbeat during blocked cleanup, repeated quit, direct unmount, persistence and deadline cases. |
 
 ### Dependency order
 
@@ -111,8 +130,8 @@ for `src/core/`, `orch/` for `src/core/orchestration/`, and `ui/` for
 1. Follow `orch/pipeline/permissions.py` (`_gate_sid`) through
    `orch/approval_gate.py`, `orch/orchestrator_event_subscriptions.py`,
    `ui/_bridge_subscriptions.py:cleanup` and `Orchestrator.close`.
-   Registration can fall back to `orch.session_id`; cleanup currently uses
-   task ID or app ID. Test differing IDs before changing how ownership is bound.
+   Registration can fall back to `orch.session_id`; cleanup must use the
+   captured owner even when application and task IDs differ.
 2. Capture the effective owner at registration/run start. Keep cleanup scoped
    to that owner across task changes. Never guess a foreign owner, cancel all
    gates or use `""` as a wildcard: it matches unbound gates. Missing ownership
@@ -164,7 +183,7 @@ owner still reloads. A callback already inside I/O must not publish on return.
    `orch/graph/nodes/finalize_node.py`: cancel → finalize once; permit required
    rollback and recovery records. Failed rollback stays failed with open
    snapshot and redacted residuals. Do not equate join timeout with success.
-3. Proposed `tests/e2e/test_tui_shutdown_e2e.py`: separately block a model,
+3. In `tests/e2e/test_tui_shutdown_e2e.py`, separately block a model,
    tool and verifier, request quit, release each, then inspect files, events,
    worker completion and settlement. Assert no late edit, publish, next turn
    or pool recreation. Use the existing sandbox/process-group test facilities
@@ -178,7 +197,7 @@ operation. Mark closing before the first await. Repeated callers share its
 completion and deadline. Cancel pending questions, save once, and move blocking
 history, worktree and bridge cleanup off the UI loop. Keep widget access on
 the UI thread; never shut down a borrowed bus. Preserve sync core callers.
-Extend the proposed Pilot test: exercise quit followed by unmount and direct
+Preserve the Pilot test: exercise quit followed by unmount and direct
 unmount, including a slow cleanup and a failure. A scheduled loop heartbeat
 must run **while cleanup is blocked**; verify one close per owned resource,
 no repeated snapshot, bounded exit and no post-unmount UI callback.

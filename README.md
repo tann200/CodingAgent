@@ -178,13 +178,15 @@ separate. Local green is not hosted CI green; dated measurements are not SLAs.
 
 ## Current limitations
 
-Supervised local work on a reviewed branch is the recommended use. Outstanding
-audit work includes callback ownership after close, session-scoped cancellation,
-bounded TUI teardown, explicit production startup failures, standalone Node/
-mixed-stack verifier coverage, durable revision/evidence-bound recovery,
-revision-aware revert, and measured TUI/runtime cost. Follow the
-[tasklist](docs/TASKLIST.md); do not infer
-that these are fixed from passing general tests.
+Supervised local work on a reviewed branch is the recommended use. See the
+[tasklist](docs/TASKLIST.md) for known limitations, priorities and verification
+requirements.
+
+Quitting the TUI stops new prompts, denies that backend's pending approvals
+and signals cancellation. Quit and unmount share a three-second cleanup budget.
+An incomplete-shutdown warning means a worker or persistence operation may
+still be outstanding. Check the workspace and `codingagent session errors`
+before resuming interrupted edits.
 
 No general unattended, hostile-workspace, platform-parity or provider-accuracy
 certificate is claimed. Historical audits/benchmarks remain available through

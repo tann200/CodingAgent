@@ -60,3 +60,33 @@ python -m ruff check src tests tui --isolated --select=F821 --no-cache
 Before closing an item compare `git show --stat <sha>` with
 `gh run view <run-id> --json headSha,conclusion,jobs,url`. An earlier green
 ancestor, cancelled run or local-only patch cannot validate a later change.
+
+## Implementation follow-up
+
+Working tree after `2d59053`. The table above describes the earlier review.
+See [current task status and named tests](../TASKLIST.md#lifecycle-implementation-evidence).
+
+- **M3:** `approval_gate.py:gate_scope` binds an owner to Bash and tool gates
+  independently of task changes. The two-app Pilot tests use a controlled
+  dispatch seam, real gate registries, separate buses and live keyboard decisions.
+- **M2:** `orchestrator_config_reload.py` coordinates registry swap and close;
+  in-flight provider I/O may finish but must not publish the reload afterward.
+- **M4/R2:** `src/core/shutdown.py` and `Orchestrator.close` replace cumulative
+  resource waits. `McpServerManager.stop_sync` and `MessageBus.shutdown` split
+  remaining time between their own waits.
+- **M4/R3:** `send_prompt`, tool dispatch, graph cancellation checks and
+  settlement reject late work. The registered child test covers POSIX only.
+  Cooperative cancellation cannot forcibly stop arbitrary Python code or
+  reverse remote side effects. An incomplete wait does not certify worker exit.
+- **M4/R4:** `AgentApp._begin_shutdown` owns one UI deadline and completion;
+  `BridgeSubscriptionsMixin.finish_shutdown` moves blocking work off-loop.
+  Persistence is best effort if the deadline expires. No claim of platform
+  parity or live-provider reliability follows from these local regressions.
+
+**Local validation after fixes:** the [offline gate](../TASKLIST.md#release-and-validation-gate)
+passed normally (136.28 s) and with fresh HOME/TMPDIR and an allowlisted
+environment (130.30 s). Each run reported 5,037 passes, 7 skips, 28
+deselections and 3 passing subtests. The full runs caught session context
+leakage and a deferred chat mount during teardown; the final runs include
+the context reset and detached-container guard. Ruff, F821, mypy and
+whitespace checks passed. No matching hosted CI or live model run is claimed.

@@ -323,19 +323,24 @@ class AgentBridge(
         """Thread-safe bridge to Textual's event loop (§9.6)."""
         if getattr(self, "_closed", False) or not getattr(self.app, "is_running", True):
             return
+
+        def deliver() -> None:
+            if not getattr(self, "_closed", False) and getattr(self.app, "is_running", True):
+                fn(*args)
+
         try:
             loop = asyncio.get_running_loop()
             app_loop = getattr(self.app, "_loop", None)
             if loop is app_loop and app_loop is not None:
                 # Already inside Textual's event loop thread
-                loop.call_soon(fn, *args)
+                loop.call_soon(deliver)
                 return
             # Running loop belongs to a background worker thread
-            self.app.call_from_thread(fn, *args)
+            self.app.call_from_thread(deliver)
         except RuntimeError:
             # Background thread without running loop — use Textual's thread-safe caller
             try:
-                self.app.call_from_thread(fn, *args)
+                self.app.call_from_thread(deliver)
             except Exception as e:
                 logger.warning(
                     "UI callback %s dropped: %s — UI may be desynced",

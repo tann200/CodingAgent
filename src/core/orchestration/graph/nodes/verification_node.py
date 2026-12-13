@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Dict, Mapping
 
 from src.core.orchestration.graph.nodes.deletion_verification import verify_deletion
-from src.core.orchestration.graph.nodes.node_utils import _resolve_orchestrator
+from src.core.orchestration.graph.nodes.node_utils import _resolve_orchestrator, cancellation_requested
 from src.core.orchestration.graph.nodes.verification_helpers import (
     build_deferred_rollback_feedback,
     check_targeted_python_syntax,
@@ -90,12 +90,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
     )
 
     def _is_cancelled() -> bool:
-        try:
-            if cancel_event is None or not hasattr(cancel_event, "is_set"):
-                return False
-            return cancel_event.is_set() is True
-        except Exception:
-            return False
+        return cancellation_requested(cancel_event)
 
     def _cancelled_result(
         extra_results: Dict[str, Any] | None = None,
@@ -386,6 +381,8 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
         except Exception as e:
             results["error"] = str(e)
 
+    if _is_cancelled():
+        return _cancelled_result(results)
     verification_passed = True
     if "error" in results:
         verification_passed = False
@@ -453,6 +450,8 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
     settlement_manifest: list[str] = []
     settlement_snapshot_id: str | None = None
 
+    if _is_cancelled():
+        return _cancelled_result(results)
     if not verification_passed and need_verify:
         if can_defer_rollback:
             # Deferred Rollback: keep open transaction & edits on disk for surgical fix
@@ -528,7 +527,11 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
             orchestrator = _resolve_orchestrator(state, config)
             if orchestrator and hasattr(orchestrator, "commit_step_transaction"):
                 if getattr(orchestrator, "_step_snapshot_id", None):
+                    if _is_cancelled() or getattr(orchestrator, "_closed", False) is True:
+                        return _cancelled_result(results)
                     committed = orchestrator.commit_step_transaction()
+                    if committed is False and _is_cancelled():
+                        return _cancelled_result(results)
                     settlement = "commit_requested" if committed is not False else "commit_unconfirmed"
         except Exception:
             settlement = "commit_unconfirmed"

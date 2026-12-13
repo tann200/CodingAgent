@@ -86,14 +86,6 @@ def run_agent_once_impl(
     elif not getattr(orch, "active_role", None):
         orch.active_role = "operational"
 
-    sid = getattr(orch, "session_id", None) or getattr(orch, "_current_task_id", None)
-    if sid:
-        try:
-            from src.core.orchestration.event_bus import set_session_id
-            set_session_id(str(sid))
-        except Exception:
-            pass
-
     # Phase 4: consume the single confirmed escalation for this run. If the CLI
     # runner already consumed and installed `_model_escalation_run_override`,
     # reuse it instead of consuming the budget a second time under a different

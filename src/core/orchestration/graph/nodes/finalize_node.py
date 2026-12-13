@@ -290,6 +290,9 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
             state.get("verification_passed") is True
             or state.get("use_verification") is False
         )
+        if can_commit and getattr(orchestrator, "_closed", False) is True:
+            run_state.update(status="cancelled", outcome="cancelled")
+            can_commit = False
         if can_commit:
             settlement = "commit_unconfirmed"
             try:
@@ -305,7 +308,13 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
                     "finalize_node: commit_step_transaction error: %s",
                     redact_secrets(str(exc))[:300],
                 )
-        else:
+            if settlement == "commit_unconfirmed" and (
+                getattr(orchestrator, "_closed", False) is True
+                or (cancel_event is not None and cancel_event.is_set() is True)
+            ):
+                run_state.update(status="cancelled", outcome="cancelled")
+                can_commit = False
+        if not can_commit:
             settlement, residual_files = rollback_open_step(orchestrator, state, snap_id)
             if settlement == "rollback_failed" or run_state.get("status") != "cancelled":
                 run_state["status"] = "failed"

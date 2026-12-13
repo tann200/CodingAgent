@@ -51,6 +51,8 @@ class BridgeAgentMixin(AgentBridgeProtocol):
             )
             return False
         with self._agent_lock:
+            if getattr(self, "_closed", False):
+                return False
             if self._agent_running:  # type: ignore[has-type]
                 # MID-INJ: buffer for mid-run injection
                 self._pending_injections.append(text)
@@ -59,16 +61,19 @@ class BridgeAgentMixin(AgentBridgeProtocol):
             self._agent_running = True
             next_seq = int(getattr(self, "_run_seq", 0) or 0) + 1
             self._run_seq = next_seq
-        # MID-INJ: clear any stale injections from a previous run
-        with self._agent_lock:
             self._pending_injections.clear()
-        with self._history_lock:
-            self.history.append(("user", text))
-        pool = getattr(self, "_thread_pool", None)
-        if pool is None or pool._shutdown:
-            pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="bridge")
-            self._thread_pool = pool
-        pool.submit(self._run_agent, text, next_seq)
+            pool = getattr(self, "_thread_pool", None)
+            if pool is None:
+                pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="bridge")
+                self._thread_pool = pool
+            with self._history_lock:
+                self.history.append(("user", text))
+                try:
+                    pool.submit(self._run_agent, text, next_seq)
+                except RuntimeError:
+                    self.history.pop()
+                    self._agent_running = False
+                    return False
         return True
 
     def _run_agent(self, text: str, run_seq: int = 0) -> None:
@@ -100,6 +105,8 @@ class BridgeAgentMixin(AgentBridgeProtocol):
         except Exception:
             pass
         try:
+            if getattr(self, "_closed", False):
+                return
             self._post(AgentRunningEvent(running=True))
             self._post(
                 TaskLifecycleEvent(
@@ -112,6 +119,8 @@ class BridgeAgentMixin(AgentBridgeProtocol):
             )
             if self._orchestrator:
                 self._ensure_deferred_init()
+                if getattr(self, "_closed", False):
+                    return
                 # NOTE: start_new_task() is intentionally NOT called here — it
                 # clears msg_mgr.messages, which would wipe conversation history
                 # on every follow-up message.  start_new_task() is called only
@@ -183,6 +192,8 @@ class BridgeAgentMixin(AgentBridgeProtocol):
                     tools=tools,
                     cancel_event=self._cancel_event,
                 )
+                if getattr(self, "_closed", False):
+                    return
                 self._orchestrator.flush_execution_trace()
                 # run_agent_once() returns {"assistant_message": ..., "work_summary": ...}
                 # Keep fallbacks for "response" and "last_result" for backwards compat.
@@ -192,8 +203,11 @@ class BridgeAgentMixin(AgentBridgeProtocol):
                     or (result.get("last_result") or {}).get("output", "")
                 )
                 if content:
-                    with self._history_lock:
-                        self.history.append(("assistant", content))
+                    with self._agent_lock:
+                        if getattr(self, "_closed", False):
+                            return
+                        with self._history_lock:
+                            self.history.append(("assistant", content))
                     self._save_history()
                     self._post(AgentFinalResponse(content=content, run_seq=run_seq))
                 try:
@@ -232,7 +246,7 @@ class BridgeAgentMixin(AgentBridgeProtocol):
                 # call_from_thread so the Textual event-loop thread owns the
                 # assignment and there is no data race.
                 _r = result
-                self.app.call_from_thread(
+                self._schedule_callback(
                     lambda r=_r, _app=self.app: setattr(_app, "_continue_state", r)
                 )
             # else: mock mode — events come through the MockEventBus/dev path

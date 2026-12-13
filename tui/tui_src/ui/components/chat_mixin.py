@@ -131,10 +131,14 @@ class ChatDisplayMixin(AgentAppProtocol):
 
     async def _mount_and_scroll(self: AgentAppProtocol, widget, container) -> None:
         """Async-mount *widget* into *container* then smart-scroll to the end."""
-        if getattr(widget, "_detached", False):
+        if (getattr(widget, "_detached", False)
+                or getattr(self, "_shutdown_completion", None) is not None
+                or not container.is_mounted):
             return
         should_scroll = self._should_auto_scroll(container)
         await container.mount(widget)
+        if getattr(self, "_shutdown_completion", None) is not None or not container.is_mounted:
+            return
         if should_scroll:
             container.scroll_end(animate=False)
             self._set_jump_banner_visible(False)

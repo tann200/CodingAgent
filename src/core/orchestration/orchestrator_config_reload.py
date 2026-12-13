@@ -8,6 +8,7 @@ import weakref
 
 from src.core.logger import logger as guilogger
 from src.core.messaging.event_types import ConfigReloaded
+from src.core.shutdown import lifecycle_lock
 
 
 def register_config_reload_handlers(orch: Any) -> None:
@@ -49,7 +50,7 @@ def register_config_reload_handlers(orch: Any) -> None:
                     pass
                 return
             # Reject work once the owning orchestrator has been closed.
-            if getattr(live_orch, "_closed", False):
+            if getattr(live_orch, "_closed", False) is True:
                 try:
                     reloader.remove_callback(_callback)
                 except Exception:
@@ -102,6 +103,9 @@ def unregister_config_reload_handlers(orch: Any) -> None:
 
 
 def _on_config_reloaded(orch: Any, changed_paths: Optional[set]) -> None:
+    lock = lifecycle_lock(orch)
+    if getattr(orch, "_closed", False) is True:
+        return
     guilogger.info("Orchestrator: config reloader callback invoked")
     # 1) Reload AgentBrainManager caches
     try:
@@ -135,6 +139,8 @@ def _on_config_reloaded(orch: Any, changed_paths: Optional[set]) -> None:
 
         try:
             new_reg = example_registry()
+            if getattr(orch, "_closed", False) is True:
+                return
             if new_reg:
                 # Re-apply project tool overrides on the staging registry before swap
                 _wd_str = str(getattr(orch, "working_dir", ""))
@@ -185,7 +191,10 @@ def _on_config_reloaded(orch: Any, changed_paths: Optional[set]) -> None:
                     new_reg.set_orchestrator(orch)
 
                 # Atomic swap: readers never observe an unfiltered intermediate registry
-                orch.tool_registry = new_reg
+                with lock:
+                    if getattr(orch, "_closed", False) is True:
+                        return
+                    orch.tool_registry = new_reg
                 guilogger.info(
                     "Orchestrator: tool registry rebuilt and swapped atomically from config reload"
                 )
@@ -197,6 +206,8 @@ def _on_config_reloaded(orch: Any, changed_paths: Optional[set]) -> None:
         guilogger.debug("registry_builder.example_registry not available")
 
     # 4) Reinitialize providers so provider changes take effect
+    if getattr(orch, "_closed", False) is True:
+        return
     try:
         from src.core.inference.llm_manager import (
             reload_provider_manager_sync,
@@ -206,14 +217,18 @@ def _on_config_reloaded(orch: Any, changed_paths: Optional[set]) -> None:
 
         try:
             pm = get_provider_manager()
-            if pm:
+            if pm and getattr(orch, "_closed", False) is not True:
                 if getattr(pm, "_event_bus", None) is None:
                     pm.set_event_bus(orch.event_bus)
+                if getattr(orch, "_closed", False) is True:
+                    return
                 if hasattr(pm, "reload"):
                     reload_provider_manager_sync()
                 else:
                     _ensure_provider_manager_initialized_sync()
         except Exception:
+            if getattr(orch, "_closed", False) is True:
+                return
             _ensure_provider_manager_initialized_sync()
             guilogger.warning(
                 "ProviderManager reload failed during config reload"
@@ -223,7 +238,9 @@ def _on_config_reloaded(orch: Any, changed_paths: Optional[set]) -> None:
 
     # 5) Publish a top-level event so UIs or other subsystems can react.
     try:
-        orch.event_bus.publish_typed(ConfigReloaded(changed_paths=list(changed_paths or [])))
+        with lock:
+            if getattr(orch, "_closed", False) is not True:
+                orch.event_bus.publish_typed(ConfigReloaded(changed_paths=list(changed_paths or [])))
     except Exception:
         guilogger.debug(
             "Failed to publish orchestrator-level config.reloaded event"

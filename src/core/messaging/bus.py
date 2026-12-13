@@ -585,6 +585,7 @@ class MessageBus:
                     )
 
     def shutdown(self, timeout: float = 10.0) -> None:
+        deadline = time.monotonic() + max(0.0, timeout)
         if threading.current_thread() is self._loop_thread:
             raise MessageBusShutdownError(
                 "MessageBus.shutdown() cannot block its own event-loop thread"
@@ -609,7 +610,7 @@ class MessageBus:
 
         if shutdown_future is not None:
             try:
-                shutdown_future.result(timeout=timeout)
+                shutdown_future.result(timeout=max(0.0, deadline - time.monotonic()))
             except TimeoutError as exc:
                 raise MessageBusShutdownError(
                     f"MessageBus did not drain within {timeout:.1f}s; "
@@ -621,7 +622,7 @@ class MessageBus:
                 ) from exc
 
         if self._loop_thread is not None and self._loop_thread.is_alive():
-            self._loop_thread.join(timeout=timeout)
+            self._loop_thread.join(timeout=max(0.0, deadline - time.monotonic()))
             if self._loop_thread.is_alive():
                 raise MessageBusShutdownError(
                     f"MessageBus drained but its loop did not stop within "

@@ -486,6 +486,11 @@ class EventBus:
         When a ``typed_bus`` is configured, also emits the typed equivalent on
         the shared ``MessageBus`` (if an ``EVENT_NAME_TO_TYPED`` entry exists).
         """
+        from src.core.orchestration.approval_gate import current_shutdown_event
+
+        owner = current_shutdown_event()
+        if owner is not None and owner.is_set():
+            return
         cid = correlation_id or _current_correlation_id.get()
         sid = _current_session_id.get()
         if isinstance(payload, dict):
@@ -542,6 +547,11 @@ class EventBus:
         Note: this does NOT call ``self.publish()`` to avoid double emission on the
         typed bus (``publish()`` also emits typed events via ``_build_typed_event``).
         """
+        from src.core.orchestration.approval_gate import current_shutdown_event
+
+        owner = current_shutdown_event()
+        if owner is not None and owner.is_set():
+            return
         if self._typed is not None:
             try:
                 accepted = self._typed.publish(event)

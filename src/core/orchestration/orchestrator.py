@@ -9,11 +9,14 @@ This module provides:
 from __future__ import annotations
 
 import logging
+import threading
+import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from src.core.orchestration.event_bus import EventBus, subscribe_stderr_fallback
-from src.core.orchestration.approval_gate import cancel_pending_gates_for_session
+from src.core.shutdown import ShutdownBudget, lifecycle_lock
+from src.core.orchestration.approval_gate import close_gate_owner, gate_scope
 from src.core.orchestration.orchestrator_config_reload import (
     unregister_config_reload_handlers,
 )
@@ -145,6 +148,7 @@ class Orchestrator:
         self._deferred_init_done = False
         self._deferred_init_result = None
         self._closed = False
+        self._gate_closed = threading.Event()
         self.tool_registry = tool_registry if tool_registry else example_registry()
         # TASK-09: Filter tool registry using the active permission context (set by
         # --allowed-tools / --deny-tool / --deny-prefix CLI flags in main.py).
@@ -346,6 +350,10 @@ class Orchestrator:
             commit_step_transaction_impl,
         )
 
+        with lifecycle_lock(self):
+            closing = getattr(self, "_gate_closed", None)
+            if getattr(self, "_closed", False) or (closing is not None and closing.is_set()):
+                return False
         return commit_step_transaction_impl(self)
 
     def rollback_step_transaction(self) -> dict:
@@ -386,7 +394,10 @@ class Orchestrator:
         # Phase C: delegate to module-level function in tool_execution_pipeline.py
         from src.core.orchestration.tool_execution_pipeline import execute_tool_impl
 
-        return execute_tool_impl(self, tool_call)
+        with gate_scope(self):
+            if getattr(self, "_closed", False) or self._gate_closed.is_set():
+                return {"ok": False, "error": "Orchestrator closed", "cancelled": True}
+            return execute_tool_impl(self, tool_call)
 
     def _normalize_args(self, a: Any):
         from src.core.orchestration.execution_trace import _normalize_args_impl
@@ -504,9 +515,20 @@ class Orchestrator:
         """Invokes the native async AgentRunner state machine — delegates to inference_loop.run_agent_once_impl."""
         from src.core.orchestration.inference_loop import run_agent_once_impl
 
-        return run_agent_once_impl(
-            self, system_prompt_name, messages, tools, cancel_event
-        )
+        with lifecycle_lock(self):
+            if getattr(self, "_closed", False) or self._gate_closed.is_set():
+                return {"ok": False, "status": "cancelled", "cancelled": True}
+            # Embedded callers may start a run without the CLI/TUI session setup.
+            # Allocate an actual task identity before any permission requests.
+            if not self._current_task_id and not getattr(self, "session_id", None):
+                self._current_task_id = uuid.uuid4().hex
+            if cancel_event is None:
+                cancel_event = threading.Event()
+            self.cancel_event = cancel_event
+        with gate_scope(self):
+            return run_agent_once_impl(
+                self, system_prompt_name, messages, tools, cancel_event
+            )
 
     # ------------------------------------------------------------------
     # S6-B: Provider family → prompt partial selection
@@ -528,28 +550,18 @@ class Orchestrator:
     def close(self, timeout: float = 5.0) -> None:
         """Release long-lived resources (subscriptions, executor pools, MCP).
 
-        All blocking operations are bounded by *timeout* seconds so that a
-        slow model call, tool execution, or verification cannot hang shutdown
-        indefinitely (DP-3).  The orchestrator is marked closed first so any
-        in-flight callback or publish rejects work immediately.
+        Resource waits share one deadline. Unfinished stops are recorded in
+        ``_shutdown_incomplete``; timing out cannot terminate a Python thread.
         """
-        import threading as _threading
+        budget = ShutdownBudget(timeout)
 
         # DP-1/3: Mark closed first so any in-flight callback rejects work
         # immediately.  This must happen before any slow shutdown step.
-        self._closed = True
-        try:
-            unregister_config_reload_handlers(self)
-        except Exception:
-            pass
-        # DP-2/3: Cancel only this orchestrator's session gates so closing one
-        # session does not deny another live session's pending approvals.
-        try:
-            _sid = self._current_task_id
-            if _sid:
-                cancel_pending_gates_for_session(_sid)
-        except Exception:
-            pass
+        with lifecycle_lock(self):
+            if getattr(self, "_closed", False):
+                return
+            self._closed = True
+            self._shutdown_incomplete = budget.incomplete
         # Signal in-flight runs to stop as early as possible.
         try:
             _ce = getattr(self, "cancel_event", None)
@@ -557,6 +569,12 @@ class Orchestrator:
                 _ce.set()
         except Exception:
             pass
+        if hasattr(self, "_gate_closed"):
+            from src.core.orchestration.pipeline.dispatch import cancel_owner_processes
+
+            close_gate_owner(self._gate_closed)
+            cancel_owner_processes(self._gate_closed)
+        unregister_config_reload_handlers(self)
         _eb = getattr(self, "event_bus", None)
         try:
             _subs = getattr(self, "_event_bus_subscriptions", None)
@@ -578,72 +596,26 @@ class Orchestrator:
                 self._atexit_shutdown_fn = None
         except Exception:
             pass
-        # Bounded executor shutdown (DP-3).  We run shutdown on a daemon
-        # thread and join with a timeout so a stuck worker thread cannot
-        # block close() indefinitely.  SCAN-10: uses wait=True for clean join.
-        try:
-            if hasattr(self, "_graph_executor"):
-                _exe = getattr(self, "_graph_executor")
-                _done = _threading.Event()
 
-                def _shutdown_graph_exe() -> None:
-                    try:
-                        _exe.shutdown(wait=True)  # SCAN-10: wait=True
-                    except Exception:
-                        pass
-                    _done.set()
+        def stop_executor(executor: Any) -> None:
+            from concurrent.futures import ThreadPoolExecutor
 
-                _t = _threading.Thread(
-                    target=_shutdown_graph_exe, daemon=True, name="orch-graph-exe-shutdown"
-                )
-                _t.start()
-                _t.join(timeout=max(timeout, 0.1))
-                if _t.is_alive():
-                    logger.warning(
-                        "Orchestrator: graph executor shutdown did not complete within %.1fs; "
-                        "worker threads may still be running", timeout
-                    )
-        except Exception:
-            pass
-        try:
-            if hasattr(self, "_tool_executor"):
-                _exe = getattr(self, "_tool_executor")
-                _done = _threading.Event()
+            if isinstance(executor, ThreadPoolExecutor):
+                executor.shutdown(wait=True, cancel_futures=True)
+            else:
+                executor.shutdown(wait=True)
 
-                def _shutdown_tool_exe() -> None:
-                    try:
-                        _exe.shutdown(wait=True)  # SCAN-10: wait=True
-                    except Exception:
-                        pass
-                    _done.set()
+        from functools import partial
 
-                _t = _threading.Thread(
-                    target=_shutdown_tool_exe, daemon=True, name="orch-tool-exe-shutdown"
-                )
-                _t.start()
-                _t.join(timeout=max(timeout, 0.1))
-                if _t.is_alive():
-                    logger.warning(
-                        "Orchestrator: tool executor shutdown did not complete within %.1fs; "
-                        "worker threads may still be running", timeout
-                    )
-        except Exception:
-            pass
-        # SEC-VOL23-1: join the session-title background thread with a short
-        # timeout so a partially-written title is not abandoned on process exit.
-        try:
-            _title_thread = getattr(self, "_session_title_thread", None)
-            if _title_thread is not None and _title_thread.is_alive():
-                _title_thread.join(timeout=min(timeout, 2.0))
-        except Exception:
-            pass
-        # P1: disconnect MCP clients, kill remaining subprocesses, and close daemon loop.
-        try:
-            _mcp = getattr(self, "mcp_manager", None)
-            if _mcp is not None and hasattr(_mcp, "stop_sync"):
-                _mcp.stop_sync()
-        except Exception:
-            pass
+        for name in ("_graph_executor", "_tool_executor"):
+            executor = getattr(self, name, None)
+            if executor is not None:
+                budget.run(name, partial(stop_executor, executor))
+        budget.join("session-title", getattr(self, "_session_title_thread", None))
+        budget.join("model-check", getattr(self, "_model_check_thread", None))
+        mcp = getattr(self, "mcp_manager", None)
+        if mcp is not None:
+            budget.run("mcp", lambda: mcp.stop_sync(timeout=budget.remaining()))
         # TASK-21: Tear down fallback deferred-init daemon loop if created.
         try:
             _dloop = getattr(self, "_deferred_loop", None)
@@ -652,10 +624,9 @@ class Orchestrator:
             setattr(self, "_deferred_loop_thread", None)
             if _dloop is not None and not _dloop.is_closed():
                 _dloop.call_soon_threadsafe(_dloop.stop)
-            if _dthread is not None and _dthread.is_alive():
-                _dthread.join(timeout=min(timeout, 2.0))
+            budget.join("deferred-loop", _dthread)
         except Exception:
-            pass
+            budget.failed("deferred-loop")
 
     def __del__(self) -> None:
         try:

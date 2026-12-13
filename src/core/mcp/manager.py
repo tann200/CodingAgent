@@ -20,6 +20,7 @@ import json
 import logging
 import re
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -647,8 +648,10 @@ class McpServerManager:
             self._started = False
         self._publish_status()
 
-    def stop_sync(self) -> None:
+    def stop_sync(self, timeout: float = 8.0) -> bool:
         """Synchronously disconnect MCP clients, kill remaining subprocesses, and close the daemon loop."""
+        deadline = time.monotonic() + max(0.0, timeout)
+        complete = True
         with self._lock:
             bg_loop = self._bg_loop
             bg_thread = self._bg_thread
@@ -663,8 +666,9 @@ class McpServerManager:
         ):
             try:
                 fut = asyncio.run_coroutine_threadsafe(self.stop(), bg_loop)
-                fut.result(timeout=5.0)
+                fut.result(timeout=min(5.0, max(0.0, deadline - time.monotonic())))
             except Exception as exc:
+                complete = False
                 logger.debug("mcp manager: stop_sync async disconnect failed: %s", exc)
 
         # Fallback: terminate any remaining stdio subprocesses directly.
@@ -672,6 +676,7 @@ class McpServerManager:
             for name, client in list(self._clients.items()):
                 proc = getattr(client, "_process", None)
                 if proc is not None and proc.returncode is None:
+                    complete = False
                     try:
                         proc.terminate()
                     except Exception:
@@ -699,7 +704,9 @@ class McpServerManager:
             and bg_thread.is_alive()
             and threading.current_thread() is not bg_thread
         ):
-            bg_thread.join(timeout=3.0)
+            bg_thread.join(timeout=min(3.0, max(0.0, deadline - time.monotonic())))
+            complete = complete and not bg_thread.is_alive()
+        return complete
 
     async def re_register_tools(self, registry: Any) -> None:
         """Re-register all connected MCP clients' tools into a new registry."""

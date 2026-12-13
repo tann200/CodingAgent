@@ -343,10 +343,9 @@ def _run_permission_gate(
         else:
             _gate_digest = compute_action_digest(name, args)
         _gate_sid = str(getattr(orch, "_current_task_id", None) or getattr(orch, "session_id", None) or "")
-        try:
-            gate_event = _reg_gate(tool_call_id, session_id=_gate_sid, action_digest=_gate_digest)
-        except TypeError:
-            gate_event = _reg_gate(tool_call_id, action_digest=_gate_digest)
+        if not _gate_sid:
+            return {"ok": False, "error": "Approval requires an active session."}
+        gate_event = _reg_gate(tool_call_id, session_id=_gate_sid, action_digest=_gate_digest)
         orch.event_bus.publish_typed(
             ToolPermissionRequired(
                 tool=name,

@@ -5,10 +5,17 @@ from unittest.mock import Mock
 
 import pytest
 
+from src.core.orchestration import approval_gate as gates
 from tests.e2e.test_tui_system_e2e import _isolate_tui_env, _wait_until
 from tui.tui_src.ui.app import AgentApp
-from tui.tui_src.ui.bus import BashApprovalEvent
+from tui.tui_src.ui.bus import BashApprovalEvent, ToolPermissionEvent
 from tui.tui_src.ui.components import ApprovalBar
+
+
+@pytest.fixture(autouse=True)
+def _reset_gates():
+    yield
+    gates.reset_approval_gate()
 
 
 @pytest.mark.asyncio
@@ -51,3 +58,60 @@ async def test_bash_approval_preserves_identity_and_digest(
             pilot, lambda: not bar.has_class("visible"), timeout=5
         )
         assert not list(app.query(f"#bash_approval_{safe_id}"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("decision", ["allow", "deny"])
+@pytest.mark.parametrize("kind", ["bash", "tool"])
+async def test_approval_ownership_scoped_to_session(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    decision: str,
+    kind: str,
+) -> None:
+    """Exercise the real owner scope, both app lifecycles and B's UI response."""
+    _isolate_tui_env(monkeypatch, tmp_path)
+    ws_a = tmp_path / "repo_a"
+    ws_a.mkdir()
+    ws_b = tmp_path / "repo_b"
+    ws_b.mkdir()
+
+    app_a = AgentApp(working_dir=ws_a, trusted=True)
+    app_b = AgentApp(working_dir=ws_b, trusted=True)
+
+    orch_a = app_a._bridge._orchestrator
+    orch_b = app_b._bridge._orchestrator
+    assert orch_a is not None and orch_b is not None
+
+    assert app_a._bridge._typed_bus is not app_b._bridge._typed_bus
+    register = getattr(gates, f"register_{kind}_gate")
+    resolve = getattr(gates, f"resolve_{kind}_gate")
+    denied = getattr(gates, f"is_{kind}_denied")
+
+    def request(orch, call):
+        return register(call["id"], action_digest=call["digest"])
+
+    monkeypatch.setattr("src.core.orchestration.tool_execution_pipeline.execute_tool_impl", request)
+    async with app_b.run_test(size=(120, 40)) as pilot:
+        async with app_a.run_test(size=(120, 40)):
+            orch_a._current_task_id = "task-a"
+            orch_b._current_task_id = "task-b"
+            a = orch_a.execute_tool({"id": "a", "digest": "da"})
+            b = orch_b.execute_tool({"id": "b", "digest": "db"})
+            orch_a._current_task_id = "next-task"
+            await app_a.run_action("quit_app")
+        assert a.is_set() and denied("a", "task-a", "da")
+        app_a._bridge.cleanup()
+        assert not resolve("b", True, "task-a", "db")
+        assert not resolve("b", True, "task-b", "wrong")
+        assert not b.is_set()
+        app_b.post_message(
+            BashApprovalEvent("b", "echo test", "db") if kind == "bash"
+            else ToolPermissionEvent("delete_file", {}, "b", "db")
+        )
+        bar = app_b.query_one("#approval_bar", ApprovalBar)
+        assert await _wait_until(pilot, lambda: bar.has_class("visible"), timeout=5)
+        await pilot.press("alt+y" if decision == "allow" else "alt+n")
+        assert await _wait_until(pilot, b.is_set, timeout=5)
+        assert denied("b", "task-b", "db") == (decision == "deny")
+        assert not resolve("b", True, "task-b", "db")

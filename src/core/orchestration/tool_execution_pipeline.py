@@ -260,6 +260,8 @@ def execute_tool_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
     import time as _time
 
     _dispatch_t0 = _time.monotonic()
+    if is_current_tool_cancelled():
+        return {"ok": False, "cancelled": True, "error": "Cancelled before dispatch"}
     try:
         res = _dispatch_tool_call(orch, name, args, tool, tool_call_id, timeout_seconds)
     except TimeoutError:
@@ -267,6 +269,8 @@ def execute_tool_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
         return _timeout_result(name, timeout_seconds)
     except Exception as exc:
         return _handle_tool_execution_error(orch, name, args, tool_call_id, exc)
+    if is_current_tool_cancelled():
+        return {"ok": False, "cancelled": True, "outcome_unknown": True, "error": "Cancelled during dispatch"}
     _duration_ms = round((_time.monotonic() - _dispatch_t0) * 1000.0, 2)
 
     return _run_post_execution(

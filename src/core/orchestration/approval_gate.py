@@ -60,10 +60,40 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
+from contextlib import contextmanager
+from contextvars import ContextVar
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 logger = logging.getLogger(__name__)
+
+# Propagated by dispatch's copied context, including to Tier-3 Bash gates.
+# The event identifies the owner even across task changes and fences late
+# registrations under the same registry lock used to drain pending gates.
+_owner: ContextVar[tuple[threading.Event, str] | None] = ContextVar("gate_owner", default=None)
+
+
+def current_shutdown_event() -> threading.Event | None:
+    scope = _owner.get()
+    return scope[0] if scope is not None else None
+
+
+@contextmanager
+def gate_scope(orch: Any) -> Iterator[None]:
+    from src.core.orchestration.event_bus import reset_session_id, set_session_id
+
+    sid = str(getattr(orch, "_current_task_id", None) or getattr(orch, "session_id", None) or "")
+    owner = getattr(orch, "_gate_closed", None)
+    if owner is None:
+        owner = vars(orch).setdefault("_gate_closed", threading.Event())
+    session_token = set_session_id(sid or None)
+    token = _owner.set((owner, sid))
+    try:
+        yield
+    finally:
+        _owner.reset(token)
+        reset_session_id(session_token)
 
 
 # ---------------------------------------------------------------------------
@@ -77,6 +107,7 @@ class _GateBinding:
 
     session_id: str = ""
     action_digest: str = ""
+    owner: threading.Event | None = None
 
 
 class _GateRegistry:
@@ -101,10 +132,18 @@ class _GateRegistry:
         self, tool_id: str, session_id: str = "", action_digest: str = ""
     ) -> "AsyncGate":
         gate = AsyncGate(loop=_get_running_loop())
-        binding = _GateBinding(
-            session_id=str(session_id or ""), action_digest=str(action_digest or "")
-        )
+        scope = _owner.get()
+        owner = None
+        if scope is not None:
+            owner, sid = scope
+            if not sid or sid != session_id:
+                raise RuntimeError("Missing or inconsistent approval owner")
+        binding = _GateBinding(str(session_id or ""), str(action_digest or ""), owner)
         with self._lock:
+            if owner is not None and owner.is_set():
+                raise RuntimeError("Approval owner closed")
+            if tool_id in self._pending:
+                raise RuntimeError("Duplicate pending approval ID")
             self._pending[tool_id] = (gate, binding)
         return gate
 
@@ -173,16 +212,15 @@ class _GateRegistry:
             return len(items)
 
     def deny_all_for_session(self, session_id: str) -> int:
-        """Fail-closed deny and unblock pending gates bound to *session_id* only.
+        """Match one exact session; an empty ID matches unbound requests only."""
+        return self.deny_matching(lambda binding: binding.session_id == session_id)
 
-        Gates bound to other sessions (or unbound gates when session_id is
-        non-empty) are left untouched.  Returns the number of gates denied.
-        """
+    def deny_matching(self, matches: Callable[[_GateBinding], bool]) -> int:
         with self._lock:
             targets = [
                 (tool_id, gate, binding)
                 for tool_id, (gate, binding) in self._pending.items()
-                if binding.session_id == session_id
+                if matches(binding)
             ]
             for tool_id, gate, binding in targets:
                 self._pending.pop(tool_id, None)
@@ -193,6 +231,12 @@ class _GateRegistry:
 
 _bash_registry = _GateRegistry()
 _tool_registry = _GateRegistry()
+
+
+def close_gate_owner(owner: threading.Event) -> None:
+    owner.set()
+    for registry in (_bash_registry, _tool_registry):
+        registry.deny_matching(lambda binding: binding.owner is owner)
 
 # Public-facing API functions below — use them instead of accessing aliases directly.
 
@@ -212,7 +256,7 @@ def reset_approval_gate() -> None:
 
 
 def cancel_all_pending_gates() -> int:
-    """Fail-closed deny and unblock all pending bash/tool approval gates (e.g. on TUI shutdown)."""
+    """Process-wide denial. Individual app shutdown must use close_gate_owner."""
     return _bash_registry.deny_all_pending() + _tool_registry.deny_all_pending()
 
 
@@ -220,9 +264,7 @@ def cancel_pending_gates_for_session(session_id: str) -> int:
     """Fail-closed deny and unblock all pending gates for *session_id* only.
 
     Gates owned by other sessions remain pending.  This is the per-session
-    counterpart of :func:`cancel_all_pending_gates` and is used by
-    :meth:`Orchestrator.close` so closing one session does not interfere with
-    another live session's approval gates.
+    counterpart of :func:`cancel_all_pending_gates`.
     """
     return (
         _bash_registry.deny_all_for_session(session_id)
@@ -388,7 +430,10 @@ def _get_running_loop() -> Optional[asyncio.AbstractEventLoop]:
 
 
 def _current_session_id() -> str:
-    """Return the active ``session_id`` ContextVar value, or an empty string."""
+    """Prefer the session captured before dispatch to a tool worker."""
+    scope = _owner.get()
+    if scope is not None:
+        return scope[1]
     try:
         from src.core.orchestration.event_bus import get_session_id
 

@@ -70,11 +70,24 @@ app dispatcher. Streaming uses Textual Markdown streams, bounded chat pruning
 and finalization in place. Settings/OAuth/session screens are largely imported
 locally already; type-only imports are not runtime-loading work.
 
-**Open lifecycle defects:** global pending-gate cancellation can affect another
-session; config-reload callbacks outlive close; the close(wait=False) fallback
-can call blocking orchestrator close. Broad construction fallbacks can leave
-a UI with a mock/absent backend after a production startup failure. These are
-tracked in the active plan, not concealed by scoped-bus or Pilot claims.
+`Orchestrator.run_agent_once` establishes a task ID for embedded runs without
+a session. `execute_tool` binds each gate to an owner event and a captured
+session in the copied execution context. Closing that owner denies its pending
+requests across task changes. Response checks still require the bound session
+and action digest. A missing owner ID in a scoped gate fails closed.
+
+Quit and unmount share one completion future. Admission stops under the
+bridge agent lock; cancellation is signalled before waiting. A background
+worker drains the orchestrator, bridge pool and owned bus, persists the
+session once and skips worktree removal if teardown was incomplete.
+`ShutdownBudget` uses monotonic remaining time for executor waits, MCP,
+background threads and bus drain. The UI deadline bounds waiting, not the
+lifetime of arbitrary Python or third-party code. Unfinished stops are logged.
+
+Owner shutdown also fences staged config reloads, scoped event publication
+and cooperative tool writes. Registered sandbox processes are stopped by
+owner. Cancellation routes through finalization; rollback failure keeps its
+snapshot and recovery record. Production startup fallback remains [DP-4](docs/TASKLIST.md#implementation-cards).
 
 ## Model-controlled tool pipeline
 

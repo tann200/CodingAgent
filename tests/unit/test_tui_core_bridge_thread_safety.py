@@ -23,6 +23,7 @@ def test_schedule_callback_on_main_app_loop():
 
     mock_fn.assert_called_once_with("arg1", 42)
     app.call_from_thread.assert_not_called()
+    bridge.cleanup()
 
 
 def test_schedule_callback_on_background_worker_loop():
@@ -49,7 +50,11 @@ def test_schedule_callback_on_background_worker_loop():
     t.join()
 
     main_app_loop.close()
-    app.call_from_thread.assert_called_once_with(mock_fn, "bg_arg")
+    app.call_from_thread.assert_called_once()
+    mock_fn.assert_not_called()
+    app.call_from_thread.call_args.args[0]()
+    mock_fn.assert_called_once_with("bg_arg")
+    bridge.cleanup()
 
 
 def test_schedule_callback_without_running_loop():
@@ -60,4 +65,8 @@ def test_schedule_callback_without_running_loop():
 
     # Direct call with no event loop
     bridge._schedule_callback(mock_fn, "no_loop_arg")
-    app.call_from_thread.assert_called_once_with(mock_fn, "no_loop_arg")
+    app.call_from_thread.assert_called_once()
+    mock_fn.assert_not_called()
+    app.call_from_thread.call_args.args[0]()
+    mock_fn.assert_called_once_with("no_loop_arg")
+    bridge.cleanup()

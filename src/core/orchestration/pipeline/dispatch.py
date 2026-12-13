@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Coroutine, Dict, Optional, cast
 
 from src.core.messaging.event_types import ToolExecuteError
+from src.core.orchestration.approval_gate import current_shutdown_event
 
 logger = logging.getLogger("src.core.orchestration.tool_execution_pipeline")
 
@@ -30,7 +31,16 @@ _CURRENT_TOOL_PROCESS: ContextVar[Optional[Any]] = ContextVar(
     "_CURRENT_TOOL_PROCESS", default=None
 )
 _THREAD_TOOL_PROCESSES: Dict[int, Any] = {}
+_PROCESS_OWNERS: dict[int, threading.Event] = {}
 _THREAD_PROCESS_LOCK: threading.Lock = threading.Lock()
+
+
+def cancel_owner_processes(owner: threading.Event) -> None:
+    """Only stop sandbox processes started in this owner's execution context."""
+    with _THREAD_PROCESS_LOCK:
+        for tid, event in list(_PROCESS_OWNERS.items()):
+            if event is owner and tid in _THREAD_TOOL_PROCESSES:
+                _kill_proc_group(_THREAD_TOOL_PROCESSES[tid])
 
 
 def register_current_tool_process(proc: Any) -> None:
@@ -40,8 +50,13 @@ def register_current_tool_process(proc: Any) -> None:
     except Exception:
         pass
     tid = threading.get_ident()
+    owner = current_shutdown_event()
     with _THREAD_PROCESS_LOCK:
         _THREAD_TOOL_PROCESSES[tid] = proc
+        if owner is not None:
+            _PROCESS_OWNERS[tid] = owner
+            if owner.is_set():
+                _kill_proc_group(proc)
 
 
 def unregister_current_tool_process(proc: Any = None) -> None:
@@ -49,6 +64,8 @@ def unregister_current_tool_process(proc: Any = None) -> None:
     tid = threading.get_ident()
     with _THREAD_PROCESS_LOCK:
         _THREAD_TOOL_PROCESSES.pop(tid, None)
+        _PROCESS_OWNERS.pop(tid, None)
+    _CURRENT_TOOL_PROCESS.set(None)
 
 
 def _kill_proc_group(proc: Any) -> None:
@@ -58,6 +75,9 @@ def _kill_proc_group(proc: Any) -> None:
         if pid is not None:
             try:
                 pgid = os.getpgid(pid)
+                if pgid == os.getpgrp():
+                    proc.kill()
+                    return
                 os.killpg(pgid, signal.SIGKILL)
             except (ProcessLookupError, PermissionError):
                 try:
@@ -75,6 +95,9 @@ def _kill_proc_group(proc: Any) -> None:
 
 def is_current_tool_cancelled() -> bool:
     """Return True if the currently executing tool has been cancelled or timed out."""
+    owner = current_shutdown_event()
+    if owner is not None and owner.is_set():
+        return True
     ev = _CURRENT_TOOL_CANCEL_EVENT.get()
     if ev is not None and ev.is_set():
         return True
@@ -178,6 +201,8 @@ def _dispatch_tool_call(
     cancel_token = _CURRENT_TOOL_CANCEL_EVENT.set(cancel_ev)
 
     def _run_tool_callable(fn: Any, kwargs: dict) -> Any:
+        if is_current_tool_cancelled():
+            return {"ok": False, "cancelled": True, "error": "Cancelled before execution"}
         tid = threading.get_ident()
         with _THREAD_CANCEL_LOCK:
             _THREAD_CANCEL_EVENTS[tid] = cancel_ev
@@ -227,6 +252,8 @@ def _dispatch_tool_call(
             tool_executor = getattr(orch, "_tool_executor", None)
             if tool_executor is None:
                 with _TOOL_EXECUTOR_LOCK:
+                    if is_current_tool_cancelled():
+                        return {"ok": False, "cancelled": True, "error": "Cancelled before execution"}
                     tool_executor = getattr(orch, "_tool_executor", None)
                     if tool_executor is None:
                         tool_executor = _cf.ThreadPoolExecutor(
@@ -256,13 +283,10 @@ def _dispatch_tool_call(
                         except Exception:
                             pass
 
-            try:
-                ctx = contextvars.copy_context()
-                future = tool_executor.submit(
-                    ctx.run, _timed_tool_worker, tool["fn"], args
-                )
-            except Exception:
-                future = tool_executor.submit(_timed_tool_worker, tool["fn"], args)
+            ctx = contextvars.copy_context()
+            future = tool_executor.submit(
+                ctx.run, _timed_tool_worker, tool["fn"], args
+            )
             try:
                 res = future.result(timeout=timeout_seconds)
             except _cf.TimeoutError:

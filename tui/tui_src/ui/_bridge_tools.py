@@ -325,7 +325,8 @@ class BridgeToolsMixin(AgentBridgeProtocol):
             return ""
         try:
             getter = getattr(orch, "get_current_task_id", None)
-            return str(getter() or "") if callable(getter) else ""
+            task_id = getter() if callable(getter) else getattr(orch, "_current_task_id", None)
+            return str(task_id or getattr(orch, "session_id", None) or "")
         except Exception:
             return ""
 

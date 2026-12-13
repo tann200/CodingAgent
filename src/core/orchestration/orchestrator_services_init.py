@@ -9,7 +9,10 @@ from typing import Any
 def _init_services(orch: Any) -> None:
     """Initialise token monitor, preview service, plan mode, cost tracker, and tool service."""
     try:
-        _threading.Thread(target=orch._background_model_check, daemon=True).start()
+        orch._model_check_thread = _threading.Thread(
+            target=orch._background_model_check, name="orch-model-check", daemon=True
+        )
+        orch._model_check_thread.start()
     except Exception:
         try:
             orch._background_model_check()

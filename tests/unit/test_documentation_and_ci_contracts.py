@@ -38,9 +38,13 @@ def test_tasklist_is_the_single_backlog():
     for source in (ROOT / "README.md", ROOT / "ARCHITECTURE.md", docs / "README.md"):
         assert re.search(r"\]\((?:docs/)?TASKLIST\.md\)", source.read_text())
     text = tasklist.read_text()
-    rows = re.findall(r"^\| (DP-\d+) /", text, re.MULTILINE)
+    rows = re.findall(r"^\| (DP-\d+) / P\d+ /", text, re.MULTILINE)
+    assert rows
     assert len(rows) == len(set(rows))
     assert set(re.findall(r"\bDP-\d+", text)) == set(rows)
+    for path in docs.rglob("*.md"):
+        if path != tasklist:
+            assert not re.search(r"^\| DP-\d+ / P\d+ /", path.read_text(), re.MULTILINE), path
 
 
 def test_ci_pytest_file_arguments_exist():

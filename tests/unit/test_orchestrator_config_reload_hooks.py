@@ -266,3 +266,74 @@ def test_multiple_orchestrators_independent(monkeypatch):
 
     # Clean up
     unregister_config_reload_handlers(orch_b)
+
+
+def test_close_during_staging_and_provider_io(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from unittest.mock import Mock
+
+    from src.core.orchestration.orchestrator import Orchestrator
+    from src.core.orchestration.orchestrator_config_reload import register_config_reload_handlers
+
+    reloader = Mock()
+    monkeypatch.setattr("src.core.config_hot_reload.get_config_reloader", lambda **kw: reloader)
+    monkeypatch.setattr("src.core.orchestration.agent_brain.get_agent_brain_manager", Mock())
+    monkeypatch.setattr("src.config.toolsets.loader.clear_cache", Mock())
+    monkeypatch.setattr("src.core.inference.llm_manager.get_provider_manager", Mock())
+    for phase in ("registry", "provider"):
+        entered, release = Event(), Event()
+
+        def pause():
+            entered.set()
+            release.wait(5)
+            return Mock()
+
+        build = Mock(side_effect=pause if phase == "registry" else None)
+        reload = Mock(side_effect=pause if phase == "provider" else None)
+        monkeypatch.setattr("src.core.orchestration.registry_builder.example_registry", build)
+        monkeypatch.setattr("src.core.inference.llm_manager.reload_provider_manager_sync", reload)
+        a, b = (Orchestrator.__new__(Orchestrator) for _ in range(2))
+        for owner in (a, b):
+            owner._closed = False
+            owner.event_bus = Mock()
+            owner.tool_registry = object()
+            register_config_reload_handlers(owner)
+        initial = a.tool_registry
+        callback = a._config_reload_callback
+        with ThreadPoolExecutor(1) as pool:
+            future = pool.submit(callback, {"test"})
+            try:
+                assert entered.wait(3)
+                a.close()
+                reloader.remove_callback.assert_called_with(callback)
+                build.side_effect = reload.side_effect = None
+                b._config_reload_callback({"test"})
+                b.event_bus.publish_typed.assert_called_once()
+            finally:
+                release.set()
+                b.close()
+            future.result(timeout=3)
+        if phase == "registry":
+            assert a.tool_registry is initial
+            reload.assert_called_once()  # only B
+        a.event_bus.publish_typed.assert_not_called()
+
+
+def test_model_probe_finishing_after_close_drops_events_and_timings(monkeypatch):
+    from unittest.mock import Mock
+
+    from src.core.orchestration.orchestrator import Orchestrator
+
+    orch = Orchestrator.__new__(Orchestrator)
+    orch._closed = False
+    orch.event_bus = Mock()
+    manager = Mock()
+    manager.get_cached_models.side_effect = lambda _: (orch.close(), ["model"])[1]
+    timing = Mock()
+    monkeypatch.setattr("src.core.inference.llm_manager.get_provider_manager", lambda: manager)
+    monkeypatch.setattr("src.core.orchestration.orchestrator_helpers._append_timing_entry", timing)
+    orch._background_model_check()
+    orch.event_bus.publish_typed.assert_not_called()
+    orch.event_bus.publish.assert_not_called()
+    timing.assert_not_called()

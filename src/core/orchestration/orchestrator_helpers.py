@@ -656,6 +656,8 @@ def _ensure_working_dir_impl(orch: Any) -> None:
 
 def _background_model_check_impl(orch: Any) -> None:
     """Check for available models in the background (non-blocking)."""
+    if getattr(orch, "_closed", False) is True:
+        return
     start_ts = time.time()
     # Guarded import to avoid circular imports during tests or when the
     _get_provider_manager: Any = None
@@ -696,13 +698,15 @@ def _background_model_check_impl(orch: Any) -> None:
             ).strip().lower() not in ("1", "true", "yes"):
                 try:
                     adapters = pm.list_providers()
-                    if active_prov in adapters:
+                    if active_prov in adapters and getattr(orch, "_closed", False) is not True:
                         ad = pm.get_provider(active_prov)
                         if ad and hasattr(ad, "get_models_from_api"):
                             ad.get_models_from_api()
                 except Exception:
                     pass
 
+            if getattr(orch, "_closed", False) is True:
+                return
             try:
                 orch.event_bus.publish_typed(ProviderModelsCached(provider=active_prov))
                 orch.event_bus.publish(
@@ -714,7 +718,7 @@ def _background_model_check_impl(orch: Any) -> None:
         guilogger.warning(f"background_model_check failed: {_e}")
     finally:
         # Record bounded timing for provider/model check (skipped in --private mode)
-        if not getattr(orch, "private", False):
+        if not getattr(orch, "private", False) and getattr(orch, "_closed", False) is not True:
             _append_timing_entry(
                 getattr(orch, "working_dir", None),
                 {

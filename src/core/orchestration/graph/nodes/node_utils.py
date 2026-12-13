@@ -6,6 +6,14 @@ from src.core.messaging.event_types import ProviderLimit
 logger = logging.getLogger(__name__)
 
 
+def cancellation_requested(event: Any) -> bool:
+    """Only an explicit cancellation signal terminates a graph turn."""
+    try:
+        return event is not None and event.is_set() is True
+    except Exception:
+        return False
+
+
 def _resolve_orchestrator(state: Mapping[str, Any], config: Any) -> Any:
     """Robustly resolve the orchestrator from config or state.
     Accept dict configs, RunnableConfig-like objects, or a direct field in state.

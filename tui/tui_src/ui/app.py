@@ -5,7 +5,9 @@ Wires exclusively through AgentBridge → EventBus; never imports src.core direc
 
 from __future__ import annotations
 
+import asyncio
 import threading
+import time
 from pathlib import Path
 from typing import Optional, TYPE_CHECKING
 
@@ -273,10 +275,20 @@ class AgentApp(
         except Exception:
             pass
 
-    def on_unmount(self) -> None:
-        if getattr(self, "_shutdown_done", False):
-            return
-        self._shutdown_done = True
+    _shutdown_timeout = 3.0
+    _shutdown_completion: asyncio.Future[None] | None = None
+
+    def _begin_shutdown(self) -> asyncio.Future[None]:
+        """Claim cleanup on the UI loop; quit and direct unmount share it."""
+        if self._shutdown_completion is not None:
+            return self._shutdown_completion
+        loop = asyncio.get_running_loop()
+        deadline = time.monotonic() + self._shutdown_timeout
+        completion: asyncio.Future[None] = loop.create_future()
+        self._shutdown_completion = completion
+        bridge = getattr(self, "_bridge", None)
+        if bridge is not None:
+            bridge.begin_shutdown()
         # TASK-37: Discard pending queued prompts on quit instead of dispatching LLM runs during teardown.
         if getattr(self, "_queued_messages", None):
             dropped = len(self._queued_messages)
@@ -289,45 +301,38 @@ class AgentApp(
             self.query_one("#question_bar", QuestionPromptBar).cancel_all()
         except Exception:
             pass
-        self._save_session_snapshot()
-        bridge = getattr(self, "_bridge", None)
-        if bridge is not None:
+        worktrees = tuple(getattr(getattr(self, "_worktree_mgr", None), "active", {}).values())
+
+        def finish(expired: bool = False) -> None:
+            if completion.done():
+                return
+            timer.cancel()
+            if expired:
+                logger.warning("Shutdown deadline reached; cleanup incomplete")
+            completion.set_result(None)
+
+        timer = loop.call_later(max(0.0, deadline - time.monotonic()), finish, True)
+
+        def cleanup() -> None:
             try:
-                bridge.interrupt()
-            except Exception:
-                pass
-            try:
-                bridge.save_history()
-            except Exception:
-                pass
-        if hasattr(self, "_worktree_mgr") and self._worktree_mgr is not None:
-            try:
-                import subprocess
-                for wt_path in list(getattr(self._worktree_mgr, "active", {}).values()):
-                    try:
-                        subprocess.run(
-                            ["git", "worktree", "remove", "--force", str(wt_path)],
-                            capture_output=True,
-                            timeout=10,
-                        )
-                    except Exception:
-                        pass
-            except Exception:
-                pass
-        if bridge is not None and hasattr(bridge, "cleanup"):
-            try:
-                bridge.cleanup()
-            except Exception:
-                pass
-        logger.info("TUI unmounted — bridge cleaned up")
+                if bridge is not None:
+                    bridge.finish_shutdown(deadline, self._save_session_snapshot, worktrees)
+            finally:
+                try:
+                    loop.call_soon_threadsafe(finish)
+                except RuntimeError:
+                    pass  # The loop already exited after the deadline.
+
+        threading.Thread(target=cleanup, name="tui-shutdown", daemon=True).start()
+        return completion
+
+    async def on_unmount(self) -> None:
+        await asyncio.shield(self._begin_shutdown())
 
     def action_quit_app(self) -> None:
-        self._save_session_snapshot()
-        try:
-            if hasattr(self, "_bridge") and self._bridge is not None and hasattr(self._bridge, "cleanup"):
-                self._bridge.cleanup()
-        except Exception:
-            pass
+        if self._shutdown_completion is not None:
+            return
+        self._begin_shutdown()
         self.exit()
 
     # ── Internal helpers ──────────────────────────────────────────────────
