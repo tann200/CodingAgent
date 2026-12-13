@@ -206,23 +206,72 @@ class BridgeSubscriptionsMixin(AgentBridgeProtocol):
             pass
 
     def cleanup(self) -> None:
-        """Unsubscribe all handlers (§10.2 step 5) and release thread pool."""
+        """Unsubscribe all handlers (§10.2 step 5) and release thread pool.
+
+        DP-3: Bounded async shutdown.  Marks the bridge closed first so any
+        in-flight publish/schedule is rejected, cancels only this bridge's
+        session gates (not every session's), shuts down the thread pool with
+        a bounded wait, unsubscribes all typed handlers, closes the
+        orchestrator with a bounded timeout, and shuts down the typed bus.
+        """
+        # Mark closed first so any in-flight publish/schedule rejects work.
         setattr(self, "_closed", True)
+
+        # Cancel only this bridge's session gates, leaving other live
+        # sessions' pending approvals untouched (DP-2 session scoping).
+        try:
+            from src.core.orchestration.approval_gate import (
+                cancel_pending_gates_for_session,
+            )
+
+            _sid = ""
+            orch = getattr(self, "_orchestrator", None)
+            if orch is not None:
+                _sid = str(getattr(orch, "_current_task_id", "") or "")
+            if not _sid:
+                _sid = str(getattr(self.app, "_session_id", "") or "")
+            if _sid:
+                cancel_pending_gates_for_session(_sid)
+        except Exception:
+            pass
+
         cancel_ev = getattr(self, "_cancel_event", None)
         if cancel_ev is not None:
             try:
                 cancel_ev.set()
             except Exception:
                 pass
-        try:
-            from src.core.orchestration.approval_gate import cancel_all_pending_gates
-
-            cancel_all_pending_gates()
-        except Exception:
-            pass
         pool = getattr(self, "_thread_pool", None)
         if pool is not None:
-            pool.shutdown(wait=False)
+            # DP-3: Bounded thread-pool shutdown so stuck worker threads
+            # cannot orphan the process on unmount.
+            try:
+                import threading as _threading
+
+                _done = _threading.Event()
+
+                def _shutdown_pool() -> None:
+                    try:
+                        pool.shutdown(wait=True, cancel_futures=True)
+                    except Exception:
+                        try:
+                            pool.shutdown(wait=False)
+                        except Exception:
+                            pass
+                    _done.set()
+
+                _t = _threading.Thread(
+                    target=_shutdown_pool, daemon=True, name="bridge-pool-shutdown"
+                )
+                _t.start()
+                _t.join(timeout=3.0)
+                if _t.is_alive():
+                    logger.warning(
+                        "bridge: thread pool did not shut down within 3.0s; "
+                        "worker threads may still be running"
+                    )
+            except Exception:
+                pass
         # Unsubscribe typed MessageBus handlers (Phase 5: only MessageBus)
         typed_bus = getattr(self, "_typed_bus", None)
         if typed_bus is not None:
@@ -237,15 +286,12 @@ class BridgeSubscriptionsMixin(AgentBridgeProtocol):
             try:
                 close_fn = getattr(orch, "close", None)
                 if callable(close_fn):
-                    try:
-                        close_fn(wait=False)
-                    except TypeError:
-                        close_fn()
+                    close_fn(timeout=3.0)
             except Exception:
                 pass
         if typed_bus is not None and getattr(self, "_owns_typed_bus", False):
             try:
-                typed_bus.shutdown(timeout=1.0)
+                typed_bus.shutdown(timeout=3.0)
             except Exception:
                 pass
         logger.info("MessageBus: all subscriptions removed")

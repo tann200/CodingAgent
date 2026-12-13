@@ -396,10 +396,14 @@ class AgentBridge(
     # ── Bus publish helper ────────────────────────────────────────────────
 
     def publish(self, event: str, payload: dict | None = None) -> None:
+        if getattr(self, "_closed", False):
+            return
         self._bus.publish(event, payload or {})
 
     def publish_typed(self, event: "Event") -> None:
         """Publish a typed event through EventBus so both MessageBus and core subscribers receive it."""
+        if getattr(self, "_closed", False):
+            return
         if hasattr(self._bus, "publish_typed"):
             self._bus.publish_typed(event)
         elif self._typed_bus is not None:

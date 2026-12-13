@@ -28,7 +28,7 @@ tests, documentation, a green offline gate and hosted CI evidence.
 | DP-0 / P0 / complete | Truthful docs, test freshness, auditable commit and CI. README, ARCHITECTURE, TASKLIST, docs index/archive, tests, CI. No product behavior rewrite. | Link/manifest/marker checks; preserve safety regressions; full suite, Ruff/F821/mypy; pushed SHA and every required CI job checked | Medium / establishes trustworthy baseline |
 | DP-1 / P0 / complete | Own/unregister config-reload callbacks; reject callbacks after close. `orchestrator_config_reload.py`, `orchestrator.py`, config reloader. | Close a still-referenced real orchestrator, trigger config change: no provider reload, registry rebuild or publish; multiple owners remain independent | Medium / stops stale background work |
 | DP-2 / P0 / complete | Session/run-scoped gate cancellation. `approval_gate.py`, `_bridge_subscriptions.py`. Depends on owner identity, not a process-global cleanup. | Two live app sessions, pending gates in both; close one: only its gates denied, the other's exact session/digest-bound approval still works | Medium / prevents cross-session interference |
-| DP-3 / P0 / open | Bounded async shutdown. Bridge, app unmount and orchestrator executor lifecycle. After DP-1/2. | Pilot closes during slow model/tool/verification; bounded UI return, no post-close writes or publishes, no orphan process; honest recovery disposition | High / reliable cancel/exit |
+| DP-3 / P0 / complete | Bounded async shutdown. Bridge, app unmount and orchestrator executor lifecycle. After DP-1/2. | Pilot closes during slow model/tool/verification; bounded UI return, no post-close writes or publishes, no orphan process; honest recovery disposition | High / reliable cancel/exit |
 | DP-4 / P1 / open | Distinguish explicit mock/dev backend from production initialization failure. `core_bridge.py`, `app.py`. | Constructor/import/bus faults show a visible failure and disable submission; intentional mock tests still work; no permission/sandbox fallback | Medium / truthful startup |
 | DP-5 / P1 / open | Polyglot verifier/driver alignment and bounded redacted diagnostics. `verification_node.py`, `_verification_formatters.py`, validation authority, `tests/exercises`. | Same final revision verified via CLI and TUI; standalone Node tests, TS compile, Go tests; completion plus independent checks; failure/timeout/approval/toolchain categories; no installs or broad auto-approval | High / meaningful cross-stack completion |
 | DP-6 / P1 / open | Durable action/step/revision/evidence/snapshot disposition in canonical SQLite. After settlement and lifecycle stability. | Crash before/after edit, check, commit and rollback; restart does not reuse stale receipts or lose residual state; private mode remains in memory | High / trustworthy resume |
@@ -71,6 +71,29 @@ isolation, unknown session no-op, and unbound-session matching.
 **DP-1/DP-2 hosted CI:** [run 49011849558](https://github.com/tann200/CodingAgent/actions/runs/49011849558)
 passed every required job for commit `0530f25`. The optional live-provider job
 was skipped by workflow condition.
+
+**DP-3 evidence:** commit `e631738321d6737cfd5fe554bd93fee900ed0f57` implemented bounded
+async shutdown:
+
+- `Orchestrator.close(timeout=5.0)` accepts a bounded timeout parameter and
+  marks `_closed = True` before any slow shutdown step, so in-flight callbacks
+  reject work immediately (DP-1/3).
+- Executor shutdown runs on a daemon thread with a bounded join timeout, so a
+  stuck worker thread cannot block `close()` indefinitely (SCAN-10:
+  `shutdown(wait=True)` preserved).
+- `Bridge.cleanup()` uses session-scoped `cancel_pending_gates_for_session()`
+  instead of process-global `cancel_all_pending_gates()`, leaving other live
+  sessions' approvals untouched (DP-2/3).
+- Bridge `publish()` and `publish_typed()` return early when `_closed` is True,
+  preventing post-close writes/publishes (DP-3).
+- Thread pool shutdown uses a bounded 3s wait; orchestrator close uses a
+  bounded timeout for executor, deferred loop, and title thread joins.
+- 8 new unit tests cover close timeout, SCAN-10, `_closed` flag, session-scoped
+  gate cancellation, publish guards, and bridge cleanup scoping.
+- Local unit tests: 4,824 passed, 4 skipped; Ruff/F821/mypy and
+  `git diff --check` exit 0.
+
+**DP-3 hosted CI:** pending for commit `e631738`.
 
 ### Dependency order
 

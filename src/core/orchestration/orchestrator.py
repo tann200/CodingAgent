@@ -525,23 +525,36 @@ class Orchestrator:
 
         return get_provider_capabilities_impl(self)
 
-    def close(self) -> None:
-        """Release long-lived resources (subscriptions, executor pools, MCP)."""
-        # DP-1: Unregister config reload callback so a closed orchestrator no
-        # longer receives provider reloads, registry rebuilds, or events from
-        # the shared ConfigReloader singleton.  Mark closed first so any
-        # in-flight callback rejects work immediately.
+    def close(self, timeout: float = 5.0) -> None:
+        """Release long-lived resources (subscriptions, executor pools, MCP).
+
+        All blocking operations are bounded by *timeout* seconds so that a
+        slow model call, tool execution, or verification cannot hang shutdown
+        indefinitely (DP-3).  The orchestrator is marked closed first so any
+        in-flight callback or publish rejects work immediately.
+        """
+        import threading as _threading
+
+        # DP-1/3: Mark closed first so any in-flight callback rejects work
+        # immediately.  This must happen before any slow shutdown step.
         self._closed = True
         try:
             unregister_config_reload_handlers(self)
         except Exception:
             pass
-        # DP-2: Cancel only this orchestrator's session gates so closing one
+        # DP-2/3: Cancel only this orchestrator's session gates so closing one
         # session does not deny another live session's pending approvals.
         try:
             _sid = self._current_task_id
             if _sid:
                 cancel_pending_gates_for_session(_sid)
+        except Exception:
+            pass
+        # Signal in-flight runs to stop as early as possible.
+        try:
+            _ce = getattr(self, "cancel_event", None)
+            if _ce is not None:
+                _ce.set()
         except Exception:
             pass
         _eb = getattr(self, "event_bus", None)
@@ -565,14 +578,55 @@ class Orchestrator:
                 self._atexit_shutdown_fn = None
         except Exception:
             pass
+        # Bounded executor shutdown (DP-3).  We run shutdown on a daemon
+        # thread and join with a timeout so a stuck worker thread cannot
+        # block close() indefinitely.  SCAN-10: uses wait=True for clean join.
         try:
             if hasattr(self, "_graph_executor"):
-                self._graph_executor.shutdown(wait=True)
+                _exe = getattr(self, "_graph_executor")
+                _done = _threading.Event()
+
+                def _shutdown_graph_exe() -> None:
+                    try:
+                        _exe.shutdown(wait=True)  # SCAN-10: wait=True
+                    except Exception:
+                        pass
+                    _done.set()
+
+                _t = _threading.Thread(
+                    target=_shutdown_graph_exe, daemon=True, name="orch-graph-exe-shutdown"
+                )
+                _t.start()
+                _t.join(timeout=max(timeout, 0.1))
+                if _t.is_alive():
+                    logger.warning(
+                        "Orchestrator: graph executor shutdown did not complete within %.1fs; "
+                        "worker threads may still be running", timeout
+                    )
         except Exception:
             pass
         try:
             if hasattr(self, "_tool_executor"):
-                self._tool_executor.shutdown(wait=True)
+                _exe = getattr(self, "_tool_executor")
+                _done = _threading.Event()
+
+                def _shutdown_tool_exe() -> None:
+                    try:
+                        _exe.shutdown(wait=True)  # SCAN-10: wait=True
+                    except Exception:
+                        pass
+                    _done.set()
+
+                _t = _threading.Thread(
+                    target=_shutdown_tool_exe, daemon=True, name="orch-tool-exe-shutdown"
+                )
+                _t.start()
+                _t.join(timeout=max(timeout, 0.1))
+                if _t.is_alive():
+                    logger.warning(
+                        "Orchestrator: tool executor shutdown did not complete within %.1fs; "
+                        "worker threads may still be running", timeout
+                    )
         except Exception:
             pass
         # SEC-VOL23-1: join the session-title background thread with a short
@@ -580,7 +634,7 @@ class Orchestrator:
         try:
             _title_thread = getattr(self, "_session_title_thread", None)
             if _title_thread is not None and _title_thread.is_alive():
-                _title_thread.join(timeout=2.0)
+                _title_thread.join(timeout=min(timeout, 2.0))
         except Exception:
             pass
         # P1: disconnect MCP clients, kill remaining subprocesses, and close daemon loop.
@@ -599,7 +653,7 @@ class Orchestrator:
             if _dloop is not None and not _dloop.is_closed():
                 _dloop.call_soon_threadsafe(_dloop.stop)
             if _dthread is not None and _dthread.is_alive():
-                _dthread.join(timeout=2.0)
+                _dthread.join(timeout=min(timeout, 2.0))
         except Exception:
             pass
 
