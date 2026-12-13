@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import logging
-import os
 import shutil
 import subprocess
 import tempfile
@@ -273,6 +272,33 @@ def _compute_candidate_content(orch: Any, name: str, args: dict, path_arg: str) 
     return None
 
 
+def _sandbox_candidate_check(
+    run_sandboxed: Any, wd: Path, argv: list[str], suffix: str, content: str,
+    *, label: str, marker: str,
+) -> Optional[Dict[str, Any]]:
+    """Stage *content* under *wd* and run a sandboxed syntax check on it.
+
+    Staging inside the workspace matters: the Linux sandbox mounts a private
+    tmpfs on /tmp, so a host temp file is invisible to the checker. Only
+    *marker* output counts as a syntax failure; loader/visibility errors must
+    not reject an edit because post-write verification remains authoritative.
+    """
+    try:
+        with tempfile.TemporaryDirectory(dir=wd, prefix=".codingagent-syntax-") as tmp:
+            candidate = Path(tmp) / f"candidate{suffix}"
+            candidate.write_text(content, encoding="utf-8")
+            check = run_sandboxed(
+                [*argv, str(candidate)], cwd=Path(tmp),
+                capture_output=True, text=True, timeout=10, network=False,
+            )
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        return None
+    output = (check.stderr or check.stdout or "").strip()
+    if check.returncode != 0 and marker in output:
+        return {"ok": False, "error": f"Sandbox validation error: {label} syntax error: {output[:300]}"}
+    return None
+
+
 def _validate_candidate_syntax(orch: Any, path_arg: str, new_content: str) -> Optional[Dict[str, Any]]:
     """Run pre-write syntax checks for Python, JS, and TypeScript candidates."""
     p_str = str(path_arg)
@@ -289,56 +315,28 @@ def _validate_candidate_syntax(orch: Any, path_arg: str, new_content: str) -> Op
             }
         return None
 
+    from src.tools.sandbox import run_sandboxed
+
+    wd = Path(getattr(orch, "working_dir", None) or ".").resolve()
     if p_str.endswith((".js", ".mjs", ".cjs")):
-        from src.tools.sandbox import run_sandboxed
-        tmp_path = None
         try:
-            wd = Path(getattr(orch, "working_dir", None) or ".")
-            if run_sandboxed(["node", "--version"], cwd=wd, capture_output=True, timeout=3, network=False).returncode == 0:
-                with tempfile.NamedTemporaryFile(suffix=".js", mode="w", delete=False, encoding="utf-8") as tmp:
-                    tmp.write(new_content)
-                    tmp_path = tmp.name
-                check = run_sandboxed(["node", "--check", tmp_path], cwd=Path(tmp_path).parent, capture_output=True, text=True, timeout=10, network=False)
-                if check.returncode != 0:
-                    return {"ok": False, "error": f"Sandbox validation error: JS syntax error: {(check.stderr or check.stdout or 'syntax error').strip()[:300]}"}
-        except (FileNotFoundError, subprocess.TimeoutExpired):
-            pass
-        finally:
-            if tmp_path:
-                try:
-                    os.unlink(tmp_path)
-                except Exception:
-                    pass
-        return None
-
+            if run_sandboxed(["node", "--version"], cwd=wd, capture_output=True, timeout=3, network=False).returncode:
+                return None
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+            return None
+        return _sandbox_candidate_check(
+            run_sandboxed, wd, ["node", "--check"], Path(p_str).suffix or ".js",
+            new_content, label="JS", marker="SyntaxError",
+        )
     if p_str.endswith((".ts", ".tsx")):
-        from src.tools.sandbox import run_sandboxed
-
         tsc_bin = shutil.which("tsc")
         if not tsc_bin:
             return None
-        tmp_path = None
-        try:
-            ext = ".tsx" if p_str.endswith(".tsx") else ".ts"
-            with tempfile.NamedTemporaryFile(suffix=ext, mode="w", delete=False, encoding="utf-8") as tmp:
-                tmp.write(new_content)
-                tmp_path = tmp.name
-            check = run_sandboxed(
-                [tsc_bin, "--noEmit", "--allowJs", "--target", "es2020", tmp_path],
-                cwd=Path(tmp_path).parent, capture_output=True, text=True, timeout=10, network=False,
-            )
-            if check.returncode != 0:
-                err = (check.stdout or check.stderr or "syntax error").strip()
-                if "error TS" in err:
-                    return {"ok": False, "error": f"Sandbox validation error: TS syntax error: {err[:300]}"}
-        except Exception:
-            pass
-        finally:
-            if tmp_path:
-                try:
-                    os.unlink(tmp_path)
-                except Exception:
-                    pass
+        return _sandbox_candidate_check(
+            run_sandboxed, wd, [tsc_bin, "--noEmit", "--allowJs", "--target", "es2020"],
+            ".tsx" if p_str.endswith(".tsx") else ".ts",
+            new_content, label="TS", marker="error TS",
+        )
     return None
 
 

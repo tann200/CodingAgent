@@ -236,9 +236,9 @@ checks. `test_stack_exercises_offline.py` exercises both Node cases through
 CLI and Pilot with a scripted model. `test_shared_exercises.py` checks
 independent grading, failure labels and source-digest changes. `tsc` and Go
 were unavailable locally; controlled results are not toolchain passes.
-After DP-13a, the normal and fresh-HOME/TMPDIR offline runs each passed 5,223
-tests with 13 skipped, 28 deselected and 3 passing subtests. Ruff, isolated
-F821 and mypy passed.
+After DP-13a and the pre-write staging fix, the normal and fresh-HOME/TMPDIR
+offline runs each passed 5,237 tests with 13 skipped, 28 deselected and 3
+passing subtests. Ruff, isolated F821 and mypy passed.
 
 - **5a, offline first:** compare `tests/exercises/catalog.py` with
   `orch/graph/nodes/verification_node.py`, `src/tools/_verification_formatters.py`
@@ -270,6 +270,11 @@ Reuse `test_tui_system_e2e.py`, `test_tui_slash_commands_e2e.py`,
 `test_tui_approval_dispatch_e2e.py`, `test_tui_shutdown_e2e.py` and
 `tests/unit/test_dp4_init_failure.py` before adding cases.
 
+**DP-13a review evidence:** the local TUI, palette, settings, startup,
+module-size and documentation suites passed 439 tests with 2 live tests
+deselected. Ruff, isolated F821, mypy and whitespace checks passed. This is
+focused offline evidence, not the full DP-13 release gate.
+
 **Test contract:** use `AgentApp.run_test()` with real `AgentBridge`, buses,
 runner and stores. Drive keyboard, mouse, paste and resize through Pilot.
 Check the visible terminal cells, focus and accessible controls, then compare
@@ -283,7 +288,7 @@ synthetic secrets, bounded waits and teardown even after assertion failure.
 
 | Card / status | Work and boundary | Required observations |
 | --- | --- | --- |
-| DP-13a / done — inventory | Compare `ui/app.py` bindings, `palette_provider.py`, slash registry, `/help`, settings fields, setup and session actions with README. Maintain a parametrized coverage table in `tests/e2e/` keyed by action and entry point. | `tests/e2e/tui_action_inventory.py` rows cover 11 app bindings, 8 input gestures, 2 palette-only actions, 34 slash commands, 36 settings/setup/session controls and 11 README keys. `tests/e2e/test_tui_action_inventory.py` resolves every row to a named success case and a cancel/error case, N/A reason or owning card, and fails on unmapped keys, palette entries, slash commands, dead handlers or duplicate dispatch. Focused file: 136 passed. Cancel/error rows marked `DP-13b/g/d/7` stay owned by those cards. |
+| DP-13a / done — inventory | Compare `ui/app.py` bindings, `palette_provider.py`, slash registry, `/help`, settings fields, setup and session actions with README. Maintain a parametrized coverage table in `tests/e2e/` keyed by action and entry point. | Review of `6dbaeb6`: `tests/e2e/tui_action_inventory.py` maps 11 app bindings, 8 gestures, 34 slash commands, 41 controls and 11 README shortcuts. `test_tui_action_inventory.py` checks all 27 static palette callbacks, mounted controls (including local, cloud and both Copilot states), aliases, help and autocomplete. Pilot reproduced Tab moving focus to the sidebar; `test_slash_tab_completes_once` and `test_file_completion_keeps_chat_focus` guard the fix. Dispatch and control presence are inventory evidence; behavior and deferred errors remain with their owning cards. |
 | DP-13b / partial — configuration | Drive `features/settings/screen.py`, setup and `settings.py`. Change theme, display fields, context limit, role/provider/model selection, local URL and synthetic credentials. Exercise invalid input, failed writes, retry, Cancel and restart. | Compare saved values, active route, next request and reopened form. Failed edits stay recoverable; no false save notice, accidental route change or secret in rendered text, logs, history or exports. Check display and provider persistence separately. |
 | DP-13c / partial — menus and focus | Open palette, settings, sessions, setup, model list, console, help and slash autocomplete from chat. Search, navigate by arrows/Tab, select by Enter and mouse, dismiss with Escape, reopen. Exercise aliases, empty lists and unknown commands. | Each action fires once. Navigation preserves the draft and restores focus. Known commands never become prompts; unknown input follows its documented path exactly once. No hidden modal intercepts the next keystroke. |
 | DP-13d / partial — prompts and responses | Extend the loopback HTTP fixture through the production adapter. Type, paste, use Shift+Enter, history, Unicode, literal markup, long input and follow-ups. Stream split chunks; inject malformed data, disconnect, timeout, retry, double-Escape and a late reply. | Match submitted text and context to captured requests. Verify ordered partial text, one final response and matching receipt per completed turn. Cancellation or error restores usable input, suppresses stale chunks and allows a new turn. |

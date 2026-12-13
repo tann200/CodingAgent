@@ -18,9 +18,9 @@ import pytest
 from tests.e2e import tui_action_inventory as inv
 from tests.e2e.test_tui_system_e2e import _isolate_tui_env, _wait_until
 from tui.tui_src.ui.app import AgentApp
-from tui.tui_src.ui.components.chat_input import SLASH_COMMANDS
+from tui.tui_src.ui.components.chat_input import SLASH_COMMANDS, SLASH_COMMAND_DESCRIPTIONS
 from tui.tui_src.ui.events import SlashCommand
-from tui.tui_src.ui.palette_provider import STATIC_PALETTE_COMMANDS
+from tui.tui_src.ui.palette_provider import CodingAgentCommands, STATIC_PALETTE_COMMANDS
 from tui.tui_src.ui.slash_command_registry import _SIMPLE_COMMANDS, resolve_simple_slash_handler
 
 # (key, action) pairs exercised by ``test_binding_key_dispatches_once``; the
@@ -28,6 +28,7 @@ from tui.tui_src.ui.slash_command_registry import _SIMPLE_COMMANDS, resolve_simp
 BINDING_KEY_CASES: tuple[tuple[str, str], ...] = (
     ("shift+tab", "toggle_plan_mode"),
     ("alt+y", "approve_active_permission"),
+    ("alt+a", "approve_active_permission_always"),
     ("alt+n", "deny_active_permission"),
     ("ctrl+b", "toggle_sidebar"),
     ("ctrl+l", "toggle_console"),
@@ -35,6 +36,7 @@ BINDING_KEY_CASES: tuple[tuple[str, str], ...] = (
     ("ctrl+s", "open_settings"),
     ("ctrl+m", "open_model_picker"),
     ("ctrl+r", "open_sessions"),
+    ("ctrl+q", "quit_app"),
 )
 
 _SELF = "tests/e2e/test_tui_action_inventory.py"
@@ -97,23 +99,17 @@ def test_binding_keys_are_unique() -> None:
     assert not duplicates, f"duplicate key bindings dispatch twice: {duplicates}"
 
 
-def test_binding_dispatch_cases_cover_self_rows() -> None:
-    reference = f"{_SELF}::test_binding_key_dispatches_once"
-    expected = {
-        action
-        for action, coverage in inv.BINDING_COVERAGE.items()
-        if coverage.test == reference
-    }
-    actual = {action for _key, action in BINDING_KEY_CASES}
-    assert actual == expected, (
-        "BINDING_KEY_CASES must exercise exactly the rows mapped to "
-        f"test_binding_key_dispatches_once; diff={actual.symmetric_difference(expected)}"
+def test_binding_dispatch_cases_cover_all_keys() -> None:
+    assert sorted(BINDING_KEY_CASES) == sorted(
+        (_binding_key(b), _binding_action(b)) for b in AgentApp.BINDINGS
     )
-    assert len({key for key, _action in BINDING_KEY_CASES}) == len(BINDING_KEY_CASES)
 
 
 def test_palette_entries_map_to_real_targets() -> None:
     actions = inv.palette_actions()
+    labels = [label for label, _, _ in STATIC_PALETTE_COMMANDS]
+    assert len(labels) == len(set(labels))
+    assert set(inv.PALETTE_ACTION_COVERAGE) <= set(actions)
     duplicates = {action for action in actions if actions.count(action) > 1}
     assert not duplicates, f"palette advertises duplicate dispatch targets: {duplicates}"
 
@@ -157,15 +153,10 @@ def test_binding_actions_resolve_to_real_methods() -> None:
 
 
 def test_slash_commands_fully_mapped_without_duplicate_dispatch() -> None:
-    advertised = (
-        set(inv.EXPLICIT_SLASH_COMMANDS)
-        | inv.registry_slash_commands()
-        | inv.documented_slash_commands()
-    )
-    assert advertised == set(inv.SLASH_COVERAGE), (
-        "slash command inventory drifted; diff="
-        f"{advertised.symmetric_difference(inv.SLASH_COVERAGE)}"
-    )
+    implemented = inv.EXPLICIT_SLASH_COMMANDS | inv.registry_slash_commands()
+    assert implemented == set(inv.SLASH_COVERAGE)
+    assert inv.documented_slash_commands() == implemented
+    assert inv.readme_slash_commands() <= implemented
     overlap = set(inv.EXPLICIT_SLASH_COMMANDS) & inv.registry_slash_commands()
     assert not overlap, f"commands dispatched by two paths: {overlap}"
 
@@ -185,11 +176,13 @@ def test_documented_aliases_target_implemented_commands() -> None:
         assert target in inv.SLASH_COVERAGE, target
         assert alias in inv.registry_slash_commands(), alias
         assert target in inv.registry_slash_commands(), target
+        assert _SIMPLE_COMMANDS[alias] == _SIMPLE_COMMANDS[target]
 
 
 def test_autocomplete_commands_are_implemented() -> None:
-    unmapped = inv.autocomplete_commands() - set(inv.SLASH_COVERAGE)
-    assert not unmapped, f"autocomplete advertises dead commands: {unmapped}"
+    assert len(SLASH_COMMANDS) == len(set(SLASH_COMMANDS))
+    assert set(SLASH_COMMANDS) == set(SLASH_COMMAND_DESCRIPTIONS)
+    assert inv.autocomplete_commands() == set(inv.SLASH_COVERAGE)
 
 
 def test_screen_controls_match_coverage_rows() -> None:
@@ -244,6 +237,35 @@ def test_no_orphan_coverage_references_to_this_module() -> None:
 
 
 @pytest.mark.asyncio
+async def test_static_palette_callbacks_dispatch_once(tmp_path, monkeypatch):
+    """Follow provider callbacks through PaletteCommand, stopping before side effects."""
+    _isolate_tui_env(monkeypatch, tmp_path)
+    app = AgentApp(working_dir=tmp_path, trusted=True)
+    async with app.run_test(size=(130, 40)) as pilot:
+        seen = []
+        post = app.post_message
+
+        def capture(message):
+            if isinstance(message, SlashCommand):
+                seen.append(f"slash:{message.command} {message.args}".strip())
+                return True
+            return post(message)
+
+        monkeypatch.setattr(app, "post_message", capture)
+        for action in inv.palette_actions():
+            if not action.startswith("slash:"):
+                monkeypatch.setattr(app, action, lambda name=action: seen.append(name))
+        entries = CodingAgentCommands(app.screen)._collect_entries()
+        for label, action, _ in STATIC_PALETTE_COMMANDS:
+            callbacks = [callback for title, callback, _ in entries if title == label]
+            assert len(callbacks) == 1, label
+            callbacks[0]()
+            await pilot.pause()
+            assert seen == [action], label
+            seen.clear()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("key,action", BINDING_KEY_CASES, ids=[case[0] for case in BINDING_KEY_CASES])
 async def test_binding_key_dispatches_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: str, action: str
@@ -270,9 +292,25 @@ async def test_double_escape_interrupts_once(
     async with app.run_test(size=(130, 40)) as pilot:
         await pilot.click("#user_input")
         await pilot.press("escape")
+        interrupt.assert_not_called()
         await pilot.press("escape")
-        await pilot.pause(0.2)
+        await pilot.pause()
     assert interrupt.call_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key", ["tab", "enter"])
+async def test_file_completion_keeps_chat_focus(tmp_path, monkeypatch, key):
+    _isolate_tui_env(monkeypatch, tmp_path)
+    (tmp_path / "example.py").write_text("value = 1\n", encoding="utf-8")
+    app = AgentApp(working_dir=tmp_path, trusted=True)
+    async with app.run_test(size=(130, 40)) as pilot:
+        await pilot.click("#user_input")
+        await pilot.press("at", *"exam", key, "x")
+        area = app.query_one("#user_input")
+        assert area.text == "@example.py x"
+        assert app.focused is area
+        assert not app._bridge.history
 
 
 @pytest.mark.asyncio
@@ -284,12 +322,20 @@ async def test_slash_tab_completes_once(
     async with app.run_test(size=(130, 40)) as pilot:
         text_area = app.query_one("#user_input")
         await pilot.click("#user_input")
-        text_area.load_text("/he")
-        text_area.move_cursor(text_area.document.end)
-        await pilot.pause()
-        await pilot.press("tab")
-        await pilot.pause()
-    assert text_area.text == "/help"
+        await pilot.press("slash", "h", "e", "tab")
+        assert text_area.text == "/help"
+        assert app.focused is text_area
+        await pilot.press(*(["backspace"] * 4), "s", "tab")
+        matches = [cmd for cmd in SLASH_COMMANDS if cmd.startswith("/s")]
+        assert text_area.text == matches[0]
+        for expected in matches[1:] + matches[:1]:
+            await pilot.press("tab")
+            assert text_area.text == expected
+        assert app.focused is text_area
+        await pilot.press("enter")
+        assert await _wait_until(pilot, lambda: bool(app.query(".system_msg")), timeout=3)
+        assert text_area.text == ""
+        assert not app._bridge.history
 
 
 @pytest.mark.asyncio
@@ -346,33 +392,48 @@ async def test_explicit_slash_command_dispatches_once(
         else:  # pragma: no cover - guards the explicit set above
             raise AssertionError(f"unhandled explicit command {command}")
 
-        app.post_message(SlashCommand(command=command))
+        send_prompt = Mock()
+        monkeypatch.setattr(app._bridge, "send_prompt", send_prompt)
+        await pilot.click("#user_input")
+        await pilot.press("slash", *command, "enter")
         reached = await _wait_until(pilot, lambda: probe.call_count >= 1, timeout=3.0)
+        await pilot.pause()
+        send_prompt.assert_not_called()
 
     assert reached, f"/{command} produced no observable effect"
     assert probe.call_count == 1, (command, probe.call_count)
 
 
+def _check_controls(screen, name: str, excluded: tuple[str, ...] = ()) -> None:
+    """Check both directions: missing expected fields and new unmapped inputs."""
+    expected = {wid for group, wid in inv.SCREEN_CONTROLS if group == name} - set(excluded)
+    for widget in screen.query("Button, Input, Select, Checkbox, Switch, TextArea, RadioButton"):
+        assert widget.id, f"{name}: control without an inventory ID: {widget}"
+        assert widget.id in expected, (name, widget.id)
+    for wid in expected:
+        screen.query_one(f"#{wid}")
+
+
 @pytest.mark.asyncio
+@pytest.mark.parametrize("connected", [False, True])
 async def test_settings_fields_are_reachable(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, connected: bool
 ) -> None:
     _isolate_tui_env(monkeypatch, tmp_path)
     from tui.tui_src.ui.features.settings.screen import SettingsScreen
-    from tui.tui_src.ui.settings import AGENTS
+    monkeypatch.setattr(SettingsScreen, "_check_copilot_auth", lambda self: connected)
 
     app = AgentApp(working_dir=tmp_path, trusted=True)
     async with app.run_test(size=(120, 40)) as pilot:
-        app.push_screen(SettingsScreen(app._settings, tmp_path))
-        await pilot.pause(0.3)
-        for screen, widget in inv.SCREEN_CONTROLS:
-            if screen != "settings":
-                continue
-            assert app.screen.query_one(f"#{widget}") is not None, widget
-        for agent in AGENTS:
-            for suffix in ("provider", "model"):
-                wid = f"field_{agent['id']}_{suffix}"
-                assert app.screen.query_one(f"#{wid}") is not None, wid
+        app._settings.apply_system_settings({}, [
+            {"type": "ollama", "name": "Local"},
+            {"type": "openai", "name": "Cloud"},
+            {"type": "github_copilot", "name": "Copilot"},
+        ])
+        await pilot.press("ctrl+s")
+        inactive = "copilot_login_btn" if connected else "copilot_logout_btn"
+        _check_controls(app.screen, "settings", (inactive,))
+        assert not app.screen.query(f"#{inactive}")
 
 
 @pytest.mark.asyncio
@@ -383,17 +444,12 @@ async def test_provider_config_fields_are_reachable(
     from tui.tui_src.ui.features.settings.screen import ProviderConfigScreen
 
     app = AgentApp(working_dir=tmp_path, trusted=True)
-    async with app.run_test(size=(120, 40)) as pilot:
-        app.push_screen(ProviderConfigScreen("lm_studio", "LM Studio"))
-        await pilot.pause(0.2)
-        for widget in ("base_url_input", "validation_msg", "save_btn", "cancel_btn"):
-            assert app.screen.query_one(f"#{widget}") is not None, widget
-        app.pop_screen()
-        await pilot.pause(0.1)
-        app.push_screen(ProviderConfigScreen("openai", "OpenAI"))
-        await pilot.pause(0.2)
-        for widget in ("api_key_input", "validation_msg", "save_btn", "cancel_btn"):
-            assert app.screen.query_one(f"#{widget}") is not None, widget
+    async with app.run_test(size=(120, 40)):
+        await app.push_screen(ProviderConfigScreen("lm_studio", "LM Studio"))
+        _check_controls(app.screen, "provider_config", ("api_key_input",))
+        await app.pop_screen()
+        await app.push_screen(ProviderConfigScreen("openai", "OpenAI"))
+        _check_controls(app.screen, "provider_config", ("base_url_input",))
 
 
 @pytest.mark.asyncio
@@ -401,16 +457,12 @@ async def test_setup_fields_are_reachable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _isolate_tui_env(monkeypatch, tmp_path)
-    from tui.tui_src.ui.features.setup.screen import SetupScreen
 
     app = AgentApp(working_dir=tmp_path, trusted=True)
     async with app.run_test(size=(120, 40)) as pilot:
-        app.push_screen(SetupScreen(tmp_path))
-        await pilot.pause(0.2)
-        for screen, widget in inv.SCREEN_CONTROLS:
-            if screen != "setup":
-                continue
-            assert app.screen.query_one(f"#{widget}") is not None, widget
+        await pilot.click("#user_input")
+        await pilot.press("slash", *"setup", "enter")
+        _check_controls(app.screen, "setup")
 
 
 @pytest.mark.asyncio
@@ -418,16 +470,11 @@ async def test_session_fields_are_reachable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _isolate_tui_env(monkeypatch, tmp_path)
-    from tui.tui_src.ui.screens.session_screen import SessionScreen
 
     app = AgentApp(working_dir=tmp_path, trusted=True)
     async with app.run_test(size=(120, 40)) as pilot:
-        app.push_screen(SessionScreen())
-        await pilot.pause(0.3)
-        for screen, widget in inv.SCREEN_CONTROLS:
-            if screen != "sessions":
-                continue
-            assert app.screen.query_one(f"#{widget}") is not None, widget
+        await pilot.press("ctrl+r")
+        _check_controls(app.screen, "sessions")
 
 
 def test_inventory_module_is_tests_e2e_path() -> None:

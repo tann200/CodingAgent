@@ -218,6 +218,8 @@ async def test_typed_prompt_response_receipt_and_history(workspace, chat_endpoin
         assert await _wait_until(pilot, lambda: len(app.query(".task_receipt_card")) == 2, timeout=3)
         await pilot.press("up")
         assert area.text == "next"
+        await pilot.press("down")
+        assert area.text == ""
         assert [role for role, _ in app._bridge.history] == ["user", "assistant"] * 2
         assert len(turns) == 2 and "next" in turns[1][-1]
         assert any("what\nnumber" in message for message in turns[1][:-1])
@@ -239,6 +241,13 @@ async def test_edit_updates_sidebar_and_expandable_evidence(workspace, monkeypat
         assert await pilot.click("#user_input")
         await pilot.press(*"fix", "space", *"addition", "enter")
         assert await _wait_until(pilot, lambda: bool(app.query(".task_receipt_summary")), timeout=15)
+        jump = app.query_one("#jump_to_latest_btn")
+        assert await _wait_until(
+            pilot, lambda: jump.display or "Receipt [" in screen_text(app), timeout=3
+        )
+        if jump.display:
+            assert await pilot.click(jump)
+            assert not jump.display
         assert await _wait_until(pilot, lambda: "Receipt [SUCCESS]" in screen_text(app), timeout=3), (
             app._latest_receipt["outcome"], app._latest_receipt["checks_failed"],
             app._latest_receipt["settlement"], len(app.query(".user_msg")),

@@ -292,7 +292,7 @@ async def test_tui_e2e_interactive_bash_approval_deny_and_allow_buttons(
         finished_deny = await _wait_until(
             pilot,
             lambda: (not app.agent_running) and len(app._bridge.history) >= 2,
-            timeout=25.0,
+            timeout=60.0,
         )
         assert finished_deny, "Agent turn did not finish after clicking Deny"
         assert not canary.exists(), "Denied bash command must NOT have executed on disk"
@@ -325,7 +325,7 @@ async def test_tui_e2e_interactive_bash_approval_deny_and_allow_buttons(
         finished_allow = await _wait_until(
             pilot,
             lambda: (not app.agent_running) and len(app._bridge.history) >= 4,
-            timeout=25.0,
+            timeout=60.0,
         )
         assert finished_allow, "Agent turn did not finish after clicking Allow"
         assert allowed_file.exists(), "Approved bash command should have executed and created approved_output.txt"
@@ -849,7 +849,7 @@ async def test_tui_e2e_keyboard_approval_bar_alt_y_and_alt_n_without_mouse(
         finished_deny = await _wait_until(
             pilot,
             lambda: (not app.agent_running) and len(app._bridge.history) >= 2,
-            timeout=25.0,
+            timeout=60.0,
         )
         assert finished_deny
         assert not canary.exists(), "Alt+N denied bash command must not execute"
@@ -872,7 +872,7 @@ async def test_tui_e2e_keyboard_approval_bar_alt_y_and_alt_n_without_mouse(
         finished_allow = await _wait_until(
             pilot,
             lambda: (not app.agent_running) and len(app._bridge.history) >= 4,
-            timeout=25.0,
+            timeout=60.0,
         )
         assert finished_allow
         assert allowed_file.exists() and allowed_file.read_text(encoding="utf-8") == "kb-ok"

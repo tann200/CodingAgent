@@ -81,9 +81,10 @@ questions, approvals, a command palette and a responsive sidebar.
 | `Ctrl+L` | Console drawer |
 | `Ctrl+R` | Sessions |
 | `Shift+Tab` | Toggle plan mode |
-| `Esc` | Cancel current work |
+| `Esc` twice | Interrupt current work from chat (within 500 ms) |
 | `Alt+Y` / `Alt+A` / `Alt+N` | Allow / always allow where supported / deny |
 
+In chat, press `Tab` repeatedly to cycle through matching slash commands.
 Use `/help` for slash commands, including `/status`, `/doctor`, `/setup`,
 `/security`, `/skills`, `/theme`, `/queue`, `/reasoning`, `/compact`, `/diff`,
 `/sessions`, `/share` and `/revert`.

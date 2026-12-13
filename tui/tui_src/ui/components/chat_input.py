@@ -36,11 +36,15 @@ SLASH_COMMANDS: list[str] = [
     "/interrupt",
     "/status",
     "/doctor",
+    "/security",
     "/skills",
+    "/skill",
     "/theme",
     "/queue",
     "/fast",
     "/reasoning",
+    "/effort",
+    "/thinking",
     "/provider",
     "/model",
     "/settings",
@@ -69,11 +73,15 @@ SLASH_COMMAND_DESCRIPTIONS: dict[str, str] = {
     "/interrupt": "cancel running agent",
     "/status": "show agent/provider/model status",
     "/doctor": "run local environment & provider health checks",
+    "/security": "scan workspace security",
     "/skills": "list available workspace and bundled skills",
+    "/skill": "alias for /skills",
     "/theme": "list or switch built-in Textual dark/light themes",
     "/queue": "inspect, pop, clear, or enqueue follow-up prompts",
     "/fast": "switch to fastest/smallest model (NANO tier)",
     "/reasoning": "set thinking/reasoning budget (off|low|medium|high|unset|status)",
+    "/effort": "alias for /reasoning",
+    "/thinking": "alias for /reasoning",
     "/provider": "list or switch provider",
     "/model": "list or switch model",
     "/settings": "open settings screen",
@@ -84,7 +92,7 @@ SLASH_COMMAND_DESCRIPTIONS: dict[str, str] = {
     "/revert": "revert working directory to previous snapshot",
     "/fork": "fork current session to a new independent copy",
     "/rename": "rename the current session",
-    "/export": "export current session to portable JSONL",
+    "/export": "export a redacted Markdown transcript (alias for /share)",
     "/share": "export a redacted shareable session transcript",
     "/worktree": "manage isolated git worktrees for tasks",
     "/mcp": "manage MCP servers: list | add <name> <cmd…> | status",
@@ -168,6 +176,7 @@ class ChatTextArea(TextArea):
                 event.prevent_default()
                 return
             if key in ("enter", "tab"):
+                event.stop()
                 _complete = getattr(self.app, "_at_picker_complete", None)
                 if callable(_complete):
                     _complete()
@@ -200,6 +209,7 @@ class ChatTextArea(TextArea):
                 event.prevent_default()
                 return
             if key == "tab":
+                event.stop()
                 _complete = getattr(self.app, "_palette_complete", None)
                 completed: str = str(_complete()) if callable(_complete) else ""
                 if completed:
@@ -245,15 +255,17 @@ class ChatTextArea(TextArea):
         if key == "tab":
             current = self.text.rstrip("\n")
             if current.startswith("/"):
-                matches = [c for c in SLASH_COMMANDS if c.startswith(current)]
+                # Keep the original prefix's candidates across consecutive Tabs.
+                matches = self._tab_matches
+                if not matches or current != matches[self._tab_index]:
+                    matches = [c for c in SLASH_COMMANDS if c.startswith(current)]
+                    self._tab_index = -1
                 if matches:
-                    if self._tab_matches != matches:
-                        self._tab_matches = matches
-                        self._tab_index = 0
-                    else:
-                        self._tab_index = (self._tab_index + 1) % len(matches)
+                    self._tab_matches = matches
+                    self._tab_index = (self._tab_index + 1) % len(matches)
                     self.load_text(self._tab_matches[self._tab_index])
                     self.move_cursor(self.document.end)
+                    event.stop()
                 event.prevent_default()
                 return
             self._tab_matches = []

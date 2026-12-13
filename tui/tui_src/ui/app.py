@@ -172,7 +172,7 @@ class AgentApp(
                 yield QuestionPromptBar(id="question_bar")
                 yield ChatTextArea(
                     id="user_input",
-                    placeholder="Type a message or /help … (Esc to interrupt)",
+                    placeholder="Type a message or /help … (Esc twice to interrupt)",
                 )
             with VerticalScroll(id="right_sidebar"):
                 yield Label("SESSION", classes="sb_title")

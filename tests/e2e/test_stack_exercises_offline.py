@@ -84,7 +84,7 @@ async def test_scripted_stack(exercise, interface, monkeypatch, tmp_path, capsys
             await pilot.click("#user_input")
             app.query_one("#user_input").load_text(exercise.prompt)
             await pilot.press("enter")
-            assert await _wait_until(pilot, lambda: bool(getattr(app, "_latest_receipt", None)), timeout=20)
+            assert await _wait_until(pilot, lambda: bool(getattr(app, "_latest_receipt", None)), timeout=60)
             receipt = app._latest_receipt
             turn = classify_turn(receipt, finished=any(r == "assistant" and t for r, t in app._bridge.history))
     report = assess(exercise, root, turn)

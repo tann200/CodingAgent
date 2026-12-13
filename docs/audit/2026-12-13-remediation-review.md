@@ -112,3 +112,13 @@ standalone checks require enforced, successful execution. `verification_node`
 rejects changed revisions before paying debt. See [DP-5 local evidence](../TASKLIST.md#dp-5a-and-dp-5b--make-live-failures-interpretable-m5m7-p1).
 Both Node exercises passed offline with scripted responses through both
 interfaces. This does not establish why the earlier live requests failed.
+
+Hosted CI then exposed a pre-write check defect: candidate JS/TS files were
+staged in the host temp directory while the Linux sandbox mounts a private
+tmpfs on `/tmp`, so `node --check` reported `Cannot find module` and the
+preflight misclassified that loader error as a syntax error, blocking valid
+edits. Candidates are now staged inside the workspace with their original
+suffix, and only genuine `SyntaxError` output rejects a JS edit; post-write
+verification remains authoritative. `test_baseline_failure_remediation.py`
+asserts workspace-local staging, suffix preservation and that loader errors
+do not reject an edit.

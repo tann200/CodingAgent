@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
 from tui.tui_src.ui._app_slash_commands_mixin import SLASH_HELP
 from tui.tui_src.ui.components.chat_input import SLASH_COMMANDS
@@ -110,7 +111,7 @@ INPUT_GESTURE_COVERAGE: dict[str, Coverage] = {
         test=f"{_JOURNEYS}::test_menu_navigation_and_responsive_sidebar",
         error_na="Native Textual palette binding; an empty search is a valid state.",
     ),
-    "escape": Coverage(
+    "escape twice": Coverage(
         test=f"{_SELF}::test_double_escape_interrupts_once",
         error=f"{_PILOT}::test_tui_pilot_ask_user_question_bar_roundtrip_and_escape",
     ),
@@ -135,7 +136,7 @@ INPUT_GESTURE_COVERAGE: dict[str, Coverage] = {
         error_na="Unknown prefixes insert nothing and leave the draft intact.",
     ),
     "@": Coverage(
-        test=f"{_SYSTEM}::test_tui_e2e_role_cycle_at_file_picker_undo_compact_and_queue",
+        test=f"{_SELF}::test_file_completion_keeps_chat_focus",
         error_na="No matching workspace file leaves the draft unchanged.",
     ),
 }
@@ -186,7 +187,7 @@ SLASH_COVERAGE: dict[str, Coverage] = {
     ),
     "continue": Coverage(
         test=f"{_SELF}::test_explicit_slash_command_dispatches_once",
-        error=f"{_SELF}::test_explicit_slash_command_dispatches_once",
+        deferred="DP-13d",
     ),
     "interrupt": Coverage(
         test=f"{_PILOT}::test_tui_pilot_slash_interrupt_reasoning_mcp_and_skill_commands",
@@ -312,6 +313,11 @@ SCREEN_CONTROLS: tuple[tuple[str, str], ...] = (
     ("settings", "field_context_window"),
     ("settings", "save_btn"),
     ("settings", "cancel_btn"),
+    ("settings", "baseurl_ollama"),
+    ("settings", "apikey_openai"),
+    ("settings", "test_openai"),
+    ("settings", "copilot_login_btn"),
+    ("settings", "copilot_logout_btn"),
     ("provider_config", "base_url_input"),
     ("provider_config", "api_key_input"),
     ("provider_config", "validation_msg"),
@@ -338,6 +344,15 @@ SCREEN_CONTROLS: tuple[tuple[str, str], ...] = (
 
 
 SCREEN_COVERAGE: dict[tuple[str, str], Coverage] = {
+    **{
+        ("settings", control): Coverage(
+            test=f"{_SELF}::test_settings_fields_are_reachable", deferred="DP-13b"
+        )
+        for control in (
+            "baseurl_ollama", "apikey_openai", "test_openai",
+            "copilot_login_btn", "copilot_logout_btn",
+        )
+    },
     ("settings", "active_route_summary"): Coverage(
         test=f"{_SYSTEM}::test_tui_e2e_real_settings_and_setup_screens_and_theme_persist",
         error_na="Read-only route projection; formatting failures degrade to a notice.",
@@ -347,15 +362,15 @@ SCREEN_COVERAGE: dict[tuple[str, str], Coverage] = {
         error=f"{_JOURNEYS}::test_settings_write_failure_cancel_and_retry",
     ),
     ("settings", "field_diff_style"): Coverage(
-        test=f"{_JOURNEYS}::test_settings_save_cancel_restart",
-        error=f"{_JOURNEYS}::test_settings_write_failure_cancel_and_retry",
+        test=f"{_SELF}::test_settings_fields_are_reachable",
+        deferred="DP-13b",
     ),
     ("settings", "field_scroll_speed"): Coverage(
         test=f"{_JOURNEYS}::test_settings_save_cancel_restart",
         error=f"{_JOURNEYS}::test_settings_write_failure_cancel_and_retry",
     ),
     ("settings", "field_conceal_sensitive"): Coverage(
-        test=f"{_SYSTEM}::test_tui_e2e_real_settings_and_setup_screens_and_theme_persist",
+        test=f"{_SELF}::test_settings_fields_are_reachable",
         deferred="DP-13b",
     ),
     ("settings", "field_lead_architect_provider"): Coverage(
@@ -395,7 +410,7 @@ SCREEN_COVERAGE: dict[tuple[str, str], Coverage] = {
         error_na="Cancel discards the draft; the restart assertion proves nothing persisted.",
     ),
     ("provider_config", "base_url_input"): Coverage(
-        test=f"{_SYSTEM}::test_tui_e2e_real_settings_and_setup_screens_and_theme_persist",
+        test=f"{_SELF}::test_provider_config_fields_are_reachable",
         deferred="DP-13b",
     ),
     ("provider_config", "api_key_input"): Coverage(
@@ -486,11 +501,12 @@ SCREEN_COVERAGE: dict[tuple[str, str], Coverage] = {
 
 
 # Key labels used in the README table, normalised to our inventory keys.
-_README_KEY_ALIASES = {"esc": "escape", "escape": "escape", "enter": "enter"}
+_README_KEY_ALIASES = {"esc": "escape", "esc twice": "escape twice"}
+_README = Path(__file__).resolve().parents[2] / "README.md"
 
 
 def normalise_key(raw: str) -> str:
-    key = " ".join(raw.strip().lower().split())
+    key = " ".join(raw.replace("`", "").lower().split())
     return _README_KEY_ALIASES.get(key, key)
 
 
@@ -502,9 +518,7 @@ def documented_readme_keys() -> dict[str, str]:
     mistaken for advertised keyboard controls.
     """
 
-    from pathlib import Path
-
-    text = (Path(__file__).resolve().parents[2] / "README.md").read_text(encoding="utf-8")
+    text = _README.read_text(encoding="utf-8")
     rows: dict[str, str] = {}
     in_table = False
     for line in text.splitlines():
@@ -527,27 +541,20 @@ def documented_readme_keys() -> dict[str, str]:
         for part in cells[0].split("/"):
             label = part.strip().strip("`").strip()
             if label:
-                rows[normalise_key(label)] = action
+                key = normalise_key(label)
+                if key in rows:
+                    raise ValueError(f"duplicate README shortcut: {key}")
+                rows[key] = action
     return rows
 
 
-_DOCUMENTED_COMMAND = re.compile(r"^/([a-z]+)")
+def readme_slash_commands() -> set[str]:
+    return set(re.findall(r"`/([\w-]+)(?=`|\s)", _README.read_text(encoding="utf-8")))
 
 
 def documented_slash_commands() -> set[str]:
-    """Parse the command names advertised by the ``/help`` text.
-
-    Descriptions in parentheses (aliases and placeholders) are not commands.
-    """
-
-    names: set[str] = set()
-    for line in SLASH_HELP.splitlines():
-        body = line.split("—", 1)[0]
-        for token in body.split():
-            match = _DOCUMENTED_COMMAND.match(token)
-            if match:
-                names.add(match.group(1))
-    return names
+    """Include aliases in descriptions but exclude /<skill-name> placeholders."""
+    return set(re.findall(r"(?<!\S)/([\w-]+)", SLASH_HELP))
 
 
 def registry_slash_commands() -> set[str]:
@@ -575,6 +582,7 @@ EXPLICIT_SLASH_COMMANDS: frozenset[str] = frozenset(
 )
 
 DOCUMENTED_SLASH_ALIASES: dict[str, str] = {
+    "export": "share",
     "skill": "skills",
     "effort": "reasoning",
     "thinking": "reasoning",

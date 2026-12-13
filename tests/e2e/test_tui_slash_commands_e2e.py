@@ -70,7 +70,11 @@ async def test_registered_command_dispatches_once_without_prompt_fallback(
     monkeypatch.setattr(app, method, handler)
     monkeypatch.setattr(app._bridge, "send_prompt", send_prompt)
     async with app.run_test(size=(120, 40)) as pilot:
-        _submit_chat(app, f"/{command}" + (f" {args}" if args else ""))
+        await pilot.click("#user_input")
+        keys = ["slash", *command]
+        if args:
+            keys.extend(["space", *("space" if char == " " else char for char in args)])
+        await pilot.press(*keys, "enter")
         assert await _wait_until(pilot, lambda: handler.await_count > 0, timeout=5)
         await pilot.pause()
         handler.assert_awaited_once_with(*(() if args is None else (args,)))
@@ -91,7 +95,8 @@ async def test_unknown_command_falls_back_to_prompt_once(
     monkeypatch.setattr(app._bridge, "send_prompt", send_prompt)
     monkeypatch.setattr(BridgeUiServicesMixin, "find_skill", staticmethod(lambda *_: None))
     async with app.run_test(size=(120, 40)) as pilot:
-        _submit_chat(app, "/unknown_test_command some arguments")
+        await pilot.click("#user_input")
+        await pilot.press("slash", *"unknown_test_command", "space", *"some", "space", *"arguments", "enter")
         assert await _wait_until(pilot, lambda: send_prompt.called, timeout=5)
         await pilot.pause()
         send_prompt.assert_called_once_with("/unknown_test_command some arguments")

@@ -116,6 +116,74 @@ class TestSyntaxHintAndOllamaNormalization:
         }
 
 
+class TestSandboxedCandidateSyntax:
+    """The pre-write candidate must be visible to the sandbox process."""
+
+    def test_js_candidate_is_staged_inside_workspace(self, tmp_path: Path) -> None:
+        import subprocess
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        for name in ("index.js", "index.mjs"):
+            seen: Dict[str, Any] = {}
+
+            def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
+                if cmd[:2] == ["node", "--version"]:
+                    return subprocess.CompletedProcess(cmd, 0, "", "")
+                candidate = Path(cmd[-1])
+                seen["path"] = candidate
+                seen["exists"] = candidate.exists()
+                seen["inside"] = candidate.is_relative_to(tmp_path)
+                seen["content"] = candidate.read_text(encoding="utf-8")
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+
+            with patch("src.tools.sandbox.run_sandboxed", side_effect=fake_run):
+                res = _validate_candidate_syntax(
+                    SimpleNamespace(working_dir=tmp_path), name, "export const x = 1;\n"
+                )
+            assert res is None
+            assert seen["exists"] is True
+            assert seen["inside"] is True
+            assert seen["path"].suffix == Path(name).suffix
+            assert seen["content"] == "export const x = 1;\n"
+
+    def test_js_loader_error_does_not_reject_edit(self, tmp_path: Path) -> None:
+        import subprocess
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
+            if cmd[:2] == ["node", "--version"]:
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+            return subprocess.CompletedProcess(
+                cmd, 1, "", "Error: Cannot find module '/tmp/tmpabc.js'"
+            )
+
+        with patch("src.tools.sandbox.run_sandboxed", side_effect=fake_run):
+            res = _validate_candidate_syntax(
+                SimpleNamespace(working_dir=tmp_path), "index.js", "const x = 1;\n"
+            )
+        assert res is None
+
+    def test_js_syntax_error_is_rejected(self, tmp_path: Path) -> None:
+        import subprocess
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
+            if cmd[:2] == ["node", "--version"]:
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+            return subprocess.CompletedProcess(cmd, 1, "", "SyntaxError: Unexpected token ';'")
+
+        with patch("src.tools.sandbox.run_sandboxed", side_effect=fake_run):
+            res = _validate_candidate_syntax(
+                SimpleNamespace(working_dir=tmp_path), "index.js", "const x = ;\n"
+            )
+        assert res is not None
+        assert res["ok"] is False
+        assert "JS syntax error" in res["error"]
+
+
 class TestScenarioEvaluatorAutonomousAndTelemetry:
     def test_scenario_evaluator_scopes_autonomous_and_captures_typed_tokens(self, tmp_path: Path) -> None:
         tools_config.set_autonomous(False)
