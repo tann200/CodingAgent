@@ -40,6 +40,62 @@ def test_consume_ollama_stream_populates_usage_and_tokens() -> None:
     }
 
 
+def test_stream_error_result_preserves_usage_and_cache_tokens() -> None:
+    """DP-10a: streamed errors must not drop usage/cache token accounting."""
+    from src.core.inference.runtime_call import _stream_turn_result
+    from src.core.inference.streaming import StreamedTurnText
+
+    stream_text = StreamedTurnText(
+        "partial",
+        usage={
+            "prompt_tokens": 10,
+            "completion_tokens": 5,
+            "total_tokens": 15,
+            "cache_creation_input_tokens": 2,
+            "cache_read_input_tokens": 3,
+        },
+        error="provider disconnected",
+    )
+    res = _stream_turn_result({"provider": "x"}, stream_text, always_populate_choices=False)
+    assert res["ok"] is False
+    assert res["streamed"] is True
+    assert res["error"] == "provider disconnected"
+    assert res["prompt_tokens"] == 10
+    assert res["completion_tokens"] == 5
+    assert res["total_tokens"] == 15
+    assert res["usage"]["cache_creation_input_tokens"] == 2
+    assert res["usage"]["cache_read_input_tokens"] == 3
+    assert res["cache_creation_input_tokens"] == 2
+    assert res["cache_read_input_tokens"] == 3
+
+
+def test_stream_success_result_preserves_usage_and_cache_tokens() -> None:
+    """DP-10a: successful streamed turns keep usage/cache token accounting."""
+    from src.core.inference.runtime_call import _stream_turn_result
+    from src.core.inference.streaming import StreamedTurnText
+
+    stream_text = StreamedTurnText(
+        "hello",
+        usage={
+            "prompt_tokens": 11,
+            "completion_tokens": 7,
+            "total_tokens": 18,
+            "cache_creation_input_tokens": 1,
+            "cache_read_input_tokens": 4,
+        },
+        finish_reason="stop",
+    )
+    res = _stream_turn_result({"provider": "x"}, stream_text, always_populate_choices=True)
+    assert res.get("ok") is not False
+    assert res["prompt_tokens"] == 11
+    assert res["completion_tokens"] == 7
+    assert res["total_tokens"] == 18
+    assert res["usage"]["cache_creation_input_tokens"] == 1
+    assert res["usage"]["cache_read_input_tokens"] == 4
+    assert res["cache_creation_input_tokens"] == 1
+    assert res["cache_read_input_tokens"] == 4
+
+
 def test_regression_scenario_outcomes_uses_tool_calls_total_when_list_empty() -> None:
     now = datetime.datetime.now()
     sr = ScenarioResult(

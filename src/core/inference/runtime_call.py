@@ -154,19 +154,20 @@ def _attach_streamed_turn_metadata(
         target["prompt_tokens"] = p_tok
         target["completion_tokens"] = c_tok
         target["total_tokens"] = p_tok + c_tok
-        target["usage"] = {
+        usage_out = {
             "prompt_tokens": p_tok,
             "completion_tokens": c_tok,
             "total_tokens": p_tok + c_tok,
         }
         if "cache_creation_input_tokens" in usage:
-            target["cache_creation_input_tokens"] = int(
-                usage["cache_creation_input_tokens"] or 0
-            )
+            v = int(usage["cache_creation_input_tokens"] or 0)
+            target["cache_creation_input_tokens"] = v
+            usage_out["cache_creation_input_tokens"] = v
         if "cache_read_input_tokens" in usage:
-            target["cache_read_input_tokens"] = int(
-                usage["cache_read_input_tokens"] or 0
-            )
+            v = int(usage["cache_read_input_tokens"] or 0)
+            target["cache_read_input_tokens"] = v
+            usage_out["cache_read_input_tokens"] = v
+        target["usage"] = usage_out
 
     has_structured = bool(tcs or tbs or rc)
     if always_populate_choices or has_structured:
@@ -214,7 +215,13 @@ def _stream_turn_result(
         usage = getattr(stream_text, "usage", None)
         if isinstance(usage, dict) and usage:
             result["usage"] = dict(usage)
-            for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+            for key in (
+                "prompt_tokens",
+                "completion_tokens",
+                "total_tokens",
+                "cache_creation_input_tokens",
+                "cache_read_input_tokens",
+            ):
                 if key in usage:
                     result[key] = usage[key]
         return result
