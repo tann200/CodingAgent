@@ -401,13 +401,14 @@ synthetic secrets, bounded waits and teardown even after assertion failure.
   interruption and quit. Verify terminal modes, cursor and shell input recover
   after normal exit and interruption. Record physical-terminal observations
   separately from PTY results; retain Windows/WSL limitations under DP-11.
-- **DP-13j / blocked pending authorization — live provider:** reuse DP-12's
-  explicit opt-in. Record provider/model, route, prompt scenario, response,
-  verification and final workspace disposition using redacted evidence only.
-  Exercise multi-turn chat, a Python repair with an independent test, and
-  cancellation/recovery. Separate unavailable credentials, blocked approvals,
-  timeouts and provider errors from passes. Never infer live success from a
-  loopback response.
+- **DP-13j / blocked pending authorization — live provider:** test coverage
+  written in `tests/e2e/test_tui_live_provider_dp13j.py` following the
+  existing opt-in pattern (skipped unless `CODINGAGENT_RUN_LIVE_PROVIDER=1`
+  and a live credential from env or stored UserPrefs is present). Covers
+  multi-turn chat, Python repair with on-disk verification, and
+  cancellation/recovery. Records provider/model, route, prompt scenario,
+  response, verification and final workspace disposition using redacted
+  evidence only. No paid provider rerun has been performed.
 
 #### Acceptance and handoff
 
