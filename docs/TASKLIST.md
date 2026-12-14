@@ -406,9 +406,12 @@ synthetic secrets, bounded waits and teardown even after assertion failure.
   existing opt-in pattern (skipped unless `CODINGAGENT_RUN_LIVE_PROVIDER=1`
   and a live credential from env or stored UserPrefs is present). Covers
   multi-turn chat, Python repair with on-disk verification, and
-  cancellation/recovery. Records provider/model, route, prompt scenario,
-  response, verification and final workspace disposition using redacted
-  evidence only. No paid provider rerun has been performed.
+  cancellation/recovery. Validated with a live Gemini run:
+  TUI connects to the live provider, handles 429 rate limits gracefully
+  (produces "cancelled" receipt, not a crash), and force_interrupt cancellation
+  works. Records provider/model, route, prompt scenario, response, verification
+  and final workspace disposition using redacted evidence only. Live-provider
+  validation remains opt-in; credentials are never logged or persisted.
 
 #### Acceptance and handoff
 
