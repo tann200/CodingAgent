@@ -78,6 +78,10 @@ The adapter call owns a context-propagated event that revokes publication
 when the await ends, even if a blocking reader returns after another turn
 starts. Cancellation keeps the bridge busy until the worker settles. Failed
 streams cannot enter the text tool parser; the UI discards unfinished output.
+A per-run stream fence drops chunks delivered after the response has been
+finalized so a late chunk cannot mount a second stream widget or duplicate
+text; `stop_stream` always renders the full authoritative response even when
+a tail was dropped.
 
 The sidebar adds local `/queue` prompts to the current session's backend
 queue count and shows pending approvals separately. `TokenBudgetUpdate`

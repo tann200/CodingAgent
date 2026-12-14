@@ -75,13 +75,20 @@ questions, approvals, a command palette and a responsive sidebar.
 For an `openai_compat` endpoint that supports server-sent events, set
 `CODINGAGENT_TUI_STREAM=1` to show partial answers. By default the TUI
 requests a complete response. A stream that ends before `[DONE]` is
-incomplete; wait for the receipt before retrying with `/continue`.
+incomplete; wait for the receipt before retrying with `/continue`. Late
+chunks that race ahead of the final response are dropped so the final
+answer is rendered exactly once.
 
 The sidebar hides below 110 columns until you toggle it manually. It shows
 the current context budget separately from provider-reported input/output
 totals and estimated cost. A dash means no usage has been reported yet.
 `/queue` adds follow-ups to run after the current task. Starting a new
 session or switching sessions clears queued prompts and sidebar totals.
+
+Layout and endurance are exercised at 80×24, 110×32 and 160×50 in light and
+dark themes: control bounds and hit targets, long paths, Unicode, scroll
+anchor and jump-to-latest, plus a 100-turn × 100-chunk streaming stress lane
+across mount/quit cycles that bounds RSS, widget count and worker lifetime.
 
 Start with a fresh chat or use `/sessions` to search and resume a saved
 conversation from the current workspace. `/rename NAME` sets its listing

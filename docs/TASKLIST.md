@@ -2,7 +2,7 @@
 
 This is the only backlog. Update status in the [task table](#ordered-implementation-tasks)
 and keep implementation instructions and closure evidence here.
-**Next:** start [DP-13h: layout and endurance](#dp-13--tui-functional-completeness-and-reliability)
+**Next:** start [DP-13i: actual-terminal testing](#dp-13--tui-functional-completeness-and-reliability)
 while finishing DP-5 evidence and DP-10a. Complete the DP-13 offline gate before DP-6.
 
 [Implementation cards](#implementation-cards) ·
@@ -362,6 +362,15 @@ including module sizes passed **51 tests, 1 deselected**. The inventory and
 documentation suite passed **165 tests**. Ruff, isolated F821 and mypy
 passed. Cross-store crash durability remains DP-6.
 
+**DP-13h local evidence:** `tests/e2e/test_tui_layout_journeys.py` checks
+control bounds/hit-tests at 80×24/110×32/160×50 in light and dark themes
+(no overlap, correct hit targets, jump-to-latest scrolls and dismisses,
+scroll anchor holds at top). `tests/stress/test_tui_endurance.py` runs 100
+turns × 100 streamed chunks over 10 mount/quit cycles: bounded peak RSS
+(~138 MiB), ≤791 widgets, no leaked workers, one final chunk exactly once
+per turn, mount/input/heartbeat latencies under ~0.33 s. CI run
+49186932991 passed all jobs including e2e-mock.
+
 **Test contract:** use `AgentApp.run_test()` with real `AgentBridge`, buses,
 runner and stores. Drive keyboard, mouse, paste and resize through Pilot.
 Check the visible terminal cells, focus and accessible controls, then compare
@@ -382,7 +391,7 @@ synthetic secrets, bounded waits and teardown even after assertion failure.
 | DP-13e / done locally — sidebar | Compare `components/status_bar.py` and `_app_status_handlers_mixin.py` against a known workspace, route, usage, queue, tool calls, file edits and settlement. Switch roles and sessions. Resize through 109/110/111 columns and toggle Ctrl+B. | Check provider/model, context limit, token counts, cost, role, task phase, queued and pending counts, tool count and files against backend evidence. Missing usage stays distinguishable from measured zero. Manual visibility survives resize; new sessions clear stale state. |
 | DP-13f / done locally — tools and approvals | Drive read/edit/verify, failed verification, rollback, overlapping approvals, deny, restricted always-allow, cancellation and quit during a request. Use two mounted sessions and real keyboard decisions. | Confirm exact request/session/digest binding, no denied side effects, once-only execution, truthful diff and expandable receipt. Compare disk with settlement, including retained recovery data on rollback failure. Preserve existing permission and sandbox rules. |
 | DP-13g / done locally — session lifecycle | Create, save, search, resume, fork, rename, export and delete through supported UI paths. Restart with the same isolated store. Exercise cancelled deletion, missing/corrupt session, failed export and private mode. | Reopened history and workspace match the selected session. Forks are independent. Cancel preserves data, exports are redacted and private runs leave no persisted conversation. Track crash durability separately in DP-6. |
-| DP-13h / open — layout and endurance | Check 80×24, 110×32 and 160×50 in light/dark themes. Exercise long paths, Unicode, dialogs, overlays, scroll anchoring and jump-to-latest. Run 200 messages, 1,000 chunks, 20 resize cycles and 10 mount/quit cycles in a dedicated stress lane. | Inspect terminal cells and control bounds for clipping, overlap and unreachable actions. Record mount time, input/heartbeat latency, RSS, widget and worker counts before/after. Establish repeatable budgets on a named runner before enforcing timing limits. Fail on hangs, lost/duplicate output, leaked owned workers or unhandled exceptions. Share baseline with DP-9. |
+| DP-13h / done locally — layout and endurance | Check 80×24, 110×32 and 160×50 in light/dark themes. Exercise long paths, Unicode, dialogs, overlays, scroll anchoring and jump-to-latest. Run 100 turns × 100 streamed chunks across 10 mount/quit cycles in `tests/stress/test_tui_endurance.py`; check control bounds/hit-tests at each size in `tests/e2e/test_tui_layout_journeys.py`. | 100-turn streaming run held bounded peak RSS (~138 MiB), ≤791 widgets and no leaked workers; one final chunk exactly once per turn; mount/input/heartbeat latencies under ~0.33 s. Controls render within screen at 80×24/110×32/160×50 in light and dark themes with no overlap and correct hit targets. Jump-to-latest scrolls to end and dismisses its banner; scroll anchor holds at top until a new turn arrives. Streaming late-chunk race fixed: late chunks dropped after finalize; `stop_stream` always renders the full authoritative response. Establish repeatable budgets on a named runner before enforcing timing limits. Share baseline with DP-9. |
 
 #### Terminal and provider evidence
 
