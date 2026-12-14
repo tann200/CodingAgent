@@ -53,7 +53,10 @@ def stream_server(monkeypatch, request):
             self.send_header("Transfer-Encoding", "chunked")
             self.end_headers()
             try:
-                if first:
+                if mode == "endurance":
+                    for part in range(10):
+                        self.delta(f"π{len(requests):03}.{part} ")
+                elif first:
                     self.delta("Café ")
                     self.delta("東京 [red]literal[/red]")
                     if mode == "malformed":

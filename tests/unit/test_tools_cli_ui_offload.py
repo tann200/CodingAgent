@@ -254,6 +254,7 @@ def test_app_session_snapshot_records_git_sha_and_revert_uses_thread(tmp_path: P
                 working_dir=str(tmp_path),
                 get_turn_count=lambda: 1,
                 get_usage_totals=lambda: (10, 5),
+                private_session=lambda: False,
             )
 
         def _get_sessions_dir(self) -> Path:

@@ -41,7 +41,7 @@ class AppSessionMixin(AgentAppProtocol):
     def action_open_sessions(self: AgentAppProtocol) -> None:
         from .screens.session_screen import SessionScreen
 
-        if self._bridge.private_session():
+        if getattr(self._bridge, "private_session", lambda: False)():
             self.notify("Saved sessions unavailable in private mode", severity="warning")
             return
         self.push_screen(SessionScreen())
@@ -64,7 +64,7 @@ class AppSessionMixin(AgentAppProtocol):
         """
         from ._bridge_ui_services import BridgeUiServicesMixin
 
-        if self._bridge.private_session():
+        if getattr(self._bridge, "private_session", lambda: False)():
             return False
         try:
             with self._bridge._history_lock:

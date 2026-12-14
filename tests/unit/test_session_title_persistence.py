@@ -16,6 +16,8 @@ class DummyApp(AppSlashCommandsMixin, AppSessionMixin):
         self.agent_running = False
         self._mounted_widgets = []
         self._bridge = MagicMock()
+        self._bridge.private_session.return_value = False
+        self._bridge.redact_secrets = lambda s: s
         self._bridge.history = [
             ("user", "first original message"),
             ("assistant", "hello world"),

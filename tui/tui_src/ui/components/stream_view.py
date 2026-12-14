@@ -112,15 +112,15 @@ class StreamView(Vertical):
         if final_content is not None:
             clean_final = strip_terminal_controls(final_content)
             with self._flush_lock:
+                # Always surface the authoritative full response, even when a
+                # late chunk was dropped by the turn fence (DP-13h).  Do not
+                # rely on the starts_with optimization: the MarkdownStream may
+                # be missing a tail that was dropped as stale.
                 if clean_final and clean_final != self._raw:
-                    if clean_final.startswith(self._raw):
-                        self._raw = clean_final
-                    else:
-                        self._raw = clean_final
-                        self._flushed_len = len(clean_final)
-                        full_replace_content = clean_final
-                        md_stream_to_stop = self._md_stream
-                        self._md_stream = None
+                    self._raw = clean_final
+                    full_replace_content = clean_final
+                    md_stream_to_stop = self._md_stream
+                    self._md_stream = None
 
         if full_replace_content is not None:
             if md_stream_to_stop is not None:

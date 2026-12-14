@@ -358,7 +358,7 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
         """GAP-CMD-2: export conversation to markdown; copy to clipboard if pyperclip available."""
         import datetime as _dt
 
-        if self._bridge.private_session():
+        if getattr(self._bridge, "private_session", lambda: False)():
             await self._mount_chat_widget(Static("Export disabled in private mode.", classes="system_msg"))
             return
         history = list(self._bridge.history)
