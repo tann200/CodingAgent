@@ -200,7 +200,17 @@ async def call_llm_for_turn_impl(
         response.get("streamed") or _call_kwargs.get("stream")
     ):
         # Never pass incomplete answer text to the fallback tool parser.
-        raise RuntimeError("Provider stream failed; retry the request")
+        # Surface the provider's error message (e.g. rate-limit retry-after)
+        # so the user sees why the turn failed instead of a generic failure.
+        user_message = response.get("user_message") or ""
+        error_meta = response.get("error") or {}
+        status_code = error_meta.get("status_code") if isinstance(error_meta, dict) else None
+        detail = (
+            f"Provider stream failed (HTTP {status_code}): {user_message}"
+            if user_message
+            else "Provider stream failed; retry the request"
+        )
+        raise RuntimeError(detail)
 
     content_text = _extract_content_text(response)
 

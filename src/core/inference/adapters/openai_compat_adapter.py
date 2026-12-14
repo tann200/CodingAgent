@@ -539,7 +539,7 @@ class OpenAICompatibleAdapter(LLMClient):
                     _MAX_RETRIES,
                 )
             if _attempt < _MAX_RETRIES - 1:
-                _retry_wait = float(2**_attempt)  # default: 1s, 2s
+                _retry_wait = min(float(4**_attempt), 60.0)  # 1s, 4s, 16s, capped at 60s
                 if r is not None and r.status_code == 429:
                     hdrs = getattr(r, "headers", None) or {}
                     found_hdr_wait = False
