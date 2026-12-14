@@ -68,6 +68,9 @@ async def pick_select(pilot, selector: str, index: int) -> None:
 
 
 async def focus_input(app, pilot, widget_id: str):
+    assert await _wait_until(
+        pilot, lambda: bool(app.screen.query(f"#{widget_id}")), timeout=5
+    ), f"widget {widget_id} not mounted"
     widget = app.screen.query_one(f"#{widget_id}")
     widget.scroll_visible(animate=False)
     await pilot.pause(0.05)
