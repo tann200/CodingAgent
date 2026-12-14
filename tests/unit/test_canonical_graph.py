@@ -123,7 +123,11 @@ class TestCanonicalRouting:
         assert canonical_routing.route_after_agent_loop({"run": {"outcome": "approval_required"}}) == "approval"
         assert canonical_routing.route_after_agent_loop({"run": {"outcome": "verify"}}) == "verify"
         assert canonical_routing.route_after_agent_loop({"run": {"outcome": "recover", "recoveries": 1}}) == "agent_loop"
+        # DP-10a/M-6: the count is incremented before publish, so the count
+        # equal to the limit is the final permitted recovery turn.
+        assert canonical_routing.route_after_agent_loop({"run": {"outcome": "recover", "recoveries": 2}, "runtime": {"policy": {"recovery_limit": 2}}}) == "agent_loop"
         assert canonical_routing.route_after_agent_loop({"run": {"outcome": "recover", "recoveries": 3}, "runtime": {"policy": {"recovery_limit": 2}}}) == "finalize"
+        assert canonical_routing.route_after_agent_loop({"run": {"outcome": "recover", "recoveries": 0}, "runtime": {"policy": {"recovery_limit": 0}}}) == "finalize"
         assert canonical_routing.route_after_agent_loop({"run": {"outcome": "compact"}}) == "compact"
         assert canonical_routing.route_after_agent_loop({"run": {"outcome": "complete"}}) == "finalize"
         assert canonical_routing.route_after_agent_loop({"run": {"outcome": "failed"}}) == "finalize"
@@ -143,8 +147,14 @@ class TestCanonicalRouting:
             "verification_passed": False,
         }
         assert canonical_routing.route_after_verify(state) == "agent_loop"
-        # Recovery budget exhausted -> routes to finalize
+        # DP-10a/M-6: verify and agent-loop routes use the same boundary.
         state["run"]["recoveries"] = 2
+        assert canonical_routing.route_after_verify(state) == "agent_loop"
+        # Recovery budget exhausted -> routes to finalize
+        state["run"]["recoveries"] = 3
+        assert canonical_routing.route_after_verify(state) == "finalize"
+        state["runtime"]["policy"]["recovery_limit"] = 0
+        state["run"]["recoveries"] = 0
         assert canonical_routing.route_after_verify(state) == "finalize"
 
     def test_route_after_compact(self):

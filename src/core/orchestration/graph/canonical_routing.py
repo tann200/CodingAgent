@@ -115,7 +115,11 @@ def route_after_verify(
         policy = (state.get("runtime") or {}).get("policy") or {}
         raw_limit = policy.get("recovery_limit") if isinstance(policy, Mapping) else None
         recovery_limit = int(raw_limit) if raw_limit is not None else 2
-        if recoveries < recovery_limit:
+        # Producers increment ``recoveries`` before publishing an ``outcome``.
+        # A count equal to the limit is the last permitted recovery turn; any
+        # greater count must finalize. Keep this identical to the agent-loop
+        # gate so one route cannot grant an extra recovery.
+        if recovery_limit > 0 and recoveries <= recovery_limit:
             return "agent_loop"
         return "finalize"
 
