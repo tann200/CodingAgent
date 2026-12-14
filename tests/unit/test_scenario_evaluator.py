@@ -275,6 +275,97 @@ class TestAddScenariosFromFile:
 class TestRunScenario:
     """Tests for run_scenario with mock agents."""
 
+    def test_autonomous_state_restored_after_agent_exception(self, tmp_path):
+        """DP-10a/M-7: global autonomous state must be restored after scenario failure."""
+        from src.tools import tools_config as _tc
+
+        orig_auto = _tc.is_autonomous()
+        orig_approve = set(_tc.get_autonomous_approve())
+        orig_commands = _tc.get_autonomous_approve_commands()
+        try:
+            ev = ScenarioEvaluator(workdir=str(tmp_path))
+            s = Scenario(name="boom", description="d", task="t")
+
+            def factory():
+                class Agent:
+                    def run(self, task, working_dir=None):
+                        raise RuntimeError("agent boom")
+                return Agent()
+
+            result = ev.run_scenario(s, factory)
+            assert result.status == "error"
+            assert _tc.is_autonomous() == orig_auto
+            assert _tc.get_autonomous_approve() == orig_approve
+            assert _tc.get_autonomous_approve_commands() == orig_commands
+        finally:
+            _tc.set_autonomous(orig_auto)
+            _tc.set_autonomous_approve(orig_approve)
+            _tc.set_autonomous_approve_commands(orig_commands)
+
+    def test_autonomous_state_restored_when_approve_toggle_raises(self, tmp_path, monkeypatch):
+        """DP-10a/M-7: restore even if set_autonomous_approve fails mid-setup."""
+        from src.tools import tools_config as _tc
+
+        orig_auto = _tc.is_autonomous()
+        orig_approve = set(_tc.get_autonomous_approve())
+        orig_commands = _tc.get_autonomous_approve_commands()
+        try:
+            _tc.set_autonomous(False)
+            _tc.set_autonomous_approve(set(orig_approve))
+
+            real_set_approve = _tc.set_autonomous_approve
+
+            # Simulate failure after set_autonomous(True) but during approve mutation.
+            calls = {"n": 0}
+
+            def flaky_set_approve(tools):
+                calls["n"] += 1
+                # Fail on the evaluator's mutation (adds run_tests)
+                if "run_tests" in set(tools) and calls["n"] == 1:
+                    raise RuntimeError("approve toggle failed")
+                return real_set_approve(tools)
+
+            monkeypatch.setattr(_tc, "set_autonomous_approve", flaky_set_approve)
+
+            ev = ScenarioEvaluator(workdir=str(tmp_path))
+            s = Scenario(name="midsetup", description="d", task="t")
+            result = ev.run_scenario(s, lambda: None)
+            # Scenario should still run; autonomy must be restored regardless.
+            assert result.status in ("pass", "fail", "error")
+            assert _tc.is_autonomous() is False
+            assert _tc.get_autonomous_approve() == orig_approve
+            assert _tc.get_autonomous_approve_commands() == orig_commands
+        finally:
+            monkeypatch.undo()
+            _tc.set_autonomous(orig_auto)
+            _tc.set_autonomous_approve(orig_approve)
+            _tc.set_autonomous_approve_commands(orig_commands)
+
+    def test_autonomous_state_restored_when_factory_crashes(self, tmp_path):
+        """DP-10a: factory crash must not leak autonomous mode."""
+        from src.tools import tools_config as _tc
+
+        orig_auto = _tc.is_autonomous()
+        orig_approve = set(_tc.get_autonomous_approve())
+        orig_commands = _tc.get_autonomous_approve_commands()
+        try:
+            ev = ScenarioEvaluator(workdir=str(tmp_path))
+            s = Scenario(name="factory_boom", description="d", task="t")
+
+            def bad_factory():
+                raise ValueError("factory exploded")
+
+            result = ev.run_scenario(s, bad_factory)
+            assert result.status == "error"
+            assert _tc.is_autonomous() == orig_auto
+            assert _tc.get_autonomous_approve() == orig_approve
+            assert _tc.get_autonomous_approve_commands() == orig_commands
+        finally:
+            _tc.set_autonomous(orig_auto)
+            _tc.set_autonomous_approve(orig_approve)
+            _tc.set_autonomous_approve_commands(orig_commands)
+
+
     def test_pass_when_expected_file_written(self, tmp_path):
         ev = ScenarioEvaluator(workdir=str(tmp_path))
         s = Scenario(
