@@ -362,6 +362,15 @@ including module sizes passed **51 tests, 1 deselected**. The inventory and
 documentation suite passed **165 tests**. Ruff, isolated F821 and mypy
 passed. Cross-store crash durability remains DP-6.
 
+**DP-10a evidence (first item, scenario autonomy restoration):** reviewed
+`src/core/evaluation/scenario_evaluator.py` (M-7 restore path already
+present) and added `tests/unit/test_scenario_evaluator.py` regressions for
+agent exception, factory crash, and mid-setup `set_autonomous_approve`
+failure. Focused run: `python -m pytest tests/unit/test_scenario_evaluator.py -p no:logging -o addopts='' -q --tb=short --timeout=60` (**39 passed**).
+Commit `5a9cd40`; CI run `49318498878` queued at time of record. DP-10a
+remains open (streaming usage, bounded recovery, redaction, shell aliases,
+session state, classifier consolidation still pending).
+
 **DP-13h local evidence:** `tests/e2e/test_tui_layout_journeys.py` checks
 control bounds/hit-tests at 80×24/110×32/160×50 in light and dark themes
 (no overlap, correct hit targets, jump-to-latest scrolls and dismisses,
