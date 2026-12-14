@@ -206,9 +206,11 @@ class SqliteSessionStore:
             return None
         try:
             data = json.loads(row["state_json"])
-            if isinstance(data, dict) and isinstance(data.get("state"), dict):
-                return data["state"]
-            return data if isinstance(data, dict) else None
+            if not isinstance(data, dict) or not isinstance(data.get("state"), dict):
+                # Tampered/corrupt rows must fail closed instead of exposing a
+                # raw payload that bypassed the write-side redactor.
+                return None
+            return redact_data(data["state"])
         except Exception:
             return None
 
