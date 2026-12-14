@@ -38,6 +38,14 @@ class AppSessionMixin(AgentAppProtocol):
 
     # ── Session snapshot ──────────────────────────────────────────────────
 
+    def action_open_sessions(self: AgentAppProtocol) -> None:
+        from .screens.session_screen import SessionScreen
+
+        if self._bridge.private_session():
+            self.notify("Saved sessions unavailable in private mode", severity="warning")
+            return
+        self.push_screen(SessionScreen())
+
     def _get_sessions_dir(self: AgentAppProtocol) -> Path:
         # Cross-platform sessions directory, resolved through the bridge layer.
         from ._bridge_ui_services import BridgeUiServicesMixin
@@ -46,7 +54,7 @@ class AppSessionMixin(AgentAppProtocol):
         d.mkdir(parents=True, exist_ok=True)
         return d
 
-    def _save_session_snapshot(self: AgentAppProtocol) -> None:
+    def _save_session_snapshot(self: AgentAppProtocol) -> bool:
         """Snapshot current session to the sessions directory returned by
         ``src.core.paths.get_sessions_dir()`` (fallback to ~/.coding_agent/sessions
         in TUI dev mode).
@@ -56,11 +64,13 @@ class AppSessionMixin(AgentAppProtocol):
         """
         from ._bridge_ui_services import BridgeUiServicesMixin
 
+        if self._bridge.private_session():
+            return False
         try:
             with self._bridge._history_lock:
                 history = list(self._bridge.history)
             if not history:
-                return
+                return False
             first_user = next(
                 (text[:60] for role, text in history if role == "user"), ""
             )
@@ -99,8 +109,10 @@ class AppSessionMixin(AgentAppProtocol):
                 path=self._get_sessions_dir() / f"session_{self._session_id}.json",
             )
             logger.info("Session snapshot written atomically: %s", path)
+            return True
         except Exception as exc:
             logger.error("Session snapshot save failed: %s", exc)
+            return False
 
     # ── §10.3 New session ─────────────────────────────────────────────────
 

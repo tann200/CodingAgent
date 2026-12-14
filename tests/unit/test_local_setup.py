@@ -370,6 +370,7 @@ async def test_tui_setup_screen_keyboard_retry_and_start_sample(
 
         # 1. Wrong port fails clearly at discover and keeps prior route intact
         modal.query_one("#setup_endpoint_input", Input).value = "http://127.0.0.1:19999"
+        await pilot.pause()  # Deliver Input.Changed before requesting discovery.
         modal.query_one("#setup_discover_btn", Button).press()
         await pilot.pause()
         status_text = str(modal.query_one("#setup_status", Static).render())
@@ -380,6 +381,7 @@ async def test_tui_setup_screen_keyboard_retry_and_start_sample(
 
         # 2. Too-small context fails clearly at capacity and keeps prior route intact
         modal.query_one("#setup_endpoint_input", Input).value = "http://127.0.0.1:11435"
+        await pilot.pause()
         modal.query_one("#setup_discover_btn", Button).press()
         await pilot.pause()
         modal.query_one("#setup_verify_btn", Button).press()
@@ -392,6 +394,7 @@ async def test_tui_setup_screen_keyboard_retry_and_start_sample(
 
         # 3. Retry with healthy loopback Ollama -> verify -> Save & Start Sample
         modal.query_one("#setup_endpoint_input", Input).value = ""
+        await pilot.pause()
         modal.query_one("#setup_discover_btn", Button).press()
         await pilot.pause()
         modal.query_one("#setup_verify_btn", Button).press()

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import logging
-import shutil
 import time
 from pathlib import Path
 from typing import List, Tuple, Any, Dict
@@ -18,11 +17,35 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Container
 from textual.screen import ModalScreen
-from textual.widgets import Input, Label, Static
+from textual.widgets import Button, Input, Label, Static
 from textual.events import Key
 from rich.markup import escape
 
 _log = logging.getLogger(__name__)
+
+
+class DeleteSessionScreen(ModalScreen[bool]):
+    DEFAULT_CSS = """
+    DeleteSessionScreen { align: center middle; }
+    DeleteSessionScreen Container { width: 58; height: auto; padding: 1 2; background: $surface; }
+    """
+    BINDINGS = [("escape", "cancel", "Cancel")]
+
+    def __init__(self, title: str) -> None:
+        super().__init__()
+        self.title_text = title
+
+    def compose(self) -> ComposeResult:
+        with Container():
+            yield Label(f"Delete session {self.title_text[:60]}?\nRemove stored history and move the snapshot to trash.", markup=False)
+            yield Button("Cancel", id="cancel_delete")
+            yield Button("Delete", id="confirm_delete", variant="error")
+
+    def action_cancel(self) -> None:
+        self.dismiss(False)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        self.dismiss(event.button.id == "confirm_delete")
 
 
 class SessionListScreen(ModalScreen[None]):
@@ -119,7 +142,16 @@ class SessionListScreen(ModalScreen[None]):
             res: list[Tuple[Path, Dict[str, Any]]] = []
             for f in files:
                 try:
+                    if f.is_symlink() or not f.is_file():
+                        continue
                     payload: Dict[str, Any] = json.loads(f.read_text(encoding="utf-8"))
+                    if not isinstance(payload, dict) or not isinstance(payload.get("task_name"), str):
+                        continue
+                    if not isinstance(payload.get("messages", []), list):
+                        continue
+                    if not isinstance(payload.get("timestamp", 0), (int, float)):
+                        continue
+                    time.localtime(payload.get("timestamp", 0))
                     res.append((f, payload))
                 except Exception as _parse_err:
                     _log.warning("skipping corrupt session file %s: %s", f.name, _parse_err)
@@ -159,8 +191,8 @@ class SessionListScreen(ModalScreen[None]):
             for p, data in self._all_sessions
             if not q
             or q in data.get("task_name", "").lower()
-            or q in str(p).lower()
-            or q in data.get("role", "").lower()
+            or q in p.name.lower()
+            or q in str(data.get("role", "")).lower()
         ]
         # Hide "new session" entry when actively searching
         self._show_new_session = not q
@@ -187,7 +219,7 @@ class SessionListScreen(ModalScreen[None]):
                 time.strftime("%Y-%m-%d %H:%M", time.localtime(ts)) if ts else "?"
             )
             task = escape(str(data.get("task_name", "?"))[:36])
-            msgs = data.get("message_count", 0)
+            msgs = escape(str(data.get("message_count", 0)))
             # GAP-FOOTER-3: annotate child (subagent) sessions with role + status
             is_child = bool(data.get("parent_session_id"))
             role_tag = ""
@@ -285,32 +317,26 @@ class SessionListScreen(ModalScreen[None]):
         idx = self._selected - _offset
         if idx < 0 or idx >= len(self._filtered):
             return
-        _, data = self._filtered[idx]
-        messages = data.get("messages", [])
+        path, data = self._filtered[idx]
         working_dir = data.get("working_dir", "")
         try:
-            bridge = getattr(self.app, "_bridge", None)
-            if bridge is not None and messages:
-                session_id = str(data.get("session_id", ""))
-                if hasattr(bridge, "resume_session"):
-                    bridge.resume_session(
-                        session_id=session_id,
-                        messages=messages,
-                        working_dir=working_dir,
-                    )
-                else:
-                    with bridge._history_lock:
-                        bridge.history = [
-                            (m.get("role", ""), m.get("content", ""))
-                            for m in messages
-                            if isinstance(m, dict)
-                        ]
-                    if working_dir:
-                        bridge.working_dir = working_dir
-            task = str(data.get("task_name", "session"))[:40]
-            self.app.notify(f"Session resumed: {task}")
-        except Exception as exc:
-            self.app.notify(f"Failed to resume: {exc}", severity="error")
+            app: Any = self.app
+            bridge = app._bridge
+            messages = bridge.saved_messages(path, data)
+            if not messages:
+                raise ValueError("Missing session history")
+            if bridge.history and app._session_id != data["session_id"] and not app._save_session_snapshot():
+                raise ValueError("Current session could not be saved")
+            bridge.resume_session(data["session_id"], messages, working_dir)
+            task = str(data.get("task_name", "session"))
+            app._session_custom_title = task
+            self.app.sub_title = task
+            self.app.notify(f"Session resumed: {escape(task[:40])}")
+        except Exception:
+            self.query_one("#sessions_list", Static).update(
+                "Failed to resume. Check the workspace and saved session, then reopen the list."
+            )
+            return
         self.dismiss()
 
     def _delete_selected(self) -> None:
@@ -322,19 +348,25 @@ class SessionListScreen(ModalScreen[None]):
         idx = self._selected - _offset
         if idx < 0 or idx >= len(self._filtered):
             return
-        path, _ = self._filtered[idx]
-        try:
-            trash = path.parent / "trash"
-            trash.mkdir(exist_ok=True)
-            shutil.move(str(path), str(trash / path.name))
-            self._filtered.pop(idx)
+        path, data = self._filtered[idx]
+
+        def finish(confirmed: bool | None) -> None:
+            if not confirmed:
+                return
+            try:
+                app: Any = self.app
+                app._bridge.delete_saved(path, data)
+            except Exception as exc:
+                self.app.notify(f"Delete failed: {exc}", severity="error")
+                return
+            self._filtered = [(p, d) for p, d in self._filtered if p != path]
             self._all_sessions = [(p, d) for p, d in self._all_sessions if p != path]
             _max = len(self._filtered) + (1 if self._show_new_session else 0) - 1
             self._selected = min(self._selected, max(0, _max))
             self._render_list()
-            self.app.notify("Session moved to trash.")
-        except Exception as exc:
-            self.app.notify(f"Delete failed: {exc}", severity="error")
+            self.app.notify("Session deleted; snapshot moved to trash.")
+
+        self.app.push_screen(DeleteSessionScreen(str(data.get("task_name", ""))), finish)
 
     def action_close_sessions(self) -> None:
         self.dismiss()

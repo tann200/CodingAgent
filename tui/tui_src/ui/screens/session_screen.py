@@ -180,11 +180,16 @@ class SessionScreen(SessionListScreen):
                 raise RuntimeError("sessions directory unavailable")
             from .._bridge_ui_services import BridgeUiServicesMixin
 
-            fork_session_id, fork_name = BridgeUiServicesMixin.fork_session_projection(
-                data, str(path.name), Path(sessions_dir)
-            )
+            bridge = getattr(self.app, "_bridge", None)
+            if bridge is not None:
+                fork_name = bridge.fork_saved(path, data)
+            else:
+                _, fork_name = BridgeUiServicesMixin.fork_session_projection(
+                    data, str(path.name), Path(sessions_dir)
+                )
             self.app.notify(f"Session forked → {fork_name}")
             self._load_sessions()
+            self._filter(self.query_one("#sessions_search", Input).value)
             self._render_list()
         except Exception as exc:
             self.app.notify(f"Fork failed: {exc}", severity="error")

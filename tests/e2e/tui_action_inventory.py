@@ -25,6 +25,9 @@ from tui.tui_src.ui.slash_command_registry import _SIMPLE_COMMANDS
 _SELF = "tests/e2e/test_tui_action_inventory.py"
 _SYSTEM = "tests/e2e/test_tui_system_e2e.py"
 _SLASH = "tests/e2e/test_tui_slash_commands_e2e.py"
+_SESSIONS = "tests/e2e/test_tui_session_journeys.py"
+_LIFECYCLE = f"{_SESSIONS}::test_restart_search_fork_resume_and_delete"
+_PRIVATE = f"{_SESSIONS}::test_private_turn_and_restart"
 _JOURNEYS = "tests/e2e/test_tui_user_journeys.py"
 _STREAM = "tests/e2e/test_tui_stream_journeys.py"
 _SIDEBAR = "tests/e2e/test_tui_sidebar_journeys.py"
@@ -171,7 +174,7 @@ SLASH_COVERAGE: dict[str, Coverage] = {
     ),
     "new": Coverage(
         test=f"{_SYSTEM}::test_tui_e2e_slash_commands_diff_status_doctor_share_redaction_and_new",
-        deferred="DP-13g",
+        error=_LIFECYCLE,
     ),
     "reset": Coverage(
         test=f"{_SELF}::test_explicit_slash_command_dispatches_once",
@@ -259,7 +262,7 @@ SLASH_COVERAGE: dict[str, Coverage] = {
     ),
     "sessions": Coverage(
         test=f"{_SYSTEM}::test_tui_e2e_real_session_screen_timeline_fork_and_git_revert",
-        deferred="DP-13g",
+        error=_LIFECYCLE,
     ),
     "timeline": Coverage(
         test=f"{_MENUS}::test_help_aliases_and_unknown_submission",
@@ -275,15 +278,15 @@ SLASH_COVERAGE: dict[str, Coverage] = {
     ),
     "share": Coverage(
         test=f"{_SYSTEM}::test_tui_e2e_slash_commands_diff_status_doctor_share_redaction_and_new",
-        deferred="DP-13g",
+        error=f"{_SESSIONS}::test_redacted_export_failure_and_retry",
     ),
     "export": Coverage(
-        test=f"{_SYSTEM}::test_tui_e2e_slash_commands_diff_status_doctor_share_redaction_and_new",
-        deferred="DP-13g",
+        test=f"{_SESSIONS}::test_redacted_export_failure_and_retry",
+        error=_PRIVATE,
     ),
     "rename": Coverage(
-        test=f"{_SLASH}::test_registered_command_dispatches_once_without_prompt_fallback",
-        deferred="DP-13g",
+        test=_LIFECYCLE,
+        error=_PRIVATE,
     ),
     "worktree": Coverage(
         test=f"{_SLASH}::test_registered_command_dispatches_once_without_prompt_fallback",
@@ -344,6 +347,8 @@ SCREEN_CONTROLS: tuple[tuple[str, str], ...] = (
     ("sessions", "btn_session_revert"),
     ("sessions", "btn_session_delete"),
     ("sessions", "btn_session_new"),
+    ("delete_session", "cancel_delete"),
+    ("delete_session", "confirm_delete"),
 )
 
 
@@ -446,8 +451,8 @@ SCREEN_COVERAGE: dict[tuple[str, str], Coverage] = {
         error=f"{_MENUS}::test_modal_escape_restores_draft_and_cursor",
     ),
     ("sessions", "btn_session_resume"): Coverage(
-        test=f"{_SELF}::test_session_fields_are_reachable",
-        deferred="DP-13g",
+        test=_LIFECYCLE,
+        error=_LIFECYCLE,
     ),
     ("sessions", "btn_session_fork"): Coverage(
         test=f"{_SYSTEM}::test_tui_e2e_real_session_screen_timeline_fork_and_git_revert",
@@ -458,13 +463,15 @@ SCREEN_COVERAGE: dict[tuple[str, str], Coverage] = {
         error=f"{_REVERT}::TestActionRevertSessionGuards::test_no_git_sha_notifies_warning",
     ),
     ("sessions", "btn_session_delete"): Coverage(
-        test=f"{_SELF}::test_session_fields_are_reachable",
-        deferred="DP-13g",
+        test=_LIFECYCLE,
+        error=_LIFECYCLE,
     ),
     ("sessions", "btn_session_new"): Coverage(
         test=f"{_MENUS}::test_empty_session_new_dispatches_once",
-        deferred="DP-13g",
+        error=_PRIVATE,
     ),
+    ("delete_session", "cancel_delete"): Coverage(test=_LIFECYCLE, error=_LIFECYCLE),
+    ("delete_session", "confirm_delete"): Coverage(test=_LIFECYCLE, error=_LIFECYCLE),
 }
 
 

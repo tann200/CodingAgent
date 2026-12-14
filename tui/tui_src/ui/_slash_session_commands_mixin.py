@@ -358,6 +358,9 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
         """GAP-CMD-2: export conversation to markdown; copy to clipboard if pyperclip available."""
         import datetime as _dt
 
+        if self._bridge.private_session():
+            await self._mount_chat_widget(Static("Export disabled in private mode.", classes="system_msg"))
+            return
         history = list(self._bridge.history)
         lines: list[str] = [
             "# Conversation Export",
@@ -383,7 +386,11 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
 
         from ._bridge_ui_services import BridgeUiServicesMixin
 
-        md_text = BridgeUiServicesMixin.redact_secrets("\n".join(lines))
+        try:
+            md_text = BridgeUiServicesMixin.redact_secrets("\n".join(lines))
+        except Exception:
+            await self._mount_chat_widget(Static("Export failed: redaction unavailable.", classes="system_msg"))
+            return
 
         copied = False
         try:
@@ -402,73 +409,13 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
                 markup=True,
             )
         else:
-            from ._bridge_ui_services import BridgeUiServicesMixin
-
-            export_path = (
-                BridgeUiServicesMixin.get_data_dir()
-                / f"export_{_dt.datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
-            )
             try:
-                export_path.parent.mkdir(parents=True, exist_ok=True)
-                try:
-                    import tempfile as _tempfile
-                    import os as _os
-                    import shutil as _shutil
-                    import traceback as _traceback
-
-                    fd = None
-                    tmp = None
-                    try:
-                        fd, tmp = _tempfile.mkstemp(
-                            dir=str(export_path.parent), suffix=".md.tmp"
-                        )
-                        with _os.fdopen(fd, "w", encoding="utf-8") as f:
-                            fd = None
-                            f.write(md_text)
-                            try:
-                                f.flush()
-                                _os.fsync(f.fileno())
-                            except Exception as _fsync_err:
-                                logger.debug("export fsync failed: %s", _fsync_err)
-                        try:
-                            _os.replace(tmp, str(export_path))
-                        except Exception as _replace_err:
-                            logger.debug("export replace failed, trying move: %s", _replace_err)
-                            try:
-                                _shutil.move(tmp, str(export_path))
-                            except Exception:
-                                logger.debug(
-                                    "app: export fallback write failed for %s\n%s",
-                                    export_path,
-                                    _traceback.format_exc(),
-                                )
-                    finally:
-                        try:
-                            if fd is not None:
-                                _os.close(fd)
-                        except Exception:
-                            pass
-                except Exception as exc:
-                    from rich.markup import escape as _escape
-
-                    w = Static(
-                        f"[bold #ff5555]✗ Export failed:[/] {_escape(str(exc))}",
-                        classes="system_msg",
-                        markup=True,
-                    )
-                else:
-                    from rich.markup import escape as _escape
-
-                    w = Static(
-                        f"[bold]✓ Exported[/] {len(history)} messages\n  → {_escape(str(export_path))}",
-                        classes="system_msg",
-                        markup=True,
-                    )
-            except Exception as exc:
-                from rich.markup import escape as _escape
-
+                export_path = self._bridge.export_transcript(md_text)
+            except Exception:
+                w = Static("Export failed: unable to save transcript.", classes="system_msg")
+            else:
                 w = Static(
-                    f"[bold #ff5555]✗ Export failed:[/] {_escape(str(exc))}",
+                    f"[bold]✓ Exported[/] {len(history)} messages\n  → {escape(str(export_path))}",
                     classes="system_msg",
                     markup=True,
                 )
@@ -486,31 +433,13 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
             await self._mount_chat_widget(w)
             return
 
-        renamed = False
+        try:
+            new_name = self._bridge.redact_secrets(new_name)
+        except Exception:
+            await self._mount_chat_widget(Static("Rename failed: redaction unavailable.", classes="system_msg"))
+            return
         self._session_custom_title = new_name
-        try:
-            orch = self._bridge._orchestrator
-            store = getattr(orch, "session_store", None) if orch else None
-            current_id: str = (
-                getattr(orch, "_current_task_id", None)
-                or getattr(self, "_session_id", "")
-                or ""
-            )
-            if store is not None and current_id:
-                if hasattr(store, "rename_session"):
-                    store.rename_session(current_id, new_name)
-                    renamed = True
-                elif hasattr(store, "_sessions") and current_id in store._sessions:
-                    store._sessions[current_id]["title"] = new_name
-                    renamed = True
-        except Exception as exc:
-            logger.warning(f"/rename: session rename failed: {exc}")
-
-        try:
-            self._save_session_snapshot()
-            renamed = True
-        except Exception as exc:
-            logger.debug(f"/rename: session snapshot update: {exc}")
+        renamed = self._save_session_snapshot()
 
         try:
             self.sub_title = new_name

@@ -55,12 +55,18 @@ class BridgeSessionMixin(AgentBridgeProtocol):
     # so future format changes can be detected and migrated at load time.
     _HISTORY_VERSION = 1
 
+    def private_session(self) -> bool:
+        return (getattr(getattr(self, "_orchestrator", None), "private", False) is True
+                or os.getenv("CODINGAGENT_PRIVATE", "").strip().lower() in {"1", "true", "yes"})
+
     def load_history(self) -> None:
         """Atomic load on startup (§15.3).
 
         Supports both the legacy bare-list format (v0) and the current versioned
         envelope format (v1: {"version": 1, "history": [...]}).
         """
+        if self.private_session():
+            return
         hist_path = _resolve_history_path()
         if not hist_path.exists():
             return
@@ -86,6 +92,8 @@ class BridgeSessionMixin(AgentBridgeProtocol):
 
     def _save_history(self) -> None:
         """Atomic write after every agent result (§15.4)."""
+        if self.private_session():
+            return
         hist_path = _resolve_history_path()
         hist_path.parent.mkdir(parents=True, exist_ok=True)
         # Snapshot history under the lock, then attempt centralized atomic write
@@ -96,7 +104,8 @@ class BridgeSessionMixin(AgentBridgeProtocol):
 
             payload = redact_data(payload)
         except Exception:
-            pass
+            logger.warning("Skipped history write: redaction unavailable")
+            return
 
         try:
             from src.core.io_utils import atomic_write_json
@@ -209,6 +218,8 @@ class BridgeSessionMixin(AgentBridgeProtocol):
         Returns list of prompt strings sorted by score (most frequent/recent first).
         Score formula: count / ((1 + hours_ago) ** 0.5). Top 500 entries returned.
         """
+        if self.private_session():
+            return []
         try:
             p = self._get_prompt_history_path()
             if not p.exists():
@@ -234,12 +245,15 @@ class BridgeSessionMixin(AgentBridgeProtocol):
 
     def update_prompt_history(self, text: str) -> None:
         """Record a prompt submission, update frecency scores, persist atomically."""
+        if self.private_session():
+            return
         try:
             from src.core.security.redaction import redact_secrets
 
             text = redact_secrets(text)
         except Exception:
-            pass
+            logger.warning("Skipped prompt history write: redaction unavailable")
+            return
         try:
             p = self._get_prompt_history_path()
             now = time.time()
@@ -365,15 +379,19 @@ class BridgeSessionMixin(AgentBridgeProtocol):
         self, session_id: str, messages: list[dict], working_dir: str = ""
     ) -> None:
         """Resume a saved session by populating history and orchestrator context."""
+        if self._agent_running:
+            raise RuntimeError("Wait for the current turn to finish")
+        if working_dir and Path(working_dir).resolve() != Path(self.working_dir or ".").resolve():
+            raise ValueError("Open the saved workspace before resuming this session")
+        if self._orchestrator:
+            self._orchestrator.start_new_task()
+            self._orchestrator._current_task_id = session_id
         with self._history_lock:
             self.history = [
                 (m.get("role", ""), m.get("content", ""))
                 for m in messages
                 if isinstance(m, dict)
             ]
-        if working_dir:
-            self.working_dir = working_dir
-
         if self._orchestrator:
             msg_mgr = getattr(self._orchestrator, "msg_mgr", None) or getattr(
                 self._orchestrator, "message_manager", None
@@ -389,12 +407,6 @@ class BridgeSessionMixin(AgentBridgeProtocol):
                             msg_mgr.append(m["role"], m["content"])
                 except Exception as exc:
                     logger.warning(f"Failed to hydrate msg_mgr on session resume: {exc}")
-
-            if working_dir and hasattr(self._orchestrator, "working_dir"):
-                try:
-                    self._orchestrator.working_dir = working_dir
-                except Exception:
-                    pass
 
         try:
             from src.core.messaging.event_types import SessionHydrated

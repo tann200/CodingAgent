@@ -68,8 +68,13 @@ def test_session_list_offset_accounting_when_show_new_session_is_true(tmp_path: 
         assert len(screen._filtered) == 2
 
         # Deleting UI index 1 (sess1) should delete sess1, not sess2!
+        selected = screen._filtered[0]
+        screen._render_list = MagicMock()
         screen._selected = 1
         screen._delete_selected()
+        assert len(screen._filtered) == 2
+        mock_app.push_screen.call_args.args[1](True)
+        mock_bridge.delete_saved.assert_called_once_with(*selected)
         assert len(screen._filtered) == 1
         assert screen._filtered[0][1]["session_id"] == "s2"
     finally:

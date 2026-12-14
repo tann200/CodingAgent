@@ -220,7 +220,8 @@ class AgentApp(
             self.query_one("#user_input", ChatTextArea).disabled = bool(self._bridge.startup_error)
             return
         self._bridge.setup_subscriptions()
-        self._bridge.load_history()
+        # A fresh session must not silently inherit another session's transcript.
+        # Explicit /sessions resume hydrates both the model and the visible chat.
         try:
             self._at_picker_widget = self.query_one("#file_picker", FilePickerOverlay)
         except Exception:
@@ -740,11 +741,6 @@ class AgentApp(
         except Exception as exc:
             logger.exception(f"action_open_setup failed: {exc}")
             self.notify(f"Could not open setup: {exc}", severity="error")
-
-    def action_open_sessions(self) -> None:
-        from .screens.session_screen import SessionScreen
-
-        self.push_screen(SessionScreen())
 
     def action_open_editor(self) -> None:
         import os

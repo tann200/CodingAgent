@@ -136,6 +136,17 @@ bridge retains a fixed, stage-specific startup error for Textual to render
 directly, without a working bus. Unavailable sessions skip provider startup,
 reject input and skip snapshot/history writes on exit.
 
+Fresh TUI chats do not import the global transcript cache. The session
+browser lists redacted projections. `BridgeUiServicesMixin.saved_messages`
+checks the selected file, identity and workspace before loading ordered
+SQLite messages. Resume resets task state and hydrates the bridge, model
+and visible transcript. Fork compensates a failed projection write by
+deleting the new store entry. Confirmed deletion moves the projection
+to trash and deletes the SQLite session. These are separate operations;
+crash recovery across them is not guaranteed. Private sessions skip
+prompt and conversation history I/O. Export requires successful redaction
+before clipboard access or atomic file replacement.
+
 ## Model-controlled tool pipeline
 
 `tool_execution_pipeline.py` coordinates `pipeline/preflight.py`,

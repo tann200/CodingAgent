@@ -478,6 +478,9 @@ async def test_session_fields_are_reachable(
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.press("ctrl+r")
         _check_controls(app.screen, "sessions")
+        from tui.tui_src.ui.screens.session_list import DeleteSessionScreen
+        await app.push_screen(DeleteSessionScreen("Example"))
+        _check_controls(app.screen, "delete_session")
 
 
 def test_inventory_module_is_tests_e2e_path() -> None:

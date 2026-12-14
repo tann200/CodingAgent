@@ -83,6 +83,15 @@ totals and estimated cost. A dash means no usage has been reported yet.
 `/queue` adds follow-ups to run after the current task. Starting a new
 session or switching sessions clears queued prompts and sidebar totals.
 
+Start with a fresh chat or use `/sessions` to search and resume a saved
+conversation from the current workspace. `/rename NAME` sets its listing
+title. Ctrl+F forks the selected session. Ctrl+D asks before deleting its
+stored history and moving its snapshot to trash; switch away from an active
+session first. This does not erase prompt recall or previous exports.
+`/share` and `/export` copy redacted Markdown to the clipboard or save a
+file if the clipboard is unavailable. `CODINGAGENT_PRIVATE=1` disables
+saved sessions, persisted prompt recall and transcript exports.
+
 | Key | Action |
 | --- | --- |
 | `Ctrl+P` / `Ctrl+O` | Command palette |

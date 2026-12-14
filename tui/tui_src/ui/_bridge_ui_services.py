@@ -238,6 +238,29 @@ class BridgeUiServicesMixin(BridgeProviderServicesMixin, AgentBridgeProtocol):
 
     # ── Session snapshots ──────────────────────────────────────────────────
 
+    def export_transcript(self, redacted_text: str) -> Path:
+        """Publish a complete mode-0600 file or leave no transcript behind."""
+        import tempfile
+
+        if self.private_session():
+            raise PermissionError("Export disabled in private mode")
+        directory = self.get_data_dir()
+        directory.mkdir(parents=True, exist_ok=True)
+        target = directory / f"export_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}.md"
+        handle = tempfile.NamedTemporaryFile(
+            dir=directory, suffix=".md.tmp", mode="w", encoding="utf-8", delete=False
+        )
+        temp = Path(handle.name)
+        try:
+            with handle as out:
+                out.write(redacted_text)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(temp, target)
+        finally:
+            temp.unlink(missing_ok=True)
+        return target
+
     @staticmethod
     def save_session_snapshot(
         *,
@@ -297,44 +320,89 @@ class BridgeUiServicesMixin(BridgeProviderServicesMixin, AgentBridgeProtocol):
             timestamp=now,
             git_sha=data.get("git_sha"),
             forked_from=source_name,
-            path=Path(sessions_dir) / f"session_fork_{int(now)}.json",
+            path=Path(sessions_dir) / f"session_fork_{fork_id}.json",
         )
-        return fork_id, f"session_fork_{int(now)}.json"
+        return fork_id, f"session_fork_{fork_id}.json"
+
+    def saved_messages(self, path: Path, data: dict[str, Any]) -> list[dict]:
+        """Check the selected projection against the active workspace and store."""
+        sid = _session_snapshot()._validate_session_id(data.get("session_id"))
+        if self.private_session() or self._agent_running:
+            raise ValueError("Saved sessions unavailable in private mode or during a turn")
+        if not data.get("working_dir") or Path(data["working_dir"]).resolve() != Path(self.working_dir).resolve():
+            raise ValueError("Open the saved workspace first")
+        if path.name != f"session_{sid}.json" or path.is_symlink() or not path.is_file():
+            raise ValueError("Missing or invalid session")
+        import json
+        if json.loads(path.read_text(encoding="utf-8")) != data:
+            raise ValueError("Session changed; reopen the list")
+        return self._orchestrator.session_store.get_messages(sid)
+
+    def fork_saved(self, path: Path, data: dict[str, Any]) -> str:
+        messages = self.saved_messages(path, data)
+        return self._fork_messages(data, messages, path.parent)
+
+    def _fork_messages(self, data: dict[str, Any], messages: list[dict], directory: Path) -> str:
+        if not messages:
+            raise ValueError("Missing session history")
+        store = self._orchestrator.session_store
+        sid = data["session_id"]
+        fork_id = store.fork_session(sid)
+        try:
+            self.save_session_snapshot(
+                session_id=fork_id, task_name=f"[fork] {data.get('task_name', 'session')}",
+                working_dir=self.working_dir, messages=messages, message_count=len(messages),
+                turn_count=sum(m["role"] == "user" for m in messages),
+                input_tokens=int(data.get("input_tokens") or 0), output_tokens=int(data.get("output_tokens") or 0),
+                created_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                timestamp=time.time(), forked_from=sid, git_sha=data.get("git_sha"),
+                path=directory / f"session_{fork_id}.json",
+            )
+        except Exception:
+            store.delete_session(fork_id)
+            raise
+        return fork_id
+
+    def delete_saved(self, path: Path, data: dict[str, Any]) -> None:
+        self.saved_messages(path, data)
+        sid = data["session_id"]
+        if sid == self.app._session_id:
+            raise ValueError("Start a new session before deleting the active session")
+        store = self._orchestrator.session_store
+        trash = path.parent / "trash"
+        if trash.is_symlink():
+            raise ValueError("Invalid trash directory")
+        trash.mkdir(exist_ok=True)
+        target = trash / f"{path.stem}_{uuid.uuid4().hex}.json"
+        path.rename(target)
+        try:
+            store.delete_session(sid)
+            if sid in store.list_sessions():
+                raise RuntimeError("Session deletion incomplete")
+        except Exception:
+            target.rename(path)
+            raise
 
     def fork_session(self, current_id: str, title: str | None = None) -> str | None:
         """Fork the canonical SQLite session and mirror a redacted projection."""
         orch = getattr(self, "_orchestrator", None)
         store = getattr(orch, "session_store", None) if orch is not None else None
-        if store is None or not current_id:
+        if store is None or not current_id or self.private_session() or self._agent_running:
             return None
         with self._history_lock:
             history = list(self.history)
-        try:
-            existing = set(store.list_sessions())
-        except Exception:
-            existing = set()
-        if current_id not in existing:
+        if current_id not in store.list_sessions():
             if history and hasattr(store, "add_message"):
                 for role, text in history:
                     store.add_message(session_id=current_id, role=str(role), content=str(text))
-            elif existing:
-                current_id = next(iter(existing))
-        fork_id = str(store.fork_session(current_id))
+            else:
+                return None
         input_tokens, output_tokens = self.get_usage_totals()
-        self.save_session_snapshot(
-            session_id=fork_id,
-            task_name=f"[fork] {title or current_id}",
-            working_dir=str(self.working_dir or ""),
-            messages=[{"role": role, "content": text} for role, text in history],
-            message_count=len(history),
-            turn_count=self.get_turn_count(),
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            created_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            timestamp=time.time(),
-            forked_from=current_id,
+        return self._fork_messages(
+            {"session_id": current_id, "task_name": title or current_id,
+             "input_tokens": input_tokens, "output_tokens": output_tokens},
+            store.get_messages(current_id), self.get_sessions_dir(),
         )
-        return fork_id
 
     # ── MCP configuration and git helpers ──────────────────────────────────
 
