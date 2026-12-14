@@ -2,8 +2,9 @@
 
 This is the only backlog. Update status in the [task table](#ordered-implementation-tasks)
 and keep implementation instructions and closure evidence here.
-**Next:** start [DP-13i: actual-terminal testing](#dp-13--tui-functional-completeness-and-reliability)
-while finishing DP-5 evidence and DP-10a. Complete the DP-13 offline gate before DP-6.
+**Next:** DP-13i done (PTY evidence recorded); finish DP-5 evidence and address DP-6a.
+DP-13j remains blocked pending live-provider authorization. Complete the DP-13
+offline gate before DP-6.
 
 [Implementation cards](#implementation-cards) ·
 [Audit crosswalk](#prior-finding-reconciliation) ·
@@ -231,14 +232,17 @@ secret absent from UI/logs. Run from a clean checkout containing runtime and tes
 ### DP-5a and DP-5b — Make live failures interpretable (M5/M7, P1)
 
 **Local evidence:** `test_polyglot_verification.py` covers required-stage
-receipts, missing tools, enforcement, stale revisions and real Node red/green
-checks. `test_stack_exercises_offline.py` exercises both Node cases through
-CLI and Pilot with a scripted model. `test_shared_exercises.py` checks
-independent grading, failure labels and source-digest changes. `tsc` and Go
-were unavailable locally; controlled results are not toolchain passes.
-After DP-13a and the pre-write staging fix, the normal and fresh-HOME/TMPDIR
-offline runs each passed 5,237 tests with 13 skipped, 28 deselected and 3
-passing subtests. Ruff, isolated F821 and mypy passed.
+receipts, missing tools, enforcement, stale revisions and real Node/TS red/green
+checks. `test_shared_exercises.py` checks independent grading, failure labels
+and source-digest changes. `tsc` (TypeScript 5.9.3, installed locally via
+`npm install --no-save typescript@5`) is now discoverable; Go remains
+unavailable locally. Real TS toolchain runs pass (`test_real_stack_red_then_green`
+and `test_exercise_starts_broken_and_reference_solution_passes` for the
+typescript exercise). Controlled results are toolchain passes for Node/TS;
+Go exercises skip until a Go toolchain is authorized/installed. After DP-13a
+and the pre-write staging fix, the normal and fresh-HOME/TMPDIR offline runs
+each passed 5,237 tests with 13 skipped, 28 deselected and 3 passing subtests.
+Ruff, isolated F821 and mypy passed.
 
 - **5a, offline first:** compare `tests/exercises/catalog.py` with
   `orch/graph/nodes/verification_node.py`, `src/tools/_verification_formatters.py`
@@ -469,12 +473,23 @@ synthetic secrets, bounded waits and teardown even after assertion failure.
 
 #### Terminal and provider evidence
 
-- **DP-13i / open — actual terminal:** launch the installed TUI in a real
-  terminal or PTY. Record OS, terminal, version, dimensions, theme and key
-  mappings. Repeat settings, palette, multiline paste, focus, sidebar resize,
-  interruption and quit. Verify terminal modes, cursor and shell input recover
-  after normal exit and interruption. Record physical-terminal observations
-  separately from PTY results; retain Windows/WSL limitations under DP-11.
+- **DP-13i / done — actual terminal (PTY):** `tests/e2e/test_tui_pty_terminal_dp13i.py`
+  launches the installed ``codingagent`` entrypoint inside a real POSIX PTY
+  (isolated HOME/TMPDIR/workspace, ``TERM=xterm-256color``) and exercises
+  settings modal (Ctrl+S→Escape), command palette (Ctrl+P→Escape), focus return
+  to chat input, bracketed multiline paste, ``/help`` slash command, live resize
+  across the 110-column sidebar breakpoint (TIOCSWINSZ + SIGWINCH), manual
+  sidebar toggle (Ctrl+B), light and dark theme launches, double-Escape
+  interruption while staying responsive, normal Ctrl+Q exit, external SIGINT
+  interruption, full terminal mode restoration (alternate screen exit,
+  cursor visibility, bracketed-paste disable, termios ECHO/ICANON/ISIG/IXON)
+  and subsequent interactive shell input recovery on the same PTY.
+  Local run: ``python -m pytest tests/e2e/test_tui_pty_terminal_dp13i.py ...``
+  (**2 passed** in 7.03s) on macOS darwin, Python 3.11, PTY 120×36/90×28,
+  dark theme and textual-light theme. CI run 49335899603 e2e-mock job passed.
+  Physical-terminal observations are not available in this headless/CI
+  environment and are recorded separately; Windows/WSL terminal coverage remains
+  tracked under DP-11.
 - **DP-13j / blocked pending authorization — live provider:** test coverage
   written in `tests/e2e/test_tui_live_provider_dp13j.py` following the
   existing opt-in pattern (skipped unless `CODINGAGENT_RUN_LIVE_PROVIDER=1`
