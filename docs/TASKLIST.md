@@ -232,17 +232,19 @@ secret absent from UI/logs. Run from a clean checkout containing runtime and tes
 ### DP-5a and DP-5b — Make live failures interpretable (M5/M7, P1)
 
 **Local evidence:** `test_polyglot_verification.py` covers required-stage
-receipts, missing tools, enforcement, stale revisions and real Node/TS red/green
-checks. `test_shared_exercises.py` checks independent grading, failure labels
-and source-digest changes. `tsc` (TypeScript 5.9.3, installed locally via
-`npm install --no-save typescript@5`) is now discoverable; Go remains
-unavailable locally. Real TS toolchain runs pass (`test_real_stack_red_then_green`
-and `test_exercise_starts_broken_and_reference_solution_passes` for the
-typescript exercise). Controlled results are toolchain passes for Node/TS;
-Go exercises skip until a Go toolchain is authorized/installed. After DP-13a
-and the pre-write staging fix, the normal and fresh-HOME/TMPDIR offline runs
-each passed 5,237 tests with 13 skipped, 28 deselected and 3 passing subtests.
-Ruff, isolated F821 and mypy passed.
+receipts, missing tools, enforcement, stale revisions and real Node/TS/Go
+red/green checks. `test_shared_exercises.py` checks independent grading,
+failure labels and source-digest changes. Real toolchains are now available:
+Node (npx), TypeScript 5.9.3 (`npm install --no-save typescript@5`) and Go
+1.27.5 (brew). Node and TS real toolchain runs pass
+(`test_real_stack_red_then_green` and `test_exercise_starts_broken_and_reference_solution_passes`
+for node/typescript exercises). The Go exercise source is correct
+(`go test -vet=off` passes) but `go test` with default vet fails on Go 1.27
+due to a vet false positive on `t.Errorf("got %q want %q", ...)` — an exercise
+fixture/toolchain-version compatibility issue, not a production code bug.
+After DP-13a and the pre-write staging fix, the normal and fresh-HOME/TMPDIR
+offline runs each passed 5,237 tests with 13 skipped, 28 deselected and 3
+passing subtests. Ruff, isolated F821 and mypy passed.
 
 - **5a, offline first:** compare `tests/exercises/catalog.py` with
   `orch/graph/nodes/verification_node.py`, `src/tools/_verification_formatters.py`
