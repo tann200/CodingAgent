@@ -153,7 +153,7 @@ async def call_llm_for_turn_impl(
         from src.core.orchestration.project_settings import get_active_settings as _gas_fl
 
         _ps_fl = _gas_fl()
-        if _ps_fl is not None and _ps_fl.max_llm_wait_seconds is not None:
+        if _ps_fl and _ps_fl.max_llm_wait_seconds is not None:
             _llm_timeout = None if _ps_fl.max_llm_wait_seconds <= 0 else _ps_fl.max_llm_wait_seconds
     except Exception:
         pass
@@ -171,15 +171,11 @@ async def call_llm_for_turn_impl(
         _call_kwargs["session_id"] = _session_id
     if thinking_mode == "off":
         _call_kwargs["disable_thinking"] = True
-    if isinstance(runtime_policy, dict):
-        _pol_tier = runtime_policy.get("policy_tier")
-    else:
-        _pol_tier = getattr(runtime_policy, "policy_tier", None) if runtime_policy is not None else None
+    _pol_tier = runtime_policy.get("policy_tier") if isinstance(runtime_policy, dict) else getattr(runtime_policy, "policy_tier", None) if runtime_policy else None
     if _pol_tier:
         _call_kwargs["policy_tier"] = str(_pol_tier)
     _ver_retries = int(getattr(orchestrator, "_last_verification_retries", 0) or 0)
-    _nudge_retries = int(getattr(orchestrator, "_incomplete_nudge_retries", 0) or 0)
-    _retry_idx = max(_ver_retries, _nudge_retries)
+    _retry_idx = max(_ver_retries, int(getattr(orchestrator, "_incomplete_nudge_retries", 0) or 0))
     if _retry_idx > 0:
         from src.core.orchestration.loop_guards import compute_retry_temperature
 
@@ -199,17 +195,12 @@ async def call_llm_for_turn_impl(
     if isinstance(response, dict) and response.get("ok") is False and (
         response.get("streamed") or _call_kwargs.get("stream")
     ):
-        # Never pass incomplete answer text to the fallback tool parser.
-        # Surface the provider's error message (e.g. rate-limit retry-after)
-        # so the user sees why the turn failed instead of a generic failure.
-        user_message = response.get("user_message") or ""
-        error_meta = response.get("error") or {}
-        status_code = error_meta.get("status_code") if isinstance(error_meta, dict) else None
-        detail = (
-            f"Provider stream failed (HTTP {status_code}): {user_message}"
-            if user_message
-            else "Provider stream failed; retry the request"
-        )
+        # Surface the provider's error message so the user sees why the
+        # turn failed instead of a generic failure.
+        um = response.get("user_message") or ""
+        em = response.get("error") or {}
+        sc = em.get("status_code") if isinstance(em, dict) else None
+        detail = f"Provider stream failed (HTTP {sc}): {um}" if um else "Provider stream failed; retry the request"
         raise RuntimeError(detail)
 
     content_text = _extract_content_text(response)

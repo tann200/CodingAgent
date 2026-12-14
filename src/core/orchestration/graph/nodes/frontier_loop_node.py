@@ -472,9 +472,7 @@ async def frontier_loop_node(
                     history.append({"role": "user", "content": build_incomplete_turn_nudge(err_code, str(last_result.get("error") or ""), response=response, content_text=content_text)})
                     continue
                 errors = list(errors) + [err_code]
-                _err_msg = str(last_result.get("error") or "")
-                if _err_msg and _err_msg != err_code:
-                    errors = list(errors) + [_err_msg]
+                errors += [m for m in [str(last_result.get("error") or "")] if m and m != err_code]
             else:
                 errors = clear_transient_contract_errors(errors)
             break
