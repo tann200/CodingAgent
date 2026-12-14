@@ -362,14 +362,79 @@ including module sizes passed **51 tests, 1 deselected**. The inventory and
 documentation suite passed **165 tests**. Ruff, isolated F821 and mypy
 passed. Cross-store crash durability remains DP-6.
 
-**DP-10a evidence (first item, scenario autonomy restoration):** reviewed
-`src/core/evaluation/scenario_evaluator.py` (M-7 restore path already
-present) and added `tests/unit/test_scenario_evaluator.py` regressions for
-agent exception, factory crash, and mid-setup `set_autonomous_approve`
-failure. Focused run: `python -m pytest tests/unit/test_scenario_evaluator.py -p no:logging -o addopts='' -q --tb=short --timeout=60` (**39 passed**).
-Commit `5a9cd40`; CI run `49318498878` queued at time of record. DP-10a
-remains open (streaming usage, bounded recovery, redaction, shell aliases,
-session state, classifier consolidation still pending).
+**DP-10a revalidation evidence (item by item):** source/caller, injected
+fault, named test, result and residual are recorded below. Each case uses a
+fresh workdir/store/orchestrator; paired cases run in both orders where the
+dated finding involved ordering or global state. Old “DONE” addenda were not
+used as closure evidence.
+
+- **Scenario autonomy restoration (Nov29 M-7):** source
+  `src/core/evaluation/scenario_evaluator.py` already restored global
+  autonomous approval on agent exception, factory crash and a mid-setup
+  `set_autonomous_approve` failure. Regressions in
+  `tests/unit/test_scenario_evaluator.py`: **39 passed**. Commit `5a9cd40`.
+  Residual: the defensive restore block still swallows unexpected
+  `tools_config` restore errors; no runtime behavior change was made.
+- **Streaming usage/caches (Nov29 M-9):** `src/core/inference/runtime_call.py`
+  now carries cache/prompt/completion/total fields through streamed error
+  results and into nested `usage` on success. Regressions in
+  `tests/unit/test_streaming_telemetry_and_sandbox_python.py`: **7 passed**.
+  Commit `cd62bd3`. Residual: coverage is the shared runtime path, not every
+  provider-specific telemetry sink.
+- **Bounded recovery (Nov29 M-6 / Dec10 A4):** producers increment
+  `run.recoveries` before publishing `recover`; `route_after_agent_loop` and
+  `route_after_verify` now use the same `recoveries <= recovery_limit`
+  boundary (non-positive limit permits none). Source
+  `src/core/orchestration/graph/canonical_routing.py`; boundary regressions
+  in `tests/unit/test_canonical_graph.py` cover both routes and final/exhausted
+  counts. Focused set including routing/workflow/termination suites: **44
+  passed**; Ruff and mypy clean. Commit `7832f15`. Residual: this is routing
+  parity, not crash-durable settlement (DP-6).
+- **Headless redaction sinks (Nov29 M-3/M-4):** reviewed
+  `src/cli/headless_runner.py` and `src/cli/headless_stream.py`. Named
+  `tests/unit/test_dp10_headless_redaction_sinks.py` injects a split synthetic
+  secret into assistant text, work summary, receipt summary, streamed chunks
+  and plain/JSON exception envelopes across all five output formats: **8
+  passed** (37 with adjacent routing suites). Commit `d91d583`. Residual:
+  pattern-based detection remains limited to the shared redactor's known
+  secret shapes.
+- **Shell aliases and path confinement (Nov28 H-1):** source
+  `src/core/orchestration/tool_execution_pipeline.py` and
+  `src/core/orchestration/tool_preflight.py` normalize aliases and correct
+  case before permission/dry-run checks; every truthy path key is confined.
+  `tests/unit/test_dp10_shell_alias_preflight.py` checks `run`/`shell` bash
+  AST preflight, `write`/`Write_File` dry-run blocking, and both `src_path`/
+  `dst_path` orders against fresh orchestrators: **6 passed** (31 with the
+  preflight suites). Commit `ab6fe1a`. Residual: tests use an explicit
+  isolated permission policy rather than process-global overrides.
+- **Session state (Nov30 §9 / Dec2 N-3/N-7–N-10):** source
+  `src/core/memory/sqlite_session_store.py` returned a non-dict, raw row on a
+  tampered `session_states.state_json`; it now fails closed and redacts again
+  on read. `tests/unit/test_dp10_session_state_persistence.py` covers
+  restart-style reload in both probe orders, a corrupted row and private-mode
+  no-disk behavior: **4 passed** (39 with adjacent session suites). Commit
+  `de3f2a4`. Residual: restart is simulated with a fresh store instance in
+  one process, not a separate OS process (crash durability remains DP-6).
+- **Trace/receipt classifier consolidation (Dec10 L2):** compared
+  `_derive_run_status`, `classify_terminal_outcome`, `build_task_receipt` and
+  the bounded execution trace in both forward and reverse order in
+  `tests/unit/test_dp10_outcome_classifier_parity.py`: **2 passed** (31 with
+  receipt/audit suites), Ruff/F821/mypy clean. Commit `a78183d`. Residual:
+  trace `result_ok` intentionally stays tool-scoped and redacted; it is not
+  promoted to a terminal receipt outcome. No consolidation was needed.
+
+**DP-10a gate:** the seven items above have source/fault/test dispositions and
+no inherited finding was silently closed. The full local offline gate at final
+code SHA `a78183d` passed: **5,333 passed, 13 skipped, 29 deselected, 3
+subtests passed** in 380.64 s; Ruff, isolated F821 and mypy passed (mypy notes
+only). Hosted push [run 49324627478](https://github.com/tann200/CodingAgent/actions/runs/49324627478)
+failed only `e2e-mock` because two Textual provider `Select` cases saw one
+option when the adapter import was unavailable; both named cases passed locally
+(2 passed) and the scheduled rerun of the same SHA
+[run 49335899603](https://github.com/tann200/CodingAgent/actions/runs/49335899603)
+passed all required jobs (live-provider job skipped by condition). DP-10a
+items are complete with recorded residuals; DP-10 remains open for the broader
+unmatched dated findings.
 
 **DP-13h local evidence:** `tests/e2e/test_tui_layout_journeys.py` checks
 control bounds/hit-tests at 80×24/110×32/160×50 in light and dark themes

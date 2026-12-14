@@ -107,6 +107,48 @@ session services. `tests/unit/test_dp4_init_failure.py` covers direct and
 nested imports, both bus constructors, worker initialization, orchestrator
 construction and partial bootstrap, plus normal and explicit mock controls.
 
+### DP-10a inherited-finding revalidation
+
+Seven dated findings were traced to current callers and given named fault
+tests; no old addendum “DONE” was treated as closure. Details, commits and
+residuals are in the [tasklist evidence](../TASKLIST.md), in the DP-10a
+revalidation block.
+
+- Nov29 M-7: `src/core/evaluation/scenario_evaluator.py` already restored
+  autonomous approval after agent/factory/setup faults;
+  `tests/unit/test_scenario_evaluator.py` (39 passed, `5a9cd40`).
+- Nov29 M-9: `src/core/inference/runtime_call.py` preserves streamed
+  cache/prompt/completion/total usage on errors and nested `usage` on success;
+  `tests/unit/test_streaming_telemetry_and_sandbox_python.py` (7 passed,
+  `cd62bd3`).
+- Nov29 M-6 / Dec10 A4: `src/core/orchestration/graph/canonical_routing.py`
+  uses one incremented-count recovery boundary in both routes;
+  `tests/unit/test_canonical_graph.py` (44 passed with adjacent suites,
+  `7832f15`).
+- Nov29 M-3/M-4: `src/cli/headless_runner.py` and `headless_stream.py` sinks
+  were probed with a split synthetic secret across five formats;
+  `tests/unit/test_dp10_headless_redaction_sinks.py` (8 passed, `d91d583`).
+- Nov28 H-1: alias/case normalization happens before preflight, dry-run and
+  path confinement; `tests/unit/test_dp10_shell_alias_preflight.py` (6 passed,
+  `ab6fe1a`).
+- Nov30 §9 / Dec2 N-3/N-7–N-10: `src/core/memory/sqlite_session_store.py`
+  now fails closed on a tampered `session_states` row and redacts on read;
+  `tests/unit/test_dp10_session_state_persistence.py` (4 passed, `de3f2a4`).
+- Dec10 L2: `tests/unit/test_dp10_outcome_classifier_parity.py` compares
+  envelope, receipt and tool-level trace layers in both orders (2 passed,
+  `a78183d`). Trace `result_ok` stays tool-scoped; no classifier consolidation
+  was justified.
+
+Paired-order and fresh-state isolation were used where ordering/global state
+mattered. Residuals (defensive restore exception swallowing, provider-specific
+telemetry sinks, crash durability, redaction pattern coverage and tool-level
+trace scope) remain explicit. At final code SHA `a78183d` the local offline
+gate passed (5,333 passed, 13 skipped, 29 deselected, 3 subtests) and the
+scheduled [CI rerun 49335899603](https://github.com/tann200/CodingAgent/actions/runs/49335899603)
+passed all required jobs; the earlier push run's two Select option failures
+passed on local rerun and on that rerun. DP-10a items are complete; broader
+DP-10 revalidation remains open.
+
 ### M5/M7 verifier and exercise follow-up
 
 The previous Pilot driver expected `complete`, while `build_task_receipt`
