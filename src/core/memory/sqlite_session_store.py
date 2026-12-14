@@ -35,6 +35,7 @@ from src.core.memory.sqlite_store_collaborators import (
     SchemaManager,
     SnapshotManager,
 )
+from src.core.memory.sqlite_durable_state import DurableStateManager
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +54,7 @@ class SqliteSessionStore:
     - ``_snap`` (SnapshotManager):   Snapshot save/get/revert.
     """
 
-    _SCHEMA_VERSION = 4  # P3-T4: bumped from 3 to add session_plans table
+    _SCHEMA_VERSION = 5  # DP-6a: bumped from 4 for durable step/revision/evidence tables
 
     def __init__(self, workdir: Optional[str] = None):
         self.workdir = Path(workdir) if workdir else Path.cwd()
@@ -76,6 +77,10 @@ class SqliteSessionStore:
             schema_version=self._SCHEMA_VERSION,
         )
         self._snap = SnapshotManager(
+            conn_manager=self._cm,
+            store_lock=self._cm._lock,
+        )
+        self._durable = DurableStateManager(
             conn_manager=self._cm,
             store_lock=self._cm._lock,
         )
@@ -144,6 +149,48 @@ class SqliteSessionStore:
 
     def _migrate_v4(self, conn: sqlite3.Connection) -> None:
         self._sm._migrate_v4(conn)
+
+    def _migrate_v5(self, conn: sqlite3.Connection) -> None:
+        self._sm._migrate_v5(conn)
+
+    # DP-6a: Durable step/revision/evidence/snapshot disposition API
+    def record_step_disposition(self, session_id: str, step_id: str, snapshot_id: str, status: str, **kwargs: Any) -> None:
+        self._durable.record_step_disposition(session_id, step_id, snapshot_id, status, **kwargs)
+
+    def get_step_disposition(self, step_id: str) -> Optional[Dict[str, Any]]:
+        return self._durable.get_step_disposition(step_id)
+
+    def list_step_dispositions(self, session_id: str, *, statuses: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+        return self._durable.list_step_dispositions(session_id, statuses=statuses)
+
+    def get_unresolved_dispositions(self, session_id: str) -> List[Dict[str, Any]]:
+        return self._durable.get_unresolved_dispositions(session_id)
+
+    def record_action_revision(self, session_id: str, **kwargs: Any) -> int:
+        return self._durable.record_action_revision(session_id, **kwargs)
+
+    def get_latest_revision(self, session_id: str) -> int:
+        return self._durable.get_latest_revision(session_id)
+
+    def list_action_revisions(self, session_id: str, *, step_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        return self._durable.list_action_revisions(session_id, step_id=step_id)
+
+    def record_verification_evidence(self, session_id: str, **kwargs: Any) -> int:
+        return self._durable.record_verification_evidence(session_id, **kwargs)
+
+    def get_valid_verification_evidence(
+        self, session_id: str, *, current_revision: int, current_fingerprint: str, check_name: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
+        return self._durable.get_valid_verification_evidence(
+            session_id, current_revision=current_revision, current_fingerprint=current_fingerprint, check_name=check_name
+        )
+
+    def get_latest_receipt(
+        self, session_id: str, *, current_revision: Optional[int] = None, current_fingerprint: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        return self._durable.get_latest_receipt(
+            session_id, current_revision=current_revision, current_fingerprint=current_fingerprint
+        )
 
     def _ensure_fts_index(self, conn: sqlite3.Connection) -> None:
         self._sm._ensure_fts_index(conn)

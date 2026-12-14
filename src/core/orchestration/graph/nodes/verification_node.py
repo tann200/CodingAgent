@@ -529,6 +529,8 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
     elif verification_passed and need_verify:
         try:
             orchestrator = _resolve_orchestrator(state, config)
+            from src.core.orchestration.durable_step_state import persist_verification_evidence
+            persist_verification_evidence(orchestrator, state, results=results, verification_passed=True, settlement="verified")
             if orchestrator and hasattr(orchestrator, "commit_step_transaction"):
                 if getattr(orchestrator, "_step_snapshot_id", None):
                     if _is_cancelled() or getattr(orchestrator, "_closed", False) is True:
@@ -541,19 +543,15 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
             settlement = "commit_unconfirmed"
             logger.debug("verification_node: step commit (non-fatal, redacted)")
 
-    commands_executed: list[str] = []
-    evidence_items: list[dict[str, Any]] = []
-    for k, v in results.items():
-        if isinstance(v, dict):
-            cmd = v.get("command") or k
-            commands_executed.append(str(cmd))
-            evidence_items.append(
-                {
-                    "check": k,
-                    "status": v.get("status"),
-                    "details": v.get("stdout") or v.get("error"),
-                }
-            )
+    if not (verification_passed and need_verify):
+        from src.core.orchestration.durable_step_state import persist_verification_evidence
+        persist_verification_evidence(_resolve_orchestrator(state, config), state, results=results, verification_passed=verification_passed, settlement=settlement)
+
+    commands_executed: list[str] = [str(v.get("command") or k) for k, v in results.items() if isinstance(v, dict)]
+    evidence_items: list[dict[str, Any]] = [
+        {"check": k, "status": v.get("status"), "details": v.get("stdout") or v.get("error")}
+        for k, v in results.items() if isinstance(v, dict)
+    ]
 
     verification_state = {
         "required": bool(need_verify),

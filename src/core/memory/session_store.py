@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from src.core.memory.jsonl_io import export_session_jsonl, import_session_jsonl
+from src.core.memory.sqlite_durable_state import InMemoryDurableState
 from src.core.memory.sqlite_session_store import SqliteSessionStore
 
 logger = logging.getLogger(__name__)
@@ -69,6 +70,7 @@ class NullSessionStore:
         self._workdir = self.workdir
         self._db_path = None
         self.private = True
+        self._durable = InMemoryDurableState()
 
     def get_schema_version(self) -> int:
         return int(self._SCHEMA_VERSION)
@@ -93,6 +95,36 @@ class NullSessionStore:
 
     def list_sessions(self, *args: Any, **kwargs: Any) -> list[Any]:
         return []
+
+    def record_step_disposition(self, *args: Any, **kwargs: Any) -> None:
+        self._durable.record_step_disposition(*args, **kwargs)
+
+    def get_step_disposition(self, step_id: str) -> Any:
+        return self._durable.get_step_disposition(step_id)
+
+    def list_step_dispositions(self, *args: Any, **kwargs: Any) -> list[Any]:
+        return self._durable.list_step_dispositions(*args, **kwargs)
+
+    def get_unresolved_dispositions(self, session_id: str) -> list[Any]:
+        return self._durable.get_unresolved_dispositions(session_id)
+
+    def record_action_revision(self, *args: Any, **kwargs: Any) -> int:
+        return self._durable.record_action_revision(*args, **kwargs)
+
+    def get_latest_revision(self, session_id: str) -> int:
+        return self._durable.get_latest_revision(session_id)
+
+    def list_action_revisions(self, *args: Any, **kwargs: Any) -> list[Any]:
+        return self._durable.list_action_revisions(*args, **kwargs)
+
+    def record_verification_evidence(self, *args: Any, **kwargs: Any) -> int:
+        return self._durable.record_verification_evidence(*args, **kwargs)
+
+    def get_valid_verification_evidence(self, *args: Any, **kwargs: Any) -> list[Any]:
+        return self._durable.get_valid_verification_evidence(*args, **kwargs)
+
+    def get_latest_receipt(self, *args: Any, **kwargs: Any) -> Any:
+        return self._durable.get_latest_receipt(*args, **kwargs)
 
     def close(self) -> None:
         return None

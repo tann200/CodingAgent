@@ -549,6 +549,9 @@ def _run_agent_once_with_runtime(
                 final_state=final_state,
                 clock=_lifecycle_clock,
             )
+            from src.core.orchestration.durable_step_state import persist_terminal_receipt
+
+            persist_terminal_receipt(orch, final_state, loop_exit_response["receipt"])
             return loop_exit_response
 
         # CP-3.4: task completed cleanly — the durable checkpoint is no longer

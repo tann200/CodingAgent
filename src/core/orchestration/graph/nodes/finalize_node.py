@@ -220,6 +220,15 @@ def _record_settlement_failure(
     except Exception:
         # Storage must never turn a settlement failure into a false success.
         pass
+    from src.core.orchestration.durable_step_state import persist_step_settlement
+
+    persist_step_settlement(
+        orchestrator,
+        state,
+        snapshot_id=snapshot_id,
+        settlement="rollback_failed",
+        residual_files=residual_files,
+    )
 
 
 def rollback_open_step(
@@ -231,6 +240,11 @@ def rollback_open_step(
         rollback_result = orchestrator.rollback_step_transaction()
         if isinstance(rollback_result, dict) and rollback_result.get("ok") is True:
             orchestrator._step_snapshot_id = None
+            from src.core.orchestration.durable_step_state import persist_step_settlement
+
+            persist_step_settlement(
+                orchestrator, state, snapshot_id=snapshot_id, settlement="rolled_back"
+            )
             return "rolled_back", []
     except Exception as exc:
         logger.warning("Step rollback raised %s", type(exc).__name__)
@@ -303,6 +317,11 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
                         logger.info("finalize_node: committed open snapshot %s", snap_id)
                     else:
                         logger.warning("finalize_node: commit_step_transaction kept snapshot open: %s", snap_id)
+                    from src.core.orchestration.durable_step_state import persist_step_settlement
+
+                    persist_step_settlement(
+                        orchestrator, state, snapshot_id=snap_id, settlement=settlement
+                    )
             except Exception as exc:
                 logger.warning(
                     "finalize_node: commit_step_transaction error: %s",

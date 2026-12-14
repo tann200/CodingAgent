@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from src.core.logger import logger as guilogger
+from src.core.orchestration.durable_step_state import persist_step_open, persist_step_settlement
 from src.core.utils.strings import valid_str as _valid_str, extract_str as _extract_str
 
 logger = logging.getLogger(__name__)
@@ -348,6 +349,7 @@ def begin_step_transaction_impl(orch: Any) -> str:
     """
     step_id = "step_" + datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     orch._step_snapshot_id = step_id
+    persist_step_open(orch, step_id)
     guilogger.debug(f"begin_step_transaction: started {step_id}")
     # Record timing of begin_step_transaction (bounded ring buffer)
     if not getattr(orch, "private", False):
@@ -386,6 +388,7 @@ def rollback_step_transaction_impl(orch: Any) -> dict:
             snap_id,
         )
         orch._step_snapshot_id = None
+        persist_step_settlement(orch, None, snapshot_id=snap_id, settlement="rolled_back")
         return {"ok": True, "restored_files": [], "restored_count": 0}
 
     result = orch.rollback_manager.rollback(snap_id)
@@ -395,6 +398,7 @@ def rollback_step_transaction_impl(orch: Any) -> dict:
             f"file(s) from step {snap_id}"
         )
         orch._step_snapshot_id = None
+        persist_step_settlement(orch, None, snapshot_id=snap_id, settlement="rolled_back")
     else:
         # Fail closed: a failed rollback must leave the transaction open so the
         # residual files remain attributable and can be retried/quarantined.
@@ -453,12 +457,14 @@ def commit_step_transaction_impl(orch: Any) -> bool:
             orch.rollback_manager.commit_step(snap_id)
             guilogger.debug("commit_step_transaction: committed snapshot %s", snap_id)
         orch._step_snapshot_id = None
+        persist_step_settlement(orch, None, snapshot_id=snap_id, settlement="commit_requested")
         return True
     except Exception:
         guilogger.warning(
             "commit_step_transaction: commit failed for %s; keeping transaction open",
             snap_id,
         )
+        persist_step_settlement(orch, None, snapshot_id=snap_id, settlement="commit_unconfirmed")
         return False
 
 

@@ -355,6 +355,9 @@ async def execute_raw_tool(
         dedup.invalidate()
         if t_name in _MODIFYING_TOOL_NAMES and t_name not in ("bash", "run_bash", "execute_bash", "run_command", "execute_command"):
             debt.record_mutation()
+            from src.core.orchestration.durable_step_state import persist_step_mutation
+            _p = t_args.get("path") or t_args.get("file_path") or t_args.get("new_path")
+            persist_step_mutation(orchestrator, tool_name=t_name, paths=([str(_p)] if _p else None), revision=debt.revision)
     elif isinstance(res, dict):
         dedup.put(t_name, t_args, res)
 
@@ -380,13 +383,16 @@ def record_bash_mutations(orchestrator: Any, workdir: str, before: Dict[str, Tup
         return
     from src.core.orchestration.graph.validation_authority import get_or_create_debt_tracker
 
-    get_or_create_debt_tracker(orchestrator).record_mutation()
+    debt = get_or_create_debt_tracker(orchestrator)
+    debt.record_mutation()
     lock = getattr(orchestrator, "_state_lock", None)
     if lock is not None and hasattr(lock, "__enter__"):
         with lock:
             orchestrator._session_modified_files.update(changed_paths)
     else:
         orchestrator._session_modified_files.update(changed_paths)
+    from src.core.orchestration.durable_step_state import persist_step_mutation
+    persist_step_mutation(orchestrator, tool_name="bash", paths=sorted(changed_paths), revision=debt.revision)
 
 
 def build_read_then_write_result(

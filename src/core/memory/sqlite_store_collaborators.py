@@ -297,7 +297,11 @@ class SchemaManager:
 
         if current_version < 4 <= self.schema_version:
             self._migrate_v4(conn)
-            current_version = 4  # noqa: F841
+            current_version = 4
+
+        if current_version < 5 <= self.schema_version:
+            self._migrate_v5(conn)
+            current_version = 5  # noqa: F841
 
         conn.execute(
             "UPDATE schema_meta SET value = ? WHERE key = 'schema_version'",
@@ -381,6 +385,16 @@ class SchemaManager:
             logger.debug("SchemaManager: v4 migration complete (session_plans)")
         except Exception as e:
             logger.warning("SchemaManager: v4 migration failed: %s", e)
+
+    def _migrate_v5(self, conn: sqlite3.Connection) -> None:
+        """DP-6a: Add durable step disposition, action revision, and verification evidence tables."""
+        from src.core.memory.sqlite_store_schema import durable_state_ddl
+
+        try:
+            conn.executescript(durable_state_ddl())
+            logger.debug("SchemaManager: v5 migration complete (durable step/revision/evidence)")
+        except Exception as e:
+            logger.warning("SchemaManager: v5 migration failed: %s", e)
 
 
 # ---------------------------------------------------------------------------

@@ -36,11 +36,11 @@ def test_save_plan_overwrites_on_same_session(tmp_path):
     assert loaded["current_step"] == 1
 
 
-def test_schema_version_is_4(tmp_path):
+def test_schema_version_is_at_least_4(tmp_path):
     from src.core.memory.sqlite_session_store import SqliteSessionStore
 
     store = SqliteSessionStore(workdir=str(tmp_path))
-    assert store.get_schema_version() == 4
+    assert store.get_schema_version() >= 4
 
 
 def test_save_plan_multiple_sessions_isolated(tmp_path):

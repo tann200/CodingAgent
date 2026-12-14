@@ -90,6 +90,57 @@ def schema_creation_script() -> str:
                     current_step INTEGER DEFAULT 0,
                     saved_at TEXT
                 );
+            """ + durable_state_ddl()
+
+
+def durable_state_ddl() -> str:
+    """DP-6a schema v5 tables for durable step, revision, and evidence tracking."""
+    return """
+                CREATE TABLE IF NOT EXISTS step_dispositions (
+                    step_id TEXT PRIMARY KEY,
+                    session_id TEXT NOT NULL,
+                    snapshot_id TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    workspace_revision INTEGER NOT NULL DEFAULT 0,
+                    modified_files_json TEXT NOT NULL DEFAULT '[]',
+                    residual_files_json TEXT NOT NULL DEFAULT '[]',
+                    details_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_step_dispositions_session
+                    ON step_dispositions(session_id, updated_at);
+                CREATE INDEX IF NOT EXISTS idx_step_dispositions_status
+                    ON step_dispositions(status);
+                CREATE TABLE IF NOT EXISTS action_revisions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id TEXT NOT NULL,
+                    step_id TEXT,
+                    revision INTEGER NOT NULL,
+                    action_type TEXT NOT NULL,
+                    tool_name TEXT,
+                    target_paths_json TEXT NOT NULL DEFAULT '[]',
+                    workspace_fingerprint TEXT NOT NULL DEFAULT '',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_action_revisions_session
+                    ON action_revisions(session_id, revision, id);
+                CREATE TABLE IF NOT EXISTS verification_evidence (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id TEXT NOT NULL,
+                    step_id TEXT,
+                    revision INTEGER NOT NULL,
+                    workspace_fingerprint TEXT NOT NULL DEFAULT '',
+                    check_name TEXT NOT NULL,
+                    command TEXT,
+                    passed INTEGER NOT NULL DEFAULT 0,
+                    sandbox_enforced INTEGER NOT NULL DEFAULT 0,
+                    authority TEXT NOT NULL DEFAULT 'unconfirmed',
+                    receipt_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_verification_evidence_session
+                    ON verification_evidence(session_id, revision, id);
             """
 
 

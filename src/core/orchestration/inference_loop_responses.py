@@ -395,6 +395,9 @@ def _build_success_response(orch: Any, final_state: Dict[str, Any]) -> Dict[str,
         clock=_clock,
         task_id=raw_tid if isinstance(raw_tid, str) else "",
     )
+    from src.core.orchestration.durable_step_state import persist_terminal_receipt
+
+    persist_terminal_receipt(orch, final_state, envelope["receipt"])
     return envelope
 
 
@@ -472,4 +475,7 @@ def _build_graph_failure_response(
     response["receipt"] = build_task_receipt(
         result=response, final_state=state, clock=clock, task_id=task_id,
     )
+    from src.core.orchestration.durable_step_state import persist_terminal_receipt
+
+    persist_terminal_receipt(orch, state, response["receipt"])
     return response

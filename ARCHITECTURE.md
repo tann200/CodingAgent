@@ -207,9 +207,12 @@ certification. Quality cards from the installed lifecycle skill are advisory,
 budgeted prompt guidance, not new policy or graph nodes.
 
 Terminal receipts and quality reports expose verification/settlement state.
-Internal classifier/trace terminology is not fully consolidated. A single
-durable action/step/revision/evidence identity across all crash boundaries
-remains open.
+Canonical SQLite schema v5 (`step_dispositions`, `action_revisions`, and
+`verification_evidence`) persists step/snapshot dispositions, mutation revisions,
+workspace fingerprints, and redacted verification/receipt records across process
+restarts, rejecting stale evidence when revision or disk state changes.
+Trace `result_ok` remains tool-scoped and redacted rather than promoted to a
+terminal receipt outcome.
 
 ## Context, repository intelligence and storage
 
@@ -226,12 +229,15 @@ symbols until parsing succeeds. Cached prompt snippets and current file reads
 have different freshness guarantees. No active vector database is required.
 LSP subprocesses are trust-gated and environment-scrubbed.
 
-`src/core/memory/` uses canonical SQLite SessionStore with redacted JSON
-projections for listing/resume and portable JSONL import/export.
-`--private` selects an ephemeral store and disables index/session/snapshot/
-trace/timing persistence; requested workspace edits remain permitted.
-Checkpoints and saved plan steps do not by themselves prove crash-safe resumption
-of current-revision checks.
+`src/core/memory/` uses canonical SQLite SessionStore (schema v5, including
+`step_dispositions`, `action_revisions`, and `verification_evidence`) with
+redacted JSON projections for listing/resume and portable JSONL import/export.
+`--private` selects `NullSessionStore` (keeping durable step/revision/evidence
+state in memory only) and disables SQLite/index/snapshot/trace/timing disk
+persistence; requested workspace edits remain permitted. On restart,
+`inspect_session_recovery()` surfaces unresolved or `rollback_failed`
+dispositions and rejects stale verification evidence or receipts when workspace
+revisions or file fingerprints no longer match.
 
 `/revert` lists/restores existing snapshots via bridge services and offloads disk
 work to a thread; normal completed edits need not leave a post-commit undo
