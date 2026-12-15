@@ -393,8 +393,14 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
         await self._mount_chat_widget(w)
 
     async def _slash_revert(self: AgentAppProtocol, args: str) -> None:
-        """Revert workspace mutations to an existing saved snapshot ID, or list snapshots."""
-        snap_id = args.strip()
+        """Preview then restore an existing saved snapshot (DP-7a: conflict-aware)."""
+        raw = args.strip()
+        force = False
+        parts = raw.split()
+        if parts and parts[-1] in {"--force", "--yes"}:
+            force = True
+            parts = parts[:-1]
+        snap_id = parts[0] if parts else ""
 
         from ._bridge_ui_services import BridgeUiServicesMixin as _Services
 
@@ -403,6 +409,14 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
             or getattr(self._bridge, "working_dir", None)
             or "."
         )
+        orch = getattr(self._bridge, "_orchestrator", None)
+        current_revision = None
+        try:
+            tracker = getattr(orch, "_validation_debt_tracker", None)
+            if tracker is not None:
+                current_revision = int(getattr(tracker, "revision", 0) or 0)
+        except Exception:
+            current_revision = None
 
         if not snap_id:
             try:
@@ -431,6 +445,7 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
                 lines.append(f"  • {sid}  [dim]{ts}[/]  ({n} file(s))")
             if len(snaps) > 20:
                 lines.append(f"  [dim]… and {len(snaps) - 20} more[/]")
+            lines.append("[dim]Restore previews targets and refuses changed files unless --force is explicit.[/]")
             w = Static("\n".join(lines), classes="system_msg", markup=True)
             await self._mount_chat_widget(w)
             return
@@ -443,7 +458,66 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
             return
 
         try:
-            res = await asyncio.to_thread(_Services.rollback_snapshot, wdir, snap_id)
+            preview = await asyncio.to_thread(
+                _Services.preview_rollback_snapshot, wdir, snap_id, current_revision=current_revision
+            )
+        except Exception as exc:
+            w = Static(
+                f"[bold red]Revert preview failed:[/] {escape(str(exc))}",
+                classes="system_msg",
+                markup=True,
+            )
+            await self._mount_chat_widget(w)
+            return
+
+        if not preview.get("ok"):
+            err = str(preview.get("error") or "Snapshot not found or could not be previewed")
+            w = Static(
+                f"[bold red]Revert failed ({escape(snap_id)}):[/] {escape(err)}",
+                classes="system_msg",
+                markup=True,
+            )
+            await self._mount_chat_widget(w)
+            return
+
+        conflicts = preview.get("conflicts") or []
+        restorable = preview.get("restorable_paths") or []
+        preview_lines = [f"[bold]Rollback preview[/] for {escape(snap_id)}"]
+        preview_lines.append(f"  Restorable: {len(restorable)} file(s)")
+        if restorable:
+            for p in restorable[:10]:
+                preview_lines.append(f"    • {escape(str(p))}")
+            if len(restorable) > 10:
+                preview_lines.append(f"    [dim]… and {len(restorable) - 10} more[/]")
+        if conflicts:
+            preview_lines.append(f"  [yellow]Conflicts (changed since snapshot): {len(conflicts)}[/]")
+            for c in conflicts[:10]:
+                if isinstance(c, dict):
+                    preview_lines.append(f"    • {escape(str(c.get('path') or ''))} ({escape(str(c.get('reason') or 'conflict'))})")
+            if len(conflicts) > 10:
+                preview_lines.append(f"    [dim]… and {len(conflicts) - 10} more[/]")
+            preview_lines.append("  [dim]Changed targets will be left untouched. Use `/revert <id> --force` only to override explicitly.[/]")
+        meta = preview.get("metadata") if isinstance(preview.get("metadata"), dict) else {}
+        notes = meta.get("non_revertible_effects") if isinstance(meta.get("non_revertible_effects"), list) else []
+        if notes:
+            preview_lines.append("  [dim]Not reverted by snapshot restore:[/]")
+            for n in notes[:3]:
+                preview_lines.append(f"    - {escape(str(n))}")
+        await self._mount_chat_widget(Static("\n".join(preview_lines), classes="system_msg", markup=True))
+
+        if conflicts and not force:
+            w = Static(
+                f"[bold yellow]Revert blocked for changed target(s).[/] No files were restored for {escape(snap_id)}.",
+                classes="system_msg",
+                markup=True,
+            )
+            await self._mount_chat_widget(w)
+            return
+
+        try:
+            res = await asyncio.to_thread(
+                _Services.rollback_snapshot, wdir, snap_id, force=force, current_revision=current_revision
+            )
         except Exception as exc:
             w = Static(
                 f"[bold red]Revert failed:[/] {escape(str(exc))}",
@@ -462,15 +536,9 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
             )
         else:
             err = str(res.get("error") or "Snapshot not found or could not be restored")
-            # Show available snapshots for discoverability.
             extra = ""
-            try:
-                snaps = await asyncio.to_thread(_Services.list_snapshots, wdir)
-                if snaps:
-                    ids = ", ".join(escape(str(s.get('snapshot_id') or '')) for s in snaps[:8])
-                    extra = f"\n[dim]Available snapshots:[/] {ids}"
-            except Exception:
-                pass
+            if res.get("conflicts"):
+                extra = f"\n[dim]Conflicts: {len(res.get('conflicts') or [])} changed target(s) were protected.[/]"
             w = Static(
                 f"[bold red]Revert failed ({escape(snap_id)}):[/] {escape(err)}{extra}",
                 classes="system_msg",

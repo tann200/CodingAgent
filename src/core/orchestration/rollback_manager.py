@@ -270,10 +270,175 @@ class RollbackManager:
         self.current_snapshot = snapshot_id
         return snapshot_id
 
+
+    def _load_snapshot_data(self, snapshot_id: str) -> tuple[Optional[List[FileSnapshot]], Dict[str, Any]]:
+        """Load snapshot file entries and metadata from memory or disk."""
+        try:
+            sid = _validate_snapshot_id(snapshot_id)
+        except ValueError:
+            return None, {}
+        if sid in self.snapshots:
+            meta: Dict[str, Any] = {}
+            snapshot_file = self.snapshot_dir / f"{sid}.json"
+            if snapshot_file.exists():
+                try:
+                    data = json.loads(snapshot_file.read_text(encoding="utf-8"))
+                    if isinstance(data, dict) and isinstance(data.get("metadata"), dict):
+                        meta = dict(data["metadata"])
+                except Exception:
+                    meta = {}
+            return self.snapshots[sid], meta
+        snapshot_file = self.snapshot_dir / f"{sid}.json"
+        if not snapshot_file.exists():
+            return None, {}
+        try:
+            data = json.loads(snapshot_file.read_text(encoding="utf-8"))
+            snaps = [_snapshot_from_dict(f) for f in data.get("files", [])]
+            meta = dict(data.get("metadata") or {}) if isinstance(data.get("metadata"), dict) else {}
+            self.snapshots[sid] = snaps
+            return snaps, meta
+        except Exception:
+            return None, {}
+
+    def get_snapshot_metadata(self, snapshot_id: str) -> Dict[str, Any]:
+        """Return stored metadata for a snapshot (empty dict when absent)."""
+        snaps, meta = self._load_snapshot_data(snapshot_id)
+        if snaps is None:
+            return {}
+        return meta
+
+    def _current_file_fingerprint(self, file_path: Path) -> Optional[str]:
+        """Return a stable content fingerprint for conflict detection."""
+        if not file_path.exists():
+            return "__MISSING__"
+        if file_path.is_dir():
+            return "__DIRECTORY__"
+        try:
+            raw = file_path.read_bytes()
+        except Exception:
+            return None
+        return hashlib.sha256(raw).hexdigest()[:16]
+
+    def record_post_mutation_state(
+        self,
+        snapshot_id: str,
+        *,
+        paths: Optional[List[str]] = None,
+        revision: Optional[int] = None,
+    ) -> bool:
+        """Record post-mutation file fingerprints/revision for a snapshot (DP-7a)."""
+        try:
+            sid = _validate_snapshot_id(snapshot_id)
+        except ValueError:
+            return False
+        snaps, meta = self._load_snapshot_data(sid)
+        if snaps is None:
+            return False
+        tracked = paths or [s.path for s in snaps if not s.remove_empty_directory]
+        post: Dict[str, Any] = dict(meta.get("post_mutation_hashes") or {})
+        for raw in tracked:
+            try:
+                resolved = safe_resolve(raw, self.workdir)
+            except Exception:
+                continue
+            if not _is_safe_snapshot_target(resolved, self.workdir) and resolved.exists():
+                continue
+            try:
+                rel = self._normalize_rel_path(resolved)
+            except Exception:
+                rel = str(raw)
+            post[rel] = self._current_file_fingerprint(resolved)
+        meta = dict(meta)
+        meta["post_mutation_hashes"] = post
+        if revision is not None:
+            try:
+                meta["expected_post_edit_revision"] = max(0, int(revision))
+            except Exception:
+                pass
+        meta.setdefault("recorded_post_mutation_at", datetime.now().isoformat())
+        return self._persist_snapshot_disk(sid, snaps, metadata=meta)
+
+    def preview_rollback(
+        self,
+        snapshot_id: Optional[str] = None,
+        paths: Optional[List[str]] = None,
+        *,
+        current_revision: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Preview a rollback without mutating the workspace (DP-7a)."""
+        snapshot_id = snapshot_id or self.current_snapshot
+        try:
+            snapshot_id = _validate_snapshot_id(snapshot_id)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        snaps, meta = self._load_snapshot_data(snapshot_id)
+        if snaps is None:
+            return {"ok": False, "error": f"Snapshot {snapshot_id} not found"}
+
+        selected = snaps
+        if paths is not None:
+            norm_targets = set()
+            for p in paths:
+                try:
+                    norm_targets.add(self._normalize_rel_path(safe_resolve(p, self.workdir)))
+                except Exception:
+                    norm_targets.add(str(p))
+            selected = [s for s in snaps if s.path in norm_targets]
+
+        post_hashes_raw = meta.get("post_mutation_hashes")
+        post_hashes: Dict[str, Any] = post_hashes_raw if isinstance(post_hashes_raw, dict) else {}
+        conflicts: List[Dict[str, Any]] = []
+        restorable: List[str] = []
+        for snap in selected:
+            if snap.remove_empty_directory:
+                restorable.append(snap.path)
+                continue
+            try:
+                file_path = safe_resolve(snap.path, self.workdir)
+            except Exception:
+                conflicts.append({"path": snap.path, "reason": "path_escapes_workspace"})
+                continue
+            current_fp = self._current_file_fingerprint(file_path)
+            expected_post = post_hashes.get(snap.path)
+            # Conflict when the file changed after the captured mutation (current != post-mutation state).
+            # Legacy snapshots without post-mutation fingerprints are restorable but marked as legacy.
+            if expected_post is not None and current_fp != expected_post:
+                conflicts.append({
+                    "path": snap.path,
+                    "reason": "target_changed_since_snapshot",
+                    "expected_post_mutation_fingerprint": expected_post,
+                    "current_fingerprint": current_fp,
+                })
+                continue
+            restorable.append(snap.path)
+
+        expected_rev = meta.get("expected_post_edit_revision")
+        revision_conflict = False
+        if current_revision is not None and expected_rev is not None:
+            try:
+                revision_conflict = int(current_revision) != int(expected_rev)
+            except Exception:
+                revision_conflict = False
+
+        return {
+            "ok": True,
+            "snapshot_id": snapshot_id,
+            "can_restore": len(conflicts) == 0,
+            "restorable_paths": restorable,
+            "conflicts": conflicts,
+            "revision_conflict": revision_conflict,
+            "expected_post_edit_revision": expected_rev,
+            "current_revision": current_revision,
+            "metadata": {k: v for k, v in meta.items() if k != "post_mutation_hashes"},
+            "file_count": len(selected),
+        }
     def rollback(
         self,
         snapshot_id: Optional[str] = None,
         paths: Optional[List[str]] = None,
+        *,
+        force: bool = False,
+        current_revision: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
         Rollback to a previous snapshot, optionally restricted to specific file paths (SPEC-P4.1).
@@ -281,6 +446,8 @@ class RollbackManager:
         Args:
             snapshot_id: ID of snapshot to restore (uses current if not provided)
             paths: Optional list of specific paths to roll back; if None, all files in snapshot are restored.
+            force: Skip DP-7a conflict preflight (only for explicit operator override).
+            current_revision: Current workspace revision for conflict validation.
 
         Returns:
             Status of rollback operation
@@ -291,20 +458,9 @@ class RollbackManager:
         except ValueError as exc:
             return {"ok": False, "error": str(exc)}
 
-        if not snapshot_id or snapshot_id not in self.snapshots:
-            # Try to load from disk
-            snapshot_file = self.snapshot_dir / f"{snapshot_id}.json"
-            if snapshot_file.exists():
-                try:
-                    data = json.loads(snapshot_file.read_text())
-                    snapshots = [_snapshot_from_dict(f) for f in data.get("files", [])]
-                    self.snapshots[snapshot_id] = snapshots  # type: ignore[index]
-                except Exception as e:
-                    return {"ok": False, "error": f"Failed to load snapshot: {e}"}
-            else:
-                return {"ok": False, "error": f"Snapshot {snapshot_id} not found"}
-
-        all_snapshots = self.snapshots.get(snapshot_id, [])  # type: ignore[call-overload, arg-type]
+        all_snapshots, meta = self._load_snapshot_data(snapshot_id)
+        if all_snapshots is None:
+            return {"ok": False, "error": f"Snapshot {snapshot_id} not found"}
         if paths is not None:
             norm_targets = set()
             for p in paths:
@@ -312,6 +468,7 @@ class RollbackManager:
                     norm_targets.add(self._normalize_rel_path(safe_resolve(p, self.workdir)))
                 except Exception:
                     norm_targets.add(str(p))
+
             def _path_matches_targets(snap_path: str, targets: set[str]) -> bool:
                 return snap_path in targets
 
@@ -320,6 +477,32 @@ class RollbackManager:
             ]
         else:
             snapshots = all_snapshots
+
+        # DP-7a: refuse to restore targets that changed since the snapshot was taken.
+        if not force:
+            preview = self.preview_rollback(snapshot_id, paths=paths, current_revision=current_revision)
+            if preview.get("ok") and preview.get("conflicts"):
+                return {
+                    "ok": False,
+                    "error": "Rollback refused: target(s) changed since snapshot was captured.",
+                    "error_code": "rollback_conflict",
+                    "snapshot_id": snapshot_id,
+                    "conflicts": preview.get("conflicts", []),
+                    "restorable_paths": preview.get("restorable_paths", []),
+                    "expected_post_edit_revision": preview.get("expected_post_edit_revision"),
+                    "current_revision": current_revision,
+                }
+            if preview.get("ok") and preview.get("revision_conflict"):
+                return {
+                    "ok": False,
+                    "error": "Rollback refused: workspace revision changed since snapshot was captured.",
+                    "error_code": "rollback_revision_conflict",
+                    "snapshot_id": snapshot_id,
+                    "conflicts": preview.get("conflicts", []),
+                    "restorable_paths": preview.get("restorable_paths", []),
+                    "expected_post_edit_revision": preview.get("expected_post_edit_revision"),
+                    "current_revision": current_revision,
+                }
 
         # Remove newly created directories only after restoring/removing files,
         # and clean up nested directories before their parents.
@@ -467,7 +650,7 @@ class RollbackManager:
             remaining = [s for s in all_snapshots if s.path not in restored_files]
             if remaining:
                 self.snapshots[snapshot_id] = remaining
-                self._persist_snapshot_disk(snapshot_id, remaining)
+                self._persist_snapshot_disk(snapshot_id, remaining, metadata=meta)
             else:
                 self.snapshots.pop(snapshot_id, None)
                 snapshot_file = self.snapshot_dir / f"{snapshot_id}.json"
@@ -488,16 +671,21 @@ class RollbackManager:
             "restored_files": restored_files,
             "restored_count": len(restored_files),
             "failed_files": failed_files,
+            "metadata": {k: v for k, v in (meta or {}).items() if k != "post_mutation_hashes"},
         }
 
     def capture_preimages(
         self, file_paths: List[str], snapshot_id: Optional[str] = None,
         *, create_directories: bool = False,
+        expected_revision: Optional[int] = None,
+        step_id: Optional[str] = None,
     ) -> str:
         """Require complete preimages of named targets before dispatching a write.
 
         Build and persist a replacement journal before publishing it in memory.
         Earlier entries, including nonexistent targets, retain their first preimage.
+        DP-7a: associates the snapshot with the expected post-edit revision so
+        restore can be refused when the target workspace has diverged.
         """
         sid = _validate_snapshot_id(snapshot_id or datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
         prior = self.snapshots.get(sid)
@@ -557,22 +745,56 @@ class RollbackManager:
             else:
                 raise OSError("cannot capture preimage for unsupported target")
         captured = list(entries.values())
-        if len(entries) != prior_count and self._persist_snapshot_disk(sid, captured) is not True:
-            raise OSError("could not persist snapshot journal")
+        _, existing_meta = self._load_snapshot_data(sid)
+        existing_meta = existing_meta if isinstance(existing_meta, dict) else {}
+        metadata: Dict[str, Any] = {
+            "pre_mutation_revision": existing_meta.get("pre_mutation_revision")
+            if existing_meta.get("pre_mutation_revision") is not None
+            else (None if expected_revision is None else max(0, int(expected_revision))),
+            "expected_post_edit_revision": existing_meta.get("expected_post_edit_revision")
+            if existing_meta.get("expected_post_edit_revision") is not None
+            else expected_revision,
+            "step_id": existing_meta.get("step_id") or step_id,
+            "captured_at": existing_meta.get("captured_at") or datetime.now().isoformat(),
+            "non_revertible_effects": [
+                "Only workspace file/directory preimages are restored.",
+                "Shell/remote side effects, package installs, git pushes, and external API calls are not reverted.",
+            ],
+        }
+        # Preserve any existing post-mutation hashes/state.
+        for k in ("post_mutation_hashes", "recorded_post_mutation_at", "actual_post_edit_revision"):
+            if k in existing_meta:
+                metadata[k] = existing_meta[k]
+        if len(entries) != prior_count or not (self.snapshot_dir / f"{sid}.json").exists():
+            if self._persist_snapshot_disk(sid, captured, metadata=metadata) is not True:
+                raise OSError("could not persist snapshot journal")
+        else:
+            # Still persist metadata association.
+            self._persist_snapshot_disk(sid, captured, metadata={**existing_meta, **metadata})
         self.snapshots[sid] = captured
         if snapshot_id is None:
             self.current_snapshot = sid
         return sid
 
-    def _persist_snapshot_disk(self, snapshot_id: str, snapshots: List[FileSnapshot]) -> bool:
+    def _persist_snapshot_disk(self, snapshot_id: str, snapshots: List[FileSnapshot], *, metadata: Optional[Dict[str, Any]] = None) -> bool:
         """Helper to write snapshot data to disk atomically (preserving binary encoding)."""
         if getattr(self, "private", False):
             return True
         snapshot_file = self.snapshot_dir / f"{snapshot_id}.json"
+        # Preserve existing metadata when not explicitly provided.
+        existing_meta: Dict[str, Any] = {}
+        if metadata is None and snapshot_file.exists():
+            try:
+                existing = json.loads(snapshot_file.read_text(encoding="utf-8"))
+                if isinstance(existing, dict) and isinstance(existing.get("metadata"), dict):
+                    existing_meta = dict(existing["metadata"])
+            except Exception:
+                existing_meta = {}
         snapshot_data = {
             "snapshot_id": snapshot_id,
             "timestamp": datetime.now().isoformat(),
             "files": [_snapshot_to_dict(s) for s in snapshots],
+            "metadata": metadata if metadata is not None else existing_meta,
         }
         try:
             from src.core.io_utils import atomic_write_json
@@ -580,6 +802,19 @@ class RollbackManager:
         except Exception:
             return False
 
+
+    def record_snapshot_post_state(
+        self,
+        snapshot_id: Optional[str] = None,
+        *,
+        tracked_paths: Optional[List[str]] = None,
+        revision: Optional[int] = None,
+    ) -> bool:
+        """Convenience wrapper for DP-7a post-mutation recording."""
+        sid = snapshot_id or self.current_snapshot
+        if not sid:
+            return False
+        return self.record_post_mutation_state(str(sid), paths=tracked_paths, revision=revision)
     def append_to_snapshot(self, snapshot_id: str, file_path: str) -> bool:
         """
         Add a file to an existing snapshot (for multi-file atomic step transactions).

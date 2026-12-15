@@ -379,9 +379,18 @@ def _run_sandbox_and_snapshot(
     if ("write" in tool.get("side_effects", []) or name in WRITE_TOOL_NAMES) and paths_to_snap:
         try:
             step_id = getattr(orch, "_step_snapshot_id", None)
+            tracker = getattr(orch, "_validation_debt_tracker", None)
+            expected_revision = None
+            try:
+                cur_rev = int(getattr(tracker, "revision", 0) or 0)
+                expected_revision = cur_rev + 1
+            except Exception:
+                expected_revision = None
             orch._current_snapshot_id = orch.rollback_manager.capture_preimages(
                 paths_to_snap, snapshot_id=step_id if isinstance(step_id, str) else None,
                 create_directories=name == "create_directory",
+                expected_revision=expected_revision,
+                step_id=step_id if isinstance(step_id, str) else None,
             )
         except Exception as exc:
             guilogger.warning("Snapshot capture denied write: %s", type(exc).__name__)

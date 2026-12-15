@@ -357,7 +357,15 @@ async def execute_raw_tool(
             debt.record_mutation()
             from src.core.orchestration.durable_step_state import persist_step_mutation
             _p = t_args.get("path") or t_args.get("file_path") or t_args.get("new_path")
-            persist_step_mutation(orchestrator, tool_name=t_name, paths=([str(_p)] if _p else None), revision=debt.revision)
+            paths = ([str(_p)] if _p else None)
+            persist_step_mutation(orchestrator, tool_name=t_name, paths=paths, revision=debt.revision)
+            try:
+                rm = getattr(orchestrator, "rollback_manager", None)
+                snap = getattr(orchestrator, "_current_snapshot_id", None)
+                if rm is not None and isinstance(snap, str) and snap:
+                    rm.record_snapshot_post_state(snap, tracked_paths=paths, revision=debt.revision)
+            except Exception:
+                pass
     elif isinstance(res, dict):
         dedup.put(t_name, t_args, res)
 
@@ -385,6 +393,13 @@ def record_bash_mutations(orchestrator: Any, workdir: str, before: Dict[str, Tup
 
     debt = get_or_create_debt_tracker(orchestrator)
     debt.record_mutation()
+    try:
+        rm = getattr(orchestrator, "rollback_manager", None)
+        snap = getattr(orchestrator, "_current_snapshot_id", None)
+        if rm is not None and isinstance(snap, str) and snap:
+            rm.record_snapshot_post_state(snap, tracked_paths=list(changed_paths), revision=debt.revision)
+    except Exception:
+        pass
     lock = getattr(orchestrator, "_state_lock", None)
     if lock is not None and hasattr(lock, "__enter__"):
         with lock:

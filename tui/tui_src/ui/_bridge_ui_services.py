@@ -634,14 +634,37 @@ class BridgeUiServicesMixin(BridgeProviderServicesMixin, AgentBridgeProtocol):
         return dict(result) if isinstance(result, dict) else {"status": "error", "error": "scan failed"}
 
     @staticmethod
-    def rollback_snapshot(workdir: Any, snapshot_id: str) -> dict[str, Any]:
+    def rollback_snapshot(
+        workdir: Any,
+        snapshot_id: str,
+        *,
+        force: bool = False,
+        current_revision: int | None = None,
+        paths: list[str] | None = None,
+    ) -> dict[str, Any]:
         mod = _load_backend_module(
             "src.core.orchestration.rollback_manager",
             "src/core/orchestration/rollback_manager.py",
         )
         mgr = mod.RollbackManager(Path(workdir or "."))
-        result = mgr.rollback(snapshot_id)
+        result = mgr.rollback(snapshot_id, paths=paths, force=force, current_revision=current_revision)
         return dict(result) if isinstance(result, dict) else {"ok": False, "error": "rollback failed"}
+
+    @staticmethod
+    def preview_rollback_snapshot(
+        workdir: Any,
+        snapshot_id: str,
+        *,
+        current_revision: int | None = None,
+        paths: list[str] | None = None,
+    ) -> dict[str, Any]:
+        mod = _load_backend_module(
+            "src.core.orchestration.rollback_manager",
+            "src/core/orchestration/rollback_manager.py",
+        )
+        mgr = mod.RollbackManager(Path(workdir or "."))
+        result = mgr.preview_rollback(snapshot_id, paths=paths, current_revision=current_revision)
+        return dict(result) if isinstance(result, dict) else {"ok": False, "error": "preview failed"}
 
     @staticmethod
     def list_snapshots(workdir: Any) -> list[dict[str, Any]]:
