@@ -2,11 +2,11 @@
 
 This is the only backlog. Update status in the [task table](#ordered-implementation-tasks)
 and keep implementation instructions and closure evidence here.
-**Next:** DP-6a done (durable step/revision/evidence store, crash-recovery inspection,
-13 tests, committed `2d36c9e`); DP-13i done (PTY evidence). DP-5 real toolchain
-runs pass for Node/TS; Go vet caveat documented. DP-7a (rollback preimage
-association) is next. DP-13j remains blocked pending live-provider authorization.
-Complete the DP-13 offline gate before DP-6 → DP-7.
+**Next:** DP-7a first slice done (revision-aware rollback preview/conflict refusal,
+committed `2fbacab`); DP-6a done (`2d36c9e`); DP-13i PTY done. DP-5 real toolchain
+runs pass for Node/TS; Go vet caveat documented. DP-8a (repo-context freshness/
+measurement) is next; DP-7 broader mutation-journaling scope remains open.
+DP-13j remains blocked pending live-provider authorization.
 
 [Implementation cards](#implementation-cards) ·
 [Audit crosswalk](#prior-finding-reconciliation) ·
@@ -531,7 +531,7 @@ python -m pytest tests/e2e/test_tui*.py tests/unit/test_tui*.py \
 | --- | --- |
 | DP-10a / P1, alongside DP-5 | Take one unmatched dated ID from the crosswalk at a time. Record source caller, fault, named test and residual. Start with scenario autonomy restoration after exceptions, then streaming usage, bounded recovery, redaction, shell aliases and session state. Run paired cases in both orders. Compare trace and receipt classifications for identical outcomes before consolidating them. |
 | DP-6a / P1, after DP-3, DP-5, DP-10a and DP-13a–h | Trace `core/memory/sqlite_store_schema.py`, `sqlite_session_store.py` and `orch/graph/nodes/finalize_node.py`. Add migration and restart tests before wiring step, revision, receipt and snapshot disposition. Interrupt before/after edit, check, commit and rollback; reopen the DB, reject stale evidence and retain failed recovery. Verify private mode creates no disk record. | **Done** `2d36c9e`: SQLite schema v5 (`step_dispositions`, `action_revisions`, `verification_evidence`) + `DurableStateManager`/`InMemoryDurableState`, wired into frontier dispatch, verification node, finalize node and inference loop. `inspect_session_recovery()` rejects stale evidence on restart. 13 unit+integration tests pass; ruff/mypy clean. |
-| DP-7a / P1, after DP-6 | In `orch/rollback_manager.py` associate supported preimages with expected post-edit revisions. Via bridge services and `ui/_app_slash_commands_mixin.py:_slash_revert`, preview then revalidate before restore. Extend `tests/unit/test_rollback_manager.py` and Pilot coverage: a changed target must survive untouched; unchanged targets restore off-loop. Identify non-revertible effects explicitly. |
+| DP-7a / P1, after DP-6 | In `orch/rollback_manager.py` associate supported preimages with expected post-edit revisions. Via bridge services and `ui/_app_slash_commands_mixin.py:_slash_revert`, preview then revalidate before restore. Extend `tests/unit/test_rollback_manager.py` and Pilot coverage: a changed target must survive untouched; unchanged targets restore off-loop. Identify non-revertible effects explicitly. | **First slice done** `2fbacab`: snapshot metadata stores expected post-edit revision/step + non-revertible-effects note; post-mutation fingerprints recorded on dispatch/preflight capture; `preview_rollback()` refuses conflicts when current target fingerprint diverges from post-mutation state; `/revert` previews and blocks changed targets unless `--force`. `tests/unit/test_dp7a_rollback_revision.py` (4) + existing rollback/pilot revert tests pass (39 total in focused DP-6a/7a run; pilot revert 1 passed). Residual: broader DP-7 scope still open (patch/rename/delete mutation journaling review, post-commit undo/conflict semantics, full Pilot conflict-preview journey). |
 | DP-8a / P2 | In `orch/graph/nodes/repo_context.py` exercise changed, removed and renamed files against index/LSP results. Require fresh reads before edits. In `scripts/measure_context_overhead.py` separate errors from successful cold/warm samples. Report sample size, recall, test selection and P95 on mixed-language fixtures. |
 | DP-9a / P2 | Record mount time, RSS, chunk handling and long-chat cost before extracting one approval or settings controller. Keep decorated dispatch on the app. Repeat Pilot approval identity/denial, restricted always, save failure/retry, focus and resize tests, then measure the same fixture again. |
 | DP-11 / blocked | Obtain actual target hosts and policy decision first. Record OS, backend, filesystem/network denial and process-tree cleanup separately. Unavailable capability remains blocked. |

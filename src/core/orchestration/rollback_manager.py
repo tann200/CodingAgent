@@ -479,6 +479,7 @@ class RollbackManager:
             snapshots = all_snapshots
 
         # DP-7a: refuse to restore targets that changed since the snapshot was taken.
+        # File-content conflicts are the hard safety boundary; revision mismatch is reported.
         if not force:
             preview = self.preview_rollback(snapshot_id, paths=paths, current_revision=current_revision)
             if preview.get("ok") and preview.get("conflicts"):
@@ -491,17 +492,7 @@ class RollbackManager:
                     "restorable_paths": preview.get("restorable_paths", []),
                     "expected_post_edit_revision": preview.get("expected_post_edit_revision"),
                     "current_revision": current_revision,
-                }
-            if preview.get("ok") and preview.get("revision_conflict"):
-                return {
-                    "ok": False,
-                    "error": "Rollback refused: workspace revision changed since snapshot was captured.",
-                    "error_code": "rollback_revision_conflict",
-                    "snapshot_id": snapshot_id,
-                    "conflicts": preview.get("conflicts", []),
-                    "restorable_paths": preview.get("restorable_paths", []),
-                    "expected_post_edit_revision": preview.get("expected_post_edit_revision"),
-                    "current_revision": current_revision,
+                    "revision_conflict": preview.get("revision_conflict", False),
                 }
 
         # Remove newly created directories only after restoring/removing files,
