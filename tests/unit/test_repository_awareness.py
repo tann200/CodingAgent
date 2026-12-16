@@ -59,6 +59,63 @@ def test_repo_context_rename_follows_both_ends(tmp_path):
     assert "billing.py" not in repo_map
 
 
+def test_rename_destination_aliases_reach_index_refresh(tmp_path):
+    """Every documented rename_file src/dst alias must refresh both ends."""
+    from src.tools._path_utils import changed_paths
+
+    for args in (
+        {"src_path": "billing.py", "dst_path": "invoicing.py"},
+        {"src": "billing.py", "dst": "invoicing.py"},
+        {"old_path": "billing.py", "new_name": "invoicing.py"},
+        {"path": "billing.py", "new_path": "invoicing.py"},
+    ):
+        assert sorted(changed_paths("rename_file", args)) == ["billing.py", "invoicing.py"], args
+
+    state = {"working_dir": str(tmp_path), "task": "inspect `previous`"}
+    (tmp_path / "billing.py").write_text("def previous(): pass\n")
+    repo_context.build_repo_context_block(state, state["task"])
+
+    (tmp_path / "billing.py").rename(tmp_path / "invoicing.py")
+    repo_context.refresh_index_after_write(
+        "rename_file", {"src_path": "billing.py", "dst_path": "invoicing.py"}, str(tmp_path)
+    )
+
+    snippets = asyncio.run(repo_context._retrieve_context(state, SimpleNamespace(tool_registry={})))
+    repo_map = next(s["snippet"] for s in snippets if s["file_path"] == "repo_map")
+    assert "invoicing.py" in repo_map
+    assert "billing.py" not in repo_map
+
+
+def test_directory_delete_prunes_nested_index_entries(tmp_path):
+    """delete_file can remove a whole package dir; no indexed path may survive."""
+    import shutil
+
+    state = {"working_dir": str(tmp_path), "task": "inspect `core_fn`"}
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "core.py").write_text("def core_fn():\n    return 1\n", encoding="utf-8")
+    (pkg / "helper.py").write_text("CORE = 1\n", encoding="utf-8")
+    (tmp_path / "main.py").write_text("import pkg.core\n", encoding="utf-8")
+    repo_context.build_repo_context_block(state, state["task"])
+
+    shutil.rmtree(pkg)
+    repo_context.refresh_index_after_write("delete_file", {"path": "pkg"}, str(tmp_path))
+
+    nested = os.path.join("pkg", "core.py")
+    snippets = asyncio.run(repo_context._retrieve_context(state, SimpleNamespace(tool_registry={})))
+    repo_map = next(s["snippet"] for s in snippets if s["file_path"] == "repo_map")
+    assert nested not in repo_map
+    assert nested.replace(os.sep, "/") not in repo_map
+    assert "main.py" in repo_map
+
+    index = json.loads((tmp_path / ".codingAgent" / "repo_index.json").read_text(encoding="utf-8"))
+    assert all(not str(entry.get("path", "")).startswith("pkg" + os.sep) for entry in index["files"])
+    assert all(
+        not str(symbol.get("file_path", "")).startswith("pkg" + os.sep)
+        for symbol in index["symbols"]
+    )
+
+
 def test_retrieval_tools_do_not_satisfy_read_before_write(tmp_path):
     """find_symbol/find_references must never authorize a write on their own."""
     from src.tools import guardrails

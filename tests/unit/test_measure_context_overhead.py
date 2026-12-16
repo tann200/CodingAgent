@@ -173,3 +173,31 @@ def test_main_exits_nonzero_when_recall_is_below_one(
         measure_module.main()
 
     assert excinfo.value.code == 1
+
+
+def test_real_workspace_mode_proves_retrieval_on_a_real_workspace(
+    measure_module: ModuleType,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    workspace = tmp_path / "ws"
+    (workspace / "src").mkdir(parents=True)
+    (workspace / "src" / "mod.py").write_text(
+        "def planted_real():\n    return 1\n", encoding="utf-8"
+    )
+    (workspace / "test_mod.py").write_text(
+        "import src.mod\n\n\ndef test_planted_real():\n"
+        "    assert src.mod.planted_real() == 1\n",
+        encoding="utf-8",
+    )
+
+    assert measure_module.main(["--workspace", str(workspace)]) == 0
+    payload = json.loads(capsys.readouterr().out)
+
+    assert payload["ok"] is True
+    assert payload["mode"] == "real_workspace"
+    assert payload["retrieval"]["_workspace"]["copied_files"] == 2
+    for cls in ("cold_index_build", "symbol_lookup", "references", "test_selection"):
+        entry = payload["retrieval"][cls]
+        assert entry["success_count"] >= 1, cls
+    assert payload["retrieval"]["symbol_lookup"]["recall"] == 1.0

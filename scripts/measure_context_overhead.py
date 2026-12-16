@@ -7,6 +7,12 @@ reported but never contribute to latency statistics, and the run exits
 non-zero when a class has zero successful samples or when recall of the
 planted symbols / test module is below 1.0.
 
+``--workspace PATH`` switches to a real-workspace proof: the workspace source
+is copied into a temporary directory (heavy/ignored directories excluded), the
+index is cold-built there, and retrieval queries are derived from the built
+index itself (real symbol names, real test modules). The source repository is
+never written to; recall of the queried symbols must still be 1.0.
+
 Reported classes:
 
 * ``cold_index_build`` -- full index build from an empty fixture (one fresh
@@ -23,6 +29,8 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import shutil
 import sys
 import tempfile
 import time
@@ -257,9 +265,178 @@ def _measure_stale_output_waste() -> dict[str, Any]:
     }
 
 
-def main() -> int:
+#: Extra directory names excluded when copying a real workspace for the
+#: ``--workspace`` mode (on top of the indexer's own ignore list).
+_EXTRA_COPY_IGNORES = ("venv", "target", ".tox", ".mypy_cache", ".pytest_cache", ".ruff_cache")
+
+
+def _copy_workspace(source: Path, dest: Path) -> int:
+    """Copy the source workspace's *files* (not heavy dirs) into *dest*.
+
+    Returns the number of copied files.  The indexer's own ignore list plus a
+    few cache/venv names are excluded; the destination is a fresh directory the
+    caller owns, so the source repository is never written to.
+    """
+    from src.core.indexing.repo_indexer import DEFAULT_IGNORE_DIRS
+
+    dest.mkdir(parents=True, exist_ok=True)
+    copied = 0
+    for dirpath, dirnames, filenames in os.walk(source):
+        rel_dir = Path(dirpath).relative_to(source)
+        dirnames[:] = [d for d in dirnames if d not in DEFAULT_IGNORE_DIRS and d not in _EXTRA_COPY_IGNORES]
+        target_dir = dest / rel_dir
+        target_dir.mkdir(parents=True, exist_ok=True)
+        for name in filenames:
+            src_file = Path(dirpath) / name
+            try:
+                shutil.copy2(src_file, target_dir / name)
+                copied += 1
+            except OSError:
+                continue
+    return copied
+
+
+def _measure_real_workspace(workspace: Path, samples: int = 3) -> dict[str, Any]:
+    """Measure retrieval against a *copy* of a real workspace.
+
+    The index is cold-built from the copy; retrieval queries are derived from
+    the built index (real symbol names) and from real test modules present in
+    the copy.  Error samples are counted; the source workspace is untouched.
+    """
+    workspace = workspace.resolve()
+    results: dict[str, Any] = {}
+    try:
+        from src.tools.tools_config import get_context_dir_name
+
+        ctx_dir_name = get_context_dir_name()
+    except Exception:
+        ctx_dir_name = ".codingAgent"
+    with tempfile.TemporaryDirectory(prefix="codingagent-mco-real-") as tmp:
+        copy_root = Path(tmp) / "workspace"
+        copied_files = _copy_workspace(workspace, copy_root)
+
+        # Cold index build: wipe the copied index between samples so every
+        # sample starts from an empty index, exactly like the fixture mode.
+        cold_timings: list[float] = []
+        cold_errors = 0
+        index_dir = copy_root / ctx_dir_name
+        for _ in range(samples):
+            if index_dir.exists():
+                shutil.rmtree(index_dir)
+            started = time.perf_counter()
+            try:
+                built = _build_index(str(copy_root))
+                ok = _build_succeeded(built)
+            except Exception:
+                ok = False
+            elapsed_ms = (time.perf_counter() - started) * 1000
+            if ok:
+                cold_timings.append(elapsed_ms)
+            else:
+                cold_errors += 1
+        results["cold_index_build"] = {
+            "samples": samples,
+            "errors": cold_errors,
+            "success_count": len(cold_timings),
+            "p95_ms": _p95(cold_timings),
+        }
+
+        # Derive real query names from the freshly built index.
+        index_path = index_dir / "repo_index.json"
+        symbol_names: tuple[str, ...] = ()
+        if index_path.exists():
+            try:
+                data = json.loads(index_path.read_text(encoding="utf-8"))
+                names = sorted(
+                    {
+                        str(s.get("symbol_name") or s.get("name"))
+                        for s in data.get("symbols", [])
+                        if isinstance(s, dict) and (s.get("symbol_name") or s.get("name"))
+                    }
+                )
+                symbol_names = tuple(names[:25])
+            except Exception:
+                symbol_names = ()
+
+        if symbol_names:
+            results["symbol_lookup"] = _sample_class(
+                _query_symbol, symbol_names, samples, str(copy_root)
+            )
+            results["references"] = _sample_class(
+                _query_references, symbol_names, samples, str(copy_root)
+            )
+        else:
+            results["symbol_lookup"] = {"samples": samples, "errors": 0, "success_count": 0, "p95_ms": 0.0}
+            results["references"] = {"samples": samples, "errors": 0, "success_count": 0, "p95_ms": 0.0}
+
+        # Test selection: query real modules that have a test_* file in the copy.
+        test_modules: tuple[str, ...] = ()
+        try:
+            test_files = sorted(copy_root.rglob("test_*.py"))
+            modules = {p.stem[len("test_"):] for p in test_files if p.stem.startswith("test_") and len(p.stem) > len("test_")}
+            test_modules = tuple(sorted(modules)[:5])
+        except Exception:
+            test_modules = ()
+        if test_modules:
+            results["test_selection"] = _sample_class(
+                _query_test_selection, test_modules, samples, str(copy_root)
+            )
+        else:
+            results["test_selection"] = {"samples": samples, "errors": 0, "success_count": 0, "p95_ms": 0.0}
+
+    results["_workspace"] = {"path": str(workspace), "copied_files": copied_files}
+    return results
+
+
+def _real_workspace_ok(retrieval: dict[str, Any]) -> bool:
+    """A real-workspace run is valid when every measured class produced hits.
+
+    Recall of the queried symbols must be 1.0 (they came from the index); the
+    references/test classes only require at least one successful sample.
+    """
+    if not retrieval:
+        return False
+    for key in ("symbol_lookup", "references", "test_selection", "cold_index_build"):
+        entry = retrieval.get(key)
+        if not isinstance(entry, dict):
+            return False
+        if int(entry.get("success_count") or 0) < 1:
+            return False
+    symbols = retrieval.get("symbol_lookup")
+    if isinstance(symbols, dict):
+        recall = symbols.get("recall")
+        if recall is not None and float(recall) < 1.0:
+            return False
+    return True
+
+
+def main(argv: list[str] | None = None) -> int:
+    workspace: str | None = None
+    args = list(sys.argv[1:] if argv is None else argv)
+    i = 0
+    while i < len(args):
+        if args[i] == "--workspace" and i + 1 < len(args):
+            workspace = args[i + 1]
+            i += 2
+        else:
+            i += 1
+
+    if workspace:
+        retrieval = _measure_real_workspace(Path(workspace))
+        payload: dict[str, Any] = {
+            "mode": "real_workspace",
+            "retrieval": retrieval,
+        }
+        ok = _real_workspace_ok(retrieval)
+        payload["ok"] = ok
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        if not ok:
+            raise SystemExit(1)
+        return 0
+
     retrieval = _measure_retrieval()
-    payload: dict[str, Any] = {
+    payload = {
+        "mode": "fixture",
         "retrieval": retrieval,
         "stale_output_waste": _measure_stale_output_waste(),
     }

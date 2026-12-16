@@ -1,0 +1,46 @@
+{
+  "mode": "real_workspace",
+  "ok": true,
+  "retrieval": {
+    "_workspace": {
+      "copied_files": 966,
+      "path": "C:\\Users\\Kasutaja\\repositories\\CodingAgent"
+    },
+    "cold_index_build": {
+      "errors": 0,
+      "p95_ms": 5043.733,
+      "samples": 3,
+      "success_count": 3
+    },
+    "references": {
+      "errors": 0,
+      "expected": 25,
+      "found": 25,
+      "p95_ms": 17814.205,
+      "queries_per_sample": 25,
+      "recall": 1.0,
+      "samples": 3,
+      "success_count": 3
+    },
+    "symbol_lookup": {
+      "errors": 0,
+      "expected": 25,
+      "found": 25,
+      "p95_ms": 792.095,
+      "queries_per_sample": 25,
+      "recall": 1.0,
+      "samples": 3,
+      "success_count": 3
+    },
+    "test_selection": {
+      "errors": 0,
+      "expected": 5,
+      "found": 5,
+      "p95_ms": 227.632,
+      "queries_per_sample": 5,
+      "recall": 1.0,
+      "samples": 3,
+      "success_count": 3
+    }
+  }
+}

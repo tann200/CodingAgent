@@ -82,7 +82,21 @@ def changed_paths(tool_name: str, tool_args: object) -> list[str]:
 
     keys: tuple[str, ...] = ("path", "file_path", "file")
     if canonical == "rename_file" or str(tool_name) == "rename_file":
-        keys = ("path", "file_path", "file", "src_path", "old_path", "new_path")
+        # rename_file accepts src/dst under many alias names; every alias the
+        # tool documents must reach the index refresh, or a rename invoked with
+        # e.g. ``dst_path=`` leaves the old path's index entry stale.
+        keys = (
+            "path",
+            "file_path",
+            "file",
+            "src_path",
+            "src",
+            "old_path",
+            "new_path",
+            "dst_path",
+            "dst",
+            "new_name",
+        )
 
     out: list[str] = []
     for key in keys:

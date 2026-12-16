@@ -681,25 +681,38 @@ def _refresh_file_in_index_unlocked(file_path: str, working_dir: str) -> bool:
         data = json.loads(index_path.read_text(encoding="utf-8"))
 
         if not p.exists():
-            # SPEC-13: Handle deleted file - prune from files and symbols lists and metadata
+            # SPEC-13: Handle deleted file - prune from files and symbols lists
+            # and metadata.  delete_file can remove a whole directory, in which
+            # case every indexed path *under* the removed directory is stale
+            # too; prune by prefix so the index never keeps deleted files.
+            stale_prefixes = (rel + os.sep, rel + "/")
+
+            def _is_stale(entry_path: object) -> bool:
+                if not isinstance(entry_path, str):
+                    return False
+                if entry_path == rel:
+                    return True
+                return entry_path.startswith(stale_prefixes)
+
             files_list = data.get("files", [])
             if isinstance(files_list, list):
                 data["files"] = [
                     f for f in files_list
-                    if not (isinstance(f, dict) and f.get("path") == rel)
+                    if not (isinstance(f, dict) and _is_stale(f.get("path")))
                 ]
             symbols_list = data.get("symbols", [])
             if isinstance(symbols_list, list):
                 data["symbols"] = [
                     s for s in symbols_list
-                    if not (isinstance(s, dict) and s.get("file_path") == rel)
+                    if not (isinstance(s, dict) and _is_stale(s.get("file_path")))
                 ]
             meta = _load_index_metadata(Path(working_dir))
             if meta:
-                if "file_hashes" in meta and isinstance(meta["file_hashes"], dict):
-                    meta["file_hashes"].pop(rel, None)
-                if "hashes" in meta and isinstance(meta["hashes"], dict):
-                    meta["hashes"].pop(rel, None)
+                for hashes_key in ("file_hashes", "hashes"):
+                    hashes = meta.get(hashes_key)
+                    if isinstance(hashes, dict):
+                        for stale_rel in [k for k in hashes if _is_stale(k)]:
+                            hashes.pop(stale_rel, None)
                 _save_index_metadata(Path(working_dir), meta)
 
             from src.core.io_utils import is_private_mode

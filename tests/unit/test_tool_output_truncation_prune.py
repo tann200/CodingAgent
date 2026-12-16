@@ -33,7 +33,9 @@ def test_prunes_old_tool_results_and_counts_them():
     # 6 recent protected slots at the end; build history so older entries end
     # up beyond the token boundary. Use huge content so the running total
     # exceeds _PRUNE_PROTECT_TOKENS quickly.
-    big = "x" * 200_000
+    # Diverse filler: long runs of one character are pathologically slow for
+    # BPE encoding (~20 s per 200 KB); diverse text encodes in milliseconds.
+    big = ("the quick brown fox jumps over lazy dogs while coding agents iterate. " * 2_858)[:200_000]
     history = [
         {"role": "user", "content": f"tool_execution_result {big}"},
         {"role": "user", "content": f"tool_execution_result {big}"},
@@ -52,7 +54,9 @@ def test_prunes_old_tool_results_and_counts_them():
 
 
 def test_preserve_metadata_is_never_pruned():
-    big = "x" * 200_000
+    # Diverse filler: long runs of one character are pathologically slow for
+    # BPE encoding (~20 s per 200 KB); diverse text encodes in milliseconds.
+    big = ("the quick brown fox jumps over lazy dogs while coding agents iterate. " * 2_858)[:200_000]
     history = [
         {
             "role": "user",
@@ -68,7 +72,9 @@ def test_preserve_metadata_is_never_pruned():
 
 
 def test_input_history_is_not_mutated():
-    big = "x" * 200_000
+    # Diverse filler: long runs of one character are pathologically slow for
+    # BPE encoding (~20 s per 200 KB); diverse text encodes in milliseconds.
+    big = ("the quick brown fox jumps over lazy dogs while coding agents iterate. " * 2_858)[:200_000]
     history = [{"role": "user", "content": f"tool_execution_result {big}"}] + [
         {"role": "user", "content": f"tool_execution_result {big}"}
         for _ in range(6)
@@ -96,7 +102,7 @@ def test_default_estimator_drives_truncation_without_explicit_lambda():
 
 def test_prune_tool_outputs_custom_protect_tokens():
     """Verify prune_tool_outputs honors custom protect_tokens ceiling."""
-    big = "x" * 20_000
+    big = ("the quick brown fox jumps over lazy dogs while coding agents iterate. " * 287)[:20_000]
     history = [
         {"role": "user", "content": f"tool_execution_result {big}"},
         {"role": "user", "content": f"tool_execution_result {big}"},
