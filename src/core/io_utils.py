@@ -10,12 +10,40 @@ import tempfile as _tempfile
 import os as _os
 import json as _json
 import logging as _logging
+import errno as _errno
+import time as _time
 from typing import Any, Optional
 
 
 def is_private_mode() -> bool:
     """Return True when ``CODINGAGENT_PRIVATE`` ephemeral zero-write mode is active."""
     return _os.environ.get("CODINGAGENT_PRIVATE", "").strip().lower() in ("1", "true", "yes")
+
+
+def _replace_with_retry(
+    src: str, dst, attempts: int = 5, base_delay: float = 0.01
+) -> None:
+    """``os.replace`` with bounded retries for transient sharing errors.
+
+    On Windows, replacing a destination that another open handle is reading can
+    fail with ``ERROR_ACCESS_DENIED`` (WinError 5) until that handle closes.
+    Brief bounded retries preserve the atomic-replace contract instead of
+    dropping to the truncating fallback path. Non-sharing errors raise at once.
+    """
+    delay = base_delay
+    for attempt in range(attempts):
+        try:
+            _os.replace(src, dst)
+            return
+        except OSError as exc:
+            transient = (
+                getattr(exc, "winerror", None) == 5
+                or exc.errno in (_errno.EACCES, _errno.EPERM)
+            )
+            if not transient or attempt == attempts - 1:
+                raise
+            _time.sleep(delay)
+            delay *= 2
 
 
 def atomic_write_text(
@@ -47,7 +75,7 @@ def atomic_write_text(
                     _os.chmod(_tmp, mode)
                 except OSError:
                     pass
-            _os.replace(_tmp, str(target))
+            _replace_with_retry(_tmp, str(target))
         except Exception:
             try:
                 _os.unlink(_tmp)
@@ -111,7 +139,7 @@ def atomic_write_json(
                         raise
             if mode is not None:
                 _os.chmod(_tmp, mode)
-            _os.replace(_tmp, str(target))
+            _replace_with_retry(_tmp, str(target))
         except Exception:
             try:
                 _os.unlink(_tmp)

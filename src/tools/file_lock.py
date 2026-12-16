@@ -30,6 +30,7 @@ _lock_metrics: Dict[str, int] = {
     "fallback_acquisitions": 0,
     "fallback_acquire_timeouts": 0,
     "fallback_releases": 0,
+    "unlink_race_retries": 0,
 }
 
 
@@ -61,6 +62,24 @@ def reset_lock_metrics() -> None:
             _lock_metrics[k] = 0
 
 
+def _process_alive(pid: int) -> bool:
+    """Best-effort liveness check for ``pid`` via ``os.kill(pid, 0)``.
+
+    POSIX raises ESRCH for a dead pid; Windows maps "no such process" to
+    EINVAL, so both are treated as dead here. EPERM/EACCES means the process
+    exists but cannot be signalled by us, which is conservatively alive.
+    """
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError as e:
+        if e.errno in (errno.ESRCH, errno.EINVAL):
+            return False
+        return True
+    except Exception:
+        return True
+
+
 def _is_network_filesystem(path: Path) -> bool:
     """Best-effort detection whether the given path lives on a network filesystem.
 
@@ -72,7 +91,7 @@ def _is_network_filesystem(path: Path) -> bool:
         p = Path(path).resolve()
         path_str = str(p)
 
-        mounts = []
+        mounts: list[tuple[str, str]] = []
         if sys.platform.startswith("linux"):
             try:
                 with open("/proc/mounts", "r", encoding="utf-8") as f:
@@ -253,23 +272,14 @@ class FileLock:
                             data = self.lock_path.read_text(encoding="utf-8")
                             pid, host, ts, same_host, too_old = self._parse_lockfile(data)
                             if pid is not None and same_host:
-                                try:
-                                    os.kill(pid, 0)
-                                    # The owner process is alive — never reclaim a
-                                    # lock from a live holder, regardless of age or
-                                    # host. (Audit §4: previously a live same_host
-                                    # or TTL-expired holder was evicted here.)
-                                except OSError as e:
-                                    if getattr(e, "errno", None) == errno.ESRCH:
-                                        # Conclusively dead — safe to reclaim.
-                                        if self._try_reclaim(pid, same_host, too_old):
-                                            continue
-                                    elif getattr(e, "errno", None) == errno.EPERM:
-                                        # Alive but owned by another user — treat
-                                        # as live, do not reclaim.
-                                        pass
-                                    else:
-                                        pass
+                                if not _process_alive(pid):
+                                    # Conclusively dead — safe to reclaim.
+                                    if self._try_reclaim(pid, same_host, too_old):
+                                        continue
+                                # The owner process is alive — never reclaim a
+                                # lock from a live holder, regardless of age or
+                                # host. (Audit §4: previously a live same_host
+                                # or TTL-expired holder was evicted here.)
                             elif too_old:
                                 if self._try_reclaim(pid, same_host, too_old):
                                     continue
@@ -283,6 +293,39 @@ class FileLock:
                     _inc_lock_metric("fallback_acquire_timeouts")
                     raise TimeoutError(f"Timeout acquiring lock {self.lock_path}")
                 time.sleep(0.05)
+
+    def _unlink_lockfile(self) -> None:
+        """Remove the fallback lockfile, retrying Windows sharing violations.
+
+        On Windows a file another process has open cannot be deleted
+        (WinError 32 -> PermissionError). Readers hold the handle only
+        momentarily, so a short retry loop resolves the race. If the file
+        still cannot be removed, warn and leave it: the pid liveness check
+        reclaims it once the holder exits.
+        """
+        deadline = time.time() + 5.0
+        while True:
+            try:
+                os.unlink(str(self.lock_path))
+                logger.debug("Unlinked fallback lockfile %s", self.lock_path)
+                return
+            except FileNotFoundError:
+                return
+            except PermissionError:
+                _inc_lock_metric("unlink_race_retries")
+                if time.time() >= deadline:
+                    logger.warning(
+                        "Could not unlink lockfile %s (sharing violation); "
+                        "leaving it for stale-lock reclamation",
+                        self.lock_path,
+                    )
+                    return
+                time.sleep(0.02)
+            except OSError:
+                logger.warning(
+                    "Failed to unlink lockfile %s", self.lock_path, exc_info=True
+                )
+                return
 
     def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> Optional[bool]:  # type: ignore[exit-return]
         if self._fcntl is not None:
@@ -310,11 +353,7 @@ class FileLock:
                 )
         except Exception:
             pass
-        try:
-            os.unlink(str(self.lock_path))
-            logger.debug("Unlinked fallback lockfile %s", self.lock_path)
-        except FileNotFoundError:
-            pass
+        self._unlink_lockfile()
         return False
 
     def acquire(self) -> FileLock:
