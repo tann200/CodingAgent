@@ -15,6 +15,7 @@ def test_settings_classifies_llama_server_and_mlx_as_local_providers():
     assert _is_local_provider({"type": "llama-server"}) is True
     assert _is_local_provider({"type": "mlx"}) is True
     assert _is_local_provider({"type": "mlx_lm"}) is True
+    assert _is_local_provider({"type": "strata"}) is True
     assert _is_local_provider({"type": "gemini"}) is False
 
 

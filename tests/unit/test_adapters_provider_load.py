@@ -80,3 +80,35 @@ def test_provider_manager_loads_ollama_adapter_from_config(tmp_path):
     # Deterministic check: Adapter should have provider metadata attached
     assert getattr(adapter, "provider", None) is not None
     assert adapter.provider.get("name") == "ollama"
+
+
+def test_provider_manager_loads_strata_adapter_from_config(tmp_path):
+    cfg_dir = tmp_path / "config"
+    cfg_dir.mkdir()
+    providers_path = cfg_dir / "providers.json"
+    providers = [
+        {
+            "name": "strata",
+            "type": "strata",
+            "base_url": "http://localhost:8080/v1",
+            "models": ["qwen4-35b-a3b"],
+        }
+    ]
+    providers_path.write_text(json.dumps(providers), encoding="utf-8")
+
+    pm = ProviderManager(providers_config_path=str(providers_path))
+    asyncio.run(pm.initialize())
+    keys = pm.list_providers()
+    assert "strata" in keys
+    adapter = pm.get_provider("strata")
+    assert adapter is not None
+    assert hasattr(adapter, "missing_provider")
+    assert adapter.missing_provider is False
+
+    cached_models_strata = pm.get_cached_models("strata")
+    assert cached_models_strata, (
+        f"Expected cached models for 'strata', got {cached_models_strata}"
+    )
+
+    assert getattr(adapter, "provider", None) is not None
+    assert adapter.provider.get("name") == "strata"

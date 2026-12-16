@@ -485,6 +485,7 @@ class ProviderManager(ProviderManagerProtocol):
                 "llama_server": "local",
                 "mlx": "local",
                 "mlx_lm": "local",
+                "strata": "local",
                 "local": "local",
                 "mock": "mock",
             }

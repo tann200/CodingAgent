@@ -47,6 +47,7 @@ _LOCAL_PROVIDER_TYPES = {
     "mlx_lm",
     "openai_compat",
     "local",
+    "strata",
 }
 
 

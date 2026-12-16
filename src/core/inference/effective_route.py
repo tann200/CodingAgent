@@ -41,6 +41,7 @@ LOCAL_PROVIDER_TYPES = frozenset(
         "llama_server",
         "vllm",
         "litellm",
+        "strata",
     }
 )
 

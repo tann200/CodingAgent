@@ -1,0 +1,42 @@
+Strata local provider integration test results
+==============================================
+Run: Strata server at http://127.0.0.1:8080/v1, model qwen4-35b-a3b-ud-q4_k_m
+
+Command:
+  STRATA_BASE_URL=http://127.0.0.1:8080/v1 STRATA_MODEL=qwen4-35b-a3b-ud-q4_k_m \
+    python -m pytest tests/unit/test_strata_local_provider.py tests/unit/test_adapters_provider_load.py \
+    tests/unit/test_phase_a_tui_bugs.py "tests/unit/test_tools_cli_ui_offload.py::test_bridge_provider_local_types_include_mlx_llama_server_litellm" \
+    tests/unit/test_effective_route.py::test_credentials_never_leak_and_destination_reflects_endpoint_host \
+    -m "strata or not real_llm" -q --tb=short
+
+Result: 21 passed in 7.44s
+
+Breakdown:
+  tests/unit/test_strata_local_provider.py ............  (12 passed)
+    - TestStrataLiveProvider: discovery, adapter defaults, explicit model, validate_connection,
+      non-streaming generate, models endpoint shape
+    - TestStrataComplexTasks: multi-turn conversation, native tool calling, structured JSON output,
+      system prompt + parameters, streaming chunks, longer reasoning task
+  tests/unit/test_adapters_provider_load.py ...        (3 passed)
+    - lm_studio, ollama, strata adapter loading from config
+  tests/unit/test_phase_a_tui_bugs.py ....             (4 passed)
+    - local provider classification incl. strata
+  tests/unit/test_tools_cli_ui_offload.py .            (1 passed)
+    - LOCAL_PROVIDER_TYPES includes strata
+  tests/unit/test_effective_route.py .                 (1 passed)
+    - strata local endpoint -> destination=local
+
+Files changed:
+  src/core/inference/adapters/strata_adapter.py        (new)
+  src/config/providers.json                            (added strata entry)
+  src/core/inference/effective_route.py                (strata -> LOCAL_PROVIDER_TYPES)
+  src/core/inference/provider_manager.py               (strata -> local family)
+  tui/tui_src/ui/features/settings/screen.py           (strata -> _LOCAL_PROVIDER_TYPES)
+  tests/conftest.py                                    (strata marker)
+  pytest.ini                                           (strata marker registered)
+  tests/unit/test_strata_local_provider.py             (new)
+  tests/unit/test_adapters_provider_load.py            (added strata case)
+  tests/unit/test_phase_a_tui_bugs.py                  (added strata local check)
+  tests/unit/test_tools_cli_ui_offload.py              (added strata to LOCAL_PROVIDER_TYPES)
+  tests/unit/test_effective_route.py                   (added strata route check)
+  tests/unit/test_local_engines_and_kv.py              (added strata discovery test)

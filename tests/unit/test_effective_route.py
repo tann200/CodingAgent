@@ -311,6 +311,18 @@ def test_credentials_never_leak_and_destination_reflects_endpoint_host(
     assert remote_ollama.destination.value == "remote"
     assert remote_ollama.destination.detail == "gpu.remote.example"
 
+    # Strata local provider -> destination stays local on loopback endpoint
+    UserPrefs(
+        {
+            "selected_model_provider": "strata",
+            "providers": {"strata": {"base_url": "http://127.0.0.1:8080/v1"}},
+        },
+        path=prefs_path,
+    ).save()
+    strata_route = build_effective_route(tmp_path)
+    assert strata_route.provider.value == "strata"
+    assert strata_route.destination.value == "local"
+
 
 @pytest.mark.asyncio
 async def test_cli_and_tui_restart_parity_and_settings_active_route(

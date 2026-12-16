@@ -289,5 +289,5 @@ def test_bridge_provider_local_types_include_mlx_llama_server_litellm():
 
     src_text = inspect.getsource(BridgeProviderMixin._publish_active_provider_status)
     assert "LOCAL_PROVIDER_TYPES" in src_text
-    for key in ("mlx", "llama_server", "vllm", "litellm"):
+    for key in ("mlx", "llama_server", "vllm", "litellm", "strata"):
         assert key in LOCAL_PROVIDER_TYPES

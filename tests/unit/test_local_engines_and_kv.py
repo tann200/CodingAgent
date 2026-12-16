@@ -168,6 +168,36 @@ def test_mlx_and_llama_server_adapters_and_discovery(monkeypatch):
     assert mlx_info["models"] == ["mlx-community/gemma-4"]
 
 
+def test_strata_adapter_and_discovery(monkeypatch):
+    from src.core.inference.adapters.strata_adapter import StrataAdapter, discover_strata_server
+    from src.core.inference.provider_loading import resolve_adapter_class
+
+    cls, err = resolve_adapter_class(
+        provider_type="strata", camelize=lambda s: "".join(w.capitalize() for w in s.split("_"))
+    )
+    assert err is None and cls is StrataAdapter
+
+    strata = StrataAdapter(models=["qwen4-35b-a3b"])
+    payload, ep = strata._build_payload(
+        [{"role": "user", "content": "hi"}],
+        "qwen4-35b-a3b",
+        {},
+    )
+    assert ep == "http://127.0.0.1:8080/v1/chat/completions"
+    assert payload["model"] == "qwen4-35b-a3b"
+
+    monkeypatch.setattr(
+        "src.core.inference.adapters.strata_adapter.requests.get",
+        lambda url, **_kw: SimpleNamespace(
+            status_code=200,
+            json=lambda: {"data": [{"id": "qwen4-35b-a3b-ud-q4_k_m"}]},
+        ),
+    )
+    info = discover_strata_server("http://localhost:8080/v1")
+    assert info["available"] is True
+    assert info["models"] == ["qwen4-35b-a3b-ud-q4_k_m"]
+
+
 def test_ollama_num_ctx_env_override_and_probe_floor(monkeypatch):
     """Ollama resolves configured/env num_ctx and avoids pinning to a stale 4096 /api/ps window."""
     from src.core.inference.adapters._ollama_format import resolve_ollama_num_ctx

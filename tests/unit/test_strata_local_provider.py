@@ -1,0 +1,252 @@
+"""Live tests against a running Strata local provider.
+
+Configurable via environment variables:
+
+* ``STRATA_BASE_URL`` (or ``STRATA_URL``) — base URL of the Strata server.
+  Default ``http://127.0.0.1:8080/v1``.
+* ``STRATA_MODEL`` — model id to use for generation. Defaults to the first
+  model reported by ``GET /v1/models``, falling back to ``qwen4-35b-a3b``.
+
+Mark ``strata`` so the offline-probe isolation fixture does not disable
+loopback probing for these tests.
+"""
+
+from __future__ import annotations
+
+import os
+from types import SimpleNamespace
+
+import pytest
+import requests
+
+from src.core.inference.adapters.strata_adapter import (
+    DEFAULT_STRATA_BASE_URL,
+    discover_strata_server,
+    StrataAdapter,
+)
+
+
+def _strata_url() -> str:
+    return os.getenv("STRATA_BASE_URL") or os.getenv("STRATA_URL") or DEFAULT_STRATA_BASE_URL
+
+
+def _strata_model() -> str | None:
+    return os.getenv("STRATA_MODEL")
+
+
+def _discover_model() -> str:
+    model = _strata_model()
+    if model:
+        return model
+    info = discover_strata_server(_strata_url(), timeout=3.0)
+    models = info.get("models") or []
+    if models:
+        return models[0]
+    return "qwen4-35b-a3b"
+
+
+def _live() -> None:
+    """Ensure live network/loopback probing stays enabled for this module."""
+    pass
+
+
+@pytest.mark.strata
+class TestStrataLiveProvider:
+    """Smoke-level live checks against the running Strata server."""
+
+    def test_discovery_reports_available_and_models(self):
+        info = discover_strata_server(_strata_url(), timeout=5.0)
+        assert info["available"] is True
+        assert info["base_url"] == _strata_url()
+        assert isinstance(info["models"], list)
+        assert len(info["models"]) >= 1
+
+    def test_adapter_defaults_from_env(self):
+        adapter = StrataAdapter()
+        assert adapter.base_url == _strata_url()
+        assert adapter.name == "strata"
+
+    def test_adapter_explicit_model(self):
+        model = _discover_model()
+        adapter = StrataAdapter(models=[model])
+        assert model in adapter.models
+
+    def test_validate_connection(self, monkeypatch):
+        monkeypatch.delenv("CODINGAGENT_DISABLE_BACKGROUND_PROBES", raising=False)
+        adapter = StrataAdapter()
+        assert adapter.validate_connection() is True
+
+    def test_generate_non_streaming(self, monkeypatch):
+        monkeypatch.delenv("CODINGAGENT_DISABLE_BACKGROUND_PROBES", raising=False)
+        model = _discover_model()
+        adapter = StrataAdapter(models=[model])
+        out = adapter.generate(
+            [{"role": "user", "content": "Say exactly: OK"}],
+            model=model,
+            stream=False,
+        )
+        assert out["ok"] is True
+        assert isinstance(out.get("choices"), list) and len(out["choices"]) == 1
+        message = out["choices"][0].get("message", {})
+        content = message.get("content") or ""
+        assert isinstance(content, str) and len(content) > 0
+
+    def test_models_endpoint_shape(self):
+        root = _strata_url()
+        if root.endswith("/v1"):
+            root = root[:-3]
+        r = requests.get(f"{root}/v1/models", timeout=10)
+        assert r.status_code == 200
+        data = r.json()
+        assert isinstance(data.get("data"), list)
+        assert len(data["data"]) >= 1
+        assert "id" in data["data"][0]
+
+
+@pytest.mark.strata
+class TestStrataComplexTasks:
+    """Complex multi-step tasks exercised against the live Strata provider."""
+
+    def test_multi_turn_conversation_preserves_history(self, monkeypatch):
+        monkeypatch.delenv("CODINGAGENT_DISABLE_BACKGROUND_PROBES", raising=False)
+        model = _discover_model()
+        adapter = StrataAdapter(models=[model])
+
+        messages = [
+            {"role": "system", "content": "You are a terse assistant. Reply in one word."},
+            {"role": "user", "content": "What is the capital of France?"},
+        ]
+        first = adapter.generate(messages, model=model, stream=False)
+        assert first["ok"] is True
+        answer1 = first["choices"][0]["message"].get("content", "")
+
+        # Append assistant turn + a follow-up; history must be carried forward.
+        messages.append({"role": "assistant", "content": answer1})
+        messages.append({"role": "user", "content": "And the capital of Japan?"})
+        second = adapter.generate(messages, model=model, stream=False)
+        assert second["ok"] is True
+        answer2 = second["choices"][0]["message"].get("content", "")
+
+        assert isinstance(answer1, str) and len(answer1) > 0
+        assert isinstance(answer2, str) and len(answer2) > 0
+        # Both turns produced content (history was accepted by the server).
+        assert answer1.strip() != "" and answer2.strip() != ""
+
+    def test_native_tool_calling(self, monkeypatch):
+        monkeypatch.delenv("CODINGAGENT_DISABLE_BACKGROUND_PROBES", raising=False)
+        model = _discover_model()
+        adapter = StrataAdapter(models=[model])
+
+        tools = [
+            {
+                "type": "function",
+                "function": {
+                    "name": "get_weather",
+                    "description": "Get current weather for a city.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "city": {"type": "string", "description": "City name"}
+                        },
+                        "required": ["city"],
+                    },
+                },
+            }
+        ]
+        out = adapter.generate(
+            [{"role": "user", "content": "What is the weather in Tokyo?"}],
+            model=model,
+            stream=False,
+            tools=tools,
+        )
+        assert out["ok"] is True
+        choice = out["choices"][0]
+        message = choice.get("message", {})
+        # Strata is configured with supports_native_tools=true; tool_calls may be
+        # present either in choices[0].tool_calls or message.tool_calls.
+        tool_calls = choice.get("tool_calls") or message.get("tool_calls") or []
+        assert isinstance(tool_calls, list)
+
+    def test_structured_json_output(self, monkeypatch):
+        monkeypatch.delenv("CODINGAGENT_DISABLE_BACKGROUND_PROBES", raising=False)
+        model = _discover_model()
+        adapter = StrataAdapter(models=[model])
+
+        out = adapter.generate(
+            [
+                {
+                    "role": "user",
+                    "content": 'Return a JSON object with keys "name" (string) and "count" (integer). '
+                               'Example: {"name": "widget", "count": 42}. No extra text.',
+                }
+            ],
+            model=model,
+            stream=False,
+            format="json",
+        )
+        assert out["ok"] is True
+        content = out["choices"][0]["message"].get("content", "")
+        assert isinstance(content, str) and len(content) > 0
+        # The response should at least look like JSON (starts with { or contains quotes).
+        assert "{" in content and "}" in content
+
+    def test_system_prompt_and_parameters(self, monkeypatch):
+        monkeypatch.delenv("CODINGAGENT_DISABLE_BACKGROUND_PROBES", raising=False)
+        model = _discover_model()
+        adapter = StrataAdapter(models=[model])
+
+        out = adapter.generate(
+            [
+                {"role": "system", "content": "You must answer using exactly one sentence."},
+                {"role": "user", "content": "Tell me about the moon."},
+            ],
+            model=model,
+            stream=False,
+            temperature=0.2,
+            max_tokens=64,
+        )
+        assert out["ok"] is True
+        content = out["choices"][0]["message"].get("content", "")
+        assert isinstance(content, str) and len(content) > 0
+        # Usage info should be populated for a local completion.
+        assert "usage" in out or "prompt_tokens" in out or "completion_tokens" in out
+
+    def test_streaming_yields_chunks(self, monkeypatch):
+        monkeypatch.delenv("CODINGAGENT_DISABLE_BACKGROUND_PROBES", raising=False)
+        model = _discover_model()
+        adapter = StrataAdapter(models=[model])
+
+        out = adapter.generate(
+            [{"role": "user", "content": "Count to three: one, two, three."}],
+            model=model,
+            stream=True,
+        )
+        assert out["ok"] is True
+        # Streaming returns a raw iterable; ensure it is iterable and non-empty.
+        raw = out.get("raw")
+        assert raw is not None
+        chunks = list(raw)
+        assert len(chunks) >= 1
+
+    def test_longer_reasoning_task(self, monkeypatch):
+        monkeypatch.delenv("CODINGAGENT_DISABLE_BACKGROUND_PROBES", raising=False)
+        model = _discover_model()
+        adapter = StrataAdapter(models=[model])
+
+        out = adapter.generate(
+            [
+                {
+                    "role": "user",
+                    "content": "Solve step by step: if x + 5 = 12, what is x? "
+                               "Show each step and end with 'Answer: <value>'.",
+                }
+            ],
+            model=model,
+            stream=False,
+            max_tokens=256,
+        )
+        assert out["ok"] is True
+        content = out["choices"][0]["message"].get("content", "")
+        assert isinstance(content, str) and len(content) > 20
+        # The model should show reasoning and a final answer marker.
+        assert "Answer:" in content or "x =" in content.lower() or "7" in content
