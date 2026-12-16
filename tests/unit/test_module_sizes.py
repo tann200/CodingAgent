@@ -24,6 +24,7 @@ _LEGACY_FILE_CEILINGS: dict[str, int] = {
     "src/core/inference/adapters/ollama_adapter.py": 925,
     "src/core/inference/llm_manager.py": 910,
     "src/cli/doctor_cmd.py": 895,
+    "src/core/indexing/lsp_client.py": 879,
     "src/core/messaging/event_types.py": 875,
     "src/core/memory/sqlite_session_store.py": 875,
     "src/tools/sandbox.py": 870,

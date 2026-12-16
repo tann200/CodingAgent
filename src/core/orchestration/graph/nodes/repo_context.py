@@ -51,17 +51,22 @@ _MAX_REPO_CTX_CHARS = 4000
 
 
 def _compute_workspace_revision(working_dir: str) -> int:
-    """Return a hash of language file paths, mtimes, and sizes for freshness tracking."""
+    """Return a hash of language file paths, mtimes, and sizes for freshness tracking.
+
+    DP-8: one ``stat()`` per file (not two) and a sorted entry tuple, so the
+    hash is deterministic within a process regardless of walk order.
+    """
     try:
         from src.core.indexing.repo_indexer import walk_language_files
 
-        files = walk_language_files(Path(working_dir))
-        return hash(
-            tuple(
-                (rel, p.stat().st_mtime_ns, p.stat().st_size)
-                for rel, p in files.items()
-            )
-        )
+        entries: list[tuple[str, int, int]] = []
+        for rel, p in walk_language_files(Path(working_dir)).items():
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            entries.append((rel, st.st_mtime_ns, st.st_size))
+        return hash(tuple(sorted(entries)))
     except Exception:
         try:
             return os.stat(os.path.realpath(working_dir)).st_mtime_ns

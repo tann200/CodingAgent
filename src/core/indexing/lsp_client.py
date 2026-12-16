@@ -212,6 +212,10 @@ class LSPClient:
         # (get_diagnostics) and push (textDocument/publishDiagnostics) paths.
         # Accessed synchronously by lsp_context.get_lsp_diagnostics_block().
         self._diagnostics_cache: Dict[str, List[Diagnostic]] = {}
+        # DP-8: on-disk mtime_ns at the last disk sync (didOpen/didChange).
+        # Pull queries compare it against the live file so external edits
+        # (user, git, test runs) re-sync the server without a file watcher.
+        self._document_mtimes: Dict[str, int] = {}
 
     # ------------------------------------------------------------------
     # Public API
@@ -235,6 +239,7 @@ class LSPClient:
         self._open_documents.clear()
         self._document_versions.clear()
         self._diagnostics_cache.clear()
+        self._document_mtimes.clear()
         try:
             from src.tools.sandbox import _scrub_sandbox_env
             _lsp_env = _scrub_sandbox_env(dict(os.environ))
@@ -312,6 +317,7 @@ class LSPClient:
         """
         if not self.available:
             return self._diagnostics_cache.get(file_uri, [])
+        await self._sync_if_stale(file_uri)
         await self._ensure_document_open(file_uri)
         result = await self._request(
             "textDocument/diagnostic",
@@ -338,6 +344,7 @@ class LSPClient:
     async def get_hover(self, file_uri: str, line: int, col: int) -> str:
         if not self.available:
             return ""
+        await self._sync_if_stale(file_uri)
         await self._ensure_document_open(file_uri)
         result = await self._request(
             "textDocument/hover",
@@ -364,6 +371,7 @@ class LSPClient:
     ) -> List[Location]:
         if not self.available:
             return []
+        await self._sync_if_stale(file_uri)
         await self._ensure_document_open(file_uri)
         result = await self._request(
             "textDocument/references",
@@ -382,6 +390,7 @@ class LSPClient:
     ) -> List[Location]:
         if not self.available:
             return []
+        await self._sync_if_stale(file_uri)
         await self._ensure_document_open(file_uri)
         result = await self._request(
             "textDocument/definition",
@@ -399,6 +408,7 @@ class LSPClient:
     async def get_symbols(self, file_uri: str) -> List[DocumentSymbol]:
         if not self.available:
             return []
+        await self._sync_if_stale(file_uri)
         await self._ensure_document_open(file_uri)
         result = await self._request(
             "textDocument/documentSymbol",
@@ -413,6 +423,7 @@ class LSPClient:
     ) -> WorkspaceEdit:
         if not self.available:
             return WorkspaceEdit()
+        await self._sync_if_stale(file_uri)
         await self._ensure_document_open(file_uri)
         result = await self._request(
             "textDocument/rename",
@@ -457,6 +468,7 @@ class LSPClient:
         self._open_documents.clear()
         self._document_versions.clear()
         self._diagnostics_cache.clear()
+        self._document_mtimes.clear()
         try:
             self._proc.kill()
         except Exception as exc:
@@ -494,6 +506,7 @@ class LSPClient:
         # Reset state so start() will proceed
         self._open_documents.clear()
         self._document_versions.clear()
+        self._document_mtimes.clear()
         self._started = False
         self._proc = None
         self._reader_task = None
@@ -639,6 +652,7 @@ class LSPClient:
             self._open_documents.clear()
             self._document_versions.clear()
             self._diagnostics_cache.clear()
+            self._document_mtimes.clear()
             if crashed:
                 if proc.returncode is None:
                     # EOF may precede the process-exit callback. A server that
@@ -703,8 +717,75 @@ class LSPClient:
                     )
                     self._open_documents.add(file_uri)
                     self._document_versions[file_uri] = 1
+                    self._record_disk_mtime(file_uri)
         except Exception as e:
             logger.debug("LSPClient: didOpen failed for %s: %s", file_uri, e)
+
+    async def _sync_if_stale(self, file_uri: str) -> None:
+        """Re-sync a server-open document whose on-disk file changed externally.
+
+        DP-8: external edits (user, git, test runs) never pass through
+        ``notify_file_changed``, so the language server would keep answering
+        pull queries from stale document state.  Every public query calls this
+        first: a vanished file closes the document server-side and purges the
+        caches; a changed ``mtime_ns`` re-sends the content via ``didChange``.
+        Best-effort — never raises.
+        """
+        if not self.available or file_uri not in self._open_documents:
+            return
+        try:
+            from urllib.parse import urlparse
+            from urllib.request import url2pathname
+
+            parsed = urlparse(file_uri)
+            if parsed.scheme != "file":
+                return
+            path = Path(url2pathname(parsed.path))
+        except Exception:
+            return
+        try:
+            mtime_ns = path.stat().st_mtime_ns
+        except FileNotFoundError:
+            # Externally deleted: the server must not keep a stale document.
+            await self.notify_file_closed(file_uri)
+            return
+        except OSError:
+            return
+        if self._document_mtimes.get(file_uri) == mtime_ns:
+            return
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            return
+        version = self._document_versions.get(file_uri, 1) + 1
+        try:
+            await self._notify(
+                "textDocument/didChange",
+                {
+                    "textDocument": {"uri": file_uri, "version": version},
+                    "contentChanges": [{"text": text}],
+                },
+            )
+        except Exception:
+            return
+        self._document_versions[file_uri] = version
+        self._document_mtimes[file_uri] = mtime_ns
+
+    def _record_disk_mtime(self, file_uri: str) -> None:
+        """Best-effort: mark *file_uri* as synced with the current disk state."""
+        try:
+            from urllib.parse import urlparse
+            from urllib.request import url2pathname
+
+            parsed = urlparse(file_uri)
+            if parsed.scheme == "file":
+                self._document_mtimes[file_uri] = Path(
+                    url2pathname(parsed.path)
+                ).stat().st_mtime_ns
+                return
+        except Exception:
+            pass
+        self._document_mtimes.pop(file_uri, None)
 
     async def notify_file_changed(
         self, file_uri: str, text: Optional[str] = None
@@ -728,6 +809,10 @@ class LSPClient:
             except Exception:
                 return
         if text is None:
+            # The file is gone or unreadable but the server still holds the
+            # document open — close it instead of leaving stale state behind.
+            if file_uri in self._open_documents:
+                await self.notify_file_closed(file_uri)
             return
         version = self._document_versions.get(file_uri, 1) + 1
         self._document_versions[file_uri] = version
@@ -738,10 +823,12 @@ class LSPClient:
                 "contentChanges": [{"text": text}],
             },
         )
+        self._record_disk_mtime(file_uri)
 
     async def notify_file_closed(self, file_uri: str) -> None:
         self._diagnostics_cache.pop(file_uri, None)
         self._document_versions.pop(file_uri, None)
+        self._document_mtimes.pop(file_uri, None)
         if file_uri in self._open_documents:
             self._open_documents.remove(file_uri)
             if self.available:
