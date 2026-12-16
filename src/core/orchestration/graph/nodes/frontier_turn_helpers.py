@@ -13,13 +13,15 @@ from src.core.orchestration.graph.completion_contract import _MODIFYING_TOOL_NAM
 from src.core.orchestration.graph.nodes.frontier_dispatch import (
     append_tool_result_to_history,
     capture_workspace_file_state,
-    check_repeat_block,
     compute_tool_call_signature,
     execute_raw_tool,
     is_tool_result_failure,
     normalize_tool_calls_with_ids,
     partition_tool_call_waves,
     record_bash_mutations,
+)
+from src.core.orchestration.graph.nodes.frontier_repeat_guard import (
+    check_repeat_block,
     update_failed_signature,
 )
 from src.core.orchestration.graph.nodes.frontier_messages import (
@@ -42,7 +44,6 @@ from src.core.orchestration.graph.state import StateLike
 from src.core.orchestration.tool_parser import parse_response_tool_call, parse_tool_block
 
 logger = logging.getLogger(__name__)
-
 
 async def prepare_turn_messages_impl(
     orchestrator: Any,
@@ -124,7 +125,6 @@ async def prepare_turn_messages_impl(
                 "content": f"You are a capable coding assistant. Task: {task}",
             }
         ]
-
 
 async def call_llm_for_turn_impl(
     messages: list,
@@ -247,7 +247,6 @@ async def call_llm_for_turn_impl(
             )
 
     return response, content_text, tool_calls
-
 
 async def dispatch_tool_calls_impl(
     tool_calls: list,
@@ -435,7 +434,6 @@ async def dispatch_tool_calls_impl(
 
     return history, tool_call_count, last_result, last_tool, inline_verifications
 
-
 def enrich_loop_task(state: StateLike, task: str, repo_context: str) -> str:
     """Attach analyst findings, repo context, and active plan steps to the loop task."""
     analyst_findings: str = (state.get("analyst_findings") or "").strip()
@@ -451,7 +449,6 @@ def enrich_loop_task(state: StateLike, task: str, repo_context: str) -> str:
         )
         task = f"{task}\n\nExecution Plan (split steps to execute):\n{steps_str}"
     return task
-
 
 def drain_operator_injections(
     state: StateLike, orchestrator: Any, history: list
@@ -483,7 +480,6 @@ def drain_operator_injections(
     except Exception as inj_exc:
         logger.debug("frontier_loop_node: pop_pending_injections failed: %s", inj_exc)
         return history
-
 
 def response_triggers_compaction(
     response: Any,
@@ -521,7 +517,6 @@ def response_triggers_compaction(
                     return True
     return False
 
-
 def resolve_provider_and_governor(
     orchestrator: Any, state: StateLike
 ) -> tuple[str | None, str | None, bool, Any]:
@@ -553,7 +548,6 @@ def resolve_provider_and_governor(
     except Exception:
         pass
     return provider_name, model_name, supports_native, kv_gov
-
 
 def resume_pending_action(
     pending_action: Dict[str, Any],

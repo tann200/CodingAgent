@@ -505,7 +505,13 @@ def _run_subprocess_proc_group(
         if os.name == "posix":
             try:
                 import signal
-                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                getpgid = getattr(os, "getpgid", None)
+                killpg = getattr(os, "killpg", None)
+                sigkill = getattr(signal, "SIGKILL", signal.SIGTERM)
+                if getpgid is not None and killpg is not None:
+                    killpg(getpgid(proc.pid), sigkill)
+                else:
+                    proc.kill()
             except Exception:
                 try:
                     proc.kill()

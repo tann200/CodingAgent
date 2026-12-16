@@ -7,6 +7,7 @@ AgentApp to a ≤400-line core.
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from rich.markup import escape
 from textual import on
@@ -493,11 +494,16 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
             preview_lines.append(f"  [yellow]Conflicts (changed since snapshot): {len(conflicts)}[/]")
             for c in conflicts[:10]:
                 if isinstance(c, dict):
-                    preview_lines.append(f"    • {escape(str(c.get('path') or ''))} ({escape(str(c.get('reason') or 'conflict'))})")
+                    conflict_path = c.get("path") or ""
+                    conflict_reason = c.get("reason") or "conflict"
+                    preview_lines.append(
+                        f"    • {escape(str(conflict_path))} ({escape(str(conflict_reason))})"
+                    )
             if len(conflicts) > 10:
                 preview_lines.append(f"    [dim]… and {len(conflicts) - 10} more[/]")
             preview_lines.append("  [dim]Changed targets will be left untouched. Use `/revert <id> --force` only to override explicitly.[/]")
-        meta = preview.get("metadata") if isinstance(preview.get("metadata"), dict) else {}
+        meta_raw = preview.get("metadata")
+        meta: dict[str, Any] = meta_raw if isinstance(meta_raw, dict) else {}
         notes = meta.get("non_revertible_effects") if isinstance(meta.get("non_revertible_effects"), list) else []
         if notes:
             preview_lines.append("  [dim]Not reverted by snapshot restore:[/]")

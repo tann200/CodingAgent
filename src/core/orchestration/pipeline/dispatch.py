@@ -74,11 +74,18 @@ def _kill_proc_group(proc: Any) -> None:
         pid = getattr(proc, "pid", None)
         if pid is not None:
             try:
-                pgid = os.getpgid(pid)
-                if pgid == os.getpgrp():
+                getpgid = getattr(os, "getpgid", None)
+                getpgrp = getattr(os, "getpgrp", None)
+                killpg = getattr(os, "killpg", None)
+                sigkill = getattr(signal, "SIGKILL", signal.SIGTERM)
+                if getpgid is None or killpg is None:
                     proc.kill()
                     return
-                os.killpg(pgid, signal.SIGKILL)
+                pgid = getpgid(pid)
+                if getpgrp is not None and pgid == getpgrp():
+                    proc.kill()
+                    return
+                killpg(pgid, sigkill)
             except (ProcessLookupError, PermissionError):
                 try:
                     proc.kill()
