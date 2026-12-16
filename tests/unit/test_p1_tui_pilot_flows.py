@@ -6,6 +6,7 @@ Covers:
 - Live ``ApprovalBar`` ``Alt+A`` ("Always Allow") keyboard action inside ``AgentApp``
 - Live ``pilot.resize_terminal()`` across 110 columns + ``ctrl+b`` ``_sidebar_user_override``
 - Live ``InlineDiff`` Accept / Reject buttons posting ``Accepted`` / ``Rejected`` inside ``AgentApp``
+- Live ``/revert`` conflict-preview journey (preview -> refusal -> ``--force`` restore)
 """
 
 from __future__ import annotations
@@ -205,6 +206,53 @@ async def test_tui_pilot_slash_revert_by_snapshot_id_and_unknown_id(tmp_path: Pa
         chat_log = app.query_one("#chat_log", VerticalScroll)
         texts = [str(w.render()) for w in chat_log.query(Static)]
         assert any("Revert failed" in t for t in texts)
+
+
+@pytest.mark.asyncio
+async def test_tui_pilot_slash_revert_conflict_preview_journey(tmp_path: Path) -> None:
+    from src.core.orchestration.rollback_manager import RollbackManager
+
+    target = tmp_path / "demo.py"
+    target.write_text("VALUE = 1\n", encoding="utf-8")
+    rm = RollbackManager(tmp_path)
+    snap_id = rm.capture_preimages(
+        ["demo.py"], snapshot_id="snap_conflict_journey",
+        expected_revision=1, step_id="journey",
+    )
+    # The agent's edit lands and its post-edit state is journaled...
+    target.write_text("VALUE = 2\n", encoding="utf-8")
+    assert rm.record_snapshot_post_state(snap_id, tracked_paths=["demo.py"], revision=1) is True
+    # ...then an external change diverges the target after the snapshot.
+    target.write_text("VALUE = 999\n", encoding="utf-8")
+
+    app = AgentApp()
+    async with app.run_test(size=(120, 35)) as pilot:
+        app._bridge.working_dir = str(tmp_path)
+        if getattr(app._bridge, "_orchestrator", None) is not None:
+            app._bridge._orchestrator.working_dir = tmp_path
+
+        # 1) Plain /revert previews the conflict, refuses, changed target survives.
+        app.post_message(SlashCommand(command="revert", args=snap_id))
+        chat_log = app.query_one("#chat_log", VerticalScroll)
+        for _ in range(40):
+            await pilot.pause(0.05)
+            texts = [str(w.render()) for w in chat_log.query(Static)]
+            if any("Revert blocked" in t for t in texts):
+                break
+        texts = [str(w.render()) for w in chat_log.query(Static)]
+        assert any("Conflicts (changed since snapshot): 1" in t for t in texts)
+        assert any("Revert blocked for changed target(s)" in t for t in texts)
+        assert target.read_text(encoding="utf-8") == "VALUE = 999\n"
+
+        # 2) Explicit --force override restores the captured preimage.
+        app.post_message(SlashCommand(command="revert", args=f"{snap_id} --force"))
+        for _ in range(40):
+            await pilot.pause(0.05)
+            if target.read_text(encoding="utf-8") == "VALUE = 1\n":
+                break
+        assert target.read_text(encoding="utf-8") == "VALUE = 1\n"
+        texts = [str(w.render()) for w in chat_log.query(Static)]
+        assert any("Reverted snapshot" in t for t in texts)
 
 
 @pytest.mark.asyncio

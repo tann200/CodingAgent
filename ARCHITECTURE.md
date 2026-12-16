@@ -182,6 +182,9 @@ Stat-based revision revalidation is not filesystem locking.
 targets before dispatch. Repeated edits retain original preimages. Directory
 rollback removes journaled empty new directories only. Shell, external tools
 and targets discovered after dispatch are not automatically transactional.
+`git_commit` declares no path parameter, so committing captures no preimage;
+post-commit undo is delegated to git (`reset`/`revert`/`restore`), and
+`/revert` restores only saved workspace file/directory preimages.
 
 ## Verification and completion
 
@@ -241,7 +244,8 @@ revisions or file fingerprints no longer match.
 
 `/revert` lists/restores existing snapshots via bridge services and offloads disk
 work to a thread; normal completed edits need not leave a post-commit undo
-snapshot. Revision-aware conflict preview and recovery UX remain open.
+snapshot — undo after a commit is delegated to git (`reset`/`revert`/`restore`).
+Revision-aware conflict preview refuses changed targets unless `--force` is given.
 
 ## Configuration and providers
 

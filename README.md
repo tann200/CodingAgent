@@ -165,7 +165,9 @@ provider switch. CLI and TUI share the effective-route projection.
   Unverified/failed/cancelled open steps roll back; a failed rollback is reported
   as recovery-required with residual metadata. Use
   `codingagent session errors SESSION_ID --json` to inspect persisted errors.
-  Arbitrary shell and remote side effects are **not transactional**.
+  Arbitrary shell and remote side effects are **not transactional**. `git_commit`
+  captures no preimage; undo after a commit is left to git
+  (`reset`/`revert`/`restore`).
 - `--private` disables session/index/trace/snapshot persistence and model/
   provider fallback, while allowing requested workspace edits. Cross-provider
   fallback otherwise requires explicit opt-in; escalation is default-off,

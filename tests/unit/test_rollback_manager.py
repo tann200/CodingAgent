@@ -188,6 +188,65 @@ class TestRollbackManagerOrchestratorWiring:
         assert result["ok"] is True
         assert target.read_text() == "original\n"
 
+    def test_git_commit_creates_no_rollback_preimage(self, tmp_path):
+        """DP-7 boundary: undo of a commit is delegated to git, not RollbackManager.
+
+        git_commit declares no file-path parameter, so preflight's snapshot
+        collector finds no targets (paths_to_snap is empty) and captures no
+        preimage. Post-commit undo is therefore git's job (reset/revert/restore);
+        RollbackManager cannot restore pre-commit file state. A path-taking write
+        tool does capture, proving the boundary is specific to git_commit.
+        """
+        import subprocess
+
+        from src.core.orchestration.approval_gate import resolve_tool_gate
+        from src.core.orchestration.event_bus import EventBus
+
+        # Real git repo so git_commit succeeds; the boundary holds regardless.
+        subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+        subprocess.run(["git", "config", "user.email", "test@test.local"], cwd=tmp_path, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp_path, check=True)
+        subprocess.run(["git", "config", "core.autocrlf", "false"], cwd=tmp_path, check=True)
+
+        bus = EventBus()
+        orch = Orchestrator(working_dir=str(tmp_path), event_bus=bus)
+        orch.session_id = "git-boundary"
+        # Auto-approve any permission gate so a gated git_commit cannot hang.
+        bus.subscribe(
+            "tool.permission_required",
+            lambda p: resolve_tool_gate(
+                p["tool_id"], True, session_id=orch.session_id, action_digest=p["action_digest"]
+            ),
+        )
+
+        def captured_paths():
+            return {item.path for items in orch.rollback_manager.snapshots.values() for item in items}
+
+        try:
+            # Control: a path-taking write tool captures a preimage.
+            orch.execute_tool({"name": "read_file", "arguments": {"path": "control.txt"}})
+            before_write = captured_paths()
+            orch.execute_tool(
+                {"name": "write_file", "arguments": {"path": "control.txt", "content": "v1\n"}}
+            )
+            assert len(captured_paths()) > len(before_write)
+
+            # Boundary: git_commit has no path parameter -> captures no preimage,
+            # even though the commit succeeds.
+            before_commit = captured_paths()
+            orch.execute_tool({"name": "git_commit", "arguments": {"message": "wip", "add_all": True}})
+            assert captured_paths() == before_commit
+
+            # Honesty guard: git_commit actually committed control.txt (proves the
+            # tool ran, not an "unknown tool" no-op). Scoped to control.txt because
+            # the Orchestrator keeps internal .codingAgent/ state in the workdir.
+            tracked = subprocess.run(
+                ["git", "ls-files", "--", "control.txt"], cwd=tmp_path, capture_output=True, text=True
+            )
+            assert tracked.stdout.strip() == "control.txt"
+        finally:
+            orch.close()
+
 
 class TestMultiFileAtomicity:
     """Tests for step-level atomic multi-file rollback."""

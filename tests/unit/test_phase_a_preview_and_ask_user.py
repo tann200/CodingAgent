@@ -170,6 +170,71 @@ def test_rename_file_preview_confirmation_reject(tmp_path: Path):
     reset_preview_gate()
 
 
+def test_apply_patch_preview_confirmation_accept(tmp_path: Path):
+    """DP-7: apply_patch routes through the preview gate; approved bytes land at dispatch."""
+    from src.tools._diff_gate import resolve_preview_gate
+    from src.tools.guardrails import mark_file_read
+    from src.tools.patch_tools import apply_patch
+
+    source = tmp_path / "source.txt"
+    source.write_text("before\n", encoding="utf-8")
+    mark_file_read(str(source))
+    reset_preview_gate()
+    bus = EventBus()
+    seen: List[Dict[str, Any]] = []
+
+    def _auto_accept(payload: Dict[str, Any]) -> None:
+        seen.append(payload)
+        assert payload.get("requires_confirmation") is True
+        resolve_preview_gate(payload["preview_id"], approved=True)
+
+    bus.subscribe("file.diff.preview", _auto_accept)
+    patch_text = "--- a/source.txt\n+++ b/source.txt\n@@ -1 +1 @@\n-before\n+after\n"
+    with (
+        patch("src.core.orchestration.event_bus.get_event_bus", return_value=bus),
+        patch("src.tools.tools_config.requires_preview_confirmation", return_value=True),
+    ):
+        res = apply_patch("source.txt", patch_text, workdir=tmp_path)
+
+    assert res["status"] == "ok"
+    assert source.read_text(encoding="utf-8") == "after\n"
+    assert seen and "after" in seen[0]["diff"]
+    reset_preview_gate()
+
+
+def test_rename_file_preview_confirmation_accept(tmp_path: Path):
+    """DP-7: rename_file commits the move only after the preview gate approves it."""
+    from src.tools._diff_gate import resolve_preview_gate
+    from src.tools._file_io import rename_file
+    from src.tools.guardrails import mark_file_read
+
+    src = tmp_path / "a.txt"
+    src.write_text("a\n", encoding="utf-8")
+    mark_file_read(str(src))
+    reset_preview_gate()
+    bus = EventBus()
+    seen: List[Dict[str, Any]] = []
+
+    def _auto_accept(payload: Dict[str, Any]) -> None:
+        seen.append(payload)
+        assert payload.get("requires_confirmation") is True
+        resolve_preview_gate(payload["preview_id"], approved=True)
+
+    bus.subscribe("file.diff.preview", _auto_accept)
+    with (
+        patch("src.core.orchestration.event_bus.get_event_bus", return_value=bus),
+        patch("src.tools.tools_config.requires_preview_confirmation", return_value=True),
+    ):
+        res = rename_file("a.txt", "b.txt", workdir=tmp_path)
+
+    assert res["status"] == "ok"
+    assert res.get("renamed")
+    assert not src.exists()
+    assert (tmp_path / "b.txt").read_text(encoding="utf-8") == "a\n"
+    assert seen and "RENAME" in seen[0]["diff"]
+    reset_preview_gate()
+
+
 # ---------------------------------------------------------------------------
 # A6: ask_user correlation, cancellation & QuestionPromptBar TUI Pilot
 # ---------------------------------------------------------------------------
