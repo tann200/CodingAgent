@@ -272,6 +272,25 @@ DEFAULT_IGNORE_DIRS: frozenset = frozenset(
 )
 
 
+def _entry_st_nlink(entry: "os.DirEntry") -> int:
+    """Return a reliable hard-link count for a directory entry.
+
+    ``os.DirEntry.stat()`` does not populate ``st_nlink`` on Windows (it is
+    always 0 there), while ``os.stat()`` does.  Fall back to ``os.stat`` when
+    the DirEntry value is missing so hard-link detection works everywhere.
+    """
+    try:
+        nlink = entry.stat(follow_symlinks=False).st_nlink
+    except OSError:
+        return 0
+    if nlink:
+        return nlink
+    try:
+        return os.stat(entry.path).st_nlink
+    except OSError:
+        return 0
+
+
 def walk_language_files(
     base_path: Path,
     ignore_dirs: frozenset | set = DEFAULT_IGNORE_DIRS,
@@ -317,7 +336,7 @@ def walk_language_files(
                 elif (
                     entry.name.endswith(suffixes)
                     and entry.is_file(follow_symlinks=False)
-                    and entry.stat(follow_symlinks=False).st_nlink == 1
+                    and _entry_st_nlink(entry) == 1
                     and not is_secret_path(entry.path)
                 ):
                     rel_path = os.path.relpath(entry.path, base_str)

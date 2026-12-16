@@ -24,29 +24,79 @@ def measure_module() -> ModuleType:
     return module
 
 
-def test_measure_retrieval_reports_status_and_match_count(
+def _ok_retrieval() -> dict[str, Any]:
+    return {
+        "cold_index_build": {
+            "samples": 1,
+            "errors": 0,
+            "success_count": 1,
+            "p95_ms": 1.0,
+        },
+        "symbol_lookup": {
+            "samples": 1,
+            "queries_per_sample": 5,
+            "errors": 0,
+            "success_count": 1,
+            "p95_ms": 1.0,
+            "expected": 5,
+            "found": 5,
+            "recall": 1.0,
+        },
+        "references": {
+            "samples": 1,
+            "queries_per_sample": 5,
+            "errors": 0,
+            "success_count": 1,
+            "p95_ms": 1.0,
+            "expected": 5,
+            "found": 5,
+            "recall": 1.0,
+        },
+        "test_selection": {
+            "samples": 1,
+            "queries_per_sample": 1,
+            "errors": 0,
+            "success_count": 1,
+            "p95_ms": 1.0,
+            "expected": 1,
+            "found": 1,
+            "recall": 1.0,
+        },
+    }
+
+
+def test_measure_retrieval_reports_cold_warm_recall_and_test_selection(
     measure_module: ModuleType,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from src.tools import repo_read_tools
+    result = measure_module._measure_retrieval(samples=3)
 
-    calls: list[tuple[str, str]] = []
+    assert set(result) == {
+        "cold_index_build",
+        "symbol_lookup",
+        "references",
+        "test_selection",
+    }
 
-    def _fake_find_references(name: str, workdir: str) -> dict[str, Any]:
-        calls.append((name, workdir))
-        return {"status": "ok", "results": [{"file": "a.py"}, {"file": "b.py"}]}
+    cold = result["cold_index_build"]
+    assert cold["samples"] == 3
+    assert cold["errors"] == 0
+    assert cold["success_count"] == 3
+    assert cold["p95_ms"] >= 0.0
 
-    monkeypatch.setattr(repo_read_tools, "find_references", _fake_find_references)
+    for cls in ("symbol_lookup", "references"):
+        entry = result[cls]
+        assert entry["samples"] == 3
+        assert entry["errors"] == 0
+        assert entry["success_count"] == 3
+        assert entry["expected"] == len(measure_module.PLANTED_SYMBOLS)
+        assert entry["found"] == entry["expected"]
+        assert entry["recall"] == 1.0
+        assert entry["p95_ms"] >= 0.0
 
-    result = measure_module._measure_retrieval()
-
-    assert list(result) == ["approval_gate", "call_model"]
-    assert [call[0] for call in calls] == ["approval_gate", "call_model"]
-    assert all(call[1] == str(_ROOT) for call in calls)
-    for entry in result.values():
-        assert entry["status"] == "ok"
-        assert entry["matches"] == 2
-        assert entry["elapsed_ms"] >= 0.0
+    test_sel = result["test_selection"]
+    assert test_sel["errors"] == 0
+    assert test_sel["success_count"] == 3
+    assert test_sel["recall"] == 1.0
 
 
 def test_measure_stale_output_waste_uses_reduction_math(measure_module: ModuleType) -> None:
@@ -60,24 +110,66 @@ def test_measure_stale_output_waste_uses_reduction_math(measure_module: ModuleTy
     assert result["waste_ratio_pct"] == 60.0
 
 
-def test_main_emits_json_envelope(
+def test_main_emits_json_envelope_and_exits_zero(
     measure_module: ModuleType,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(
-        measure_module,
-        "_measure_retrieval",
-        lambda: {"symbol": {"elapsed_ms": 1.5, "status": "ok", "matches": 2}},
-    )
+    monkeypatch.setattr(measure_module, "_measure_retrieval", _ok_retrieval)
     monkeypatch.setattr(
         measure_module,
         "_measure_stale_output_waste",
         lambda: {"waste_ratio_pct": 25.0},
     )
 
-    measure_module.main()
+    assert measure_module.main() == 0
     payload = json.loads(capsys.readouterr().out)
 
-    assert payload["retrieval"]["symbol"]["matches"] == 2
+    assert payload["ok"] is True
+    assert payload["retrieval"]["symbol_lookup"]["recall"] == 1.0
     assert payload["stale_output_waste"]["waste_ratio_pct"] == 25.0
+
+
+def test_main_exits_nonzero_when_a_class_has_no_successes(
+    measure_module: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    retrieval = _ok_retrieval()
+    retrieval["references"] = {
+        "samples": 1,
+        "queries_per_sample": 5,
+        "errors": 5,
+        "success_count": 0,
+        "p95_ms": 0.0,
+        "expected": 5,
+        "found": 0,
+        "recall": 0.0,
+    }
+    monkeypatch.setattr(
+        measure_module, "_measure_retrieval", lambda samples=1: retrieval
+    )
+
+    with pytest.raises(SystemExit) as excinfo:
+        measure_module.main()
+
+    assert excinfo.value.code == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ok"] is False
+
+
+def test_main_exits_nonzero_when_recall_is_below_one(
+    measure_module: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    retrieval = _ok_retrieval()
+    retrieval["symbol_lookup"]["recall"] = 0.6
+    retrieval["symbol_lookup"]["found"] = 3
+    monkeypatch.setattr(
+        measure_module, "_measure_retrieval", lambda samples=1: retrieval
+    )
+
+    with pytest.raises(SystemExit) as excinfo:
+        measure_module.main()
+
+    assert excinfo.value.code == 1

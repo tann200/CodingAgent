@@ -672,10 +672,12 @@ class LSPClient:
         if not self.available or file_uri in self._open_documents:
             return
         try:
-            from urllib.parse import urlparse, unquote
+            from urllib.parse import urlparse
+            from urllib.request import url2pathname
+
             parsed = urlparse(file_uri)
             if parsed.scheme == "file":
-                path = Path(unquote(parsed.path))
+                path = Path(url2pathname(parsed.path))
                 if path.exists() and path.is_file():
                     content = path.read_text(encoding="utf-8", errors="replace")
                     ext = path.suffix.lstrip(".").lower()
@@ -715,11 +717,12 @@ class LSPClient:
             return
         if text is None:
             try:
-                from urllib.parse import urlparse, unquote
+                from urllib.parse import urlparse
+                from urllib.request import url2pathname
 
                 parsed = urlparse(file_uri)
                 if parsed.scheme == "file":
-                    p = Path(unquote(parsed.path))
+                    p = Path(url2pathname(parsed.path))
                     if p.exists() and p.is_file():
                         text = p.read_text(encoding="utf-8", errors="replace")
             except Exception:

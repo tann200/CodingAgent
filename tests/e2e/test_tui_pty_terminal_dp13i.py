@@ -20,7 +20,6 @@ Windows/WSL terminal coverage remains tracked under DP-11.
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import re
@@ -30,7 +29,6 @@ import signal
 import struct
 import subprocess
 import sys
-import termios
 import time
 from pathlib import Path
 from typing import Optional
@@ -38,7 +36,9 @@ from typing import Optional
 import pytest
 
 if sys.platform != "win32":
+    import fcntl
     import pty
+    import termios
 
 pytestmark = [
     pytest.mark.e2e,

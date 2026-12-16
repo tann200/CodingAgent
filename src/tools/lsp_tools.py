@@ -327,9 +327,10 @@ async def lsp_rename(
             try:
                 # BUG-FIX: use proper URI decoding instead of naive replace
                 from urllib.parse import unquote
+                from urllib.request import url2pathname
 
                 if file_uri.startswith("file://"):
-                    file_path = Path(unquote(file_uri[7:]))
+                    file_path = Path(url2pathname(file_uri[7:]))
                 else:
                     file_path = Path(unquote(file_uri))
                 resolved_path = file_path.resolve()

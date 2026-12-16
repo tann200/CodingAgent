@@ -236,10 +236,11 @@ def get_lsp_diagnostics_block(
                 continue
             # Try to make path relative to workdir for readability (handling
             # percent-encoded URIs and macOS /var -> /private/var symlinks).
-            from urllib.parse import unquote, urlparse
+            from urllib.parse import urlparse
+            from urllib.request import url2pathname
 
             parsed_uri = urlparse(uri)
-            raw_path = unquote(parsed_uri.path) if parsed_uri.scheme == "file" else uri.replace("file://", "")
+            raw_path = url2pathname(parsed_uri.path) if parsed_uri.scheme == "file" else uri.replace("file://", "")
             try:
                 display_path = str(
                     Path(raw_path).resolve().relative_to(Path(workdir).resolve())

@@ -18,7 +18,10 @@ def test_retrieval_uses_latest_index_for_map_and_related_tests(tmp_path):
     secret = tmp_path / "client_secret.py"
     secret.write_text("def hidden_constant(): pass\n")
     os.link(secret, tmp_path / "alias.py")
-    (tmp_path / "linked.py").symlink_to(secret)
+    try:
+        (tmp_path / "linked.py").symlink_to(secret)
+    except OSError:
+        pass  # Windows without Developer Mode cannot create symlinks
     repo_context.build_repo_context_block(state, state["task"])
 
     def retrieve():
@@ -37,6 +40,43 @@ def test_retrieval_uses_latest_index_for_map_and_related_tests(tmp_path):
     repo_context.refresh_index_after_write("delete_file", {"path": "billing.py"}, str(tmp_path))
     assert "replacement" not in next(s["snippet"] for s in retrieve() if s["file_path"] == "repo_map")
     assert not (tmp_path / ".codingAgent" / "symbol_graph.json").exists()
+
+
+def test_repo_context_rename_follows_both_ends(tmp_path):
+    """A rename_file refresh must prune the old path and anchor the new one."""
+    state = {"working_dir": str(tmp_path), "task": "inspect `previous`"}
+    (tmp_path / "billing.py").write_text("def previous(): pass\n")
+    repo_context.build_repo_context_block(state, state["task"])
+
+    (tmp_path / "billing.py").rename(tmp_path / "invoicing.py")
+    repo_context.refresh_index_after_write(
+        "rename_file", {"path": "billing.py", "new_path": "invoicing.py"}, str(tmp_path)
+    )
+
+    snippets = asyncio.run(repo_context._retrieve_context(state, SimpleNamespace(tool_registry={})))
+    repo_map = next(s["snippet"] for s in snippets if s["file_path"] == "repo_map")
+    assert "invoicing.py" in repo_map
+    assert "billing.py" not in repo_map
+
+
+def test_retrieval_tools_do_not_satisfy_read_before_write(tmp_path):
+    """find_symbol/find_references must never authorize a write on their own."""
+    from src.tools import guardrails
+    from src.tools.repo_read_tools import find_references, find_symbol
+
+    state = {"working_dir": str(tmp_path), "task": "inspect `previous`"}
+    (tmp_path / "billing.py").write_text("def previous(): pass\n")
+    repo_context.build_repo_context_block(state, state["task"])
+
+    guardrails.reset_guardrail_state()
+    find_symbol(name="previous", workdir=str(tmp_path))
+    find_references(name="previous", workdir=str(tmp_path))
+
+    violation = guardrails.check_read_before_write("billing.py", str(tmp_path))
+    assert violation.get("requires_read_first") is True
+
+    guardrails.mark_file_read(str((tmp_path / "billing.py").resolve()))
+    assert guardrails.check_read_before_write("billing.py", str(tmp_path)) == {}
 
 
 # A minimal framed stdio peer. Hover reports the document state the *server*

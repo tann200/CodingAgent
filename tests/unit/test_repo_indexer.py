@@ -2,6 +2,7 @@
 
 # ruff: noqa: E501
 
+import json
 import pytest
 import tempfile
 import shutil
@@ -13,6 +14,7 @@ from src.core.indexing.repo_indexer import (
     compute_file_hash,
     get_symbols_for_task,
 )
+from src.tools.tools_config import get_context_dir_name
 
 
 class TestIncrementalIndexing:
@@ -137,6 +139,32 @@ def new_function():
 
         assert stats["files_deleted_last"] == 1
         assert len(index2["files"]) == initial_count - 1
+
+    def test_incremental_indexing_renamed_file(self, temp_repo):
+        """A rename must prune the old path and add the new one (DP-8a)."""
+        index_repository(temp_repo)
+        repo_path = Path(temp_repo)
+
+        # Rename utils.py -> helpers.py at the raw filesystem level.
+        (repo_path / "utils.py").rename(repo_path / "helpers.py")
+
+        index2 = index_repository(temp_repo)
+        stats = get_index_stats(temp_repo)
+
+        indexed_paths = {f["path"] for f in index2["files"] if isinstance(f, dict)}
+        assert "utils.py" not in indexed_paths
+        assert "helpers.py" in indexed_paths
+        assert stats["files_deleted_last"] == 1
+        assert stats["files_indexed_last"] == 1
+
+        # The persisted index that retrieval reads must follow the rename.
+        # get_symbols_for_task cannot probe this directly: it drops task
+        # tokens shorter than 4 chars, so "add" can never match by design.
+        ctx_dir = Path(temp_repo) / get_context_dir_name()
+        on_disk = json.loads((ctx_dir / "repo_index.json").read_text(encoding="utf-8"))
+        symbol_paths = {s["file_path"] for s in on_disk["symbols"]}
+        assert "utils.py" not in symbol_paths
+        assert "helpers.py" in symbol_paths
 
     def test_force_full_reindex(self, temp_repo):
         """Test force full reindex."""
