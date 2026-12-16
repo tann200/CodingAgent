@@ -65,7 +65,7 @@ def test_offline_ci_jobs_exclude_live_markers(job_name: str):
     pytest_steps = [step["run"] for step in steps if "pytest " in step.get("run", "")]
     assert pytest_steps
     for run in pytest_steps:
-        for marker in ("real_llm", "lmstudio", "ollama"):
+        for marker in ("real_llm", "lmstudio", "ollama", "strata"):
             assert f"not {marker}" in run
 
 

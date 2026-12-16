@@ -16,7 +16,7 @@ from src.core.evaluation.default_scenarios import get_default_scenarios
 from src.tools import sandbox
 
 pytestmark = pytest.mark.skipif(
-    not sandbox.sandbox_available() or sandbox.get_sandbox_level() == "off",
+    not sandbox.sandbox_enforces_fs_and_network() or sandbox.get_sandbox_level() == "off",
     reason="evaluation commands require an enforcing OS sandbox",
 )
 

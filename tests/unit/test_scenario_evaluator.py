@@ -21,6 +21,13 @@ from src.core.evaluation.scenario_evaluator import (
     get_default_scenarios,
     run_benchmark,
 )
+from src.tools import sandbox
+
+
+def _sandbox_enforced() -> bool:
+    """Mirror the enforcement detection used by run_eval_command."""
+    fn = getattr(sandbox, "sandbox_enforces_fs_and_network", None)
+    return bool(fn()) if callable(fn) else bool(sandbox.sandbox_available())
 
 
 class TestScenario:
@@ -140,6 +147,10 @@ class TestScenarioEvaluator:
         assert passed is False
         assert "not found" in output
 
+    @pytest.mark.skipif(
+        not _sandbox_enforced(),
+        reason="evaluation commands require an enforcing OS sandbox",
+    )
     def test_verify_test_command(self, temp_workdir):
         """Test running test command for verification."""
         evaluator = ScenarioEvaluator(temp_workdir)

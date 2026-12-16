@@ -4,6 +4,7 @@ macOS sandbox-exec python/execvp handling, and mutating-task text-only nudge rec
 from __future__ import annotations
 
 import datetime
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -137,7 +138,7 @@ def test_sandbox_exec_execvp_enoent_returns_127_not_profile_error(tmp_path: Path
         assert res.returncode == 127
         # Active Python bin directory is prepended to sandbox PATH so python/pytest resolve cleanly
         run_env = mock_run.call_args.kwargs["env"]
-        assert str(Path(sys.executable).resolve().parent) in run_env["PATH"].split(":")
+        assert str(Path(sys.executable).resolve().parent) in run_env["PATH"].split(os.path.pathsep)
 
 
 def test_bash_resolves_bare_python_when_missing_from_path(tmp_path: Path) -> None:

@@ -106,7 +106,7 @@ jobs:
           set -o pipefail
           # NB: pytest.ini already sets addopts=-q; avoid a second -q so the final
           # summary line ("N xfailed"/"N xpassed") stays visible for the xfail gate.
-          python -m pytest tests/unit -m "not real_llm and not lmstudio and not ollama" --no-header -p no:logging --cov=src --cov=tui/tui_src --cov-report=term-missing --cov-report=xml | tee unit_pytest_output.txt
+          python -m pytest tests/unit -m "not real_llm and not lmstudio and not ollama and not strata" --no-header -p no:logging --cov=src --cov=tui/tui_src --cov-report=term-missing --cov-report=xml | tee unit_pytest_output.txt
       - name: Check xfail count (IMPL-Q2)
         # Fail the build if the number of xfail/xpass results exceeds the
         # allowed threshold.  This prevents xfail from becoming a permanent
@@ -197,7 +197,7 @@ jobs:
           pip install -e .[dev]
       - name: Run mock-backed integration and hotpath benchmark tests
         run: |
-          python -m pytest tests/integration tests/benchmarks -q -p no:logging -m "not real_llm and not lmstudio and not ollama"
+          python -m pytest tests/integration tests/benchmarks -q -p no:logging -m "not real_llm and not lmstudio and not ollama and not strata"
 
   integration-real:
     runs-on: ubuntu-latest
@@ -233,7 +233,7 @@ jobs:
           pip install -e .[dev]
       - name: Run CI-safe e2e tests
         run: |
-          python -m pytest tests/e2e -q -p no:logging -m "not real_llm and not lmstudio and not ollama"
+          python -m pytest tests/e2e -q -p no:logging -m "not real_llm and not lmstudio and not ollama and not strata"
 
   benchmarks:
     runs-on: ubuntu-latest
@@ -271,7 +271,7 @@ jobs:
           pip install -e .[dev]
       - name: Run system acceptance tests
         run: |
-          python -m pytest tests/acceptance -q -p no:logging -m "not real_llm and not lmstudio and not ollama"
+          python -m pytest tests/acceptance -q -p no:logging -m "not real_llm and not lmstudio and not ollama and not strata"
 
   live-provider-checks:
     runs-on: ubuntu-latest

@@ -13,8 +13,14 @@ docs, Pilot conflict-preview journey). DP-6a done (`2d36c9e`); DP-13i PTY done. 
 caveat documented. DP-8 complete (LSP pull queries re-sync externally edited
 open documents and close externally deleted ones; deterministic single-`stat`
 workspace revision hash; real-workspace overhead re-measured 2026-12-17 with no
-retrieval regression — `tests/unit/test_dp8_lsp_freshness.py`). DP-13j remains
-blocked pending live-provider authorization.
+retrieval regression — `tests/unit/test_dp8_lsp_freshness.py`). DP-10b done
+(platform-honest Windows test guards: sandbox-enforcement skip predicates and
+`os.pathsep` PATH assertions, and `strata` excluded from the offline gate
+filter — the live-provider suite was leaking into gate runs and could abort the
+session when the server is busy; Windows gate 85 failed / 5,259 passed / 41
+deselected vs DP-10's 84/5,272/29; pre-existing TUI e2e and circuit-breaker
+timing flakes recorded, not weakened). DP-13j
+remains blocked pending live-provider authorization.
 
 [Implementation cards](#implementation-cards) ·
 [Audit crosswalk](#prior-finding-reconciliation) ·
@@ -49,7 +55,7 @@ tests, documentation, a green offline gate and hosted CI evidence.
 | DP-7 / P1 / complete | Revision-aware revert and mutation journaling scope. Rollback manager, bridge services, `/revert`. After DP-6. | Residuals closed: patch/rename/delete mutation journaling covered by preview-confirmation accepts (`test_phase_a_preview_and_ask_user.py`); post-commit undo delegated to git — `git_commit` captures no preimage (boundary test `test_git_commit_creates_no_rollback_preimage`; ARCHITECTURE/README updated); full Pilot conflict-preview journey (`test_tui_pilot_slash_revert_conflict_preview_journey`: refusal leaves changed target, `--force` restores). Durable SQLite disposition closed under DP-6 (complete). | High / safer recovery |
 | DP-8 / P2 / complete | Retrieval freshness/quality and valid cold/warm measurements. Repo index, LSP, `repo_context.py`, `measure_context_overhead.py`. | DP-8a first slice done (deterministic mixed-language measurement + rename/delete/read-before-write regression coverage). DP-8 freshness slice done: every LSP pull query re-syncs an externally edited open document and closes one deleted externally (`tests/unit/test_dp8_lsp_freshness.py`, 7 tests incl. cross-directory rename pruning and external rename/delete reaching repo context); `_compute_workspace_revision` single-stats and hashes deterministically; real-workspace overhead re-measured 2026-12-17, recall 1.0, p95 comparable to the DP-8a run ([measurement](measurements/2026-12-17-context-overhead-real-workspace-dp8.md)). Declared residuals: sync cache read can lag an external edit until the next pull query; mtime-granularity blind spot (same-tick same-size edit); no file watcher | Medium / repo-aware reliability |
 | DP-9 / P2 / open | Cohesive TUI approval/settings controllers and runtime profiling. Keep Textual/AgentBridge, no line-count rewrite. | Preserve message decorators, receipt identity, deny feedback, always restrictions, save failure/retry, focus/resize; before/after mount/RSS/chunk/long-chat measurements | Medium / lower regression risk and measured weight |
-| DP-10 / P1 / open | Revalidate inherited findings not covered by a current named receipt, including trace/receipt classifier consolidation and test/global-state isolation | Maintain the crosswalk below; fault tests for scenario autonomy restoration, streaming usage, bounded recovery counters, redaction sinks, shell aliases and session state. No “DONE” from an old addendum alone | High / prevents lost audit debt |
+| DP-10 / P1 / open | Revalidate inherited findings not covered by a current named receipt, including trace/receipt classifier consolidation and test/global-state isolation | Maintain the crosswalk below; fault tests for scenario autonomy restoration, streaming usage, bounded recovery counters, redaction sinks, shell aliases and session state. No “DONE” from an old addendum alone. DP-10a revalidated seven items (`5a9cd40`…`a78183d`); DP-10b platform-honest Windows test guards done; remaining unmatched dated findings stay open | High / prevents lost audit debt |
 | DP-11 / P2 / blocked, B1 deferred | Real Windows/WSL2 policy+capability parity and process-tree cleanup; native Windows confinement decision. Linux/macOS lanes on appropriate hosts. | Actual filesystem/network/process denials; WSL version probe is insufficient; OS evidence recorded separately; never relax sandbox to turn skips green | High / platform assurance |
 | DP-12 / P2 / blocked on prerequisites | Broader authorized provider/transport runs, current NVIDIA comparable-model run, held-out equal-context peer evaluation and five-user onboarding study | Exact artifacts/models/settings, verification and residual disk state; external MCP/web authorization; no readiness/cache-speed inference from one smoke | High / external validity |
 
@@ -455,6 +461,60 @@ passed all required jobs (live-provider job skipped by condition). DP-10a
 items are complete with recorded residuals; DP-10 remains open for the broader
 unmatched dated findings.
 
+**DP-10b platform-honest Windows test guards:** three test-side fixes so
+platform-dependent guards skip or assert honestly on Windows; no product
+behavior was weakened and the product tree is unchanged from `d22d10d`. The
+`test_verify_test_command` failure was earlier misattributed to shell quoting:
+`src/core/evaluation/_command_runner.py::run_eval_command` fail-closes with
+"sandbox: no enforcing sandbox is available for evaluation commands" when no
+enforcing OS sandbox exists (this host: `sandbox_available()` true,
+`sandbox_enforces_fs_and_network()` false, level "workspace") — correct product
+behavior. Fixes: `tests/unit/test_evaluation_anti_gaming.py` module skip now
+keys on `sandbox_enforces_fs_and_network()` (all four of its tests run the real
+command runner through `_run`); `tests/unit/test_scenario_evaluator.py` skips
+`test_verify_test_command` on the same predicate;
+`tests/unit/test_streaming_telemetry_and_sandbox_python.py` splits the sandbox
+PATH on `os.pathsep` (the product already did). Targeted run of the three
+files: **45 passed, 5 skipped**. Windows offline gate on this slice: **84
+failed, 5,272 passed, 39 skipped, 29 deselected, 3 subtests** (625.98 s) vs
+DP-8's 91/5,270/34; the failure-set diff resolved eight entries (four
+anti-gaming, verify_test_command, sandbox-exec PATH, plus two known flakes)
+and added one: `tests/e2e/test_tui_session_journeys.py::test_restart_search_fork_resume_and_delete`.
+That e2e case is a pre-existing Windows timing flake, not a regression of this
+slice: it appears in the DP-7 baseline, passed the DP-8 gate, failed all six
+isolated runs and one full-file run here at the 4 s `"original text"` wait
+after the resume click, with the product tree byte-identical to `d22d10d` and
+the resume handler synchronous (`session_screen.py::_open_selected`). The wait
+was deliberately not lengthened — a timeout bump would mask real resume
+latency; it stays in the recorded baseline until TUI e2e timing robustness gets
+its own slice.
+
+**DP-10b strata live-suite gate leak:** during gate verification for this
+slice, the offline gate run was interrupted by pytest-timeout's thread method
+killing the entire session at `tests/unit/test_strata_local_provider.py::test_native_tool_calling`. That file (added in `a09fd90`, 2026-12-16) is a
+live-provider suite that issues real HTTP against a running Strata server, but
+the documented offline gate filter excluded `real_llm`/`lmstudio`/`ollama`
+without `strata`, so live tests leaked into every offline gate run on hosts
+where the server is running; when the server is busy serving inference,
+`generate()` exceeds the 60 s timeout. On CI runners without a Strata server,
+those tests fail immediately on availability assertions. Fix: exclude `strata`
+from the documented offline gate command (AGENTS.md) and all four offline CI
+jobs (`.github/workflows/ci.yml`), and pin the invariant in
+`test_offline_ci_jobs_exclude_live_markers` (marker tuple is now
+`real_llm`, `lmstudio`, `ollama`, `strata`). The strata live tests retain
+their semantics — run them explicitly with `-m strata` against a running
+server. Unlike the gemini/google live suites (env-var authorization guards,
+DP-13j pattern), the strata suite has no authorization guard; recorded as a
+residual finding for DP-13j. Final Windows offline gate for this slice (UTF-8
+mode, strata excluded): **85 failed, 5,259 passed, 39 skipped, 41 deselected,
+3 subtests** (731.39 s) vs DP-10's 84/5,272/39/29: the +12 deselected are
+exactly the 12 strata live tests; the +3 failures are wall-clock timing-sensitive
+circuit breaker unit tests whose failing subset fluctuates run to run under
+host load (5 different tests across the DP-6/DP-7 baseline failure sets;
+isolated re-runs produce different subsets each time) — pre-existing timing
+flakiness, not a regression of this slice (the slice touches none of those
+files or any product code).
+
 **DP-13h local evidence:** `tests/e2e/test_tui_layout_journeys.py` checks
 control bounds/hit-tests at 80×24/110×32/160×50 in light and dark themes
 (no overlap, correct hit targets, jump-to-latest scrolls and dismisses,
@@ -607,12 +667,12 @@ in different reports. These are grouped for traceability, not blanket closure.
 | --- | --- |
 | Nov29 C-1, H-5/H-7/H-14, M-2/M-8; server/inbound MCP/scheduler/OTel | Removed subsystem; no server or tenant-isolation capability is claimed. DP-10 checks no surviving live hooks |
 | Nov29 C-2, H-10/H-11/H-12/H-13/H-15, M-1/M-3/M-4/M-10/M-11/M-12/M-13/M-14; Dec2 N-1/N-2/N-4 | Covered subsets in `test_audit_2026_12_02_remediation.py`, shell/permission/redaction/MCP/TUI guards and real local acceptance; preserve tests. Platform H-11/WSL evidence DP-11; unsampled boundaries DP-10/12 |
-| Nov29 H-1/H-2/H-3/H-4/H-6/H-8/H-9, M-5/M-6/M-9; Nov30 P1–P5; Dec2 N-5/N-6 | Covered subsets in `test_h2_h3_h4_remediations.py`, settlement/validation/streaming/escalation/adapter/SWE-bench tests. Keep current invariant tests; usage/recovery/other paths not independently revalidated remain DP-10 |
-| Nov29 M-7 global scenario autonomy | Revalidation required DP-10; dated “fixed” status alone is not closure |
+| Nov29 H-1/H-2/H-3/H-4/H-6/H-8/H-9, M-5/M-6/M-9; Nov30 P1–P5; Dec2 N-5/N-6 | Covered subsets in `test_h2_h3_h4_remediations.py`, settlement/validation/streaming/escalation/adapter/SWE-bench tests. Keep current invariant tests; M-6/M-9 independently revalidated under DP-10a (bounded recovery: `tests/unit/test_canonical_graph.py`, commit `7832f15`; streaming usage: `tests/unit/test_streaming_telemetry_and_sandbox_python.py`, commit `cd62bd3`); M-5 and other paths not independently revalidated remain DP-10 |
+| Nov29 M-7 global scenario autonomy | Revalidated under DP-10a: restore paths (agent exception, factory crash, mid-setup failure) covered by `tests/unit/test_scenario_evaluator.py` regressions (39 passed, commit `5a9cd40`); residual: defensive restore block still swallows unexpected `tools_config` restore errors |
 | Nov29 M-15/M-16, L-1/L-4/L-5 | DP-0/10: honest size rules, scenario-specific anti-gaming, dead guards, transport wiring and fallback readiness checks |
 | Nov29 L-2/L-3 | pytest-timeout declared, CI has marker exclusions, pinned actions/least-privilege/timeouts; preserve CI-contract tests and recheck pushed workflow DP-0 |
 | Nov29 L-6/L-7/L-8/L-9/L-10 | DP-0/10: correct escalation/provider persistence wording, archive stale plan claims, report actual transports/tool budgets |
-| Dec2 N-3/N-7/N-8/N-9/N-10 | Current docs/tests and SQLite/private/index/LSP checks preserve covered behavior. Trace/log consolidation and global isolation remain DP-10; no append-only JSONL claim |
+| Dec2 N-3/N-7/N-8/N-9/N-10 | Current docs/tests and SQLite/private/index/LSP checks preserve covered behavior; session state revalidated under DP-10a (`tests/unit/test_dp10_session_state_persistence.py`, commit `de3f2a4`); trace/receipt classifier parity confirmed no consolidation needed under DP-10a (`tests/unit/test_dp10_outcome_classifier_parity.py`, commit `a78183d`). No append-only JSONL claim; global isolation and unsampled boundaries remain DP-10 |
 | Dec2 Phase 4; Dec1 onboarding deliverable 5; Nov30 comparison | DP-12: target-hardware benchmark, equal-context peer trials and human usability remain open |
 | Dec7 R-C1/R-C2, V-C1/V-C3/V-C4, O-C1; T-C1/T-H2, P-C1/P-C3, T-M1/O-H1 | December 10 reassessment covers specific trust/snapshot/verification/schema/tier tests; preserve them, no imported quantitative speedups. Residuals DP-5/8/10/12 |
 | All other Dec7 `O-*`, `T-*`, `P-*`, `V-*`, `R-*`, `M-*`, `S-*` IDs, including Critical/High IDs not in the sampled row | **Open for explicit item-by-item revalidation DP-10**, preserve `test_audit_phase0_security.py` / `test_audit_phase1_residual.py` / `test_audit_phase3_optimizations.py`. Old remediation logs are not current closure evidence |
