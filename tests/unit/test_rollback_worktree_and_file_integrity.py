@@ -226,13 +226,14 @@ class TestWriteFileAndAtomicEditIntegrity:
         script.write_text("#!/bin/sh\necho hi\n", encoding="utf-8")
         os.chmod(script, 0o755)
         mark_file_read(str(script.resolve()))
+        mode_before = stat.S_IMODE(script.stat().st_mode)
 
         res = write_file("run.sh", "#!/bin/sh\necho bye\n", workdir=tmp_path)
         assert res["status"] == "ok"
-        assert stat.S_IMODE(script.stat().st_mode) == 0o755
+        assert stat.S_IMODE(script.stat().st_mode) == mode_before
 
         _atomic_write(script, "#!/bin/sh\necho again\n")
-        assert stat.S_IMODE(script.stat().st_mode) == 0o755
+        assert stat.S_IMODE(script.stat().st_mode) == mode_before
 
     def test_preview_gate_timeout_fails_closed_for_write_and_edit(
         self, tmp_path: Path

@@ -123,6 +123,11 @@ class UnifiedDiffError(ValueError):
     """Raised when a unified diff cannot be safely applied to its source."""
 
 
+def _strip_line_ending(line: str) -> str:
+    """Drop trailing CR/LF so patch matching tolerates LF vs CRLF line endings."""
+    return line.rstrip("\r\n")
+
+
 _HUNK_HEADER_RE = re.compile(
     r"^@@ -(?P<old_start>\d+)(?:,(?P<old_count>\d+))? "
     r"\+(?P<new_start>\d+)(?:,(?P<new_count>\d+))? @@"
@@ -179,14 +184,14 @@ def _apply_unified_diff(content: str, patch: str) -> str:
 
             operation, expected = hunk_line[0], hunk_line[1:]
             if operation == " ":
-                if source_index >= len(source_lines) or source_lines[source_index] != expected:
+                if source_index >= len(source_lines) or _strip_line_ending(source_lines[source_index]) != _strip_line_ending(expected):
                     raise UnifiedDiffError("Patch context does not match the source file")
                 output.append(source_lines[source_index])
                 source_index += 1
                 consumed_old += 1
                 produced_new += 1
             elif operation == "-":
-                if source_index >= len(source_lines) or source_lines[source_index] != expected:
+                if source_index >= len(source_lines) or _strip_line_ending(source_lines[source_index]) != _strip_line_ending(expected):
                     raise UnifiedDiffError("Patch removal does not match the source file")
                 source_index += 1
                 consumed_old += 1

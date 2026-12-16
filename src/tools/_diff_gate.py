@@ -247,6 +247,13 @@ def _read_preview_current(path: Path) -> str | None:
         return None
 
 
+def _fold_newlines(text: str | None) -> str | None:
+    """Normalize line endings so text-mode and binary-faithful reads compare equal."""
+    if text is None:
+        return None
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 _MAX_PREVIEW_TREE_ENTRIES = 4096
 
 
@@ -337,7 +344,10 @@ def review_write_preview(
             if (
                 _review_revision(path, tree=tree) != revision
                 or any(_review_revision(p) != rev for p, rev in missing_revisions.items())
-                or (expect == "content" and _read_preview_current(path) != original)
+                or (
+                    expect == "content"
+                    and _fold_newlines(_read_preview_current(path)) != _fold_newlines(original)
+                )
             ):
                 return True, "File changed while awaiting preview approval."
             return True, None

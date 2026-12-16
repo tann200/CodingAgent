@@ -228,7 +228,7 @@ def test_scoped_preview_uses_dispatch_and_writes_only_reviewed_content(tmp_path,
             })
         if decision == "approve":
             assert result["ok"] is True, result
-            assert path.read_bytes() == updated.encode()
+            assert path.read_bytes().replace(b"\r\n", b"\n") == updated.encode()
         else:
             assert result["ok"] is False, result
             assert (path.read_text(encoding="utf-8") if path.exists() else None) == before

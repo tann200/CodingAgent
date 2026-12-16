@@ -592,7 +592,12 @@ class RollbackManager:
                                 except Exception:
                                     pass
                         else:
-                            with os.fdopen(fd, "w", encoding="utf-8") as tf:
+                            # newline="" writes the stored text verbatim: the
+                            # snapshot captured the file's exact bytes, so the
+                            # restore must not re-apply platform newline
+                            # translation (on Windows newline=None would turn
+                            # a stored "\r\n" into "\r\r\n").
+                            with os.fdopen(fd, "w", encoding="utf-8", newline="") as tf:
                                 fd = None
                                 tf.write(snap.content)
                                 try:
@@ -772,18 +777,25 @@ class RollbackManager:
         if getattr(self, "private", False):
             return True
         snapshot_file = self.snapshot_dir / f"{snapshot_id}.json"
-        # Preserve existing metadata when not explicitly provided.
+        # Preserve existing metadata and the top-level capture timestamp when
+        # re-persisting within the same step: the journal timestamp identifies
+        # the step's first capture and stays byte-stable across appends.
         existing_meta: Dict[str, Any] = {}
-        if metadata is None and snapshot_file.exists():
+        existing_timestamp: Optional[str] = None
+        if snapshot_file.exists():
             try:
                 existing = json.loads(snapshot_file.read_text(encoding="utf-8"))
-                if isinstance(existing, dict) and isinstance(existing.get("metadata"), dict):
-                    existing_meta = dict(existing["metadata"])
+                if isinstance(existing, dict):
+                    if metadata is None and isinstance(existing.get("metadata"), dict):
+                        existing_meta = dict(existing["metadata"])
+                    if isinstance(existing.get("timestamp"), str):
+                        existing_timestamp = existing["timestamp"]
             except Exception:
                 existing_meta = {}
+                existing_timestamp = None
         snapshot_data = {
             "snapshot_id": snapshot_id,
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": existing_timestamp or datetime.now().isoformat(),
             "files": [_snapshot_to_dict(s) for s in snapshots],
             "metadata": metadata if metadata is not None else existing_meta,
         }
