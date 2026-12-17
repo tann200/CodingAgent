@@ -49,7 +49,7 @@ class CircuitBreaker:
         if not self._probe_in_flight or self._probe_started_at <= 0.0:
             return False
         stale_after = max(self.recovery_timeout, 120.0)
-        return (time.monotonic() - self._probe_started_at) >= stale_after
+        return (time.perf_counter() - self._probe_started_at) >= stale_after
 
     @property
     def state(self) -> str:
@@ -65,11 +65,11 @@ class CircuitBreaker:
             if self._state == self.CLOSED:
                 return True
             if self._state == self.OPEN:
-                if time.monotonic() - self._opened_at >= self.recovery_timeout:
+                if time.perf_counter() - self._opened_at >= self.recovery_timeout:
                     if not self._probe_in_flight:
                         self._state = self.HALF_OPEN
                         self._probe_in_flight = True
-                        self._probe_started_at = time.monotonic()
+                        self._probe_started_at = time.perf_counter()
                         self._probe_token += 1
                         return True
                 return False
@@ -115,12 +115,12 @@ class CircuitBreaker:
             self._probe_started_at = 0.0
             if self._failure_count >= self.failure_threshold:
                 self._state = self.OPEN
-                self._opened_at = time.monotonic()
+                self._opened_at = time.perf_counter()
 
     def _current_state(self) -> str:
         """Return logical circuit state without mutating _state or _probe_in_flight."""
         if self._state == self.OPEN:
-            if time.monotonic() - self._opened_at >= self.recovery_timeout:
+            if time.perf_counter() - self._opened_at >= self.recovery_timeout:
                 return self.HALF_OPEN
         return self._state
 

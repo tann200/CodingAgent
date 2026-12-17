@@ -15,11 +15,15 @@ open documents and close externally deleted ones; deterministic single-`stat`
 workspace revision hash; real-workspace overhead re-measured 2026-12-17 with no
 retrieval regression — `tests/unit/test_dp8_lsp_freshness.py`). DP-10b done
 (platform-honest Windows test guards: sandbox-enforcement skip predicates and
-`os.pathsep` PATH assertions, and `strata` excluded from the offline gate
-filter — the live-provider suite was leaking into gate runs and could abort the
-session when the server is busy; Windows gate 85 failed / 5,259 passed / 41
-deselected vs DP-10's 84/5,272/29; pre-existing TUI e2e and circuit-breaker
-timing flakes recorded, not weakened). DP-13j
+`os.pathsep` PATH assertions, `strata` excluded from the offline gate filter,
+and `CircuitBreaker` interval timing switched from `time.monotonic()` to
+`time.perf_counter()` — Windows `monotonic` has ~15.6 ms `GetTickCount64`
+resolution and broke the 1 ms recovery-timeout unit tests under host load;
+verified 30/30 across 5 consecutive circuit-breaker runs). Windows gate 82
+failed / 5,262 passed / 41 deselected vs DP-10's 84/5,272/29: the +12
+deselected are the strata live tests, and the failure set is a strict subset of
+the baseline (the 3 circuit-breaker timing tests are fixed; 2 baseline flakes
+passed this run). TUI e2e timing flake recorded, not weakened). DP-13j
 remains blocked pending live-provider authorization.
 
 [Implementation cards](#implementation-cards) ·
@@ -506,14 +510,10 @@ their semantics — run them explicitly with `-m strata` against a running
 server. Unlike the gemini/google live suites (env-var authorization guards,
 DP-13j pattern), the strata suite has no authorization guard; recorded as a
 residual finding for DP-13j. Final Windows offline gate for this slice (UTF-8
-mode, strata excluded): **85 failed, 5,259 passed, 39 skipped, 41 deselected,
-3 subtests** (731.39 s) vs DP-10's 84/5,272/39/29: the +12 deselected are
-exactly the 12 strata live tests; the +3 failures are wall-clock timing-sensitive
-circuit breaker unit tests whose failing subset fluctuates run to run under
-host load (5 different tests across the DP-6/DP-7 baseline failure sets;
-isolated re-runs produce different subsets each time) — pre-existing timing
-flakiness, not a regression of this slice (the slice touches none of those
-files or any product code).
+mode, strata excluded): **82 failed, 5,262 passed, 39 skipped, 41 deselected,
+3 subtests** (709.44 s) vs DP-10's 84/5,272/39/29: the +12 deselected are
+exactly the 12 strata live tests; the remaining +3 failures were wall-clock
+timing-sensitive circuit breaker unit tests (`test_circuit_breaker_transitions_to_half_open_after_timeout`, `test_circuit_breaker_probe_in_flight_set_on_half_open`, `test_circuit_breaker_half_open_single_probe_admission`) whose failing subset fluctuates run to run under host load. Root cause: `CircuitBreaker` measured OPEN→HALF_OPEN recovery with `time.monotonic()`, which on Windows is backed by `GetTickCount64()` (~15.6 ms ticks) — the tests use `recovery_timeout=0.001` (1 ms), so `time.monotonic() - _opened_at` read 0.0 and the transition never fired. Fix: `src/core/inference/circuit_breaker.py` now uses `time.perf_counter()` (~2.7 µs resolution on this host, QPC-backed) for all three interval measurements (`_opened_at`, `_probe_started_at`, stale-probe check). Verified: 30/30 circuit breaker tests pass across 5 consecutive runs, plus 64 passed across circuit breaker / LLM manager / provider fallback tests.
 
 **DP-13h local evidence:** `tests/e2e/test_tui_layout_journeys.py` checks
 control bounds/hit-tests at 80×24/110×32/160×50 in light and dark themes
