@@ -495,3 +495,89 @@ class TestExtractHelpers:
         timeline = _extract_summary_timeline(raw)
         assert any("user: hi" in t for t in timeline)
         assert any("assistant: hello" in t for t in timeline)
+
+
+# ---------------------------------------------------------------------------
+# DP-10g pinning tests (Nov-28 audit §9 residual: first-compaction cap +
+# secret redaction of compacted summaries)
+# ---------------------------------------------------------------------------
+
+
+class TestFirstCompactionCapAndRedaction:
+    def test_first_compaction_summary_is_capped(self):
+        """existing_summary=None path must still enforce _MAX_SUMMARY_CHARS."""
+        from src.core.memory.auto_compactor import _MAX_SUMMARY_CHARS, _merge_compact_summaries
+
+        header = "<summary>\nConversation summary:\n- Scope: 10 earlier messages compacted (user=5, assistant=5, tool=0).\n"
+        huge = header + "- Recent user requests:\n  - " + ("word " * 3000) + "\n</summary>"
+        assert len(huge) > _MAX_SUMMARY_CHARS
+
+        capped = _merge_compact_summaries(None, huge)
+        assert len(capped) <= _MAX_SUMMARY_CHARS
+        assert capped.startswith("<summary>\nConversation summary:\n")
+        assert capped.endswith("</summary>")
+        assert "- Scope:" in capped
+
+    def test_first_compaction_cap_passthrough_for_small_summary(self):
+        from src.core.memory.auto_compactor import _merge_compact_summaries
+
+        small = "<summary>\nConversation summary:\n- Scope: 4 earlier messages compacted (user=2, assistant=2, tool=0).\n</summary>"
+        assert _merge_compact_summaries(None, small) == small
+
+    def test_compact_messages_caps_summary_end_to_end(self):
+        """A huge dropped batch cannot yield an unbounded summary."""
+        from src.core.memory.auto_compactor import _MAX_SUMMARY_CHARS
+
+        msgs = [{"role": "user", "content": "please review " + ("detail " * 4000)}]
+        msgs += _big_messages(40)
+        result = compact_messages(msgs, AutoCompactConfig(preserve_recent=4, max_tokens=500))
+        assert result.removed_message_count > 0
+        assert len(result.summary) <= _MAX_SUMMARY_CHARS
+
+    def test_compacted_summary_and_continuation_are_redacted(self):
+        """Secrets in dropped messages must not survive into summary/continuation."""
+        secret = "sk-" + "Kj8mN2pQ4rS6tU8vW0xY"  # synthetic, 24 chars
+        msgs = [
+            {"role": "user", "content": f"my key is {secret} please store it"},
+            {"role": "assistant", "content": "noted"},
+        ]
+        msgs += _big_messages(40)
+        result = compact_messages(msgs, AutoCompactConfig(preserve_recent=4, max_tokens=500))
+        assert result.removed_message_count > 0
+        assert secret not in result.summary
+        assert "[REDACTED]" in result.summary or secret not in result.formatted_summary
+        continuation = result.compacted_messages[0]["content"]
+        assert secret not in continuation
+
+    def test_redaction_applies_to_existing_summary_too(self, monkeypatch):
+        """A previously-embedded secret in the existing prefix summary is scrubbed.
+
+        Sanity-checked non-vacuously: with redaction stubbed out the secret
+        *does* reach the merged summary, proving the input flows through the
+        merge path before the real redaction removes it.
+        """
+        import src.core.memory.auto_compactor as ac
+        from src.core.memory.compaction_marker import serialize_compaction_summary
+
+        secret = "sk-" + "Ab3dE5gH7jK9lM1nO3p5"
+        existing_body = (
+            "<summary>\nConversation summary:\n- Scope: 3 earlier messages compacted "
+            "(user=2, assistant=1, tool=0).\n- Recently compacted context:\n"
+            f"  - user said key {secret} keep it\n</summary>"
+        )
+        marker_msg = serialize_compaction_summary(existing_body, source="auto")
+        msgs = [marker_msg] + _big_messages(40)
+        assert ac._compacted_prefix_len(msgs) == 1  # marker recognized
+
+        # Non-vacuity: without redaction the secret survives the merge.
+        monkeypatch.setattr(ac, "redact_secrets", lambda text, *a, **kw: text)
+        leaky = compact_messages(msgs, AutoCompactConfig(preserve_recent=4, max_tokens=500))
+        assert leaky.removed_message_count > 0
+        assert secret in leaky.summary
+
+        # With real redaction the same input yields a scrubbed summary.
+        monkeypatch.undo()
+        result = compact_messages(msgs, AutoCompactConfig(preserve_recent=4, max_tokens=500))
+        assert result.removed_message_count > 0
+        assert secret not in result.summary
+        assert secret not in result.compacted_messages[0]["content"]

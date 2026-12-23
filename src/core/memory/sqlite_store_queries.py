@@ -49,14 +49,14 @@ def build_like_search_sql(*, session_id: Optional[str]) -> str:
                 SELECT session_id, role, content
                 FROM messages
                 WHERE session_id = ? AND content LIKE ?
-                ORDER BY created_at DESC
+                ORDER BY created_at DESC, id DESC
                 LIMIT ?
             """
     return """
                 SELECT session_id, role, content
                 FROM messages
                 WHERE content LIKE ?
-                ORDER BY created_at DESC
+                ORDER BY created_at DESC, id DESC
                 LIMIT ?
             """
 
@@ -94,7 +94,7 @@ def build_mistake_like_search_sql() -> str:
                 SELECT summary, context, tool, created_at
                 FROM mistakes
                 WHERE summary LIKE ?
-                ORDER BY created_at DESC
+                ORDER BY created_at DESC, id DESC
                 LIMIT ?
                 """
 
@@ -106,7 +106,7 @@ def build_mistake_like_search_params(*, query: str, limit: int) -> tuple:
 def build_recent_decisions_sql() -> str:
     return (
         "SELECT session_id, decision, rationale, created_at FROM decisions "
-        "ORDER BY created_at DESC LIMIT ?"
+        "ORDER BY created_at DESC, id DESC LIMIT ?"
     )
 
 

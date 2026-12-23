@@ -462,7 +462,7 @@ class SnapshotManager:
                     try:
                         col = "parent_session_id" if tbl == "session_children" else "session_id"
                         rows = wconn.execute(
-                            f"SELECT * FROM {tbl} WHERE {col}=? ORDER BY created_at",
+                            f"SELECT * FROM {tbl} WHERE {col}=? ORDER BY created_at, id",
                             (sid,),
                         ).fetchall()
                         serialised = serialise_snapshot_rows(rows)

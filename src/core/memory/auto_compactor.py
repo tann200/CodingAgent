@@ -25,6 +25,8 @@ import logging
 from dataclasses import dataclass
 from typing import Optional
 
+from src.core.security.redaction import redact_secrets
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -567,7 +569,19 @@ def _merge_compact_summaries(existing_summary: Optional[str], new_summary: str) 
     Mirrors ``merge_compact_summaries`` in compact.rs.
     """
     if existing_summary is None:
-        return new_summary
+        # First compaction: still enforce the size cap so a single huge batch
+        # cannot produce an unbounded summary that gets re-injected into
+        # every subsequent model context.
+        if len(new_summary) <= _MAX_SUMMARY_CHARS:
+            return new_summary
+        _header = "<summary>\nConversation summary:\n"
+        if new_summary.startswith(_header):
+            return (
+                _header
+                + new_summary[len(_header):][: _MAX_SUMMARY_CHARS - 80].rstrip()
+                + "\n</summary>"
+            )
+        return new_summary[:_MAX_SUMMARY_CHARS]
 
     previous_highlights = _dedupe_capped(
         _extract_summary_highlights(existing_summary), _MAX_SUMMARY_HIGHLIGHTS
@@ -714,6 +728,10 @@ def compact_messages(
 
     new_raw_summary = _summarize_messages(removed)
     merged_summary = _merge_compact_summaries(existing_summary, new_raw_summary)
+    # Compacted content is untrusted: secrets in dropped messages must not
+    # survive into the summary or the continuation message that is
+    # re-injected into model context.
+    merged_summary = redact_secrets(merged_summary)
     formatted = format_compact_summary(merged_summary)
 
     continuation = get_compact_continuation_message(

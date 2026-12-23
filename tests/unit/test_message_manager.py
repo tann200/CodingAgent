@@ -288,3 +288,131 @@ def test_sync_msg_mgr_with_final_history_never_fires_compact_callback():
     assert mgr.compact_callback is _boom_callback
     assert any("final answer" in str(m.get("content", "")) for m in mgr.messages)
 
+
+
+# ---------------------------------------------------------------------------
+# DP-10g pinning tests (Nov-28 audit §6.6 / §12.2 residuals)
+# ---------------------------------------------------------------------------
+
+
+def test_message_tokens_counts_tool_calls_payload():
+    """_total_tokens must include tool_calls JSON, not just content (§12.2 residual)."""
+    mm = MessageManager()
+    payload = [{"id": "1", "function": {"name": "f", "arguments": " ".join(f"arg{i}" for i in range(200))}}]
+    msg = {"role": "assistant", "content": "short", "tool_calls": payload}
+    assert mm._message_tokens(msg) > mm._estimate_tokens("short") * 5
+    mm.append("assistant", "short", tool_calls=payload)
+    assert mm._total_tokens() >= mm._message_tokens(mm.messages[-1])
+
+
+def test_truncation_accounts_tool_calls_payload_tokens():
+    """A message whose bulk is in tool_calls must be dropped by truncation."""
+    mm = MessageManager(max_tokens=120)
+    mm.append("system", "sys")
+    mm.append(
+        "assistant",
+        "short",
+        tool_calls=[
+            {
+                "id": "1",
+                "function": {"name": "f", "arguments": " ".join(f"arg{i}" for i in range(300))},
+            }
+        ],
+    )
+    for i in range(6):
+        mm.append("user", f"u{i} " + "w" * 30)
+    assert mm._total_tokens() <= 120
+    # Content-only accounting would have kept the heavy assistant message.
+    assert not any(m.get("tool_calls") for m in mm.all())
+
+
+def test_tokenizer_is_resolved_once_per_process():
+    """§12.2: encoding_for_model must not run per message; cache is shared."""
+    from src.core.orchestration import message_manager as mm_mod
+
+    mm_mod._resolve_tokenizer.cache_clear()
+    try:
+        mm = MessageManager()
+        first = mm_mod._resolve_tokenizer()
+        assert mm_mod._resolve_tokenizer() is first  # cache hit, same object
+        assert mm._estimate_tokens("hello world") >= 1
+    finally:
+        mm_mod._resolve_tokenizer.cache_clear()
+
+
+def test_commit_truncation_aborts_on_mutation_seq_change():
+    """A stale plan must not revert a mutation that raced ahead of the callback."""
+    mm = MessageManager()
+    mm.append("system", "sys")
+    mm.append("user", "bulk " * 200)
+    mm.max_tokens = 100  # set after appends so no auto-truncation ran yet
+    with mm._lock:
+        plan = mm._plan_truncation()
+    assert plan is not None
+    seq_before = mm._mutation_seq
+    mm._mutation_seq += 1  # simulate an append/clear racing ahead
+    assert mm._commit_truncation(plan) is False
+    # Messages untouched by the stale plan.
+    assert len(mm.messages) == 2
+    assert mm._mutation_seq == seq_before + 1
+
+
+def test_commit_truncation_aborts_on_messages_list_reassignment():
+    """Direct ``messages = [...]`` write-backs invalidate the plan via identity."""
+    mm = MessageManager()
+    mm.append("system", "sys")
+    mm.append("user", "bulk " * 200)
+    mm.max_tokens = 100
+    with mm._lock:
+        plan = mm._plan_truncation()
+    assert plan is not None
+    mm.messages = list(mm.messages)  # reassignment keeps content, breaks identity
+    assert mm._commit_truncation(plan) is False
+    assert len(mm.messages) == 2
+
+
+def test_commit_truncation_succeeds_without_race():
+    mm = MessageManager()
+    mm.append("system", "sys")
+    for i in range(8):
+        mm.append("user", f"filler {i} " + "word " * 30)
+    mm.max_tokens = 100
+    with mm._lock:
+        plan = mm._plan_truncation()
+    assert plan is not None
+    assert mm._commit_truncation(plan) is True
+    assert mm._total_tokens() <= 100
+
+
+def test_mutation_during_compact_callback_is_not_reverted():
+    """End-to-end: a racing append during the (lock-free) callback survives."""
+    mm = MessageManager(max_tokens=650)  # > _COMPACT_BUDGET so target stays positive
+    raced = []
+
+    def cb(dropped):
+        if not raced:
+            raced.append(True)
+            mm.append("user", "raced message that must survive " + "word " * 10)
+        return "summary"
+
+    mm.compact_callback = cb
+    mm.append("system", "sys")
+    for i in range(20):
+        mm.append("user", f"filler {i} " + "word " * 40)
+
+    assert raced, "callback never fired"
+    assert any("raced message" in str(m.get("content", "")) for m in mm.all())
+
+
+def test_compact_callback_failure_still_commits_truncation():
+    """Callback errors are non-fatal: the truncated list is still committed."""
+    def bad_cb(dropped):
+        raise RuntimeError("llm down")
+
+    mm = MessageManager(max_tokens=650, compact_callback=bad_cb)
+    mm.append("system", "sys")
+    for i in range(20):
+        mm.append("user", f"filler {i} " + "word " * 40)
+    # Truncation committed despite the callback failure.
+    assert mm._total_tokens() <= mm.max_tokens
+    assert len(mm.all()) < 21

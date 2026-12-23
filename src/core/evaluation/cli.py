@@ -20,11 +20,13 @@ given); 2 usage/configuration error.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import importlib
 import inspect
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, cast
 
@@ -37,15 +39,28 @@ from src.core.evaluation.scenario_evaluator import (
 )
 
 
+def _default_eval_workdir() -> str:
+    """Resolve the working directory for eval runs without an explicit --workdir.
+
+    ``EVAL_WORKDIR`` (if set, ``~``-expanded) wins; otherwise fall back to a
+    dedicated temp directory.  Falling back to the process CWD would let eval
+    scenarios write artifacts into the user's project tree, so the temp dir
+    keeps evaluation side effects contained.
+    """
+    env = os.environ.get("EVAL_WORKDIR")
+    if env:
+        return str(Path(env).expanduser())
+    return str(Path(tempfile.gettempdir()) / "codingagent-eval")
+
+
 def default_agent_factory(
     *, seed: Optional[int] = None, deterministic: bool = False
 ) -> Any:
     """Return a fresh ``Orchestrator`` for a live evaluation run."""
     from src.core.orchestration.orchestrator import Orchestrator
 
-    workdir = os.environ.get("EVAL_WORKDIR") or None
     return Orchestrator(
-        working_dir=workdir,
+        working_dir=_default_eval_workdir(),
         dry_run=False,
         seed=seed,
         deterministic=deterministic,
@@ -157,12 +172,15 @@ def _run_scenario_best(
         **eval_kwargs,
     )
     # Best-of-n candidate result for regression comparison: pass if any pass.
+    # Build a *clean* aggregate via dataclasses.replace instead of mutating
+    # ``results[0]`` in place — in-place mutation corrupts the per-sample
+    # records carried in the pass@k output (their own status fields would no
+    # longer describe what actually happened in that sample).
     results = out["results"]
     any_pass = any(r.status == "pass" for r in results)
     first_error = next((r for r in results if r.status == "error"), None)
     best_status = "pass" if any_pass else (first_error.status if first_error else "fail")
-    best_result = results[0]
-    best_result.status = best_status
+    best_result = dataclasses.replace(results[0], status=best_status)
     return best_result, out
 
 

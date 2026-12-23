@@ -310,3 +310,91 @@ def test_resolve_agent_factory_rejects_bad_spec() -> None:
         cli._resolve_agent_factory("no_separator")
     with pytest.raises(argparse.ArgumentTypeError):
         cli._resolve_agent_factory("no_such_module:thing")
+
+
+# ---------------------------------------------------------------------------
+# DP-10g pinning tests (Nov-28 audit §10 residual: eval CLI best-of-n
+# aggregate mutation + default workdir containment)
+# ---------------------------------------------------------------------------
+
+
+def _mk_result(name: str, status: str) -> se.ScenarioResult:
+    from datetime import datetime
+
+    now = datetime(2026, 1, 1)
+    return se.ScenarioResult(
+        scenario_name=name, status=status, start_time=now, end_time=now, duration_seconds=1.0
+    )
+
+
+def test_run_scenario_best_does_not_mutate_sample_results(monkeypatch) -> None:
+    """Best-of-n aggregate must be a clean copy; per-sample records stay honest."""
+    r0 = _mk_result("s", "fail")
+    r1 = _mk_result("s", "pass")
+    fake_out = {"results": [r0, r1]}
+    monkeypatch.setattr(cli, "run_pass_at_k", lambda *a, **kw: fake_out)
+
+    scenario = se.Scenario(name="s", description="d", task="t")
+    best, out = cli._run_scenario_best(scenario, lambda: object(), samples=2, workdir=None)
+
+    assert best.status == "pass"  # any pass -> aggregate passes
+    assert best is not r0
+    assert r0.status == "fail"  # original sample record untouched
+    assert r1.status == "pass"
+    assert out is fake_out
+
+
+def test_run_scenario_best_aggregate_error_status_clean(monkeypatch) -> None:
+    r0 = _mk_result("s", "fail")
+    r1 = _mk_result("s", "error")
+    monkeypatch.setattr(
+        cli, "run_pass_at_k", lambda *a, **kw: {"results": [r0, r1]}
+    )
+    scenario = se.Scenario(name="s", description="d", task="t")
+    best, _ = cli._run_scenario_best(scenario, lambda: object(), samples=2, workdir=None)
+    assert best.status == "error"
+    assert r0.status == "fail" and r1.status == "error"
+
+
+def test_default_eval_workdir_env_wins_with_expanduser(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("EVAL_WORKDIR", str(tmp_path))
+    assert cli._default_eval_workdir() == str(tmp_path)
+
+    monkeypatch.setenv("EVAL_WORKDIR", "~/codingagent-eval-x")
+    resolved = cli._default_eval_workdir()
+    assert "~" not in resolved
+    assert resolved == str(Path.home() / "codingagent-eval-x")
+
+
+def test_default_eval_workdir_falls_back_to_temp_dir(monkeypatch) -> None:
+    import tempfile
+
+    monkeypatch.delenv("EVAL_WORKDIR", raising=False)
+    assert cli._default_eval_workdir() == str(
+        Path(tempfile.gettempdir()) / "codingagent-eval"
+    )
+
+
+def test_default_agent_factory_passes_isolated_workdir(monkeypatch, tmp_path) -> None:
+    """Factory-level capture: Orchestrator never receives the process CWD."""
+    import src.core.orchestration.orchestrator as orch_mod
+
+    captured: dict = {}
+
+    class _FakeOrch:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    monkeypatch.setattr(orch_mod, "Orchestrator", _FakeOrch)
+
+    monkeypatch.delenv("EVAL_WORKDIR", raising=False)
+    cli.default_agent_factory()
+    import tempfile
+
+    assert captured["working_dir"] == str(
+        Path(tempfile.gettempdir()) / "codingagent-eval"
+    )
+
+    monkeypatch.setenv("EVAL_WORKDIR", str(tmp_path))
+    cli.default_agent_factory()
+    assert captured["working_dir"] == str(tmp_path)

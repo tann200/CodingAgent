@@ -283,15 +283,20 @@ class ToolDefinition:
                 if expected_type is None:
                     continue
                 val = args[field_name]
-                # booleans are ints in Python — exclude bool when checking int
-                if expected_type is int and isinstance(val, bool):
+                # booleans are ints in Python — exclude bool for integer/number
+                if isinstance(val, bool) and expected_type_name in ("integer", "number"):
                     errors.append(
-                        f"field '{field_name}' expected integer, got boolean"
+                        f"field '{field_name}' expected {expected_type_name}, got boolean"
                     )
                 elif not isinstance(val, expected_type):
                     errors.append(
                         f"field '{field_name}' expected {expected_type_name},"
                         f" got {type(val).__name__}"
+                    )
+                elif prop.get("enum") is not None and val not in prop["enum"]:
+                    errors.append(
+                        f"field '{field_name}' value {val!r} is not one of the"
+                        f" allowed values {list(prop['enum'])!r}"
                     )
 
             # 3. Reject undeclared fields when additionalProperties is False

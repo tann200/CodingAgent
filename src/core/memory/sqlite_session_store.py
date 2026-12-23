@@ -778,11 +778,11 @@ class SqliteSessionStore:
         conn = self._get_connection()
         try:
             first_user = conn.execute(
-                "SELECT content FROM messages WHERE session_id=? AND role='user' ORDER BY created_at ASC LIMIT 1",
+                "SELECT content FROM messages WHERE session_id=? AND role='user' ORDER BY created_at ASC, id ASC LIMIT 1",
                 (session_id or "unknown",),
             ).fetchone()
             last_assistant = conn.execute(
-                "SELECT content FROM messages WHERE session_id=? AND role='assistant' ORDER BY created_at DESC LIMIT 1",
+                "SELECT content FROM messages WHERE session_id=? AND role='assistant' ORDER BY created_at DESC, id DESC LIMIT 1",
                 (session_id or "unknown",),
             ).fetchone()
             parts = []

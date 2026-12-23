@@ -60,3 +60,50 @@ def test_grep_finds_matches_with_rg_or_fallback_and_excludes_secrets(tmp_path: P
     matches2 = data2.get("matches", [])
     assert len(matches2) == 1
     assert matches2[0]["file_path"].endswith("mod.py")
+
+
+# ---------------------------------------------------------------------------
+# DP-10g pinning tests (Nov-28 audit §8 residual: Python grep fallback read
+# unbounded readlines() and had no match/output caps, unlike the rg path)
+# ---------------------------------------------------------------------------
+
+
+def _force_python_grep_fallback(monkeypatch):
+    """Hide rg and make the system-grep call fail so the Python fallback runs."""
+    import shutil
+
+    import src.tools.sandbox as sandbox_mod
+
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+
+    def _no_grep(*args, **kwargs):
+        raise FileNotFoundError("grep not available")
+
+    monkeypatch.setattr(sandbox_mod, "run_sandboxed", _no_grep)
+
+
+def test_grep_python_fallback_caps_per_file_lines(monkeypatch, tmp_path):
+    """A match beyond the per-file line cap must not be searched at all."""
+    _force_python_grep_fallback(monkeypatch)
+    # _GREP_MAX_FALLBACK_FILE_LINES is function-local; the scenario uses the
+    # known cap value: 50k filler lines push the match past the cap.
+    filler = 50_000
+    lines = ["filler line"] * filler
+    lines.append("NEEDLE_BEYOND_CAP_MARKER")
+    (tmp_path / "big.py").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    res = grep("NEEDLE_BEYOND_CAP_MARKER", path=".", workdir=tmp_path)
+    assert res.get("ok") is True
+    data = res.get("output")
+    assert data["matches"] == []
+
+
+def test_grep_python_fallback_caps_match_count(monkeypatch, tmp_path):
+    """More matches than _GREP_MAX_MATCHES must be truncated, not dumped."""
+    _force_python_grep_fallback(monkeypatch)
+    (tmp_path / "hits.py").write_text("match_line\n" * 300, encoding="utf-8")
+
+    res = grep("match_line", path=".", workdir=tmp_path)
+    assert res.get("ok") is True
+    data = res.get("output")
+    assert len(data["matches"]) == 200  # _GREP_MAX_MATCHES cap

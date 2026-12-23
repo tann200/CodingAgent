@@ -10,6 +10,8 @@ Covers:
 
 from __future__ import annotations
 
+from typing import Literal
+
 import sys
 import os
 import importlib
@@ -310,3 +312,36 @@ class TestDebugLogPath:
         repo_root = Path(__file__).parents[2]  # tests/unit/../../ = project root
         old_log = repo_root / "tmp_debug_main.log"
         assert not old_log.exists(), f"Debug log incorrectly written to repo root: {old_log}"
+
+
+# ---------------------------------------------------------------------------
+# DP-10g pinning tests (Nov-28 audit §7 residual: validate_args bool hole on
+# "number" fields + missing enum-membership check)
+# ---------------------------------------------------------------------------
+
+
+def test_validate_args_rejects_bool_for_number_field():
+    """A bool passed to a float/number param must not slip through isinstance."""
+    from src.tools._tool import ToolDefinition
+
+    def my_tool(ratio: float): ...
+
+    defn = ToolDefinition(name="my_tool", fn=my_tool, description="")
+    errors = defn.validate_args({"ratio": True})
+    assert any("ratio" in e and "boolean" in e for e in errors), errors
+    # Real numbers still pass.
+    assert defn.validate_args({"ratio": 1.5}) == []
+    assert defn.validate_args({"ratio": 2}) == []
+
+
+def test_validate_args_rejects_value_outside_enum():
+    """Literal-typed params must reject values outside the declared enum."""
+    from src.tools._tool import ToolDefinition
+
+    def my_tool(mode: Literal["read", "write"]): ...
+
+    defn = ToolDefinition(name="my_tool", fn=my_tool, description="")
+    errors = defn.validate_args({"mode": "delete"})
+    assert any("mode" in e and "allowed" in e for e in errors), errors
+    assert defn.validate_args({"mode": "read"}) == []
+    assert defn.validate_args({"mode": "write"}) == []

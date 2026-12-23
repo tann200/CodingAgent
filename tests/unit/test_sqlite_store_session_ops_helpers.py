@@ -51,14 +51,14 @@ def test_keep_messages_delete_specs_toggles_messages_only():
 def test_copy_session_rows_copies_across_known_tables():
     conn = _Conn(
         {
-            ("SELECT role, content, created_at FROM messages WHERE session_id=? ORDER BY created_at", ("src",)): [
+            ("SELECT role, content, created_at FROM messages WHERE session_id=? ORDER BY created_at, id", ("src",)): [
                 {"role": "user", "content": "hello", "created_at": "t1"}
             ],
-            ("SELECT tool_name, args, result, success, created_at FROM tool_calls WHERE session_id=? ORDER BY created_at", ("src",)): [],
-            ("SELECT error_type, error_message, context, created_at FROM errors WHERE session_id=? ORDER BY created_at", ("src",)): [],
-            ("SELECT plan, status, created_at FROM plans WHERE session_id=? ORDER BY created_at", ("src",)): [],
-            ("SELECT decision, rationale, created_at FROM decisions WHERE session_id=? ORDER BY created_at", ("src",)): [],
-            ("SELECT child_session_id, role, task, created_at FROM session_children WHERE parent_session_id=? ORDER BY created_at", ("src",)): [],
+            ("SELECT tool_name, args, result, success, created_at FROM tool_calls WHERE session_id=? ORDER BY created_at, id", ("src",)): [],
+            ("SELECT error_type, error_message, context, created_at FROM errors WHERE session_id=? ORDER BY created_at, id", ("src",)): [],
+            ("SELECT plan, status, created_at FROM plans WHERE session_id=? ORDER BY created_at, id", ("src",)): [],
+            ("SELECT decision, rationale, created_at FROM decisions WHERE session_id=? ORDER BY created_at, id", ("src",)): [],
+            ("SELECT child_session_id, role, task, created_at FROM session_children WHERE parent_session_id=? ORDER BY created_at, id", ("src",)): [],
         }
     )
 

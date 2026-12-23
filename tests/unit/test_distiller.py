@@ -203,3 +203,36 @@ def test_distiller_executor_timeout_does_not_kill_thread() -> None:
     assert completed.wait(timeout=1.0), "Worker thread did not finish after timeout"
     assert ex is _get_distiller_executor()
 
+
+
+# ---------------------------------------------------------------------------
+# DP-10g pinning tests (Nov-28 audit §9 residual: secret redaction on
+# compact_messages_to_prose return paths)
+# ---------------------------------------------------------------------------
+
+def test_compact_messages_to_prose_redacts_llm_return(monkeypatch):
+    """Secrets echoed by the LLM summary must be redacted before injection."""
+    import src.core.memory.distiller as distiller
+    from src.core.memory.distiller import compact_messages_to_prose
+
+    secret = "sk-" + "Zx1cV3bN5mL7kJ9pR2sT"  # synthetic, 24 chars
+    monkeypatch.setattr(
+        distiller, "_call_llm_sync", lambda msgs, **kw: f"Goal: fix auth. Discovery: key {secret} seen."
+    )
+    msgs = [{"role": "user", "content": "summarize"}]
+    out = compact_messages_to_prose(msgs)
+    assert secret not in out
+    assert "[REDACTED]" in out
+
+
+def test_compact_messages_to_prose_redacts_fallback_return(monkeypatch):
+    """The offline fallback transcript must also be scrubbed."""
+    import src.core.memory.distiller as distiller
+    from src.core.memory.distiller import compact_messages_to_prose
+
+    secret = "sk-" + "Qw2eRt4yUi6iOp8aSd0f"
+    monkeypatch.setattr(distiller, "_call_llm_sync", lambda msgs, **kw: (_ for _ in ()).throw(RuntimeError("no provider")))
+    msgs = [{"role": "user", "content": f"my token is {secret} remember it"}]
+    out = compact_messages_to_prose(msgs)
+    assert secret not in out
+    assert "[REDACTED]" in out

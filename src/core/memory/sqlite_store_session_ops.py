@@ -19,7 +19,7 @@ def copy_session_rows(*, conn: Any, source_session_id: str, dest_session_id: str
     for table_name, source_column, columns in fork_copy_specs():
         select_columns = ", ".join(columns)
         rows = conn.execute(
-            f"SELECT {select_columns} FROM {table_name} WHERE {source_column}=? ORDER BY created_at",
+            f"SELECT {select_columns} FROM {table_name} WHERE {source_column}=? ORDER BY created_at, id",
             (source_session_id,),
         ).fetchall()
         insert_columns = ", ".join((source_column, *columns))

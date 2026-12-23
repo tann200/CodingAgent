@@ -1,9 +1,34 @@
 from src.core.messaging.event_types import MessageTruncation
 from typing import List, Dict, Any, Callable, Optional
+from functools import lru_cache
 import re
 import logging
 
 logger = logging.getLogger(__name__)
+
+
+@lru_cache(maxsize=1)
+def _resolve_tokenizer() -> Optional[Any]:
+    """Resolve the tiktoken encoding once per process.
+
+    §12.2 (Nov-28 audit): the previous code called
+    ``tiktoken.encoding_for_model`` for *every* message, which is expensive
+    (BPE file load / lookup) and dominated token accounting on large
+    histories.  The resolved encoding (or None when tiktoken is unavailable)
+    is cached; the regex fallback below is unchanged.
+    """
+    try:
+        import tiktoken  # type: ignore[import]
+
+        try:
+            return tiktoken.encoding_for_model("gpt-4")
+        except Exception:
+            try:
+                return tiktoken.get_encoding("cl100k_base")
+            except Exception:
+                return None
+    except Exception:
+        return None
 
 
 class MessageManager:
@@ -45,6 +70,14 @@ class MessageManager:
         self.event_bus = event_bus
         # compact_callback(messages) -> prose summary string
         self.compact_callback = compact_callback
+        # Monotonic counter bumped by every mutator (append/clear/
+        # set_system_prompt).  ``_plan_truncation`` plans under the lock,
+        # ``_run_truncation`` releases it for the (potentially slow)
+        # compaction callback, then ``_commit_truncation`` re-acquires and
+        # commits only when no mutation raced ahead — this removes the
+        # lock-vs-callback split-lock race the Nov-28 audit flagged while
+        # never blocking the callback on ``_lock``.
+        self._mutation_seq = 0
         # CP-14: track schema version on each instance so serialised snapshots
         # carry it and from_dict() can migrate older formats.
         self.version: int = self.SCHEMA_VERSION
@@ -55,17 +88,24 @@ class MessageManager:
         for k, v in extra.items():
             if v is not None:
                 entry[k] = v
+        plan: Optional[Dict[str, Any]] = None
         with self._lock:
             self.messages.append(entry)
+            self._mutation_seq += 1
             if self.max_tokens is not None:
                 try:
-                    self._truncate_to_window()
+                    plan = self._plan_truncation()
                 except Exception as e:
                     # Truncation must not raise to callers; log for telemetry
                     try:
                         logger.exception(f"MessageManager truncation failed: {e}")
                     except Exception:
                         pass
+        # The compaction callback (potentially a slow LLM call) runs OUTSIDE
+        # the lock so concurrent appenders are never blocked; the result is
+        # committed only if no mutation raced ahead (seq guard).
+        if plan is not None:
+            self._run_truncation(plan)
 
     def all(self) -> List[Dict[str, Any]]:
         with self._lock:
@@ -74,6 +114,7 @@ class MessageManager:
     def clear(self):
         with self._lock:
             self.messages.clear()
+            self._mutation_seq += 1
 
     def set_system_prompt(self, content: str) -> None:
         """Ensure the first message is a system message with the given content."""
@@ -81,13 +122,16 @@ class MessageManager:
             try:
                 if not self.messages:
                     self.messages.insert(0, {"role": "system", "content": content})
+                    self._mutation_seq += 1
                     return
                 first = self.messages[0]
                 if isinstance(first, dict) and first.get("role") == "system":
                     if first.get("content") != content:
                         self.messages[0] = {"role": "system", "content": content}
+                        self._mutation_seq += 1
                 else:
                     self.messages.insert(0, {"role": "system", "content": content})
+                    self._mutation_seq += 1
             except Exception:
                 pass
 
@@ -95,20 +139,12 @@ class MessageManager:
         """Estimate tokens for a given text."""
         if not text:
             return 0
-        try:
-            import tiktoken  # type: ignore[import]
-
+        enc = _resolve_tokenizer()
+        if enc is not None:
             try:
-                enc = tiktoken.encoding_for_model("gpt-4")
-            except Exception:
-                try:
-                    enc = tiktoken.get_encoding("cl100k_base")
-                except Exception:
-                    enc = None
-            if enc:
                 return len(enc.encode(text))
-        except Exception:
-            pass
+            except Exception:
+                pass
         # fallback proxy: split on words and punctuation
         try:
             toks = re.findall(r"\w+|[^\s\w]", text)
@@ -116,31 +152,42 @@ class MessageManager:
         except Exception:
             return max(1, len(text) // 4)
 
-    def _total_tokens(self) -> int:
-        total = 0
-        for m in self.messages:
-            c = m.get("content")
-            s = c if isinstance(c, str) else str(c)
-            total += self._estimate_tokens(s)
-        return total
+    def _message_tokens(self, m: Dict[str, Any]) -> int:
+        """Estimate the token cost of one message, including tool_calls payloads.
 
-    def _truncate_to_window(self) -> None:
+        The raw ``tool_calls`` list carries JSON arguments (file diffs, shell
+        commands) that can dwarf ``content``; excluding it made
+        ``_total_tokens()`` under-count and truncation fire far too late.
         """
-        Drop oldest non-system messages until the conversation fits within
-        max_tokens.
+        parts = [m.get("content")]
+        tool_calls = m.get("tool_calls")
+        if tool_calls:
+            parts.append(str(tool_calls))
+        s = " ".join(p if isinstance(p, str) else str(p) for p in parts if p is not None)
+        return self._estimate_tokens(s)
 
-        When a compact_callback is configured the dropped messages are first
-        summarised and the prose summary is inserted inline right after the
-        system message, so the agent always has access to prior context
-        without needing a tool call.  This mirrors the compaction behaviour of
-        Claude Code / OpenCode / Kilocode.
+    def _total_tokens(self) -> int:
+        return sum(self._message_tokens(m) for m in self.messages)
+
+    def _plan_truncation(self) -> Optional[Dict[str, Any]]:
+        """Compute a truncation plan under the lock (caller must hold it).
+
+        Returns ``None`` when nothing needs to be dropped.  The plan is a
+        pure description — kept list, dropped messages and token accounting
+        — that does not touch ``self.messages``.  The compaction callback is
+        run by ``_run_truncation`` *outside* the lock and the result is
+        committed by ``_commit_truncation`` only if ``_mutation_seq`` (and
+        the messages-list identity) is unchanged, so a concurrent append or
+        clear during a slow callback can never silently revert the racer's
+        work.
         """
         if self.max_tokens is None:
-            return
-
+            # No limit configured — nothing to truncate.  The caller already
+            # guards this; keep the check so the method is safe standalone.
+            return None
         before_total = self._total_tokens()
         if before_total <= self.max_tokens:
-            return
+            return None
 
         # When compaction is enabled we drop a little extra to leave room for
         # the summary message that will be inserted afterwards.
@@ -173,9 +220,7 @@ class MessageManager:
 
             dropped = kept.pop(drop_idx)
             dropped_messages.append(dropped)
-            c = dropped.get("content")
-            s = c if isinstance(c, str) else str(c)
-            tcount = self._estimate_tokens(s)
+            tcount = self._message_tokens(dropped)
             before_total -= tcount
             dropped_tokens += tcount
 
@@ -186,9 +231,7 @@ class MessageManager:
                 while drop_idx < len(kept) and kept[drop_idx].get("role") == "tool":
                     dropped_assoc = kept.pop(drop_idx)
                     dropped_messages.append(dropped_assoc)
-                    assoc_c = dropped_assoc.get("content")
-                    assoc_s = assoc_c if isinstance(assoc_c, str) else str(assoc_c)
-                    assoc_tcount = self._estimate_tokens(assoc_s)
+                    assoc_tcount = self._message_tokens(dropped_assoc)
                     before_total -= assoc_tcount
                     dropped_tokens += assoc_tcount
             elif dropped.get("role") == "user" and drop_idx < len(kept):
@@ -196,21 +239,36 @@ class MessageManager:
                 if next_msg.get("role") in ("assistant", "tool"):
                     dropped_assoc = kept.pop(drop_idx)
                     dropped_messages.append(dropped_assoc)
-                    assoc_c = dropped_assoc.get("content")
-                    assoc_s = assoc_c if isinstance(assoc_c, str) else str(assoc_c)
-                    assoc_tcount = self._estimate_tokens(assoc_s)
+                    assoc_tcount = self._message_tokens(dropped_assoc)
                     before_total -= assoc_tcount
                     dropped_tokens += assoc_tcount
                     while drop_idx < len(kept) and kept[drop_idx].get("role") == "tool":
                         tool_assoc = kept.pop(drop_idx)
                         dropped_messages.append(tool_assoc)
-                        tc = tool_assoc.get("content")
-                        ts = tc if isinstance(tc, str) else str(tc)
-                        tt = self._estimate_tokens(ts)
+                        tt = self._message_tokens(tool_assoc)
                         before_total -= tt
                         dropped_tokens += tt
 
-        # ── Inline compaction ─────────────────────────────────────────────
+        return {
+            "seq": self._mutation_seq,
+            "messages_list": self.messages,
+            "kept": kept,
+            "dropped_messages": dropped_messages,
+            "dropped_tokens": dropped_tokens,
+        }
+
+    def _run_truncation(self, plan: Dict[str, Any]) -> None:
+        """Run the compaction callback outside the lock, then commit the plan.
+
+        Callback failure stays non-fatal: the kept (truncated) messages are
+        still committed.  A stale plan (a mutation raced ahead while the
+        callback ran) is discarded instead of reverting the racer's work;
+        any resulting overflow is handled by the racing caller's own plan.
+        """
+        kept = plan["kept"]
+        dropped_messages: List[Dict] = plan["dropped_messages"]
+
+        # -- Inline compaction --
         # If we have a compaction callback, summarise what was dropped and
         # inject the summary as a synthetic message right after the system
         # message so the agent can always see what happened before.
@@ -235,16 +293,33 @@ class MessageManager:
                 logger.warning(
                     f"MessageManager: compact_callback failed (non-fatal): {cb_err}"
                 )
-        # ─────────────────────────────────────────────────────────────────
 
-        self.messages = kept
-        after_total = self._total_tokens()
-        dropped_count = len(dropped_messages)
+        self._commit_truncation(plan)
 
+    def _commit_truncation(self, plan: Dict[str, Any]) -> bool:
+        """Commit *plan* under the lock unless a mutation raced ahead.
+
+        Returns True when the plan was committed, False when it was stale.
+        Logging and event publishing happen outside the lock.
+        """
+        with self._lock:
+            if (
+                plan["seq"] != self._mutation_seq
+                or plan["messages_list"] is not self.messages
+            ):
+                logger.info(
+                    "MessageManager.truncate: stale plan discarded "
+                    "(mutation raced ahead of compaction callback)"
+                )
+                return False
+            self.messages = plan["kept"]
+            after_total = self._total_tokens()
+
+        dropped_count = len(plan["dropped_messages"])
         try:
             logger.info(
                 f"MessageManager.truncate: dropped_count={dropped_count} "
-                f"dropped_tokens={dropped_tokens} tokens_after={after_total}"
+                f"dropped_tokens={plan['dropped_tokens']} tokens_after={after_total}"
             )
         except Exception:
             pass
@@ -257,13 +332,13 @@ class MessageManager:
             if self.event_bus and hasattr(self.event_bus, "publish"):
                 payload = {
                     "dropped_count": dropped_count,
-                    "dropped_tokens": dropped_tokens,
+                    "dropped_tokens": plan["dropped_tokens"],
                     "tokens_after": after_total,
                 }
                 self.event_bus.publish_typed(MessageTruncation(**payload))  # type: ignore[arg-type]
         except Exception:
             pass
-
+        return True
     # ------------------------------------------------------------------
     # CP-14: Serialisation helpers for session persistence + migration
     # ------------------------------------------------------------------

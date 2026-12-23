@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Dict, Any, Optional
 import re
 import fnmatch
+from itertools import islice
 
 from src.tools._path_utils import safe_resolve as _safe_resolve
 from src.tools._result import ToolResult, ErrorCode
@@ -114,6 +115,9 @@ def grep(
     )
 
     _GREP_MAX_MATCHES = 200
+    # Cap per-file lines read by the Python fallback so one huge file cannot
+    # exhaust memory; mirrors the caps enforced on the ripgrep path.
+    _GREP_MAX_FALLBACK_FILE_LINES = 50_000
 
     try:
         import shutil as _shutil
@@ -297,12 +301,15 @@ def grep(
                     if b"\x00" in bfh.read(8192):
                         continue
                 with p.open("r", encoding="utf-8", errors="ignore") as fh:
-                    file_lines = fh.readlines()
+                    file_lines = list(islice(fh, _GREP_MAX_FALLBACK_FILE_LINES))
                 if search_path.is_file():
                     rel = search_path.name
                 else:
                     rel = str(p.relative_to(search_path)) if p.exists() else str(p)
+                out_budget = _GREP_MAX_MATCHES * (1 + max(0, context) * 2)
                 for i, line in enumerate(file_lines):
+                    if len(out_lines) >= out_budget:
+                        break  # mirror the ripgrep path's output cap
                     if regex.search(line):
                         line_clean = redact_secrets(line.rstrip())
                         matches.append(
@@ -318,6 +325,8 @@ def grep(
                             out_lines.append(
                                 f"{rel}:{j + 1}:{redact_secrets(file_lines[j].rstrip())}"
                             )
+                        if len(matches) >= _GREP_MAX_MATCHES:
+                            break  # mirror the ripgrep path's match cap
             except Exception:
                 continue
 

@@ -269,11 +269,14 @@ def compact_messages_to_prose(
             logger.info(
                 f"compact_messages_to_prose: {len(content)} chars for {len(messages)} msgs"
             )
-            return content.strip()
+            # The summary is re-injected into model context and persisted;
+            # secrets echoed by the LLM (or quoted from the transcript) must
+            # not survive into it.
+            return redact_secrets(content.strip())
     except Exception as e:
         logger.error(f"compact_messages_to_prose failed: {e}")
 
-    return _fallback_compact(messages)
+    return redact_secrets(_fallback_compact(messages))
 
 
 def _fallback_compact(messages: List[Dict]) -> str:
