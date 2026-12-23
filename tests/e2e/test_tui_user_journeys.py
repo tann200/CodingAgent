@@ -710,6 +710,22 @@ async def test_setup_route_failure_preserves_previous_and_save_reopens(workspace
         assert "qwen3.5:9b" in summary, summary
 
 
+# DP-14 item 7: quarantined known-flaky test.  Under full-suite load the 5 s
+# focus_input mount wait for #copilot_login_btn races the settings screen's
+# first paint.  Documented flake class: the recorded DP-10d-era gate evidence
+# has this test failing 2/3 under load; it was hardened twice (sibling mount
+# wait 5f097a3, then the deploy-box bounded wait) and the race has since
+# moved to this mount.  Passes in isolation.  Held out of the offline
+# baseline until the timing-robustness fix lands; the conftest expiry gate
+# fails every run once expires passes or the 120-day window cap is exceeded.
+# See tests/unit/test_quality_gate_pins.py for the pinned window/inventory.
+@pytest.mark.quarantine(
+    expires="2027-03-23",
+    reason="Windows load-timing flake: 5s focus_input mount wait for "
+    "#copilot_login_btn races the settings screen first paint; documented "
+    "flake class (hardened twice, race moved to this mount), passes in "
+    "isolation. Held out of the offline baseline until the fix lands.",
+)
 async def test_copilot_cancel_and_disconnect_retry(workspace, monkeypatch):
     from tui.tui_src.ui.features.oauth.screen import DeploymentSelectScreen
     from tui.tui_src.ui.features.settings.screen import SettingsScreen

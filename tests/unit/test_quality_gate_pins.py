@@ -19,15 +19,25 @@ exact value so it cannot drift silently:
    CI, README, and AGENTS.md, the gate runs clean on the current tree, and
    the legacy deferral inventory in ``pyproject.toml``
    ``[tool.ruff.lint.per-file-ignores]`` is frozen.
+7. Flake quarantine (DP-14 item 7): the ``quarantine`` marker is registered
+   in ``pytest.ini``; the quarantine inventory under ``tests/`` is frozen and
+   every marker passes the conftest expiry gate (valid ``expires=``/
+   ``reason=``, window <= 120 days); every CI pytest step that filters with
+   ``-m`` also excludes ``quarantine``, and the AGENTS.md/README/TASKLIST
+   gate commands carry the exclusion.
 
 Changing a budget is a deliberate two-file edit: mechanism + this pin, in the
 same commit that justifies it.
 """
 
+import ast
+import configparser
 import importlib.util
+import re
 import subprocess
 import sys
 import tomllib
+from datetime import date, timedelta
 from pathlib import Path
 
 import yaml
@@ -38,6 +48,10 @@ _PYPROJECT_PATH = _REPO_ROOT / "pyproject.toml"
 _README_PATH = _REPO_ROOT / "README.md"
 _BUDGET_SCRIPT = _REPO_ROOT / "scripts" / "check_test_budget.py"
 _MODULE_SIZES_TEST = _REPO_ROOT / "tests" / "unit" / "test_module_sizes.py"
+_PYTEST_INI_PATH = _REPO_ROOT / "pytest.ini"
+_CONFTEST_PATH = _REPO_ROOT / "tests" / "conftest.py"
+_AGENTS_PATH = _REPO_ROOT / "AGENTS.md"
+_TASKLIST_PATH = _REPO_ROOT / "docs" / "TASKLIST.md"
 
 # --- Pinned values (DP-14): change mechanism + pin together, deliberately. ---
 
@@ -66,6 +80,22 @@ _PINNED_LEGACY_FILE_CEILINGS: dict[str, int] = {
 _PINNED_MAX_XFAIL = 10
 _PINNED_MAX_SKIP = 56
 _PINNED_COVERAGE_FLOOR = 75
+_PINNED_QUARANTINE_MAX_WINDOW_DAYS = 120
+
+# Frozen quarantine inventory (DP-14 item 7): (repo-relative path, decorated
+# name) for every @pytest.mark.quarantine under tests/.  Adding one is a
+# deliberate two-file edit: marker (with valid expires= and reason=) + this
+# pin, same commit.
+_PINNED_QUARANTINE_INVENTORY = {
+    (
+        "tests/e2e/test_tui_session_journeys.py",
+        "test_restart_search_fork_resume_and_delete",
+    ),
+    (
+        "tests/e2e/test_tui_user_journeys.py",
+        "test_copilot_cancel_and_disconnect_retry",
+    ),
+}
 
 # Jobs whose pytest steps are declined from the per-test --timeout pin.  The
 # nightly live-provider job calls real providers whose per-test durations are
@@ -340,3 +370,203 @@ def test_scoped_ruff_deferral_inventory_pinned():
         f"changed/unexpected entries {sorted(set(s_entries) ^ set(expected))}; "
         "update pyproject.toml and this pin together, deliberately."
     )
+
+
+# --- DP-14 item 7: flake quarantine pins ---
+
+
+def _load_conftest():
+    """Load tests/conftest.py by path.
+
+    Module-level side effects are safe: the conftest's import-time work is
+    the repo-root ``sys.path`` insert; HOME swapping happens in hooks that
+    only pytest itself calls.
+    """
+    return _load_module(_CONFTEST_PATH, "conftest_pin_target")
+
+
+def _dotted_name(node):
+    """Return the dotted name of a decorator node (unwrapping Call), else None."""
+    target = node.func if isinstance(node, ast.Call) else node
+    parts = []
+    while isinstance(target, ast.Attribute):
+        parts.append(target.attr)
+        target = target.value
+    if isinstance(target, ast.Name):
+        parts.append(target.id)
+        return ".".join(reversed(parts))
+    return None
+
+
+def _literal_kwargs(dec):
+    """Extract literal expires/reason kwargs from a quarantine decorator."""
+    if not isinstance(dec, ast.Call):
+        return {}
+    kwargs = {}
+    for kw in dec.keywords:
+        if kw.arg is None:
+            continue
+        try:
+            kwargs[kw.arg] = ast.literal_eval(kw.value)
+        except (ValueError, TypeError):
+            kwargs[kw.arg] = None  # non-literal; the validity check flags it
+    return kwargs
+
+
+def _scan_quarantine_decorators():
+    """AST-scan tests/ for ``pytest.mark.quarantine`` usage.
+
+    Returns ``(entries, inventory)``: entries are ``(nodeid, kwargs)`` pairs
+    feedable to the conftest expiry gate; inventory is the set of
+    ``(repo-relative path, decorated name)`` pairs to freeze.  Module-level
+    ``pytestmark = pytest.mark.quarantine(...)`` applies to every test in the
+    module and is recorded as ``("<path>::<module>", ...)``.
+    """
+    entries = []
+    inventory = set()
+    for path in sorted((_REPO_ROOT / "tests").rglob("*.py")):
+        rel = path.relative_to(_REPO_ROOT).as_posix()
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(
+                node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+            ):
+                for dec in node.decorator_list:
+                    if _dotted_name(dec) == "pytest.mark.quarantine":
+                        entries.append((f"{rel}::{node.name}", _literal_kwargs(dec)))
+                        inventory.add((rel, node.name))
+            elif isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == "pytestmark"
+                for t in node.targets
+            ):
+                exprs = (
+                    node.value.elts
+                    if isinstance(node.value, (ast.List, ast.Tuple))
+                    else [node.value]
+                )
+                match = next(
+                    (e for e in exprs if _dotted_name(e) == "pytest.mark.quarantine"),
+                    None,
+                )
+                if match is not None:
+                    entries.append((f"{rel}::<module>", _literal_kwargs(match)))
+                    inventory.add((rel, "<module pytestmark>"))
+    return entries, inventory
+
+
+def test_quarantine_marker_registered_in_pytest_ini():
+    """The quarantine marker must be registered so a typo'd marker fails fast."""
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.read(_PYTEST_INI_PATH, encoding="utf-8")
+    markers_text = parser.get("pytest", "markers", fallback="")
+    names = {
+        line.split(":", 1)[0].strip()
+        for line in markers_text.splitlines()
+        if line.strip()
+    }
+    assert "quarantine" in names, (
+        "pytest.ini markers registry is missing 'quarantine' (DP-14 item 7)"
+    )
+
+
+def test_quarantine_expiry_helper_pinned():
+    """The conftest expiry gate: window cap constant and hook presence."""
+    conftest = _load_conftest()
+    assert (
+        conftest._QUARANTINE_MAX_WINDOW_DAYS == _PINNED_QUARANTINE_MAX_WINDOW_DAYS
+    ), "conftest quarantine window cap drifted from the pin"
+    hook = getattr(conftest, "pytest_collection_modifyitems", None)
+    assert callable(hook), (
+        "tests/conftest.py must define pytest_collection_modifyitems so every "
+        "pytest run validates quarantine markers (DP-14 item 7)"
+    )
+
+
+def test_quarantine_inventory_frozen_and_expiry_valid():
+    """Frozen quarantine inventory + every current marker passes the gate.
+
+    Adding a quarantine outside the pin, or shipping one with a missing /
+    malformed / expired / over-long-window ``expires=`` or ``reason=``, fails
+    here and in every pytest run via the conftest hook.
+    """
+    entries, inventory = _scan_quarantine_decorators()
+    assert inventory == _PINNED_QUARANTINE_INVENTORY, (
+        "quarantine inventory drifted: "
+        f"{sorted(inventory ^ _PINNED_QUARANTINE_INVENTORY)}; "
+        "update the marker and this pin together, deliberately."
+    )
+    conftest = _load_conftest()
+    violations = conftest._quarantine_violations(entries, date.today())
+    assert violations == [], (
+        "quarantine marker violations in the current tree: "
+        + "; ".join(violations)
+    )
+
+
+def test_quarantine_violations_helper_behavior():
+    """Synthetic entries through the pure helper: fixed today, deterministic."""
+    check = _load_conftest()._quarantine_violations
+    today = date(2026, 12, 23)
+    ok_expires = (today + timedelta(days=30)).isoformat()
+
+    # Valid marker: no violation.
+    valid = {"expires": ok_expires, "reason": "flake under repair"}
+    assert check([("a::t", valid)], today) == []
+    # Boundary: expires == today is the last allowed day.
+    assert check([("a::t", {"expires": today.isoformat(), "reason": "r"})], today) == []
+    # Expired: today > expires fails.
+    expired = check(
+        [("a::t", {"expires": (today - timedelta(days=1)).isoformat(), "reason": "r"})],
+        today,
+    )
+    assert len(expired) == 1 and "expired" in expired[0]
+    # Window cap: today + 120 is allowed, + 121 violates.
+    at_cap = {"expires": (today + timedelta(days=120)).isoformat(), "reason": "r"}
+    assert check([("a::t", at_cap)], today) == []
+    capped = check(
+        [("a::t", {"expires": (today + timedelta(days=121)).isoformat(), "reason": "r"})],
+        today,
+    )
+    assert len(capped) == 1 and "cap" in capped[0]
+    # Missing/malformed expires fails with an expires= message.
+    for bad in (None, "not-a-date", "23-03-2027", 20270323):
+        violations = check([("a::t", {"expires": bad, "reason": "r"})], today)
+        assert len(violations) == 1 and "expires" in violations[0], bad
+    # Missing/empty/non-string reason fails with a reason= message.
+    for bad_kwargs in (
+        {"expires": ok_expires},
+        {"expires": ok_expires, "reason": "   "},
+        {"expires": ok_expires, "reason": 123},
+    ):
+        violations = check([("a::t", bad_kwargs)], today)
+        assert len(violations) == 1 and "reason" in violations[0], bad_kwargs
+    # Both kwargs missing: two violations, fail closed.
+    assert len(check([("a::t", {})], today)) == 2
+
+
+def test_ci_marker_filtered_pytest_steps_exclude_quarantine():
+    """Every CI pytest step with a -m marker filter also excludes quarantine.
+
+    Steps without -m (benchmarks, integration-real, live-provider) are not
+    affected by the rule.  The regex matches only a quoted marker filter
+    (``-m "..."`` / ``-m '...'``), never ``python -m pytest``.
+    """
+    marker_filter = re.compile(r"""-m\s+["']""")
+    offenders = []
+    for job_name, script in _pytest_steps():
+        if marker_filter.search(script) and "not quarantine" not in script:
+            offenders.append(job_name)
+    assert offenders == [], (
+        "CI pytest steps filtering with -m but missing 'not quarantine': "
+        f"{sorted(set(offenders))} (DP-14 item 7)"
+    )
+
+
+def test_gate_docs_carry_quarantine_exclusion():
+    """AGENTS.md, README, and TASKLIST gate commands exclude quarantine."""
+    for path in (_AGENTS_PATH, _README_PATH, _TASKLIST_PATH):
+        text = path.read_text(encoding="utf-8")
+        assert "and not quarantine" in text, (
+            f"{path.name} gate command is missing 'and not quarantine' "
+            "(DP-14 item 7)"
+        )

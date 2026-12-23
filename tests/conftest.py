@@ -2,6 +2,7 @@ import os
 import sys
 import threading
 import queue as _queue
+from datetime import date
 
 import pytest
 
@@ -46,6 +47,80 @@ def pytest_unconfigure(config):
             os.environ["HOME"] = _ORIG_HOME
         _TEMP_HOME_OBJ.cleanup()
         _TEMP_HOME_OBJ = None
+
+
+# --- DP-14 item 7: flake quarantine expiry gate ---
+#
+# Quarantine holds a known-flaky test out of the offline baseline (gate
+# commands filter with ``-m "not quarantine"``).  The hold is a repair
+# window, never a permanent exclusion: every pytest run validates each
+# quarantine marker fail-closed — it must carry ``expires=YYYY-MM-DD``
+# (the last allowed day) and a non-empty ``reason``, the window may not
+# exceed ``_QUARANTINE_MAX_WINDOW_DAYS``, and an expired marker fails the
+# run so the test is fixed or deliberately re-quarantined.  The cap and
+# the frozen marker inventory are pinned in
+# ``tests/unit/test_quality_gate_pins.py``.
+
+_QUARANTINE_MAX_WINDOW_DAYS = 120
+
+
+def _quarantine_violations(entries, today):
+    """Return fail-closed violation messages for quarantine markers.
+
+    ``entries`` is an iterable of ``(nodeid, marker_kwargs)`` pairs.
+    ``today`` is injected so the check is deterministic under test.
+    """
+    violations = []
+    for nodeid, kwargs in entries:
+        expires_raw = kwargs.get("expires")
+        reason = kwargs.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            violations.append(
+                f"{nodeid}: @pytest.mark.quarantine requires a non-empty reason=..."
+            )
+        try:
+            expires = date.fromisoformat(expires_raw)
+        except (TypeError, ValueError):
+            violations.append(
+                f"{nodeid}: quarantine expires={expires_raw!r} is missing or "
+                "not an ISO date (YYYY-MM-DD)"
+            )
+            continue
+        window = (expires - today).days
+        if window < 0:
+            violations.append(
+                f"{nodeid}: quarantine expired on {expires.isoformat()} "
+                f"(today {today.isoformat()}); fix the test or re-quarantine "
+                "with a fresh expires= date and reason"
+            )
+        elif window > _QUARANTINE_MAX_WINDOW_DAYS:
+            violations.append(
+                f"{nodeid}: quarantine window {window}d exceeds the "
+                f"{_QUARANTINE_MAX_WINDOW_DAYS}d cap (expires "
+                f"{expires.isoformat()}); quarantine cannot defer a test "
+                "indefinitely"
+            )
+    return violations
+
+
+def pytest_collection_modifyitems(config, items):
+    """DP-14 item 7: enforce quarantine marker hygiene and expiry.
+
+    Runs on every pytest invocation (collection always reaches
+    ``modifyitems``), so an expired or malformed quarantine marker fails
+    the whole run — CI and local alike — instead of silently rotting.
+    """
+    entries = []
+    for item in items:
+        for marker in item.iter_markers("quarantine"):
+            entries.append((item.nodeid, dict(marker.kwargs)))
+    violations = _quarantine_violations(entries, date.today())
+    if violations:
+        pytest.exit(
+            "quarantine marker violations (DP-14 expiry gate):\n"
+            + "\n".join(f"  - {v}" for v in violations),
+            returncode=1,
+        )
 
 
 # Minimal synchronous Thread and ThreadPoolExecutor replacements used by

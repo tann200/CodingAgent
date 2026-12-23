@@ -216,7 +216,7 @@ See `codingagent --help` and `docs/SPEC.md` before changing safety settings.
 ```bash
 python -m pytest tests/unit tests/integration tests/integration_real \
   tests/acceptance tests/e2e tests/benchmarks \
-  -p no:logging -m 'not real_llm and not lmstudio and not ollama' \
+  -p no:logging -m 'not real_llm and not lmstudio and not ollama and not quarantine' \
   --timeout=60 -o addopts='' -q --tb=short
 python -m ruff check src tests tui --select=E,F,W --ignore=E501
 python -m ruff check src tests tui --isolated --select=F821 --no-cache

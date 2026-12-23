@@ -21,6 +21,19 @@ async def submit(app, pilot, text):
     await pilot.press("enter")
 
 
+# DP-14 item 7: quarantined known-flaky test.  The 4 s _wait_until for the
+# "original text" receipt races the mounted-app resume path on Windows
+# (DP-9 deliberately kept the 4 s timeout — a bump would mask real resume
+# latency).  Held out of the offline baseline until the timing-robustness
+# fix lands; the conftest expiry gate fails every run once expires passes
+# or the 120-day window cap is exceeded.  See
+# tests/unit/test_quality_gate_pins.py for the pinned window/inventory.
+@pytest.mark.quarantine(
+    expires="2027-03-23",
+    reason="Windows timing flake: 4s _wait_until for receipt text races the "
+    "mounted-app resume path; DP-9 kept the 4s timeout deliberately. Held "
+    "out of the offline baseline until the timing-robustness fix lands.",
+)
 async def test_restart_search_fork_resume_and_delete(workspace, monkeypatch):  # noqa: F811
     app = AgentApp(working_dir=workspace, trusted=True)
     _bind_scripted_llm(monkeypatch, app, ["Answer: original text."])

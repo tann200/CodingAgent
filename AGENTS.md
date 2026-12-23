@@ -21,7 +21,7 @@
 
 ```bash
 python -m pytest tests/unit tests/integration tests/integration_real tests/acceptance tests/e2e \
-  -p no:logging -m "not real_llm and not lmstudio and not ollama and not strata" --timeout=60 -o addopts='' -q --tb=short
+  -p no:logging -m "not real_llm and not lmstudio and not ollama and not strata and not quarantine" --timeout=60 -o addopts='' -q --tb=short
 python -m ruff check src tests tui --select=E,F,W --ignore=E501
 python -m ruff check src tests tui --isolated --select=F821 --no-cache
 python -m ruff check src tui --select=B,ASYNC,S
