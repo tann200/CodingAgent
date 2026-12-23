@@ -7,6 +7,7 @@ from unittest.mock import patch
 from src.core.orchestration.orchestrator import Orchestrator
 from src.core.orchestration.registry_builder import example_registry
 from src.core.orchestration.tool_registry import ToolRegistry as CoreToolRegistry
+from src.tools._glob_and_list import list_dir
 from src.tools._registry import ToolRegistry as ToolsToolRegistry
 from src.tools._tool import PermissionKind
 
@@ -27,6 +28,27 @@ class TestTask03CoreToolsThroughPipeline:
         assert "alpha.py" in matches
         assert ".env" not in matches
         assert ".DS_Store" not in matches
+
+    def test_list_dir_returns_non_empty_items_with_name_and_is_dir(self, tmp_path):
+        # ARCH-C4 pin (Nov 16 full audit): list_dir must enumerate real
+        # entries as {"name", "is_dir"} dicts — never an empty or
+        # glob-shaped payload for a populated directory.
+        (tmp_path / "subdir").mkdir()
+        (tmp_path / "alpha.py").write_text("x = 1\n", encoding="utf-8")
+        (tmp_path / ".DS_Store").write_text("junk\n", encoding="utf-8")
+        (tmp_path / ".env").write_text("SECRET=1\n", encoding="utf-8")
+
+        res = list_dir(".", workdir=tmp_path)
+
+        assert res.get("status") == "ok", res
+        items = res.get("items")
+        assert isinstance(items, list) and items, f"Expected non-empty items: {res}"
+        by_name = {entry["name"]: entry for entry in items}
+        assert by_name["alpha.py"]["is_dir"] is False
+        assert by_name["subdir"]["is_dir"] is True
+        # OS junk and secret paths are filtered out of the listing.
+        assert ".DS_Store" not in by_name
+        assert ".env" not in by_name
 
     def test_grep_succeeds_on_directory_single_file_and_dash_pattern(self, tmp_path):
         target = tmp_path / "sample.py"

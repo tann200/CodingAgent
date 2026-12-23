@@ -79,6 +79,69 @@ def test_is_ssrf_respects_allowlist(monkeypatch):
         web_tools._is_ssrf_blocked(url)
 
 
+def test_allowlist_bare_tld_entry_does_not_suffix_match(monkeypatch):
+    # Nov 16 SEC-H13 residual: a bare "com" allowlist entry must only ever
+    # exact-match the host "com" itself — it must NOT act as a broad suffix
+    # that would let any *.com host through to a private address.
+    monkeypatch.setattr(
+        web_tools.socket,
+        "getaddrinfo",
+        lambda host, *args, **kwargs: _fake_getaddrinfo_return(["10.0.0.5"]),
+    )
+    with patch(
+        "src.core.config_loader.load_merged_config",
+        return_value={"web": {"ssrf_allowlist": ["com"]}},
+    ):
+        with pytest.raises(PermissionError):
+            web_tools._is_ssrf_blocked("https://evil.com/")
+
+
+def test_allowlist_leading_dot_tld_does_not_suffix_match(monkeypatch):
+    # ".com" (leading dot but no internal dot) is likewise not a valid
+    # suffix entry and must not match evil.com.
+    monkeypatch.setattr(
+        web_tools.socket,
+        "getaddrinfo",
+        lambda host, *args, **kwargs: _fake_getaddrinfo_return(["10.0.0.5"]),
+    )
+    with patch(
+        "src.core.config_loader.load_merged_config",
+        return_value={"web": {"ssrf_allowlist": [".com"]}},
+    ):
+        with pytest.raises(PermissionError):
+            web_tools._is_ssrf_blocked("https://evil.com/")
+
+
+def test_allowlist_wildcard_entry_is_not_a_bypass(monkeypatch):
+    # "*" is treated as an invalid entry (fail closed), not "allow all".
+    monkeypatch.setattr(
+        web_tools.socket,
+        "getaddrinfo",
+        lambda host, *args, **kwargs: _fake_getaddrinfo_return(["10.0.0.5"]),
+    )
+    with patch(
+        "src.core.config_loader.load_merged_config",
+        return_value={"web": {"ssrf_allowlist": ["*"]}},
+    ):
+        with pytest.raises(PermissionError):
+            web_tools._is_ssrf_blocked("https://evil.com/")
+
+
+def test_allowlist_dotted_suffix_entry_matches_subdomain(monkeypatch):
+    # Positive control: ".example.local" explicitly allows subdomains of
+    # example.local even when they resolve to private addresses.
+    monkeypatch.setattr(
+        web_tools.socket,
+        "getaddrinfo",
+        lambda host, *args, **kwargs: _fake_getaddrinfo_return(["10.0.0.5"]),
+    )
+    with patch(
+        "src.core.config_loader.load_merged_config",
+        return_value={"web": {"ssrf_allowlist": [".example.local"]}},
+    ):
+        web_tools._is_ssrf_blocked("https://api.example.local/")
+
+
 class _Resp:
     def __init__(self, status_code=200, headers=None, text=""):
         self.status_code = status_code
