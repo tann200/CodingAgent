@@ -120,9 +120,15 @@ def get_lsp_context_block(
         if not symbols:
             return ""
 
+        # SEC-16 (Nov28 audit): symbol names/paths are workspace-derived and
+        # untrusted — neutralize forged envelope closers before interpolation.
+        from src.core.security.untrusted_envelopes import escape_envelope_closers
+
         lines: List[str] = []
         for sym in symbols:
-            entry = f"  {sym['kind']} {sym['name']} ({sym['file']}:{sym['line']})"
+            name = escape_envelope_closers(str(sym.get("name", "")))
+            file = escape_envelope_closers(str(sym.get("file", "")))
+            entry = f"  {sym['kind']} {name} ({file}:{sym['line']})"
             lines.append(entry)
 
         body = "\n".join(lines)
@@ -248,16 +254,25 @@ def get_lsp_diagnostics_block(
             except ValueError:
                 display_path = raw_path
 
+            # SEC-16 (Nov28 audit): diagnostic message/source/label and display
+            # path are language-server (workspace) output — neutralize forged
+            # envelope closers and strip invisible/tag characters before
+            # interpolation into the prompt block.
+            from src.core.security.untrusted_envelopes import escape_envelope_closers
+
             file_lines: List[str] = []
             for d in relevant[:_MAX_DIAG_PER_FILE]:
-                label = getattr(d, "severity_label", "error").upper()
+                label = escape_envelope_closers(
+                    getattr(d, "severity_label", "error")
+                ).upper()
                 line_no = getattr(d, "line", 0) + 1
                 col_no = getattr(d, "col", 0) + 1
-                message = getattr(d, "message", "")
-                source = getattr(d, "source", "")
+                message = escape_envelope_closers(str(getattr(d, "message", "")))
+                source = escape_envelope_closers(str(getattr(d, "source", "")))
+                safe_path = escape_envelope_closers(display_path)
                 suffix = f" ({source})" if source else ""
                 file_lines.append(
-                    f"  [{label}] {display_path}:{line_no}:{col_no} {message}{suffix}"
+                    f"  [{label}] {safe_path}:{line_no}:{col_no} {message}{suffix}"
                 )
 
             if file_lines:

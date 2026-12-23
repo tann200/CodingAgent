@@ -7,7 +7,11 @@ from typing import Callable
 
 logger = logging.getLogger(__name__)
 
-_INVISIBLE_UNICODE_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]")
+# SEC-16 (Nov28 audit): include Unicode tag characters (U+E0000-U+E007F) so
+# hidden tag steganography cannot survive sanitization or split forged tags.
+_INVISIBLE_UNICODE_RE = re.compile(
+    r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\U000e0000-\U000e007f]"
+)
 _SPOOFED_XML_TAGS_RE = re.compile(
     r"<(/?)(task|system|available_tools|repository_intelligence|identity|role|"
     r"active_skills|user_preferences|past_mistakes|session_summary|task_progress|"

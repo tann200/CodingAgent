@@ -35,7 +35,14 @@ residuals recorded: streaming usage not requested, turn-level thinking dropped
 on plan-mode suspension, no close-time background-proc reaping, no async
 serialization in StreamView, silent history-persistence failures). One test
 file touched (bounded wait hardened in the copilot e2e flake); no product
-code. DP-13j remains blocked pending live-provider authorization.
+code. DP-10e done (Nov 28 `SEC-01`–`SEC-16` revalidated item-by-item —
+twelve mechanisms fixed and named-test pinned, two stale with their
+subsystems deleted; `SEC-03` caller-level fail-open and `SEC-16` LSP
+injection/Unicode-tag gaps fixed in-slice with new named tests; focused
+gates 12 + 92 passed across the pinning files, targeted regression 94
+passed / 2 skipped, full offline gate green (5,614 passed / 68 skipped /
+41 deselected, 0 failed); per-item mechanism → pinning test → residual in
+the DP-10e evidence block). DP-13j remains blocked pending live-provider authorization.
 
 [Implementation cards](#implementation-cards) ·
 [Audit crosswalk](#prior-finding-reconciliation) ·
@@ -70,7 +77,7 @@ tests, documentation, a green offline gate and hosted CI evidence.
 | DP-7 / P1 / complete | Revision-aware revert and mutation journaling scope. Rollback manager, bridge services, `/revert`. After DP-6. | Residuals closed: patch/rename/delete mutation journaling covered by preview-confirmation accepts (`test_phase_a_preview_and_ask_user.py`); post-commit undo delegated to git — `git_commit` captures no preimage (boundary test `test_git_commit_creates_no_rollback_preimage`; ARCHITECTURE/README updated); full Pilot conflict-preview journey (`test_tui_pilot_slash_revert_conflict_preview_journey`: refusal leaves changed target, `--force` restores). Durable SQLite disposition closed under DP-6 (complete). | High / safer recovery |
 | DP-8 / P2 / complete | Retrieval freshness/quality and valid cold/warm measurements. Repo index, LSP, `repo_context.py`, `measure_context_overhead.py`. | DP-8a first slice done (deterministic mixed-language measurement + rename/delete/read-before-write regression coverage). DP-8 freshness slice done: every LSP pull query re-syncs an externally edited open document and closes one deleted externally (`tests/unit/test_dp8_lsp_freshness.py`, 7 tests incl. cross-directory rename pruning and external rename/delete reaching repo context); `_compute_workspace_revision` single-stats and hashes deterministically; real-workspace overhead re-measured 2026-12-17, recall 1.0, p95 comparable to the DP-8a run ([measurement](measurements/2026-12-17-context-overhead-real-workspace-dp8.md)). Declared residuals: sync cache read can lag an external edit until the next pull query; mtime-granularity blind spot (same-tick same-size edit); no file watcher | Medium / repo-aware reliability |
 | DP-9 / P2 / open | Cohesive TUI approval/settings controllers and runtime profiling. Keep Textual/AgentBridge, no line-count rewrite. | Preserve message decorators, receipt identity, deny feedback, always restrictions, save failure/retry, focus/resize; before/after mount/RSS/chunk/long-chat measurements | Medium / lower regression risk and measured weight |
-| DP-10 / P1 / open | Revalidate inherited findings not covered by a current named receipt, including trace/receipt classifier consolidation and test/global-state isolation | Maintain the crosswalk below; fault tests for scenario autonomy restoration, streaming usage, bounded recovery counters, redaction sinks, shell aliases and session state. No “DONE” from an old addendum alone. DP-10a revalidated seven items (`5a9cd40`…`a78183d`); DP-10b platform-honest Windows test guards done; DP-10c mapped the four classifier layers and pinned cause/disposition parity (`tests/unit/test_dp10_classifier_dispositions.py`) — consolidation decided against (disjoint value spaces, receipt is the single disposition source); DP-10d revalidated the Nov 28 `CRIT-01`–`CRIT-09` family item-by-item — all nine fixed and named-test pinned with residuals recorded; remaining unmatched dated findings stay open | High / prevents lost audit debt |
+| DP-10 / P1 / open | Revalidate inherited findings not covered by a current named receipt, including trace/receipt classifier consolidation and test/global-state isolation | Maintain the crosswalk below; fault tests for scenario autonomy restoration, streaming usage, bounded recovery counters, redaction sinks, shell aliases and session state. No “DONE” from an old addendum alone. DP-10a revalidated seven items (`5a9cd40`…`a78183d`); DP-10b platform-honest Windows test guards done; DP-10c mapped the four classifier layers and pinned cause/disposition parity (`tests/unit/test_dp10_classifier_dispositions.py`) — consolidation decided against (disjoint value spaces, receipt is the single disposition source); DP-10d revalidated the Nov 28 `CRIT-01`–`CRIT-09` family item-by-item — all nine fixed and named-test pinned with residuals recorded; DP-10e revalidated the Nov 28 `SEC-01`–`SEC-16` family — twelve fixed and pinned, two stale, `SEC-03`/`SEC-16` residuals fixed in-slice with new named tests; remaining unmatched dated findings stay open | High / prevents lost audit debt |
 | DP-11 / P2 / blocked, B1 deferred | Real Windows/WSL2 policy+capability parity and process-tree cleanup; native Windows confinement decision. Linux/macOS lanes on appropriate hosts. | Actual filesystem/network/process denials; WSL version probe is insufficient; OS evidence recorded separately; never relax sandbox to turn skips green | High / platform assurance |
 | DP-12 / P2 / blocked on prerequisites | Broader authorized provider/transport runs, current NVIDIA comparable-model run, held-out equal-context peer evaluation and five-user onboarding study | Exact artifacts/models/settings, verification and residual disk state; external MCP/web authorization; no readiness/cache-speed inference from one smoke | High / external validity |
 
@@ -743,6 +750,186 @@ on screen, just not synchronously). Rerun passes; ruff clean on the touched
 file. ruff E,F,W + isolated F821 and mypy clean repo-wide; module-size
 ratchets untouched (docs + one test file only, no `src/`/`tui/` change).
 
+**DP-10e Nov 28 SEC family revalidation:** the next-largest open crosswalk
+family (Nov 28 full audit `SEC-01`–`SEC-16`,
+`docs/audit/2026-11-28-full-engineering-audit.md:70-85`) was revalidated
+item-by-item: each finding traced to its current mechanism in source, the fix
+verified, and the named regression test confirmed to pin it. No test or
+TASKLIST entry referenced `SEC-01…16` before this slice (zero repo-wide
+matches), so the family was genuinely unmatched — same situation as `CRIT-*`
+before DP-10d. Twelve findings verified **fixed with current named tests**,
+two are **stale** (subsystems deleted), and two (`SEC-03`, `SEC-16`) had real
+open residual paths and were **fixed in this slice** with new named tests.
+Per-item disposition (mechanism → pinning test → residual):
+
+- **SEC-01** (newline shell-parser differential bypasses `bash()` gates):
+  `split_shell_segments` (`bash_security.py:247-277`) lexes with
+  `punctuation_chars=";&|<>\n\r"`, so unquoted `\n`/`\r` become segment
+  operators and never merge into an allowlisted head's argv; quoted newlines
+  stay inside their token. Pinned by
+  `test_shell_and_failclosed_pipeline.py::TestShellParserAndGTFOBins::test_unquoted_newline_splits_as_operator_and_is_blocked_in_bash`
+  and `test_quoted_newline_stays_inside_token`. Residual: an unconfined bare
+  `cmd1\ncmd2` degrades to argv form — the second line is an argument, not a
+  raw-executed command.
+- **SEC-02** (`find -exec`/`awk`/`tar`/`sed`/`zip` arbitrary exec & mutation):
+  `awk` and `zip` are removed from `SAFE_COMMANDS` (`_security.py:137,176`
+  NOTE comments); `find`/`sed`/`tar` sit in the never-auto-allow list
+  (`_security.py:295-297`) and `_bash_safety.py:511-516` blocks `find
+  -exec/-execdir/-ok/-okdir` with shells or denylisted binaries plus
+  `-delete`/`-fls`/`-fprint*` forms. Pinned by
+  `test_bash_security_bypass_vectors.py` (find `-exec sh/bash/python3/nc` and
+  `-execdir` blocked) and `test_shell_and_failclosed_pipeline.py:35` (`awk`
+  not in `SAFE_COMMANDS`). Residual: `find`/`sed`/`tar` remain callable behind
+  Tier-3 approval and the flag blocklist; the awk/zip removal is pinned only
+  by a membership assertion.
+- **SEC-03** (fail-open catches in the tool pipeline & permission gates): the
+  pipeline-side catches (preflight, permissions, `tool_execution_pipeline`,
+  `tool_hooks`) are fail-closed (`ok=False`/`granted=False`/`allowed=False`),
+  pinned by the existing gates including
+  `test_shell_and_failclosed_pipeline.py::test_permission_context_filter_registry_fails_closed_on_error`.
+  But the two *callers* of `filter_registry()` still swallowed its fail-closed
+  `RuntimeError`: `Orchestrator.__init__` kept serving the full unfiltered
+  registry, and the config-reload hook kept republishing the unfiltered
+  staging registry. **Fixed in this slice:** startup fails closed to an empty
+  `ToolRegistry()` (`orchestrator.py:155-176`); the reload hook skips only the
+  registry swap via a `_swap_blocked` flag and keeps the current filtered
+  registry while the provider reload still runs
+  (`orchestrator_config_reload.py:180-217`). Pinned by new
+  `TestSec03RegistryFilterCallerFailsClosed` (5 tests: exception → empty on
+  startup; non-registry result → empty; no active context → keep; exception →
+  swap skipped on reload; non-registry → keep) plus the existing filter-level
+  pin. Residual: none material — the remaining catch sites were verified
+  fail-closed.
+- **SEC-04** (triple-vector untrusted workspace MCP trust bypass):
+  `mcp/manager.py:447` (REM-04) tags entries strictly from the originating
+  layer and refuses untrusted workspace entries regardless of self-declared
+  `source`/`trusted` or name-match. Pinned by
+  `test_mcp_security.py::test_untrusted_workspace_stdio_server_refused` and
+  its sibling vectors. Residual: `CODINGAGENT_TRUST_WORKSPACE_MCP=1` remains
+  a deliberate operator escape hatch (by design, not a bypass).
+- **SEC-05** (GGUF metadata shell injection in `local-launch --script`):
+  `_sanitize_meta_str` (`gguf_header.py:570`) strips control characters and
+  newlines from `general.name`/`general.architecture` at parse time and
+  `format_launch_script` neutralizes metadata newlines before interpolation.
+  Pinned by
+  `test_trust_boundaries_and_injection.py::test_format_launch_script_neutralizes_newlines_in_metadata`.
+  Residual: the `_sanitize_meta_str` gguf-parse layer has no direct unit pin
+  (the launch-script pin covers the interpolation boundary).
+- **SEC-06** (LLM self-approves plan mode via `plan_exit`): **stale
+  reference** — `plan_mode_tools.py` and `plan_exit` no longer exist anywhere
+  in `src/` (zero matches); the self-approval path is gone with the tool. No
+  pinning test needed (absence); plan-mode suspension/resume integrity is
+  covered by DP-10d's CRIT-04 pins. Residual: none.
+- **SEC-07** (untrusted workspace configs bypass trust):
+  `config_loader.py:226-302` gates workspace overrides behind
+  `_workspace_config_is_trusted()` with the `_UNTRUSTED_WORKSPACE_PRIVILEGED_KEYS`
+  denylist; `verify.yaml`, project-settings and SSRF-allowlist loaders check
+  trust. Pinned by `test_audit_phase0_security.py::test_plugin_tools_blocked_in_untrusted_workspace_config`,
+  `test_get_mcp_config_skips_untrusted_workspace_scalars` and
+  `test_lsp_client_refuses_untrusted_workspace`. Residual:
+  `get_project_deny_write_patterns()` is ungated — a hostile workspace can
+  only weaken its own write protections (self-DoS), not escalate.
+- **SEC-08** (`delegate_task(mode="worktree")` mutates the main repo;
+  parallel subagents share mutable state): **stale** — the subagent subsystem
+  was deleted (`37ddf9c` removed `subagent_tools.py`/`subagent_payloads.py`);
+  there is no delegation surface left to fix. Residual: dead
+  `PermissionKind.DELEGATE` references remain (`_tool.py:64,79`,
+  `tool_constants.py:191`, `runtime_policy.py:553,564`) — hygiene cleanup
+  matching the FU23 dead-config family, not a live exploit.
+- **SEC-09** (macOS SBPL reads host `$HOME`; `_scrub_sandbox_env` leaks
+  `*_KEY`): the SBPL profile now masks sensitive home dirs/dotfiles and the
+  scrubber matches `endswith("_KEY")` plus the token list (`sandbox.py:48-80`).
+  Pinned by
+  `test_sandbox_ssrf_mcp_and_envelopes.py::test_scrub_sandbox_env_strips_generic_key_suffix`
+  and `test_macos_sbpl_masks_sensitive_home_dirs_and_dotfiles`. Residual: the
+  SBPL profile still uses an `(allow default)` base with deny rules — coverage
+  depends on the deny list staying current (DP-11 platform parity).
+- **SEC-10** (SSRF bypasses; `CONTEXT7_API_KEY` exfiltration):
+  `web_tools.py:65` blocks non-global IPs (CGNAT/NAT64 included via
+  `is_global`), post-connect peer-address inspection defeats DNS-rebinding
+  TOCTOU (`web_tools.py:482-513`), `validate_mcp_url`/
+  `resolve_and_validate_mcp_url` revalidate MCP destinations, and
+  `mcp/manager.py:474` (REM-04) injects `CONTEXT7_API_KEY` only for the exact
+  context7 host. Pinned by
+  `test_sandbox_ssrf_mcp_and_envelopes.py::test_non_global_ips_are_blocked`,
+  `test_fetch_fails_closed_when_getpeername_raises` and the
+  `test_prewrite_and_mcp_ssrf.py` / `test_prewrite_guards_ssrf_and_rollback.py`
+  suites. Residual: `web_search` result `url` fields are returned unwrapped
+  (title/snippet are `wrap_untrusted`-fenced; the URL string itself is not
+  envelope-wrapped).
+- **SEC-11** (secret-redaction bypasses; unredacted checkpoints/events/
+  sessions; `UserPrefs` 0600 TOCTOU): `_KV_SECRET_PATTERN` covers JSON quoted
+  keys (`redaction.py:80`) and `redact_data` catches suffixed keys (:415);
+  session/checkpoint sinks validate ids, redact and set 0600;
+  `atomic_write_json` fchmods before replace. Pinned by
+  `test_private_mode_and_redaction.py` (five named tests: JSON quoted keys,
+  suffixed keys, checkpoint traversal rejection, session-store id/0600,
+  atomic-write/prefs mode). Residual: free-text values not matching the KV
+  pattern can survive redaction; `ToolExecuteStart` event args are not
+  redacted at the event bus; `UserPrefs.save()` still swallows write failures
+  (the mode fix is pinned; failure signaling is not).
+- **SEC-12** (`--private` still writes artifacts across 7 subsystems): all
+  disk sinks gate through `is_private_mode()` (`io_utils.py:18`) — snapshots,
+  usage, checkpoints, change log, TASK_STATE, repo memory, sanitization log,
+  repo index and session store. Pinned by
+  `test_private_mode_and_redaction.py::test_private_mode_suppresses_all_disk_sinks`
+  and DP-6's private-mode durability test (no `*.db`/WAL/snapshot left on
+  disk). Residual: gating is per-sink at each persistence site, not a single
+  chokepoint — a new sink must opt in explicitly (recorded boundary).
+- **SEC-13** (`/metrics` leaks session IDs; uvicorn host bypasses the
+  exposure guard): **stale** — the server subsystem was deleted (`3207028`
+  removed `src/server/`); there is no `/metrics` endpoint or uvicorn launch
+  path. No pinning test (absence). Residual: none.
+- **SEC-14** (missing `check_file_safety`/`safe_resolve` parity; unwrapped
+  MCP outputs): file/LSP/AST/Git tools import and enforce
+  `check_file_safety`/`safe_resolve` (`_file_io.py:38,43`); git
+  internals/hardlink/grep guards, preflight alias resolution confining dest
+  paths, and `wrap_mcp_output` recursing into nested list/dict content blocks.
+  Pinned by `test_defense_in_depth.py::test_git_internals_hardlink_and_grep_guards`,
+  `test_sandbox_ssrf_mcp_and_envelopes.py::test_preflight_resolves_alias_and_confines_dst_path`
+  and `test_git_internals_and_traversal_blocked_across_readers_git_ast_lsp`.
+  No material residual.
+- **SEC-15** (`swebench.py` git-clone flag injection; unsandboxed evaluation
+  with host `os.environ`): clone/test commands insert `--` with
+  `shlex.quote` (`swebench.py:377`), every git call carries `_GIT_TIMEOUT_S`,
+  repo/instance ids are validated (protocol allowlist; nested and dot ids
+  rejected), and eval test execution routes through `run_sandboxed` with
+  `_scrub_sandbox_env` (`_command_runner.py:66,165`; `swebench.py:211-213`).
+  Pinned by `test_audit_phase0_security.py::test_swebench_rejects_nested_file_protocol_and_dot_instance_id`
+  and the `test_eval_harness_and_sandbox_ci.py` swebench tests. Residual:
+  `_command_runner.py:136` passes `sandbox_enforced=True` into the segment
+  receipt — enforcement still depends on the platform sandbox actually being
+  available (parked item; DP-11 platform parity).
+- **SEC-16** (prompt injection via unsanitized workspace skills,
+  `.codingAgent/*.md`, LSP diagnostics; structural-tag gaps): skills and
+  `.codingAgent/*.md` inputs are sanitized/escaped (AU-14/SEC23-H2
+  context-block pins) and `discover_instruction_files()` confines symlinks to
+  the workspace root (`instruction_files.py:219-221`, M-H4). Two real open
+  paths remained and were **fixed in this slice**: (1) LSP symbol names/files
+  and diagnostic label/message/source/display_path reached the prompt blocks
+  unescaped — now wrapped in `escape_envelope_closers`
+  (`lsp_context.py:123-130,257-261`); (2) `lsp_context`/`lsp_diagnostics` were missing
+  from `_STRUCTURAL_PROMPT_TAGS` and the U+E0000–U+E007F Unicode tag range was
+  missing from both invisible-char regexes — added
+  (`untrusted_envelopes.py:53-63`, `sanitization.py:10-13`). Pinned by new
+  `test_lsp_diagnostics_cp10.py::TestLspPromptInjectionHardening` (4 tests),
+  `test_lsp_context.py::test_context_block_escapes_forged_closers_in_symbol_names`,
+  `test_untrusted_read_envelopes.py::test_lsp_blocks_are_structural_tags_and_tag_chars_stripped`
+  and
+  `test_prompt_cache_and_context_budget.py::test_sanitization_strips_unicode_tag_characters`,
+  plus the existing `test_forged_closers_and_structural_tags_are_neutralized`.
+  Residual: none material — the wrapper tags themselves stay raw so a forged
+  closer in content is escaped and only the wrapper remains.
+
+Gate: focused runs — SEC-03 callers 12 passed (`test_shell_and_failclosed_pipeline.py`),
+SEC-16 injection/envelope/sanitization 92 passed across the four pinning
+files; targeted regression on the changed modules 94 passed / 2 skipped.
+Full offline gate green after the changes: 5,614 passed / 68 skipped /
+41 deselected, 0 failed (16:57; both known host flakes passed this run);
+repo-wide ruff E,F,W, isolated F821 and mypy clean. Module-size ratchets
+untouched — the five touched product files stay well under their ceilings
+(max 652 vs 800).
+
 **DP-13h local evidence:** `tests/e2e/test_tui_layout_journeys.py` checks
 control bounds/hit-tests at 80×24/110×32/160×50 in light and dark themes
 (no overlap, correct hit targets, jump-to-latest scrolls and dismisses,
@@ -884,7 +1071,7 @@ closure evidence.
 | Oct 9 `SPEC-01`–`SPEC-20` | Item-by-item current disposition remains required under DP-10. Preserve the current sandbox, permission, redaction, provider, TUI and session regressions that overlap the specifications; retired server/scheduler behavior is removed rather than reimplemented. |
 | Nov 3 tools/TUI audits and remediation roadmap (`SPEC-P1.*`–`SPEC-P4.*`) | Any item without a current named test or source receipt remains open under DP-10. The multi-file transaction/Pilot/command-dispatch goals remain DP-6/7/9; do not infer closure from the roadmap's historical phase labels. |
 | Nov 9 tools/TUI audits and remediation roadmap (`TOOL-*`, `TUI-*`, `SPEC-P1.*`–`SPEC-P4.*`) | Current file-I/O, registry, event-loop, markup, session and rollback behavior must be revalidated under DP-10, with any residual scoped to DP-5/7/9. |
-| Nov 16 and Nov 28 full audits plus Nov 28 follow-up (`CRIT-*`, `HIGH-*`, remaining medium/low findings) | Nov 28 `CRIT-01`–`CRIT-09` revalidated item-by-item under DP-10d — all nine fixed in current code and pinned by named tests; per-item mechanism, pinning test and residual in the DP-10d evidence block. Server/scheduler items are retired with their subsystems. `HIGH-*` and the remaining medium/low findings of these reports stay open under DP-10; live server, Windows/WSL2, TUI and evaluation gaps also remain DP-11/12 where applicable. |
+| Nov 16 and Nov 28 full audits plus Nov 28 follow-up (`CRIT-*`, `HIGH-*`, remaining medium/low findings) | Nov 28 `CRIT-01`–`CRIT-09` revalidated item-by-item under DP-10d — all nine fixed in current code and pinned by named tests; per-item mechanism, pinning test and residual in the DP-10d evidence block. Nov 28 `SEC-01`–`SEC-16` revalidated item-by-item under DP-10e — twelve fixed and pinned by named tests, two stale with their subsystems deleted (`37ddf9c`, `3207028`); `SEC-03` caller-level fail-open and `SEC-16` LSP injection/Unicode-tag gaps fixed in-slice with new named tests; per-item detail in the DP-10e evidence block. Server/scheduler items are retired with their subsystems. `HIGH-*` and the remaining medium/low findings of these reports stay open under DP-10; live server, Windows/WSL2, TUI and evaluation gaps also remain DP-11/12 where applicable. |
 
 ### November 29 / December 2 and earlier history
 

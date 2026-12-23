@@ -152,6 +152,9 @@ class Orchestrator:
         self.tool_registry = tool_registry if tool_registry else example_registry()
         # TASK-09: Filter tool registry using the active permission context (set by
         # --allowed-tools / --deny-tool / --deny-prefix CLI flags in main.py).
+        # SEC-03 (Nov28 audit): fail closed — if the deny filter cannot be applied
+        # while restrictions are active, run with an empty registry instead of
+        # keeping denied tools registered.
         try:
             from src.tools.permission_context import _ACTIVE_CONTEXT as _pctx
 
@@ -159,8 +162,18 @@ class Orchestrator:
                 _filtered = _pctx.filter_registry(self.tool_registry)
                 if isinstance(_filtered, ToolRegistry):
                     self.tool_registry = _filtered
-        except Exception:
-            pass
+                else:
+                    logger.error(
+                        "Permission filter returned %s — failing closed with empty tool registry",
+                        type(_filtered).__name__,
+                    )
+                    self.tool_registry = ToolRegistry()
+        except Exception as _filter_exc:
+            logger.error(
+                "Permission filter failed closed (%s) — running with empty tool registry",
+                _filter_exc,
+            )
+            self.tool_registry = ToolRegistry()
         if hasattr(self.tool_registry, "set_orchestrator"):
             self.tool_registry.set_orchestrator(self)
         # TUI-01: accept an externally-created EventBus (e.g. from AgentBridge)

@@ -50,11 +50,17 @@ _STRUCTURAL_PROMPT_TAGS: frozenset[str] = frozenset(
         "project_config_instructions",
         "prior_context",
         "frozen_memory",
+        # SEC-16 (Nov28 audit): LSP context blocks carry language-server output
+        # (workspace-derived) into the prompt; forged closers/openers of these
+        # blocks must be escaped like other structural tags.
+        "lsp_context",
+        "lsp_diagnostics",
     }
 )
 
 _INVISIBLE_CONTROL_RE = re.compile(
-    r"[\x00\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u034f\u180e\u3164]"
+    r"[\x00\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u034f\u180e\u3164"
+    r"\U000e0000-\U000e007f]"
 )
 
 _SAFE_TAG_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")

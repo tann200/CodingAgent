@@ -176,7 +176,11 @@ def _on_config_reloaded(orch: Any, changed_paths: Optional[set]) -> None:
                     except Exception as mcp_exc:
                         guilogger.debug("MCP tools re-registration failed: %s", mcp_exc)
 
-                # Re-apply active CLI permission context before publishing new_reg
+                # Re-apply active CLI permission context before publishing new_reg.
+                # SEC-03 (Nov28 audit): fail closed — if the deny filter cannot be
+                # applied, never publish the unfiltered staging registry; keep the
+                # current registry and skip only the swap (provider reload continues).
+                _swap_blocked = False
                 try:
                     from src.tools.permission_context import _ACTIVE_CONTEXT as _pctx
                     from src.core.orchestration.tool_registry import ToolRegistry as _CoreTR
@@ -185,19 +189,32 @@ def _on_config_reloaded(orch: Any, changed_paths: Optional[set]) -> None:
                         _filtered = _pctx.filter_registry(new_reg)
                         if isinstance(_filtered, _CoreTR):
                             new_reg = _filtered
-                except Exception:
-                    pass
-                if hasattr(new_reg, "set_orchestrator"):
-                    new_reg.set_orchestrator(orch)
+                        else:
+                            _swap_blocked = True
+                            guilogger.error(
+                                "Permission filter returned %s — refusing to publish "
+                                "unfiltered registry on config reload",
+                                type(_filtered).__name__,
+                            )
+                except Exception as _filter_exc:
+                    _swap_blocked = True
+                    guilogger.error(
+                        "Permission filter failed closed on config reload (%s) — "
+                        "keeping current registry",
+                        _filter_exc,
+                    )
+                if not _swap_blocked:
+                    if hasattr(new_reg, "set_orchestrator"):
+                        new_reg.set_orchestrator(orch)
 
-                # Atomic swap: readers never observe an unfiltered intermediate registry
-                with lock:
-                    if getattr(orch, "_closed", False) is True:
-                        return
-                    orch.tool_registry = new_reg
-                guilogger.info(
-                    "Orchestrator: tool registry rebuilt and swapped atomically from config reload"
-                )
+                    # Atomic swap: readers never observe an unfiltered intermediate registry
+                    with lock:
+                        if getattr(orch, "_closed", False) is True:
+                            return
+                        orch.tool_registry = new_reg
+                    guilogger.info(
+                        "Orchestrator: tool registry rebuilt and swapped atomically from config reload"
+                    )
         except Exception:
             guilogger.warning(
                 "Failed to rebuild tool registry during config reload"

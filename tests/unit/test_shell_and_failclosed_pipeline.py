@@ -128,3 +128,144 @@ class TestFailClosedPipelineGates:
 
         with pytest.raises(RuntimeError, match="failed closed"):
             ctx.filter_registry(_BrokenRegistry())
+
+
+class TestSec03RegistryFilterCallerFailsClosed:
+    """SEC-03 (Nov28 audit): the *callers* of ``filter_registry()`` must not swallow
+    its fail-closed RuntimeError and keep serving the full unfiltered registry.
+
+    ``filter_registry()`` itself is pinned above. These tests pin the two consumer
+    sites — ``Orchestrator.__init__`` (startup) and the config-reload hook — that
+    previously caught the exception and continued with the unfiltered registry.
+    """
+
+    def test_startup_filter_exception_fails_closed_to_empty_registry(self) -> None:
+        from src.core.orchestration.orchestrator import Orchestrator
+        from src.core.orchestration.tool_registry import ToolRegistry
+
+        reg = ToolRegistry()
+        reg.register("read_file", lambda **kw: {})
+        reg.register("bash", lambda **kw: {})
+
+        ctx = ToolPermissionContext.from_iterables(deny_names=["bash"])
+        # filter_registry raises its fail-closed RuntimeError; the constructor must
+        # NOT swallow it and keep `reg` — it must degrade to an empty registry.
+        with (
+            patch("src.tools.permission_context._ACTIVE_CONTEXT", ctx),
+            patch.object(
+                ToolPermissionContext,
+                "filter_registry",
+                side_effect=RuntimeError("filter boom"),
+            ),
+        ):
+            orch = Orchestrator(None, tool_registry=reg)
+
+        assert orch.tool_registry.list() == []
+
+    def test_startup_filter_non_registry_result_fails_closed_to_empty(self) -> None:
+        from src.core.orchestration.orchestrator import Orchestrator
+        from src.core.orchestration.tool_registry import ToolRegistry
+
+        reg = ToolRegistry()
+        reg.register("read_file", lambda **kw: {})
+
+        ctx = ToolPermissionContext.from_iterables(deny_names=["bash"])
+        # A filter that returns a non-ToolRegistry must also fail closed.
+        with (
+            patch("src.tools.permission_context._ACTIVE_CONTEXT", ctx),
+            patch.object(ToolPermissionContext, "filter_registry", return_value=None),
+        ):
+            orch = Orchestrator(None, tool_registry=reg)
+
+        assert orch.tool_registry.list() == []
+
+    def test_startup_no_active_context_keeps_registry(self) -> None:
+        # Control: with no active permission context the passed registry is kept.
+        from src.core.orchestration.orchestrator import Orchestrator
+        from src.core.orchestration.tool_registry import ToolRegistry
+
+        reg = ToolRegistry()
+        reg.register("read_file", lambda **kw: {})
+        reg.register("bash", lambda **kw: {})
+
+        with patch("src.tools.permission_context._ACTIVE_CONTEXT", None):
+            orch = Orchestrator(None, tool_registry=reg)
+
+        assert "read_file" in orch.tool_registry
+        assert "bash" in orch.tool_registry
+
+    def test_reload_filter_exception_keeps_current_registry(self) -> None:
+        from src.core.orchestration.tool_registry import ToolRegistry
+        from src.core.orchestration.orchestrator_config_reload import (
+            _on_config_reloaded,
+        )
+
+        # The registry the orchestrator is currently running with.
+        current = ToolRegistry()
+        current.register("read_file", lambda **kw: {})
+        current.register("bash", lambda **kw: {})
+
+        # A fresh staging registry that example_registry() would return on reload.
+        staging = ToolRegistry()
+        staging.register("read_file", lambda **kw: {})
+        staging.register("bash", lambda **kw: {})
+
+        orch = MagicMock()
+        orch.working_dir = ""
+        orch.mcp_manager = None
+        orch._mcp_manager = None
+        orch.tool_registry = current  # pre-set the live registry
+
+        ctx = ToolPermissionContext.from_iterables(deny_names=["bash"])
+        # filter_registry raises; the reload hook must skip ONLY the swap and keep
+        # `current` — never publish the unfiltered `staging` registry.
+        with (
+            patch(
+                "src.core.orchestration.registry_builder.example_registry",
+                return_value=staging,
+            ),
+            patch("src.tools.permission_context._ACTIVE_CONTEXT", ctx),
+            patch.object(
+                ToolPermissionContext,
+                "filter_registry",
+                side_effect=RuntimeError("filter boom"),
+            ),
+        ):
+            _on_config_reloaded(orch, set())
+
+        assert orch.tool_registry is current
+        # current was untouched (still had both tools) — proving no swap occurred.
+        assert "read_file" in orch.tool_registry
+        assert "bash" in orch.tool_registry
+
+    def test_reload_filter_non_registry_result_keeps_current_registry(self) -> None:
+        from src.core.orchestration.tool_registry import ToolRegistry
+        from src.core.orchestration.orchestrator_config_reload import (
+            _on_config_reloaded,
+        )
+
+        current = ToolRegistry()
+        current.register("read_file", lambda **kw: {})
+
+        staging = ToolRegistry()
+        staging.register("read_file", lambda **kw: {})
+        staging.register("bash", lambda **kw: {})
+
+        orch = MagicMock()
+        orch.working_dir = ""
+        orch.mcp_manager = None
+        orch._mcp_manager = None
+        orch.tool_registry = current
+
+        ctx = ToolPermissionContext.from_iterables(deny_names=["bash"])
+        with (
+            patch(
+                "src.core.orchestration.registry_builder.example_registry",
+                return_value=staging,
+            ),
+            patch("src.tools.permission_context._ACTIVE_CONTEXT", ctx),
+            patch.object(ToolPermissionContext, "filter_registry", return_value=None),
+        ):
+            _on_config_reloaded(orch, set())
+
+        assert orch.tool_registry is current
