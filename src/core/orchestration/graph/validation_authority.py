@@ -413,7 +413,7 @@ def get_or_create_debt_tracker(orch: Any) -> ValidationDebtTracker:
         tracker = ValidationDebtTracker()
         if orch is not None:
             try:
-                setattr(orch, "_validation_debt_tracker", tracker)
+                orch._validation_debt_tracker = tracker
             except Exception:
                 pass
     return tracker

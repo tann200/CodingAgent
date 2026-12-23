@@ -24,8 +24,22 @@ python -m pytest tests/unit tests/integration tests/integration_real tests/accep
   -p no:logging -m "not real_llm and not lmstudio and not ollama and not strata" --timeout=60 -o addopts='' -q --tb=short
 python -m ruff check src tests tui --select=E,F,W --ignore=E501
 python -m ruff check src tests tui --isolated --select=F821 --no-cache
-python -m mypy src tui/tui_src --ignore-missing-imports --follow-imports=silent --disable-error-code=import-untyped --no-error-summary
+python -m ruff check src tui --select=B,ASYNC,S
+python -m mypy src tui/tui_src --ignore-missing-imports --follow-imports=silent --disable-error-code=import-untyped
+python -m mypy src/core/messaging src/core/orchestration/pipeline src/core/security/redaction.py \
+  --ignore-missing-imports --follow-imports=silent --disallow-untyped-defs --strict-equality \
+  --warn-return-any --no-implicit-reexport --warn-unused-ignores
 ```
+
+The repo-wide mypy gate and the strict-island mypy gate are both exit-code
+gates: the island (typed core: messaging, pipeline, redaction) additionally
+fails on untyped defs, `Any` returns, implicit re-exports, and stale
+`type: ignore` comments. There is no error-count budget for either command.
+The scoped `B,ASYNC,S` ruff gate (bugbear + asyncio + bandit-style security
+over `src/` and `tui/`) is likewise an exit-code gate; its legacy deferrals
+live in `pyproject.toml` `[tool.ruff.lint.per-file-ignores]` and must not be
+widened silently. These commands are pinned by
+`tests/unit/test_quality_gate_pins.py`.
 
 Run focused tests for every changed module. Do not require a live provider for ordinary tests. Mark or isolate network and provider-dependent tests.
 

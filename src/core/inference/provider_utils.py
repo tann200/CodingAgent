@@ -70,7 +70,7 @@ def resolve_provider_capabilities(
         if (
             orchestrator
             and hasattr(orchestrator, "get_provider_capabilities")
-            and callable(getattr(orchestrator, "get_provider_capabilities"))
+            and callable(orchestrator.get_provider_capabilities)
         ):
             _rc = orchestrator.get_provider_capabilities()
             if isinstance(_rc, dict) and _rc:

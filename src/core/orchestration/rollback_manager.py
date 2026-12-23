@@ -74,7 +74,7 @@ class RollbackManager:
 
     def _compute_checksum(self, content: str) -> str:
         """Compute a simple checksum for file content."""
-        return hashlib.md5(content.encode()).hexdigest()
+        return hashlib.md5(content.encode(), usedforsecurity=False).hexdigest()
 
     _SKIP_SNAPSHOT_DIRS = frozenset(
         {
@@ -730,7 +730,7 @@ class RollbackManager:
             now = datetime.now().isoformat()
             try:
                 file_stat = path.stat()
-            except FileNotFoundError:
+            except FileNotFoundError as stat_exc:
                 if not create_directories:
                     entries[key] = FileSnapshot(path=key, timestamp=now, exists=False)
                     continue
@@ -738,9 +738,9 @@ class RollbackManager:
                 for candidate in (path, *path.parents):
                     try:
                         candidate.lstat()
-                    except FileNotFoundError:
+                    except FileNotFoundError as lstat_exc:
                         if not _is_safe_snapshot_target(candidate, self.workdir):
-                            raise OSError("cannot capture preimage for unsafe directory")
+                            raise OSError("cannot capture preimage for unsafe directory") from lstat_exc
                         directory_key = self._normalize_rel_path(candidate)
                         entries.setdefault(directory_key, FileSnapshot(
                             path=directory_key, timestamp=now, exists=False,
@@ -748,7 +748,7 @@ class RollbackManager:
                         ))
                         continue
                     if candidate == path or not candidate.is_dir() or candidate.is_symlink():
-                        raise OSError("directory creation target changed during capture")
+                        raise OSError("directory creation target changed during capture") from stat_exc
                     break
                 continue
             if path.is_dir():

@@ -229,13 +229,13 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         if seq > 0 and seq < latest:
             return
         if seq > latest:
-            setattr(self, "_latest_lifecycle_seq", seq)
+            self._latest_lifecycle_seq = seq
         secs = max(0.0, float(getattr(event, "elapsed_ms", 0.0) or 0.0) / 1000.0)
         phase = str(getattr(event, "phase", "") or "idle")
         prog = str(getattr(event, "last_progress", "") or "—")[:80]
         act = str(getattr(event, "action", "") or "Ready")
         line = f"Phase: {phase} | {secs:.1f}s | Last: {prog} | Action: {act}"
-        setattr(self, "_latest_status_line", line)
+        self._latest_status_line = line
         try:
             self.query_one("#sb_task_status", Static).update(escape(line))
         except Exception:
@@ -252,11 +252,11 @@ class AppStatusHandlersMixin(AgentAppProtocol):
             )
             return
         if seq >= latest:
-            setattr(self, "_latest_receipt_seq", seq)
+            self._latest_receipt_seq = seq
         receipt = dict(getattr(event, "receipt", {}) or {})
         if receipt.get("outcome") in {"blocked", "cancelled", "recovery-required"}:
             self._finalize_stream(detach=True)
-        setattr(self, "_latest_receipt", receipt)
+        self._latest_receipt = receipt
         if receipt.get("settlement"):
             self.query_one("#sb_status", Static).update(f"Settlement: {escape(str(receipt['settlement']))}")
         from .components.task_receipt import TaskReceiptCard

@@ -133,7 +133,7 @@ def get_or_create_read_dedup_cache(orch: Any) -> ReadDedupCache:
         cache = ReadDedupCache(max_entries=6)
         if orch is not None:
             try:
-                setattr(orch, "_read_dedup_cache", cache)
+                orch._read_dedup_cache = cache
             except Exception:
                 pass
     return cache

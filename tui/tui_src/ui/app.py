@@ -785,7 +785,7 @@ def _register_mixin_decorated_handlers(app_cls: type) -> None:
             if is_message_pump_base:
                 continue
             if callable(value) and hasattr(value, "_textual_on"):
-                for message_type, selectors in getattr(value, "_textual_on"):
+                for message_type, selectors in value._textual_on:
                     bucket = handlers.setdefault(message_type, [])
                     if not any(m is value for m, _ in bucket):
                         bucket.append((value, selectors))

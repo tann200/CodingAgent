@@ -578,9 +578,9 @@ class SWEBenchRunner:
 def _ensure_working_dir(agent: Any, repo_dir: Path) -> None:
     if hasattr(agent, "working_dir"):
         try:
-            current = getattr(agent, "working_dir")
+            current = agent.working_dir
             aligned = repo_dir if isinstance(current, Path) or current is None else str(repo_dir)
-            setattr(agent, "working_dir", aligned)
+            agent.working_dir = aligned
             rb = getattr(agent, "rollback_manager", None)
             if rb is not None and hasattr(rb, "workdir"):
                 try:

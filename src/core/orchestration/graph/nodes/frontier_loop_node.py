@@ -466,7 +466,7 @@ async def frontier_loop_node(
                     incomplete_nudges += 1
                     next_phase = "acceptance"
                     if orchestrator is not None:
-                        setattr(orchestrator, "_incomplete_nudge_retries", incomplete_nudges)
+                        orchestrator._incomplete_nudge_retries = incomplete_nudges
                     from src.core.orchestration.loop_guards import build_incomplete_turn_nudge
 
                     history = list(history)
@@ -480,7 +480,7 @@ async def frontier_loop_node(
 
         # Track mutating tool calls
         if orchestrator is not None and bool(getattr(orchestrator, "_incomplete_nudge_retries", False)):
-            setattr(orchestrator, "_incomplete_nudge_retries", 0)
+            orchestrator._incomplete_nudge_retries = 0
         for tc in tool_calls:
             tool_name, _ = _normalize_tool_call(tc)
             # O-C4: Count only file-mutating tools here (shell mutations are tracked via mod_files)

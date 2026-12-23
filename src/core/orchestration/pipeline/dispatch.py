@@ -292,7 +292,7 @@ def _dispatch_tool_call(
             )
             try:
                 res = future.result(timeout=timeout_seconds)
-            except _cf.TimeoutError:
+            except _cf.TimeoutError as exc:
                 cancel_ev.set()
                 future.cancel()
                 with _THREAD_PROCESS_LOCK:
@@ -306,7 +306,7 @@ def _dispatch_tool_call(
                                 pass
                 raise TimeoutError(
                     f"Tool '{name}' timed out after {timeout_seconds} seconds"
-                )
+                ) from exc
         else:
             res = _run_tool_callable(tool["fn"], args)
     finally:
@@ -322,7 +322,7 @@ def _dispatch_tool_call(
         except Exception:
             pass
 
-    return res  # type: ignore[return-value]
+    return cast(Dict[str, Any], res)
 
 
 def _handle_tool_execution_error(

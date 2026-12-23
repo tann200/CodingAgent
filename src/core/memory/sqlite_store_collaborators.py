@@ -462,7 +462,7 @@ class SnapshotManager:
                     try:
                         col = "parent_session_id" if tbl == "session_children" else "session_id"
                         rows = wconn.execute(
-                            f"SELECT * FROM {tbl} WHERE {col}=? ORDER BY created_at, id",
+                            f"SELECT * FROM {tbl} WHERE {col}=? ORDER BY created_at, id",  # noqa: S608 -- tbl/col from internal constants only
                             (sid,),
                         ).fetchall()
                         serialised = serialise_snapshot_rows(rows)
@@ -661,7 +661,7 @@ class SnapshotManager:
                     if not should_delete:
                         continue
                     cur = conn.execute(
-                        f"DELETE FROM {tbl} WHERE session_id=?", (sid,)
+                        f"DELETE FROM {tbl} WHERE session_id=?", (sid,)  # noqa: S608 -- tbl from internal keep_messages_delete_specs()
                     )
                     cnt = (
                         cur.rowcount

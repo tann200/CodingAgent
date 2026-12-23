@@ -98,7 +98,7 @@ def git_status(workdir: Path = DEFAULT_WORKDIR) -> Dict[str, Any]:
         file_lines = lines[1:] if len(lines) > 1 else []
         return {
             "status": "ok",
-            "branch": branch_line.lstrip("## "),
+            "branch": branch_line[3:] if branch_line.startswith("## ") else branch_line,
             "files": file_lines,
             "output": result["output"],
         }

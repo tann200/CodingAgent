@@ -347,7 +347,7 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
         q = getattr(self, "_queued_messages", None)
         if not isinstance(q, deque):
             q = deque(q) if isinstance(q, list) else deque()
-            setattr(self, "_queued_messages", q)
+            self._queued_messages = q
 
         raw = args.strip()
         lower = raw.lower()

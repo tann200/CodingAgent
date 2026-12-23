@@ -59,7 +59,7 @@ def _resolve_orchestrator(state: Mapping[str, Any], config: Any) -> Any:
                     return orch
             # If cfg exposes orchestrator as attribute
             if hasattr(cfg, "orchestrator"):
-                orch = getattr(cfg, "orchestrator")
+                orch = cfg.orchestrator
                 if orch:
                     return orch
         except Exception:
@@ -100,7 +100,7 @@ def get_current_role(state: Mapping[str, Any], config: Any) -> Optional[str]:
     # Check config directly for SubagentOrchestrator
     try:
         if hasattr(config, "current_role"):
-            return getattr(config, "current_role")
+            return config.current_role
         cfg = getattr(config, "configurable", None) or config
         if hasattr(cfg, "get"):
             role = cfg.get("current_role")

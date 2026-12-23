@@ -25,7 +25,7 @@ def should_probe_provider(
             host = (urlparse(base_url).hostname or "").lower()
         except Exception:
             host = ""
-    is_loopback = host in {"127.0.0.1", "localhost", "::1", "0.0.0.0"}
+    is_loopback = host in {"127.0.0.1", "localhost", "::1", "0.0.0.0"}  # noqa: S104 -- loopback detection membership check, not a bind
     ptype = canonical_provider(provider_config.get("type") or "")
     is_local = is_loopback or ptype in {
         "lm_studio",

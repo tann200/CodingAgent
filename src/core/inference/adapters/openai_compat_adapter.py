@@ -126,12 +126,12 @@ class OpenAICompatibleAdapter(LLMClient):
             )
         except TypeError:
             try:
-                return requests.post(url, headers=headers, json=payload, stream=stream)
+                return requests.post(url, headers=headers, json=payload, stream=stream)  # noqa: S113 -- TypeError fallback for slim-signature doubles; primary call sets timeout
             except TypeError:
                 try:
-                    return requests.post(url, data=payload, headers=headers, stream=stream)
+                    return requests.post(url, data=payload, headers=headers, stream=stream)  # noqa: S113 -- TypeError fallback for slim-signature doubles; primary call sets timeout
                 except TypeError:
-                    return requests.post(url, data=payload, headers=headers)
+                    return requests.post(url, data=payload, headers=headers)  # noqa: S113 -- TypeError fallback for slim-signature doubles; primary call sets timeout
 
     # ------------------------------------------------------------------
     # Model discovery
@@ -562,7 +562,7 @@ class OpenAICompatibleAdapter(LLMClient):
                                 _retry_wait = min(float(_bm.group(1)), 62.0)
                         except Exception:
                             pass
-                time.sleep(_retry_wait + random.random())
+                time.sleep(_retry_wait + random.random())  # noqa: S311 -- non-cryptographic retry-backoff jitter
                 # P2-3: time.sleep() here is intentional and safe.
                 # chat() is a synchronous method that must ALWAYS be called via
                 # loop.run_in_executor() (see llm_manager.py run_with_correlation).

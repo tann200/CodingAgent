@@ -4,6 +4,14 @@ import json
 from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple
 
 
+# Allowlist of tables the snapshot writer serialises (see
+# sqlite_store_collaborators.save_snapshot); table names reaching
+# restore_snapshot_rows via session_snapshot_rows must match one of these.
+_SNAPSHOT_TABLES = frozenset(
+    {"messages", "tool_calls", "errors", "plans", "decisions", "session_children"}
+)
+
+
 def fork_copy_specs() -> Sequence[Tuple[str, str, Tuple[str, ...]]]:
     return (
         ("messages", "session_id", ("role", "content", "created_at")),
@@ -19,7 +27,7 @@ def copy_session_rows(*, conn: Any, source_session_id: str, dest_session_id: str
     for table_name, source_column, columns in fork_copy_specs():
         select_columns = ", ".join(columns)
         rows = conn.execute(
-            f"SELECT {select_columns} FROM {table_name} WHERE {source_column}=? ORDER BY created_at, id",
+            f"SELECT {select_columns} FROM {table_name} WHERE {source_column}=? ORDER BY created_at, id",  # noqa: S608 -- table/column names from internal fork_copy_specs()
             (source_session_id,),
         ).fetchall()
         insert_columns = ", ".join((source_column, *columns))
@@ -27,7 +35,7 @@ def copy_session_rows(*, conn: Any, source_session_id: str, dest_session_id: str
         for row in rows:
             values = [dest_session_id, *[row[column] for column in columns]]
             conn.execute(
-                f"INSERT INTO {table_name} ({insert_columns}) VALUES ({placeholders})",
+                f"INSERT INTO {table_name} ({insert_columns}) VALUES ({placeholders})",  # noqa: S608 -- table/column names from internal fork_copy_specs()
                 tuple(values),
             )
 
@@ -99,6 +107,8 @@ def restore_snapshot_rows(
 ) -> Dict[str, int]:
     deleted = dict(initial_deleted or {})
     for table_name, json_rows_list in grouped_rows.items():
+        if table_name not in _SNAPSHOT_TABLES:
+            continue
         try:
             if table_name == "session_children":
                 cur = conn.execute(
@@ -107,7 +117,7 @@ def restore_snapshot_rows(
                 )
             else:
                 cur = conn.execute(
-                    f"DELETE FROM {table_name} WHERE session_id=?",
+                    f"DELETE FROM {table_name} WHERE session_id=?",  # noqa: S608 -- table_name validated against _SNAPSHOT_TABLES allowlist above
                     (session_id,),
                 )
             if cur is not None:
@@ -127,10 +137,12 @@ def restore_snapshot_rows(
                     else:
                         item["session_id"] = session_id
                     columns = list(item.keys())
+                    if not all(column.isidentifier() for column in columns):
+                        continue
                     values = [item[column] for column in columns]
                     placeholders = ",".join(["?" for _ in columns])
                     conn.execute(
-                        f"INSERT INTO {table_name} ({','.join(columns)}) VALUES ({placeholders})",
+                        f"INSERT INTO {table_name} ({','.join(columns)}) VALUES ({placeholders})",  # noqa: S608 -- table_name allowlisted above; columns checked as bare identifiers
                         tuple(values),
                     )
             except Exception:
@@ -149,7 +161,7 @@ def delete_rows_after_snapshot(*, conn: Any, session_id: str, saved_at: str) -> 
     for table_name in ("tool_calls", "errors", "plans", "decisions"):
         try:
             cur = conn.execute(
-                f"DELETE FROM {table_name} WHERE session_id=? AND datetime(created_at) > datetime(?)",
+                f"DELETE FROM {table_name} WHERE session_id=? AND datetime(created_at) > datetime(?)",  # noqa: S608 -- table_name iterates internal literal tuple
                 (session_id, saved_at),
             )
             deleted[table_name] = cur.rowcount if cur is not None and cur.rowcount is not None else 0

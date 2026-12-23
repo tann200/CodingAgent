@@ -534,7 +534,7 @@ class LSPClient:
         self,
         method: str,
         params: Any,
-        timeout: float = _REQUEST_TIMEOUT,
+        timeout: float = _REQUEST_TIMEOUT,  # noqa: ASYNC109 -- per-call JSON-RPC timeout; callers set it explicitly
     ) -> Optional[Any]:
         req_id = self._next_id()
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
@@ -576,8 +576,8 @@ class LSPClient:
 
     async def _reader_loop(self) -> None:
         """Read JSON-RPC messages from the server stdout and resolve futures."""
-        assert self._proc is not None
-        assert self._proc.stdout is not None
+        assert self._proc is not None  # noqa: S101 -- internal invariant: process spawned under lock
+        assert self._proc.stdout is not None  # noqa: S101 -- internal invariant: stdout pipe exists after spawn
         reader = self._proc.stdout
         proc = self._proc
         cancelled = False

@@ -257,7 +257,7 @@ def run_windows_sandboxed(
             register_current_tool_process(proc)
         except Exception:
             pass
-        proc_handle = int(getattr(proc, "_handle"))
+        proc_handle = int(getattr(proc, "_handle"))  # noqa: B009 -- Popen._handle not in typeshed (runtime attribute)
         if not kernel32.AssignProcessToJobObject(job, proc_handle):
             err_code = _win_last_error()
             try:
@@ -288,9 +288,9 @@ def run_windows_sandboxed(
         # AU-13/SEC23-H1: Win32 job objects confine process lifetime/tree cleanup only;
         # they do NOT enforce filesystem or network isolation. Report isolation
         # honestly so downstream verification receipts never claim enforced confinement.
-        setattr(result, "process_isolated", True)
-        setattr(result, "sandbox_enforced", False)
-        setattr(result, "sandbox_backend", "windows_job_object")
+        setattr(result, "process_isolated", True)  # noqa: B010 -- dynamic receipt stamp on stdlib CompletedProcess
+        setattr(result, "sandbox_enforced", False)  # noqa: B010 -- dynamic receipt stamp on stdlib CompletedProcess
+        setattr(result, "sandbox_backend", "windows_job_object")  # noqa: B010 -- dynamic receipt stamp on stdlib CompletedProcess
         return result
     finally:
         if proc is not None:
@@ -371,7 +371,7 @@ def spawn_windows_background(
             # keeps console Ctrl-C events from reaching the detached child.
             creationflags=_CREATE_SUSPENDED | _CREATE_NEW_PROCESS_GROUP,
         )
-        proc_handle = int(getattr(proc, "_handle"))
+        proc_handle = int(getattr(proc, "_handle"))  # noqa: B009 -- Popen._handle not in typeshed (runtime attribute)
         if not kernel32.AssignProcessToJobObject(job, proc_handle):
             err_code = _win_last_error()
             try:
@@ -555,7 +555,7 @@ def build_windows_wsl_bwrap_cmd(
             "--proc",
             "/proc",
             "--tmpfs",
-            "/tmp",
+            "/tmp",  # noqa: S108 -- bwrap tmpfs mount argument
             "--bind",
             wsl_cwd,
             wsl_cwd,
@@ -606,8 +606,8 @@ def run_windows_wsl_bwrap(
         timeout=timeout,
         **exec_kwargs,
     )
-    setattr(result, "sandbox_enforced", True)
-    setattr(result, "sandbox_backend", "windows_wsl_bwrap")
+    setattr(result, "sandbox_enforced", True)  # noqa: B010 -- dynamic receipt stamp on stdlib CompletedProcess
+    setattr(result, "sandbox_backend", "windows_wsl_bwrap")  # noqa: B010 -- dynamic receipt stamp on stdlib CompletedProcess
     return result
 
 
@@ -647,7 +647,7 @@ def try_run_windows_sandbox(
         except Exception as exc:
             logger.warning("sandbox: Windows WSL2 bwrap backend failed (%s)", exc)
             if enforcement_required:
-                raise RuntimeError(f"sandbox: Windows WSL2 bwrap backend failed: {exc}")
+                raise RuntimeError(f"sandbox: Windows WSL2 bwrap backend failed: {exc}") from exc
 
     try:
         if windows_sandbox_available():
@@ -664,5 +664,5 @@ def try_run_windows_sandbox(
     except Exception as exc:
         logger.warning("sandbox: Windows Job Object backend failed (%s)", exc)
         if enforcement_required:
-            raise RuntimeError(f"sandbox: Windows Job Object backend failed: {exc}")
+            raise RuntimeError(f"sandbox: Windows Job Object backend failed: {exc}") from exc
     return None

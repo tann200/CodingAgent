@@ -65,8 +65,8 @@ def _safe_resolve_workdir(workdir: str) -> str:
         return str(resolved)
     except ValueError:
         raise
-    except Exception:
-        raise ValueError(f"Invalid workdir: {workdir!r}")
+    except Exception as exc:
+        raise ValueError(f"Invalid workdir: {workdir!r}") from exc
 
 
 def _run_subprocess(cmd: list[str], cwd: Union[str, Path], **kwargs) -> subprocess.CompletedProcess:

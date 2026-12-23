@@ -254,9 +254,11 @@ def get_or_create_governor_for_orchestrator(
         gov = create_governor_for_model(model_name)
         if orchestrator is not None:
             try:
-                setattr(orchestrator, "_kv_governor", gov)
-                setattr(orchestrator, "_kv_governor_model", model_name)
-                setattr(orchestrator, "_kv_governor_compactions", 0)
+                # ``orchestrator`` is typed ``object`` here (import-cycle guard);
+                # governor state is dynamically stamped on the live instance.
+                setattr(orchestrator, "_kv_governor", gov)  # noqa: B010 -- dynamic stamp on object-typed orchestrator
+                setattr(orchestrator, "_kv_governor_model", model_name)  # noqa: B010 -- dynamic stamp on object-typed orchestrator
+                setattr(orchestrator, "_kv_governor_compactions", 0)  # noqa: B010 -- dynamic stamp on object-typed orchestrator
             except Exception:
                 pass
     if gov is not None and state is not None and orchestrator is not None:
@@ -265,7 +267,7 @@ def get_or_create_governor_for_orchestrator(
         if comp_cnt > seen_cnt:
             gov.reset()
             try:
-                setattr(orchestrator, "_kv_governor_compactions", comp_cnt)
+                setattr(orchestrator, "_kv_governor_compactions", comp_cnt)  # noqa: B010 -- dynamic stamp on object-typed orchestrator
             except Exception:
                 pass
     return gov

@@ -292,7 +292,7 @@ class McpWsClient:
         self,
         method: str,
         params: Optional[Dict[str, Any]] = None,
-        timeout: float = _CALL_TIMEOUT,
+        timeout: float = _CALL_TIMEOUT,  # noqa: ASYNC109 -- per-call JSON-RPC timeout; callers set it explicitly
     ) -> Any:
         """Send a JSON-RPC request over WebSocket and await the response."""
         if self._ws is None or self._ws.closed:
@@ -318,11 +318,11 @@ class McpWsClient:
 
         try:
             return await asyncio.wait_for(fut, timeout=timeout)
-        except asyncio.TimeoutError:
+        except asyncio.TimeoutError as exc:
             self._pending.pop(req_id, None)
             raise TimeoutError(
                 f"McpWsClient[{self.name}]: no response for '{method}' in {timeout}s"
-            )
+            ) from exc
 
     async def _send_notification(
         self, method: str, params: Optional[Dict] = None
@@ -408,7 +408,7 @@ class McpWsClient:
             _client_ref = self
             _tool_name = tool_defn.name
 
-            def _make_fn(c: "McpWsClient", tn: str):
+            def _make_fn(c: "McpWsClient", tn: str, desc: str):
                 async def _fn(**kwargs: Any) -> Dict[str, Any]:
                     result = await c.call_tool(tn, kwargs)
                     if result.ok:
@@ -416,7 +416,7 @@ class McpWsClient:
                     return {"ok": False, "error": result.error}
 
                 _fn.__name__ = tn
-                _fn.__doc__ = tool_defn.description
+                _fn.__doc__ = desc
                 return _fn
 
             try:
@@ -424,7 +424,7 @@ class McpWsClient:
                     registry,
                     server=self.name,
                     tool=_tool_name,
-                    fn=_make_fn(_client_ref, _tool_name),
+                    fn=_make_fn(_client_ref, _tool_name, tool_defn.description),
                     description=tool_defn.description,
                     input_schema=tool_defn.input_schema,
                     policy=policy,

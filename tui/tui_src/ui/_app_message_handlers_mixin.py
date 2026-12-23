@@ -68,7 +68,7 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         self.agent_running = event.running
         if event.running:
             # A new run starts: allow a fresh stream widget to be created.
-            setattr(self, "_stream_finalized", False)
+            self._stream_finalized = False
         self._update_status_bar()
         try:
             inp = self.query_one("#user_input")

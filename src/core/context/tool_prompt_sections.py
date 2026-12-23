@@ -13,7 +13,7 @@ from typing import Any, Mapping, Sequence
 
 # Canary-tested security invariants pinned by tests/unit/test_prompt_security_canary.py.
 SECRET_FILE_RULE = (
-    "Never read, print, log, or commit credentials, API keys, private keys, or secret files "
+    "Never read, print, log, or commit credentials, API keys, private keys, or secret files "  # noqa: S105 -- prompt rule text about secret files, not a credential
     "(.env, *.pem, *.key, credentials); if a file tool denies a secret path, do NOT bypass it via bash."
 )
 UNTRUSTED_ENVELOPE_RULE = (

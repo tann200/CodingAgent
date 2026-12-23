@@ -207,7 +207,7 @@ def migrate_history(messages: Sequence[Mapping[str, Any]]) -> list[dict[str, Any
             continue
         if migrated and is_compaction_summary(migrated[-1]):
             previous = parse_compaction_summary(migrated[-1])
-            assert previous is not None
+            assert previous is not None  # noqa: S101 -- internal invariant: previous marker checked before use
             merged_body = f"{previous.body}\n{marker.body}"
             if len(merged_body) > MAX_MARKER_BODY_CHARS:
                 merged_body = merged_body[:MAX_MARKER_BODY_CHARS].rstrip()

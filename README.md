@@ -220,8 +220,12 @@ python -m pytest tests/unit tests/integration tests/integration_real \
   --timeout=60 -o addopts='' -q --tb=short
 python -m ruff check src tests tui --select=E,F,W --ignore=E501
 python -m ruff check src tests tui --isolated --select=F821 --no-cache
+python -m ruff check src tui --select=B,ASYNC,S
 python -m mypy src tui/tui_src --ignore-missing-imports --follow-imports=silent \
-  --disable-error-code=import-untyped --no-error-summary
+  --disable-error-code=import-untyped
+python -m mypy src/core/messaging src/core/orchestration/pipeline src/core/security/redaction.py \
+  --ignore-missing-imports --follow-imports=silent --disallow-untyped-defs --strict-equality \
+  --warn-return-any --no-implicit-reexport --warn-unused-ignores
 ```
 
 Shared Python, Node/JavaScript, TypeScript and Go exercises use identical tasks

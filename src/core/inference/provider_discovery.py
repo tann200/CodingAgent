@@ -78,13 +78,13 @@ def get_active_models(*, manager: ProviderManagerProtocol) -> List[str]:
         adapter = manager.get_provider(active)
         if not adapter:
             return []
-        if hasattr(adapter, "models") and getattr(adapter, "models"):
+        if hasattr(adapter, "models") and adapter.models:
             try:
-                return list(getattr(adapter, "models"))
+                return list(adapter.models)
             except Exception:
                 pass
-        if hasattr(adapter, "default_model") and getattr(adapter, "default_model"):
-            return [str(getattr(adapter, "default_model"))]
+        if hasattr(adapter, "default_model") and adapter.default_model:
+            return [str(adapter.default_model)]
     except Exception:
         pass
     return []

@@ -25,9 +25,9 @@ def _align_agent_working_dir(agent: Any, scenario_dir: Path) -> None:
     if not hasattr(agent, "working_dir"):
         return
     try:
-        current = getattr(agent, "working_dir")
+        current = agent.working_dir
         aligned = scenario_dir if isinstance(current, Path) or current is None else str(scenario_dir)
-        setattr(agent, "working_dir", aligned)
+        agent.working_dir = aligned
         rb = getattr(agent, "rollback_manager", None)
         if rb is not None and hasattr(rb, "workdir"):
             try:
@@ -60,7 +60,7 @@ def _run_agent_for_scenario(agent: Any, scenario: "Scenario", scenario_dir: Path
         agent.run(scenario.task, working_dir=str(scenario_dir))
         return
 
-    if hasattr(agent, "run_agent_once") and callable(getattr(agent, "run_agent_once")):
+    if hasattr(agent, "run_agent_once") and callable(agent.run_agent_once):
         tools = {}
         try:
             tools = agent.get_tools_for_role("operational")

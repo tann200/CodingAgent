@@ -225,17 +225,17 @@ def _is_ssrf_blocked(url: str) -> None:
                     raise PermissionError(
                         f"URL '{url}' resolved to internal address {addr_str}"
                     )
-            except ValueError:
+            except ValueError as addr_exc:
                 # Unparseable address — block conservatively
                 raise PermissionError(
                     f"URL '{url}' resolved to unparseable address: {addr_str}"
-                )
+                ) from addr_exc
         return
     except PermissionError:
         raise
-    except Exception:
+    except Exception as exc:
         # On unexpected errors, block conservatively
-        raise PermissionError(f"URL '{url}' blocked due to parse/resolve error")
+        raise PermissionError(f"URL '{url}' blocked due to parse/resolve error") from exc
 
 
 _EXPLICIT_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})

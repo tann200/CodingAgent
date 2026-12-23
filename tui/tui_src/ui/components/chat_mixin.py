@@ -95,7 +95,7 @@ class ChatDisplayMixin(AgentAppProtocol):
 
         if self._current_stream is None:
             self.is_streaming = True
-            setattr(self, "_stream_finalized", False)
+            self._stream_finalized = False
             role = ROLE_LABELS.get(self.active_role, self.active_role)
             self._current_stream = StreamView(role=role, classes="stream_msg")
             self._active_stream_view = self._current_stream
@@ -167,7 +167,7 @@ class ChatDisplayMixin(AgentAppProtocol):
             self.is_streaming = False
             # Mark the stream as finalized so late chunks racing ahead of
             # AgentFinalResponse cannot mount a second StreamView (DP-13h).
-            setattr(self, "_stream_finalized", True)
+            self._stream_finalized = True
             self._update_status_bar()  # provided by StatusBarMixin at runtime
 
     def _prune_chat_log(self: AgentAppProtocol) -> None:
@@ -471,7 +471,7 @@ class ChatDisplayMixin(AgentAppProtocol):
             self.is_streaming = False
             # Mark the stream finalized so late chunks cannot mount a second
             # StreamView and duplicate text (DP-13h).
-            setattr(self, "_stream_finalized", True)
+            self._stream_finalized = True
             self._update_status_bar()
             if hasattr(stream_view, "stop_stream"):
                 await stream_view.stop_stream(final_content=event.content)

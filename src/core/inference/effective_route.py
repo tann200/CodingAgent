@@ -73,7 +73,7 @@ _PROVIDER_ENV_KEYS: dict[str, tuple[str, ...]] = {
     "nvidia": ("NVIDIA_API_KEY",),
 }
 
-_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]"})
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]"})  # noqa: S104 -- loopback host detection set, not a bind
 _ROUTE_WORKSPACE_KEYS = frozenset(
     {
         "provider",

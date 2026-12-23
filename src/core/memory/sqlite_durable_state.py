@@ -195,7 +195,7 @@ class DurableStateManager:
                     return []
                 placeholders = ",".join("?" for _ in valid)
                 rows = conn.execute(
-                    f"SELECT * FROM step_dispositions WHERE session_id = ? "
+                    f"SELECT * FROM step_dispositions WHERE session_id = ? "  # noqa: S608 -- f-string interpolates only ? placeholders; values are bound
                     f"AND status IN ({placeholders}) ORDER BY created_at, step_id",
                     (sid, *valid),
                 ).fetchall()

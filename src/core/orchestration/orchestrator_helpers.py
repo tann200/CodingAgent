@@ -98,7 +98,7 @@ def _publish_active_config_impl(orch: Any) -> None:
     # 1) Prefer orchestrator-level capabilities when provided (authoritative)
     try:
         if hasattr(orch, "get_provider_capabilities") and callable(
-            getattr(orch, "get_provider_capabilities")
+            orch.get_provider_capabilities
         ):
             try:
                 caps = orch.get_provider_capabilities()

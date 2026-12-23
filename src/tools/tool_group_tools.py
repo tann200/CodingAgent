@@ -53,7 +53,7 @@ def load_tool_group(
             loaded = getattr(orch, "_loaded_tool_groups", None)
             if not isinstance(loaded, set):
                 loaded = set()
-                setattr(orch, "_loaded_tool_groups", loaded)
+                orch._loaded_tool_groups = loaded
             already_loaded = key in loaded
             loaded.add(key)
         else:

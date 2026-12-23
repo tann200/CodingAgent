@@ -169,7 +169,7 @@ def build_sandbox_exc_profile(
             continue
         _cur = _tbase.parent
         while _cur != _cur.parent and any(
-            str(_cur).startswith(p) for p in ("/private/var/folders", "/var/folders", "/private/tmp", "/tmp")
+            str(_cur).startswith(p) for p in ("/private/var/folders", "/var/folders", "/private/tmp", "/tmp")  # noqa: S108 -- sandbox tmp-ancestor detection, not file creation
         ):
             _sc = str(_cur)
             if _sc not in _tmp_ancestors:

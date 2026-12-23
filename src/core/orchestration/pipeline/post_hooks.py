@@ -25,13 +25,13 @@ def _pipe_logger() -> logging.Logger:
     return getattr(mod, "logger", logger)
 
 try:
-    from src.core.logger import logger as guilogger  # type: ignore[assignment]
+    from src.core.logger import logger as guilogger
 except Exception:
     guilogger = logger  # type: ignore[assignment]
 
 try:
     _pyd = importlib.import_module("pydantic")
-    ValidationError = getattr(_pyd, "ValidationError")
+    ValidationError = _pyd.ValidationError
 except Exception:
 
     class ValidationError(Exception):  # type: ignore[no-redef]
@@ -39,18 +39,18 @@ except Exception:
 
 
 try:
-    from src.core.orchestration.tool_contracts import (  # type: ignore[attr-defined]
-        ToolContract,  # type: ignore[assignment]
+    from src.core.orchestration.tool_contracts import (
+        ToolContract,
         get_tool_contract,
     )
 except ImportError:
 
-    def get_tool_contract(name: str) -> Any:  # type: ignore[misc]
+    def get_tool_contract(name: str) -> Any:
         return None
 
     class ToolContract:  # type: ignore[no-redef]
         @staticmethod
-        def model_validate(obj: Any) -> Any:  # type: ignore[misc]
+        def model_validate(obj: Any) -> Any:
             return obj
 
 
@@ -60,7 +60,7 @@ try:
     )
 except Exception:
 
-    def _format_tool_result(result: Any, tool_name: Optional[str] = None) -> str:  # type: ignore[misc]
+    def _format_tool_result(result: Any, tool_name: Optional[str] = None) -> str:
         return str(result)
 
 
@@ -142,7 +142,7 @@ def _record_file_side_effects(
                     previews = getattr(orch, "_session_previewed_files", None)
                     if not isinstance(previews, dict):
                         previews = {}
-                        setattr(orch, "_session_previewed_files", previews)
+                        orch._session_previewed_files = previews
                     previews[resolved_path] = str(res.get("content") or "")
             else:
                 with lock_ctx:

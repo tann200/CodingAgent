@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Any, Collection, Dict, Optional
+from typing import Any, Collection, Dict, Optional, cast
 
 from src.core.orchestration.loop_guards import format_unknown_tool_error
 from src.core.orchestration.pipeline.permissions import (
@@ -22,7 +22,7 @@ from src.tools.constants import WRITE_TOOL_NAMES
 logger = logging.getLogger("src.core.orchestration.tool_execution_pipeline")
 
 try:
-    from src.core.logger import logger as guilogger  # type: ignore[assignment]
+    from src.core.logger import logger as guilogger
 except Exception:
     guilogger = logger  # type: ignore[assignment]
 
@@ -34,7 +34,7 @@ def _extract_path_arg(args: dict) -> Optional[str]:
     for key in _PATH_ARG_KEYS:
         val = args.get(key)
         if val:
-            return val
+            return cast(str, val)
     return None
 
 

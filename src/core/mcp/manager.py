@@ -120,14 +120,16 @@ class _LoopTaggingRegistryProxy:
                     return _wrap_mcp_output(await _orig(*a, **kw), name)
 
                 if self._loop is not None:
-                    setattr(_wrapped_async, "_mcp_loop", self._loop)
+                    # Function objects have no declared attribute surface; stamp the
+                    # owning event loop for later cross-thread dispatch.
+                    setattr(_wrapped_async, "_mcp_loop", self._loop)  # noqa: B010 -- dynamic stamp on function object
                 tagged = _wrapped_async
             else:
                 def _wrapped_sync(*a: Any, **kw: Any) -> Any:
                     return _wrap_mcp_output(_orig(*a, **kw), name)
 
                 if self._loop is not None:
-                    setattr(_wrapped_sync, "_mcp_loop", self._loop)
+                    setattr(_wrapped_sync, "_mcp_loop", self._loop)  # noqa: B010 -- dynamic stamp on function object
                 tagged = _wrapped_sync
         return self._target.register(name, tagged, *args, **kwargs)
 

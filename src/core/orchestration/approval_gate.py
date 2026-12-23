@@ -384,7 +384,7 @@ class AsyncGate:
     # Async API
     # ------------------------------------------------------------------
 
-    async def wait_async(self, timeout: float = 120.0) -> bool:
+    async def wait_async(self, timeout: float = 120.0) -> bool:  # noqa: ASYNC109 -- public gate API takes an explicit wait timeout
         """Await the gate, respecting *timeout* seconds.
 
         Returns ``True`` if signalled in time, ``False`` on timeout.

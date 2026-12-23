@@ -204,7 +204,7 @@ def _parse_add_extras(tokens: List[str]) -> Tuple[Dict[str, Any], List[str]]:
 
     while index < len(tokens):
         token = tokens[index]
-        if token == "--":
+        if token == "--":  # noqa: S105 -- CLI end-of-options sentinel, not a credential
             command.extend(tokens[index + 1 :])
             break
         matched = False

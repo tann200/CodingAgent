@@ -64,7 +64,39 @@ target-version = "py311"
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["E402", "F841", "E741", "E731", "E702", "F401"]
 "scripts/**" = ["E402", "F841"]
-"tui/**" = ["E741", "E402"]
+# DP-14 item 6 deferral inventory (frozen by
+# tests/unit/test_quality_gate_pins.py -- change all three together):
+#   S110/S112 (try-except-pass / except without logging): 770 sites in
+#   176 files (730 S110 + 40 S112).  Blanket glob deferral; remediation is
+#   a dedicated work item.
+#   S603/S607 (subprocess untrusted input / partial executable path): 56
+#   sites in 23 files (33 S603 + 23 S607).  Enumerated per file so new
+#   violations in unlisted files still fail the scoped gate.
+"src/**" = ["S110", "S112"]
+"tui/**" = ["E741", "E402", "S110", "S112"]
+"src/cli/_helpers.py" = ["S607"]
+"src/cli/diff_cmd.py" = ["S603", "S607"]
+"src/cli/headless_stream.py" = ["S603", "S607"]
+"src/cli/local_launch_cmd.py" = ["S603"]
+"src/cli/ticket_loop.py" = ["S603", "S607"]
+"src/core/evaluation/comparison_protocol.py" = ["S603", "S607"]
+"src/core/evaluation/swebench.py" = ["S603", "S607"]
+"src/core/inference/hardware_capability_profile.py" = ["S603", "S607"]
+"src/core/orchestration/instruction_loader.py" = ["S603", "S607"]
+"src/core/orchestration/orchestrator_helpers.py" = ["S607"]
+"src/core/orchestration/session_manager.py" = ["S603", "S607"]
+"src/core/orchestration/tool_hooks.py" = ["S603"]
+"src/core/orchestration/work_summary.py" = ["S603", "S607"]
+"src/tools/_bash_exec.py" = ["S603"]
+"src/tools/_file_io.py" = ["S603", "S607"]
+"src/tools/_sandbox_macos.py" = ["S603"]
+"src/tools/_sandbox_windows.py" = ["S603"]
+"src/tools/file_lock.py" = ["S607"]
+"src/tools/lint_dispatch.py" = ["S603"]
+"src/tools/sandbox.py" = ["S603"]
+"tui/tui_src/ui/_app_session_mixin.py" = ["S607"]
+"tui/tui_src/ui/_bridge_subscriptions.py" = ["S603", "S607"]
+"tui/tui_src/ui/screens/session_screen.py" = ["S603", "S607"]
 
 [tool.black]
 line-length = 88

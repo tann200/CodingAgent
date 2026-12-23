@@ -16,7 +16,7 @@ def _cards() -> dict[str, str]:
         sections = re.split(r"^## (\w+)\s*\n", _PLAYBOOK.read_text(encoding="utf-8"), flags=re.M)
     except OSError:
         return {}  # Optional guidance; do not discard the rest of the prompt.
-    return {name.lower(): body.strip() for name, body in zip(sections[1::2], sections[2::2])}
+    return {name.lower(): body.strip() for name, body in zip(sections[1::2], sections[2::2], strict=False)}
 
 
 def quality_card(

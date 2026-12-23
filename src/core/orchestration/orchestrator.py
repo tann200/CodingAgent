@@ -109,7 +109,10 @@ class Orchestrator:
     plugin_dir: Optional[Path]
     _deferred_init_done: bool
     _deferred_init_result: Any
+    _deferred_loop: Any
+    _deferred_loop_thread: Any
     model: Optional[str]
+    _model_escalation_run_override: Optional[dict[str, str]]
 
     def __init__(
         self,
@@ -637,8 +640,8 @@ class Orchestrator:
         try:
             _dloop = getattr(self, "_deferred_loop", None)
             _dthread = getattr(self, "_deferred_loop_thread", None)
-            setattr(self, "_deferred_loop", None)
-            setattr(self, "_deferred_loop_thread", None)
+            self._deferred_loop = None
+            self._deferred_loop_thread = None
             if _dloop is not None and not _dloop.is_closed():
                 _dloop.call_soon_threadsafe(_dloop.stop)
             budget.join("deferred-loop", _dthread)

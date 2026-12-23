@@ -399,19 +399,19 @@ def _build_bwrap_args(
         args += ["--dev", "/dev"]
 
     # Private tmpfs mount for /tmp (prevents exposing host temporary data/tokens)
-    args += ["--tmpfs", "/tmp"]
+    args += ["--tmpfs", "/tmp"]  # noqa: S108 -- bwrap tmpfs mount argument
 
     # Make the working directory writable (never overmount host /tmp itself)
     cwd_str = str(cwd.resolve())
-    if cwd_str != "/tmp":
-        if cwd_str.startswith("/tmp/"):
+    if cwd_str != "/tmp":  # noqa: S108 -- sandbox cwd comparison, not file creation
+        if cwd_str.startswith("/tmp/"):  # noqa: S108 -- sandbox cwd comparison, not file creation
             args += ["--dir", cwd_str]
         args += ["--bind", cwd_str, cwd_str]
 
     # Extra writable dirs (caller-provided)
     for d in extra_writable_dirs or []:
         d_str = str(Path(d).resolve())
-        if d_str.startswith("/tmp/"):
+        if d_str.startswith("/tmp/"):  # noqa: S108 -- sandbox cwd comparison, not file creation
             args += ["--dir", d_str]
         args += ["--bind", d_str, d_str]
 
@@ -602,7 +602,8 @@ def run_sandboxed(
                     pass
             full_cmd = prefix + ["--"] + cmd
             result = _run_subprocess_proc_group(full_cmd, cwd=cwd, timeout=timeout, **kwargs)
-            setattr(result, "sandbox_enforced", True)
+            # CompletedProcess has no declared isolation fields; stamp the receipt.
+            setattr(result, "sandbox_enforced", True)  # noqa: B010 -- dynamic receipt stamp on stdlib CompletedProcess
             return result
         except FileNotFoundError:
             logger.warning(
@@ -691,7 +692,7 @@ def run_sandboxed(
                                 "Enforcement is required (fail-closed)."
                             )
                     else:
-                        setattr(result, "sandbox_enforced", True)
+                        setattr(result, "sandbox_enforced", True)  # noqa: B010 -- dynamic receipt stamp on stdlib CompletedProcess
                         return result
                 finally:
                     try:
@@ -706,7 +707,7 @@ def run_sandboxed(
                     exc,
                 )
                 if _enforcement_required():
-                    raise RuntimeError(f"sandbox: sandbox-exec failed: {exc}")
+                    raise RuntimeError(f"sandbox: sandbox-exec failed: {exc}") from exc
             finally:
                 if private_tmp is not None:
                     try:

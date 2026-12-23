@@ -53,7 +53,7 @@ _TRANSPORT_ALIASES: Dict[str, str] = {
     "streamablehttp": "http",
     "streamable": "http",
 }
-_WORKSPACE_TOKEN = "${workspaceFolder}"
+_WORKSPACE_TOKEN = "${workspaceFolder}"  # noqa: S105 -- VS Code placeholder token, not a credential
 
 
 def _string_list(value: Any) -> List[str]:

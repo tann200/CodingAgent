@@ -141,7 +141,7 @@ def _finalize_parallel_session(session: Any) -> int:
     """Finalize a --parallel worktree and return a failure code if it did not merge."""
     if session is None or getattr(session, "_codingagent_finalized", False):
         return 0
-    setattr(session, "_codingagent_finalized", True)
+    session._codingagent_finalized = True
     try:
         result = session.finalize(
             print_fn=lambda m: print(m, file=sys.stderr, flush=True)

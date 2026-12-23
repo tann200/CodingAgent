@@ -11,6 +11,8 @@ the untyped EventBus. Key features:
 - Correlation IDs for distributed tracing
 """
 
+from typing import Any
+
 from src.core.messaging.events import (
     Event,
     EventDeliveryClass,
@@ -138,7 +140,7 @@ __all__ = [
 ]
 
 
-def __getattr__(name: str):
+def __getattr__(name: str) -> Any:
     """Lazy import ``get_typed_bus`` / ``reset_typed_bus`` to break a circular
     dependency: this package's ``__init__`` is loaded during ``import src.core.messaging``,
     but ``event_bus.py`` also imports from this package."""

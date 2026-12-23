@@ -116,7 +116,7 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
                         "Interactive /mcp add always requires confirmation; ignoring --yes.",
                         severity="warning",
                     )
-                parts = [token for token in tokens if token != "--yes"]
+                parts = [token for token in tokens if token != "--yes"]  # noqa: S105 -- CLI flag comparison, not a credential
                 if len(parts) < 2:
                     self.notify(
                         "Usage: /mcp add <name> <cmd> [args…]",

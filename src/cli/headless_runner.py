@@ -222,7 +222,7 @@ def run_headless(
                 orch, _esc_run_id, str(getattr(orch, "session_id", "") or "")
             )
             if _esc_override is not None:
-                setattr(orch, "_model_escalation_run_override", _esc_override)
+                orch._model_escalation_run_override = _esc_override
                 if _messages:
                     from src.core.inference.history_normalizer import (
                         normalize_history_for_model_switch,
@@ -375,7 +375,7 @@ def run_headless(
                     delattr(orch, "_model_escalation_run_override")
             except Exception:
                 try:
-                    setattr(orch, "_model_escalation_run_override", None)
+                    orch._model_escalation_run_override = None
                 except Exception:
                     pass
             try:

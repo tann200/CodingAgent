@@ -70,7 +70,7 @@ def delete_session_rows(conn: sqlite3.Connection, sid: str) -> int:
 
     for tbl in _SESSION_TABLES:
         try:
-            cur = conn.execute(f"DELETE FROM {tbl} WHERE session_id=?", (sid,))
+            cur = conn.execute(f"DELETE FROM {tbl} WHERE session_id=?", (sid,))  # noqa: S608 -- tbl iterates internal _SESSION_TABLES constant
             if cur is not None and cur.rowcount is not None and cur.rowcount > 0:
                 total += cur.rowcount
         except Exception:
@@ -78,7 +78,7 @@ def delete_session_rows(conn: sqlite3.Connection, sid: str) -> int:
 
     for fts_tbl in ("messages_fts", "mistakes_fts"):
         try:
-            cur = conn.execute(f"DELETE FROM {fts_tbl} WHERE session_id=?", (sid,))
+            cur = conn.execute(f"DELETE FROM {fts_tbl} WHERE session_id=?", (sid,))  # noqa: S608 -- fts_tbl iterates internal literal tuple
             if cur is not None and cur.rowcount is not None and cur.rowcount > 0:
                 total += cur.rowcount
         except Exception:

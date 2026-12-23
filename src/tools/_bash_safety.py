@@ -191,7 +191,7 @@ def _check_git_command_safety(cmd_parts: list[str]) -> tuple[bool, str]:
     while i < len(cmd_parts):
         token = cmd_parts[i]
         if token.startswith("-"):
-            if token == "-C" and i + 1 < len(cmd_parts):
+            if token == "-C" and i + 1 < len(cmd_parts):  # noqa: S105 -- CLI flag comparison, not a credential
                 i += 1
             i += 1
             continue

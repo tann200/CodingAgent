@@ -170,7 +170,7 @@ class McpSseClient:
             import aiohttp  # type: ignore[reportMissingImports]  # noqa: F401
         except ImportError:
             return
-        assert self._session is not None
+        assert self._session is not None  # noqa: S101 -- internal invariant: session initialized before use
         sse_url = f"{self.url}/sse"
         try:
             async with self._session.get(sse_url, allow_redirects=False) as resp:
@@ -248,7 +248,7 @@ class McpSseClient:
         self,
         method: str,
         params: Optional[Dict[str, Any]] = None,
-        timeout: float = _CALL_TIMEOUT,
+        timeout: float = _CALL_TIMEOUT,  # noqa: ASYNC109 -- per-call JSON-RPC timeout; callers set it explicitly
     ) -> Any:
         """Send a JSON-RPC request via POST and await the SSE response."""
         if self._session is None:
@@ -283,11 +283,11 @@ class McpSseClient:
 
         try:
             return await asyncio.wait_for(fut, timeout=timeout)
-        except asyncio.TimeoutError:
+        except asyncio.TimeoutError as exc:
             self._pending.pop(req_id, None)
             raise TimeoutError(
                 f"McpSseClient[{self.name}]: no response for '{method}' in {timeout}s"
-            )
+            ) from exc
 
     # ------------------------------------------------------------------
     # MCP handshake
@@ -307,7 +307,7 @@ class McpSseClient:
         # Send initialized notification (no response expected); never follow
         # redirects so Authorization headers cannot be leaked to foreign hosts.
         try:
-            assert self._session is not None
+            assert self._session is not None  # noqa: S101 -- internal invariant: session initialized before use
             async with self._session.post(
                 f"{self.url}/message",
                 json={
@@ -374,7 +374,7 @@ class McpSseClient:
             _client_ref = self
             _tool_name = tool_defn.name
 
-            def _make_fn(c: "McpSseClient", tn: str):
+            def _make_fn(c: "McpSseClient", tn: str, desc: str):
                 async def _fn(**kwargs: Any) -> Dict[str, Any]:
                     result = await c.call_tool(tn, kwargs)
                     if result.ok:
@@ -382,7 +382,7 @@ class McpSseClient:
                     return {"ok": False, "error": result.error}
 
                 _fn.__name__ = tn
-                _fn.__doc__ = tool_defn.description
+                _fn.__doc__ = desc
                 return _fn
 
             try:
@@ -390,7 +390,7 @@ class McpSseClient:
                     registry,
                     server=self.name,
                     tool=_tool_name,
-                    fn=_make_fn(_client_ref, _tool_name),
+                    fn=_make_fn(_client_ref, _tool_name, tool_defn.description),
                     description=tool_defn.description,
                     input_schema=tool_defn.input_schema,
                     policy=policy,

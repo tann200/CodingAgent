@@ -42,7 +42,7 @@ class _PinnedAsyncNetworkBackend:
         self,
         host: str,
         port: int,
-        timeout: Optional[float] = None,
+        timeout: Optional[float] = None,  # noqa: ASYNC109 -- mirrors anyio NetworkBackend.connect_tcp signature
         local_address: Optional[str] = None,
         socket_options: Any = None,
     ) -> Any:
@@ -77,7 +77,7 @@ class _PinnedAsyncNetworkBackend:
     async def connect_unix_socket(
         self,
         path: str,
-        timeout: Optional[float] = None,
+        timeout: Optional[float] = None,  # noqa: ASYNC109 -- mirrors anyio NetworkBackend signature; body always blocks
         socket_options: Any = None,
     ) -> Any:
         raise PermissionError("MCP pinned transport blocks Unix domain sockets")

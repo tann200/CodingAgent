@@ -138,7 +138,7 @@ class MessageBus:
             raise RuntimeError("MessageBus startup failed")
 
     def _run_loop(self) -> None:
-        assert self._loop is not None
+        assert self._loop is not None  # noqa: S101 -- internal invariant: guarded state, not untrusted input
         try:
             self._initialize_loop()
         except Exception:
@@ -158,7 +158,7 @@ class MessageBus:
             self._loop.close()
 
     def _initialize_loop(self) -> None:
-        assert self._loop is not None
+        assert self._loop is not None  # noqa: S101 -- internal invariant: guarded state, not untrusted input
         asyncio.set_event_loop(self._loop)
         self._dispatch_semaphores = {
             EventDeliveryClass.TELEMETRY: asyncio.Semaphore(self._worker_count),
@@ -290,8 +290,8 @@ class MessageBus:
                 ):
                     await self._seq_put(item, policy.sequence_category)
                 else:
-                    assert semaphore is not None
-                    assert self._loop is not None
+                    assert semaphore is not None  # noqa: S101 -- internal invariant: guarded state, not untrusted input
+                    assert self._loop is not None  # noqa: S101 -- internal invariant: guarded state, not untrusted input
                     task = self._loop.create_task(
                         self._dispatch_with_slot(
                             item,
@@ -366,7 +366,7 @@ class MessageBus:
         Lazily creates the per-category ``asyncio.Queue`` and consumer task
         on first use.
         """
-        assert self._loop is not None
+        assert self._loop is not None  # noqa: S101 -- internal invariant: guarded state, not untrusted input
         if category not in self._seq_queues:
             q: asyncio.Queue = asyncio.Queue(maxsize=self._max_queue_size)
             self._seq_queues[category] = q
@@ -547,7 +547,7 @@ class MessageBus:
         finally:
             self._end_admission(delivery_class)
 
-        assert delivery.delivered is not None
+        assert delivery.delivered is not None  # noqa: S101 -- internal invariant: guarded state, not untrusted input
         if delivery.delivered.wait(timeout=timeout):
             return True
         if delivery_class is EventDeliveryClass.TELEMETRY:

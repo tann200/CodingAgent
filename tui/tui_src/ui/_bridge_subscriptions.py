@@ -212,7 +212,7 @@ class BridgeSubscriptionsMixin(AgentBridgeProtocol):
         with getattr(self, "_agent_lock", threading.Lock()):
             if getattr(self, "_closed", False):
                 return
-            setattr(self, "_closed", True)
+            self._closed = True
             cancel_ev = getattr(self, "_cancel_event", None)
             if cancel_ev is not None:
                 cancel_ev.set()

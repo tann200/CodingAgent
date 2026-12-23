@@ -94,7 +94,7 @@ def __getattr__(name: str):
             mod = __import__(mod_name, fromlist=[attr_name])
             val = getattr(mod, attr_name)
         except Exception as exc:  # re-raise as AttributeError for import-time lookup
-            raise AttributeError(f"failed to import {name} from {mod_name}: {exc!r}")
+            raise AttributeError(f"failed to import {name} from {mod_name}: {exc!r}") from exc
         globals()[name] = val
         return val
     raise AttributeError(name)

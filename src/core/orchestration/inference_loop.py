@@ -109,7 +109,7 @@ def run_agent_once_impl(
                 str(getattr(orch, "session_id", "") or ""),
             )
             if _esc_override is not None:
-                setattr(orch, "_model_escalation_run_override", _esc_override)
+                orch._model_escalation_run_override = _esc_override
         except Exception:
             _esc_override = None
     _has_run_escalation = bool(getattr(orch, "_model_escalation_run_override", None))
@@ -496,13 +496,13 @@ def _run_agent_once_with_runtime(
 
     _raw_seq = getattr(orch, "_lifecycle_run_seq", 0)
     _run_seq = (int(_raw_seq) if isinstance(_raw_seq, int) else 0) + 1
-    setattr(orch, "_lifecycle_run_seq", _run_seq)
+    orch._lifecycle_run_seq = _run_seq
     _raw_tid = getattr(orch, "_current_task_id", "")
     _lifecycle_clock = TaskLifecycleClock(
         task_id=(_raw_tid if isinstance(_raw_tid, str) and _raw_tid else cid),
         run_seq=_run_seq,
     )
-    setattr(orch, "_lifecycle_clock", _lifecycle_clock)
+    orch._lifecycle_clock = _lifecycle_clock
 
     # Initialize final_state before try to satisfy LSP
     final_state: dict = {}

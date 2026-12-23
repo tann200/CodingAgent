@@ -50,7 +50,7 @@ class TaskCancelledError(asyncio.CancelledError):
 async def await_with_cancel(
     coro: Awaitable[Any],
     *,
-    timeout: Optional[float],
+    timeout: Optional[float],  # noqa: ASYNC109 -- keyword-only per-call timeout is this module's contract
     cancel_event: Any = None,
     poll_interval: float = 0.025,
 ) -> Any:
@@ -86,7 +86,7 @@ async def await_with_cancel(
     call_task = asyncio.ensure_future(coro)
 
     async def _watch_cancel() -> None:
-        while not _is_cancelled():
+        while not _is_cancelled():  # noqa: ASYNC110 -- cancel_event is a cross-thread threading.Event we do not own; an asyncio.Event bridge would require setter-side changes and break duck-typed test doubles
             await asyncio.sleep(poll_interval)
 
     cancel_task = asyncio.create_task(_watch_cancel())
@@ -128,7 +128,7 @@ async def run_timed_model_call(
     *,
     orchestrator: Any,
     turn: int,
-    timeout: Optional[float],
+    timeout: Optional[float],  # noqa: ASYNC109 -- keyword-only per-call timeout is this module's contract
 ) -> Any:
     """Await a model call with monotonic clock instrumentation and cancellation."""
     raw_clock = getattr(orchestrator, "_lifecycle_clock", None) if orchestrator is not None else None

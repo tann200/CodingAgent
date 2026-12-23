@@ -176,7 +176,7 @@ def _path_escape_reasons(tokens: List[str], working_dir: Optional[str]) -> List[
     # S-M1: Check explicit -t / --target-directory AND all positional operands (sources + dest)
     targets: List[str] = []
     skip_next = False
-    for i, tok in enumerate(tokens[1:], 1):
+    for tok in tokens[1:]:
         if skip_next:
             targets.append(tok)
             skip_next = False

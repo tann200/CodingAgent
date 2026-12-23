@@ -94,7 +94,7 @@ class Behavior(str, Enum):
 # ---------------------------------------------------------------------------
 
 # The reserved token used by Sprint B doom-loop detection.
-DOOM_LOOP_TOKEN = "doom_loop"
+DOOM_LOOP_TOKEN = "doom_loop"  # noqa: S105 -- doom-loop detection sentinel, not a credential
 
 
 @dataclass(frozen=True)

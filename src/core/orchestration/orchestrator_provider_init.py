@@ -60,7 +60,7 @@ def _wire_provider_manager(orch: Any, pm: Any) -> None:
     if getattr(orch, "_explicit_event_bus", False) or getattr(pm, "_event_bus", None) is None:
         pm.set_event_bus(orch.event_bus)
     else:
-        orch.event_bus = getattr(pm, "_event_bus")
+        orch.event_bus = pm._event_bus
     _probe = not bool(getattr(orch, "_defer_provider_probe", False))
     try:
         _ensure_provider_manager_initialized_sync(probe=_probe)

@@ -155,7 +155,7 @@ def jittered_backoff(
 
     # Seed from time + counter for decorrelation even with coarse clocks.
     seed = (time.time_ns() ^ (tick * 0x9E3779B9)) & 0xFFFFFFFF
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311 -- seeded decorrelation jitter, not cryptographic
     jitter = rng.uniform(0, jitter_ratio * delay)
 
     return delay + jitter

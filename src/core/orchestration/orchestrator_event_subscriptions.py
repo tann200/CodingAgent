@@ -13,7 +13,7 @@ def _subscribe_tracked(orch: Any, event_name: str, handler: Any) -> None:
     subs = getattr(orch, "_event_bus_subscriptions", None)
     if not isinstance(subs, list):
         subs = []
-        setattr(orch, "_event_bus_subscriptions", subs)
+        orch._event_bus_subscriptions = subs
     orch.event_bus.subscribe(event_name, handler)
     subs.append((event_name, handler))
 
@@ -222,7 +222,7 @@ def _register_permission_gate_subscriptions(orch: Any) -> None:
                     else:
                         inj_source._pending_injections.append(denial_msg)
 
-                if hasattr(orch, "state") and isinstance(getattr(orch, "state"), dict) and "history" in orch.state:
+                if hasattr(orch, "state") and isinstance(orch.state, dict) and "history" in orch.state:
                     orch.state["history"].append(
                         ("system", denial_msg)
                     )

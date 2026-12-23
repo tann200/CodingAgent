@@ -371,7 +371,7 @@ async def execute_raw_tool(
 
     if t_name == "bash" and t_args.get("run_in_background") and isinstance(res, dict):
         if res.get("ok") is not False and res.get("status") != "error":
-            setattr(orchestrator, "_has_background_tasks", True)
+            orchestrator._has_background_tasks = True
     from src.core.orchestration.graph.validation_authority import (
         record_tool_validation_outcome,
     )

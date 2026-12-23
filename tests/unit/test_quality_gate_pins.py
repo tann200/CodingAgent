@@ -11,12 +11,22 @@ exact value so it cannot drift silently:
 4. CI structure: every ``python -m pytest`` invocation in
    ``.github/workflows/ci.yml`` must enforce ``--timeout=`` (explicit, pinned
    exception list only), and CI must actually invoke the budget script.
+5. mypy gate shape (DP-14 item 5): the repo-wide gate must keep the error
+   summary visible (no ``--no-error-summary``), and the strict-island gate
+   (typed core: messaging, pipeline, redaction) must keep its full flag set
+   and island path coverage in CI, README, and AGENTS.md.
+6. Scoped ruff gate (DP-14 item 6): the ``B,ASYNC,S`` gate command stays in
+   CI, README, and AGENTS.md, the gate runs clean on the current tree, and
+   the legacy deferral inventory in ``pyproject.toml``
+   ``[tool.ruff.lint.per-file-ignores]`` is frozen.
 
 Changing a budget is a deliberate two-file edit: mechanism + this pin, in the
 same commit that justifies it.
 """
 
 import importlib.util
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -25,6 +35,7 @@ import yaml
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _CI_PATH = _REPO_ROOT / ".github" / "workflows" / "ci.yml"
 _PYPROJECT_PATH = _REPO_ROOT / "pyproject.toml"
+_README_PATH = _REPO_ROOT / "README.md"
 _BUDGET_SCRIPT = _REPO_ROOT / "scripts" / "check_test_budget.py"
 _MODULE_SIZES_TEST = _REPO_ROOT / "tests" / "unit" / "test_module_sizes.py"
 
@@ -182,3 +193,150 @@ def test_budget_parser_reports_zero_without_summary():
         "xpassed": 0,
         "skipped": 0,
     }
+
+
+# --- Item 5: mypy gate shape pins (DP-14 slice 2) ---
+
+# Strict-island flag set (DP-14 item 5).  The island is the typed core
+# (messaging, pipeline, redaction); these flags make untyped defs, Any
+# returns, implicit re-exports, and stale type: ignore comments errors, so
+# the island cannot silently drift back to untyped status.
+_ISLAND_FLAGS = (
+    "--disallow-untyped-defs",
+    "--strict-equality",
+    "--warn-return-any",
+    "--no-implicit-reexport",
+    "--warn-unused-ignores",
+)
+_ISLAND_PATHS = (
+    "src/core/messaging",
+    "src/core/orchestration/pipeline",
+    "src/core/security/redaction.py",
+)
+
+
+def test_mypy_repo_wide_gate_keeps_error_summary():
+    """The repo-wide mypy gate must NOT pass --no-error-summary.
+
+    DP-14 item 5: --no-error-summary hid the per-run error count behind the
+    exit code.  The exit code is still the gate, but the summary stays so a
+    failing run is diagnosable without re-running locally.
+    """
+    for path, label in (
+        (_CI_PATH, "ci.yml"),
+        (_README_PATH, "README.md"),
+        (_REPO_ROOT / "AGENTS.md", "AGENTS.md"),
+    ):
+        text = path.read_text(encoding="utf-8")
+        assert "--no-error-summary" not in text, (
+            f"{label} still suppresses the mypy error summary"
+        )
+
+
+def test_mypy_island_gate_flags_pinned():
+    """Every strict flag of the island gate stays in CI, README, and AGENTS.md."""
+    for path, label in (
+        (_CI_PATH, "ci.yml"),
+        (_README_PATH, "README.md"),
+        (_REPO_ROOT / "AGENTS.md", "AGENTS.md"),
+    ):
+        text = path.read_text(encoding="utf-8")
+        for flag in _ISLAND_FLAGS:
+            assert flag in text, f"island gate lost {flag} in {label}"
+
+
+def test_mypy_island_gate_covers_island_paths():
+    """The island gate must check exactly the typed-core paths, not a subset."""
+    text = _CI_PATH.read_text(encoding="utf-8")
+    for path in _ISLAND_PATHS:
+        assert path in text, f"island gate does not cover {path}"
+
+
+# --- Item 6: scoped ruff B/ASYNC/S gate pins (DP-14 slice 2) ---
+
+# The scoped gate command line; must stay in CI, README, and AGENTS.md.
+_SCOPED_RUFF_CMDLINE = "ruff check src tui --select=B,ASYNC,S"
+_SCOPED_RUFF_ARGS = ("src", "tui", "--select=B,ASYNC,S")
+
+# Frozen deferral inventory for the scoped gate (DP-14 item 6).  S110/S112
+# (try-except-pass / except-without-logging) are deferred by blanket glob
+# because per-site remediation is out of scope for this slice; S603/S607
+# (subprocess untrusted input / partial executable path) are enumerated per
+# file so new violations in unlisted files still fail the gate.  Changing
+# pyproject.toml and this pin is a deliberate two-file edit.
+_PINNED_S_GLOB_IGNORES: dict[str, set[str]] = {
+    "src/**": {"S110", "S112"},
+    "tui/**": {"E741", "E402", "S110", "S112"},
+}
+_PINNED_S603_S607_FILE_IGNORES: dict[str, set[str]] = {
+    "src/cli/_helpers.py": {"S607"},
+    "src/cli/diff_cmd.py": {"S603", "S607"},
+    "src/cli/headless_stream.py": {"S603", "S607"},
+    "src/cli/local_launch_cmd.py": {"S603"},
+    "src/cli/ticket_loop.py": {"S603", "S607"},
+    "src/core/evaluation/comparison_protocol.py": {"S603", "S607"},
+    "src/core/evaluation/swebench.py": {"S603", "S607"},
+    "src/core/inference/hardware_capability_profile.py": {"S603", "S607"},
+    "src/core/orchestration/instruction_loader.py": {"S603", "S607"},
+    "src/core/orchestration/orchestrator_helpers.py": {"S607"},
+    "src/core/orchestration/session_manager.py": {"S603", "S607"},
+    "src/core/orchestration/tool_hooks.py": {"S603"},
+    "src/core/orchestration/work_summary.py": {"S603", "S607"},
+    "src/tools/_bash_exec.py": {"S603"},
+    "src/tools/_file_io.py": {"S603", "S607"},
+    "src/tools/_sandbox_macos.py": {"S603"},
+    "src/tools/_sandbox_windows.py": {"S603"},
+    "src/tools/file_lock.py": {"S607"},
+    "src/tools/lint_dispatch.py": {"S603"},
+    "src/tools/sandbox.py": {"S603"},
+    "tui/tui_src/ui/_app_session_mixin.py": {"S607"},
+    "tui/tui_src/ui/_bridge_subscriptions.py": {"S603", "S607"},
+    "tui/tui_src/ui/screens/session_screen.py": {"S603", "S607"},
+}
+
+
+def test_scoped_ruff_gate_command_pinned():
+    """The scoped B/ASYNC/S ruff gate stays in CI, README, and AGENTS.md."""
+    for path, label in (
+        (_CI_PATH, "ci.yml"),
+        (_README_PATH, "README.md"),
+        (_REPO_ROOT / "AGENTS.md", "AGENTS.md"),
+    ):
+        text = path.read_text(encoding="utf-8")
+        assert _SCOPED_RUFF_CMDLINE in text, f"scoped ruff gate missing in {label}"
+
+
+def test_scoped_ruff_gate_runs_clean():
+    """The scoped gate must exit 0 on the current tree — exit code is the gate."""
+    result = subprocess.run(
+        [sys.executable, "-m", "ruff", "check", *_SCOPED_RUFF_ARGS],
+        cwd=_REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_scoped_ruff_deferral_inventory_pinned():
+    """S-rule per-file-ignores in pyproject must match the frozen inventory.
+
+    Every per-file-ignore entry that ignores any S rule must appear in this
+    inventory exactly — no new keys, no extra rules — so the scoped gate
+    stays strict for new violations outside the deferred legacy set.
+    """
+    data = tomllib.loads(_PYPROJECT_PATH.read_text(encoding="utf-8"))
+    ignores = (
+        data.get("tool", {}).get("ruff", {}).get("lint", {}).get("per-file-ignores", {})
+    )
+    s_entries = {
+        pattern: set(rules)
+        for pattern, rules in ignores.items()
+        if any(str(rule).startswith("S") for rule in rules)
+    }
+    expected = {**_PINNED_S_GLOB_IGNORES, **_PINNED_S603_S607_FILE_IGNORES}
+    assert s_entries == expected, (
+        "S-rule deferral inventory drifted from the frozen pin: "
+        f"changed/unexpected entries {sorted(set(s_entries) ^ set(expected))}; "
+        "update pyproject.toml and this pin together, deliberately."
+    )

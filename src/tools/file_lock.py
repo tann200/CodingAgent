@@ -161,11 +161,17 @@ class FileLock:
         self.timeout = float(timeout)
         self._fp: Any = None
         self._fd: Any = None
+        # fcntl is POSIX-only; on Windows the import fails and we use the
+        # lockfile fallback. Annotate as Any so mypy does not infer the
+        # platform-specific module type (which lacks flock/LOCK_* on some
+        # mypy/platform combinations) — attribute access is guarded by
+        # ``self._fcntl is not None`` at every call site.
+        self._fcntl: Any = None
         try:
             import fcntl
             self._fcntl = fcntl
         except Exception:
-            self._fcntl = None  # type: ignore[assignment]
+            self._fcntl = None
 
     def _parse_lockfile(self, data: str):
         m = re.search(r"pid=\s*(\d+)", data)
@@ -231,16 +237,16 @@ class FileLock:
                         if time.time() - start >= self.timeout:
                             self._fp.close()
                             self._fp = None
-                            raise TimeoutError(f"Timeout acquiring lock on {self.lock_path}")
+                            raise TimeoutError(f"Timeout acquiring lock on {self.lock_path}") from exc
                         time.sleep(0.05)
                         continue
                     raise
-                except InterruptedError:
+                except InterruptedError as exc:
                     if time.time() - start >= self.timeout:
                         if self._fp:
                             self._fp.close()
                             self._fp = None
-                        raise TimeoutError("Timeout acquiring lock")
+                        raise TimeoutError("Timeout acquiring lock") from exc
                     continue
             return self
 
@@ -265,7 +271,7 @@ class FileLock:
                     self.lock_path, os.getpid(),
                 )
                 return self
-            except FileExistsError:
+            except FileExistsError as exc:
                 try:
                     if self.lock_path.exists():
                         try:
@@ -291,7 +297,7 @@ class FileLock:
                     pass
                 if time.time() - start >= self.timeout:
                     _inc_lock_metric("fallback_acquire_timeouts")
-                    raise TimeoutError(f"Timeout acquiring lock {self.lock_path}")
+                    raise TimeoutError(f"Timeout acquiring lock {self.lock_path}") from exc
                 time.sleep(0.05)
 
     def _unlink_lockfile(self) -> None:

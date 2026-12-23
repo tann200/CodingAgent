@@ -191,8 +191,8 @@ class AppSessionMixin(AgentAppProtocol):
         self._session_cost = 0.0
         self._last_task_text = ""
         self._continue_state = None
-        setattr(self, "_latest_receipt", {})
-        setattr(self, "_latest_status_line", "")
+        self._latest_receipt = {}
+        self._latest_status_line = ""
         try:
             self.query_one("#sb_task_status", Static).update("idle")
             self.query_one("#sb_plan_bar", Static).update("—")

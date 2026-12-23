@@ -328,7 +328,7 @@ async def dispatch_tool_calls_impl(
                 ]
             )
             paired_outcomes: list[tuple[Any, Any, Any]] = [
-                (item, raw_res, None) for item, raw_res in zip(active_items, raw_results)
+                (item, raw_res, None) for item, raw_res in zip(active_items, raw_results, strict=False)
             ]
         else:
             item = active_items[0]

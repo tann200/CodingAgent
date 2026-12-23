@@ -65,7 +65,7 @@ def _parse_sidebyside(diff: str) -> tuple[list[str], list[str]]:
             pad = max(len(removed), len(added))
             removed_padded: list = removed + [None] * (pad - len(removed))
             added_padded: list = added + [None] * (pad - len(added))
-            for r, a in zip(removed_padded, added_padded):
+            for r, a in zip(removed_padded, added_padded, strict=False):
                 left.append(
                     f"[on #3d0000]{_markup.escape(r)} [/]"
                     if r is not None

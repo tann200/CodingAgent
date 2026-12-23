@@ -134,11 +134,11 @@ def consume_escalation_budget(
     if not isinstance(state, ModelEscalationState) or state.run_id != run_id:
         state = ModelEscalationState(run_id=str(run_id))
     if state.used >= MAX_ESCALATIONS_PER_RUN:
-        setattr(orchestrator, "_model_escalation_state", state)
+        orchestrator._model_escalation_state = state
         return None
 
     state.used += 1
-    setattr(orchestrator, "_model_escalation_state", state)
+    orchestrator._model_escalation_state = state
     return {
         "provider": policy.provider,
         "model": policy.model,

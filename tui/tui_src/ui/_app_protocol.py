@@ -50,12 +50,14 @@ class AgentAppProtocol:
     _session_custom_title: Optional[str]
     _current_stream: Any  # Optional[StreamView]
     _active_stream_view: Any  # Optional[StreamView] (SPEC-P3.1)
+    _stream_finalized: bool
     _modified_files: list
     _settings: Any  # SettingsStore
     _last_task_text: str
     _tool_widgets: dict
     _tool_args: dict
     _continue_state: Optional[dict]
+    _latest_receipt: dict
     _pending_perm_count: int
     _allow_always_tools: set
     _queued_messages: collections.deque

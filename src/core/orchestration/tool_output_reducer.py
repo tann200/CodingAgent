@@ -195,7 +195,7 @@ def get_or_create_output_store(orch: Any) -> Optional[ToolOutputStore]:
         return store
     store = ToolOutputStore()
     try:
-        setattr(orch, "_tool_output_store", store)
+        orch._tool_output_store = store
     except Exception:
         return store
     return store
@@ -278,7 +278,7 @@ def _reduce_validation(text: str, budget: int) -> str:
     collapsed_run = 0
     in_traceback = 0
 
-    for idx, line in enumerate(lines[:tail_start_idx]):
+    for line in lines[:tail_start_idx]:
         if _VALIDATION_KEEP_LINE_RE.search(line):
             if collapsed_run > 0:
                 kept.append(f"[... {collapsed_run} passing/setup lines collapsed ...]")

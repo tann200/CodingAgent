@@ -382,7 +382,7 @@ def autonomous_approval_allowed(name: str) -> bool:
     env_override = os.getenv("CODINGAGENT_AUTONOMOUS_APPROVE", "")
     for token in env_override.split(","):
         token = token.strip()
-        if token == "*" or token == canonical:
+        if token == "*" or token == canonical:  # noqa: S105 -- glob wildcard comparison, not a credential
             return True
     return False
 

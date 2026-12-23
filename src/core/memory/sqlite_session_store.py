@@ -740,7 +740,7 @@ class SqliteSessionStore:
         for table_name, primary_key, secondary_key in count_summary_fields():
             try:
                 row = conn.execute(
-                    f"SELECT COUNT(*) FROM {table_name} WHERE session_id=?", (sid,)
+                    f"SELECT COUNT(*) FROM {table_name} WHERE session_id=?", (sid,)  # noqa: S608 -- table_name from internal count_summary_fields()
                 ).fetchone()
                 count = int(row[0]) if row else 0
                 summary[primary_key] = count

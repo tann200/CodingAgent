@@ -541,10 +541,8 @@ class ProviderManager(ProviderManagerProtocol):
             # Context window: adapter may expose a numeric attribute or a getter
             ctx = None
             try:
-                if hasattr(adapter, "context_window") and getattr(
-                    adapter, "context_window"
-                ):
-                    ctx = int(getattr(adapter, "context_window") or 0)
+                if hasattr(adapter, "context_window") and adapter.context_window:
+                    ctx = int(adapter.context_window or 0)
                 elif hasattr(adapter, "get_loaded_context_length"):
                     try:
                         # Some adapters accept a model name; prefer active_model when present

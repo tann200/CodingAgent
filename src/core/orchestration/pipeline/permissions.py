@@ -21,13 +21,13 @@ from src.core.orchestration.tool_constants import (
     PERMISSION_REQUIRED_TOOLS,
     _write_permission_audit,
     assert_lethal_trifecta_isolated,  # noqa: F401
-    get_effective_workdir,
+    get_effective_workdir as get_effective_workdir,
 )
 
 logger = logging.getLogger("src.core.orchestration.tool_execution_pipeline")
 
 try:
-    from src.core.logger import logger as guilogger  # type: ignore[assignment]
+    from src.core.logger import logger as guilogger
 except Exception:
     guilogger = logger  # type: ignore[assignment]
 
@@ -47,13 +47,13 @@ except Exception:
     def is_tool_denied(tool_id: str, session_id: str = "", action_digest: str = "") -> bool:  # type: ignore[misc]
         return False
 
-    def discard_tool_denied(tool_id: str) -> None:  # type: ignore[misc]
+    def discard_tool_denied(tool_id: str) -> None:
         pass
 
-    def clear_approved_bash_digests() -> None:  # type: ignore[misc]
+    def clear_approved_bash_digests() -> None:
         pass
 
-    def record_approved_bash_digest(digest: str) -> None:  # type: ignore[misc]
+    def record_approved_bash_digest(digest: str) -> None:
         pass
 
 

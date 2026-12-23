@@ -358,7 +358,7 @@ def maybe_collect_nested_instructions(
     seen = getattr(orch, "_seen_nested_instruction_sigs", None)
     if not isinstance(seen, set):
         seen = set()
-        setattr(orch, "_seen_nested_instruction_sigs", seen)
+        orch._seen_nested_instruction_sigs = seen
     _, rendered = discover_nested_instruction_files(
         touched_path, workdir, seen_signatures=seen
     )

@@ -351,7 +351,7 @@ class McpStdioClient:
         await self._process.stdin.drain()
 
     async def _request(
-        self, method: str, params: Dict[str, Any], timeout: float = _INITIALIZE_TIMEOUT
+        self, method: str, params: Dict[str, Any], timeout: float = _INITIALIZE_TIMEOUT  # noqa: ASYNC109 -- per-call JSON-RPC timeout; callers set it explicitly
     ) -> Dict[str, Any]:
         """Send a JSON-RPC request and await the response."""
         req_id = self._next_id()

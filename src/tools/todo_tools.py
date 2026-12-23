@@ -508,7 +508,7 @@ def manage_todo(
                 step_dict, norm_err = normalize_ticket_step(s, i)
                 if norm_err:
                     return {"status": "error", "error": norm_err}
-                assert step_dict is not None
+                assert step_dict is not None  # noqa: S101 -- internal invariant: step dict checked before use
                 step_dict["depends_on"] = normalized[i]
                 new_steps.append(step_dict)
             assign_ticket_ids(new_steps)
