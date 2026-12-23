@@ -70,6 +70,15 @@ target-version = "py311"
 line-length = 88
 target-version = ["py311"]
 
+[tool.coverage.report]
+# Coverage floor enforced by the CI unit-tests job (DP-14).  Baseline measured
+# 2026-12-23 on the full offline unit suite (Windows dev): 76.96% (55,119
+# stmts / 12,701 miss).  Floor is set conservatively below that to absorb
+# Windows-vs-ubuntu platform differences; tighten to the ubuntu-confirmed
+# number after the first green CI run.  Pinned by
+# tests/unit/test_quality_gate_pins.py -- change both together.
+fail_under = 75
+
 [tool.mypy]
 explicit_package_bases = true
 

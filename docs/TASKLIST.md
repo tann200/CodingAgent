@@ -63,6 +63,17 @@ named-test pinned, 3 stale-retired with subsystems deleted (`37ddf9c`,
 (SEC-H13 allowlist dot-suffix strictness, ARCH-C4 positive `list_dir`
 items); addendum commit attributions proven unreliable so nothing was
 accepted from the addendum alone; no production code change).
+DP-14 slice 1 done (2026-12-23 ten-item quality-gate gap analysis, quick
+wins items 1–4 implemented): the gates' own constants — module-size ratchet
+ceilings, `_MAX_XFAIL`/`_MAX_SKIP` budgets, coverage floor — are now pinned
+by exact value in `tests/unit/test_quality_gate_pins.py`; shared
+`scripts/check_test_budget.py` enforces the xfail and skip budgets with a
+fail-closed summary parse; `fail_under = 75` coverage floor in
+`pyproject.toml` (measured Windows baseline 76.96%); every CI pytest step
+carries `--timeout=120` with a pinned exception set. Items 5–10 (mypy
+strictness + error-count ratchet, ruff rule extension, flake quarantine,
+pre-commit config, CI secret scanning, single gate entry point) stay open
+under DP-14.
 DP-13j remains blocked pending live-provider authorization.
 
 [Implementation cards](#implementation-cards) ·
@@ -101,6 +112,7 @@ tests, documentation, a green offline gate and hosted CI evidence.
 | DP-10 / P1 / open | Revalidate inherited findings not covered by a current named receipt, including trace/receipt classifier consolidation and test/global-state isolation | Maintain the crosswalk below; fault tests for scenario autonomy restoration, streaming usage, bounded recovery counters, redaction sinks, shell aliases and session state. No “DONE” from an old addendum alone. DP-10a revalidated seven items (`5a9cd40`…`a78183d`); DP-10b platform-honest Windows test guards done; DP-10c mapped the four classifier layers and pinned cause/disposition parity (`tests/unit/test_dp10_classifier_dispositions.py`) — consolidation decided against (disjoint value spaces, receipt is the single disposition source); DP-10d revalidated the Nov 28 `CRIT-01`–`CRIT-09` family item-by-item — all nine fixed and named-test pinned with residuals recorded; DP-10e revalidated the Nov 28 `SEC-01`–`SEC-16` family — twelve fixed and pinned, two stale, `SEC-03`/`SEC-16` residuals fixed in-slice with new named tests; DP-10f revalidated the Nov 28 follow-up `CRIT-1/2` + `HIGH-1`–`HIGH-6` + `MED-1`–`MED-5` + `LOW-1/2` family — eleven fixed or stale and pinned, residuals scoped to DP-8/11/12 (docs-only slice); DP-10g revalidated the Nov 28 full audit §5–13 inline findings — eight real residuals fixed in-slice with named pins (ORDER BY tiebreaks, compactor cap + redaction, MessageManager, eval CLI, distiller, `validate_args`, grep fallback), scoped/policy residuals and carried-forward clauses recorded in the DP-10g evidence block; DP-10h revalidated the Nov 16 `ARCH-C1`–`C13` + `SEC-H1`–`H16` family — 26 fixed and named-test pinned, 3 stale-retired with subsystems deleted, two test-only gaps fixed in-slice (SEC-H13 allowlist strictness, ARCH-C4 `list_dir` items), no production code change; remaining unmatched dated findings stay open | High / prevents lost audit debt |
 | DP-11 / P2 / blocked, B1 deferred | Real Windows/WSL2 policy+capability parity and process-tree cleanup; native Windows confinement decision. Linux/macOS lanes on appropriate hosts. | Actual filesystem/network/process denials; WSL version probe is insufficient; OS evidence recorded separately; never relax sandbox to turn skips green | High / platform assurance |
 | DP-12 / P2 / blocked on prerequisites | Broader authorized provider/transport runs, current NVIDIA comparable-model run, held-out equal-context peer evaluation and five-user onboarding study | Exact artifacts/models/settings, verification and residual disk state; external MCP/web authorization; no readiness/cache-speed inference from one smoke | High / external validity |
+| DP-14 / P2 / partial | Quality-gate hardening from the 2026-12-23 ten-item gap analysis: the gates' own constants were loose (raising a ratchet ceiling, the xfail budget or adding skips was a one-line edit no test noticed). Pin the constants, add a skip budget beside the xfail gate, set a coverage floor, enforce pytest-timeout in CI. `.github/workflows/ci.yml`, `scripts/check_test_budget.py`, `tests/unit/test_quality_gate_pins.py`, `pyproject.toml`. Slice 1 = quick wins (items 1–4), done. | `tests/unit/test_quality_gate_pins.py` pins the ceilings dict, default limits, `_MAX_XFAIL=10`/`_MAX_SKIP=56`, coverage floor 75, per-step `--timeout` structure with a pinned exception set, and budget parser/gate behavior; budget CLI verified both directions; full offline gate + ruff/mypy per slice. Open items 5–10: mypy flag tightening + error-count ratchet, ruff B/ASYNC/S extension, flake quarantine with expiry gate, pre-commit config, CI secret scanning, single gate entry point (AGENTS.md/ci.yml/TASKLIST command drift). | Medium / gate constants become enforced ratchets |
 
 **DP-0 evidence:** consolidation commit
 `5552360a4ebf6136c1e677fe71ee0e9176d2d261` passed the final local offline gate
@@ -1529,6 +1541,74 @@ skipped / 41 deselected / 3 subtests passed in 701 s (no flakes); repo-wide
 ruff E,F,W, isolated F821 and mypy clean; module-size ratchets green.
 Test-only slice — no production code changed.
 
+**DP-14 quality-gate hardening, slice 1 evidence (2026-12-23):** the
+ten-item quality-gate gap analysis ranked the gates' own looseness first.
+Slice 1 implements the four quick wins (items 1–4); items 5–10 stay open.
+
+1. *Gate constants pinned (meta-hole closed).* `_LEGACY_FILE_CEILINGS`
+   (18 entries), `_NODE_DEFAULT_LIMIT` (600), `_REPO_DEFAULT_LIMIT` (800),
+   `_MAX_XFAIL` (10), `_MAX_SKIP` (56) and the coverage floor (75) are
+   pinned by exact value in `tests/unit/test_quality_gate_pins.py`,
+   loaded from their consumers (`test_module_sizes.py`,
+   `scripts/check_test_budget.py`, `pyproject.toml`). Raising any
+   ceiling or budget is now a failing test until the pin is updated in
+   the same commit — the AGENTS.md one-way-ratchet rule is mechanically
+   enforced. New CI pytest jobs default to the strict side of the
+   timeout pin (a job outside the exception list must carry
+   `--timeout=` or the pin test fails); the pinned exception list is
+   staleness-checked the other way (an exception job that stops running
+   pytest must be removed from the set). Leaving the set once a job's
+   tests become bounded stays a review rule, not a mechanical check.
+2. *Coverage floor.* `[tool.coverage.report] fail_under = 75` in
+   `pyproject.toml`. Measured Windows baseline 76.96% (55,119 statements /
+   12,701 missed) on the offline unit suite; deliberately conservative,
+   tighten to the ubuntu-confirmed number after the first green CI run.
+   Enforcement proven end-to-end: a subset `--cov` run exits non-zero
+   with "Required test coverage of 75.0% not reached". Deliberate
+   consequence: local subset coverage runs now fail the floor; override
+   with `--cov-fail-under=0` when that is intended.
+3. *Skip budget beside the xfail gate.* `scripts/check_test_budget.py`
+   replaces the inline xfail heredoc in CI and enforces xfail+xpass ≤ 10
+   and skipped ≤ 56 (Windows unit baseline 51 + 5 platform margin for
+   ubuntu-only skipif/symlink differences; tighten after the first green
+   ubuntu run). Parsing is last-occurrence on the pytest summary, so a
+   mid-run log line claiming a smaller count can no longer mask a
+   blowup (the old first-occurrence `re.search` could); a crashed run
+   cannot pass the gate because CI's default step ordering skips the
+   budget step whenever the pytest step exits non-zero. Declared
+   residuals: junit-xml counting (the analysis' preferred source)
+   remains an optional future tightening; skips in the
+   integration/e2e/acceptance jobs stay unbudgeted (unit job only).
+4. *pytest-timeout enforced in CI.* Every `python -m pytest` step in
+   `.github/workflows/ci.yml` carries `--timeout=120`. Sole exception:
+   nightly `live-provider-checks` (real providers with unbounded
+   per-test duration; the job-level `timeout-minutes: 25` caps the whole
+   run) — the exception set is pinned in the guard test. The 300–380 s
+   `pytest.mark.timeout` markers live only in live e2e/stress tests
+   excluded from offline steps, so 120 s cannot kill a legitimate test.
+
+Open items 5–10 of the analysis, unchanged and still open under DP-14:
+mypy flag tightening (drop `--no-error-summary`, ratchet the error count,
+strict island for trust-boundary code), ruff rule extension (B/ASYNC/S
+with grandfathered per-file ignores), flake quarantine with an expiry
+gate, pre-commit config, CI secret scanning (gitleaks/trufflehog), and a
+single gate entry point — the AGENTS.md/ci.yml/TASKLIST gate-command
+drift (TASKLIST includes `tests/benchmarks` and omits the `strata` and
+`basalt` exclusions that ci.yml carries; AGENTS.md carries `strata` but
+not `basalt`) is documented evidence for it.
+
+Gate: focused 13 passed (`test_module_sizes.py` 2 +
+`test_quality_gate_pins.py` 11) in 0.43 s; budget-script CLI verified both
+directions (within budget → exit 0; blowup file → exit 1 with both ERROR
+lines); full offline gate 5,659 passed / 1 failed / 68 skipped / 41
+deselected / 3 subtests in 710 s — collected 5,660 = DP-10h baseline
+5,649 + the 11 new pins, and the single failure is the recorded
+pre-existing Windows timing flake `test_restart_search_fork_resume_and_delete`
+(identical 4 s `_wait_until` "original text" signature to the DP-10g
+full-gate record; passes in isolation, rerun green in 6.7 s this slice);
+repo-wide ruff E,F,W (incl. the new script), isolated F821 and mypy
+clean on the slice.
+
 **DP-13h local evidence:** `tests/e2e/test_tui_layout_journeys.py` checks
 control bounds/hit-tests at 80×24/110×32/160×50 in light and dark themes
 (no overlap, correct hit targets, jump-to-latest scrolls and dismisses,
@@ -1619,6 +1699,7 @@ python -m pytest tests/e2e/test_tui*.py tests/unit/test_tui*.py \
 | DP-7a / P1, after DP-6 | In `orch/rollback_manager.py` associate supported preimages with expected post-edit revisions. Via bridge services and `ui/_app_slash_commands_mixin.py:_slash_revert`, preview then revalidate before restore. Extend `tests/unit/test_rollback_manager.py` and Pilot coverage: a changed target must survive untouched; unchanged targets restore off-loop. Identify non-revertible effects explicitly. | **First slice done** `2fbacab`: snapshot metadata stores expected post-edit revision/step + non-revertible-effects note; post-mutation fingerprints recorded on dispatch/preflight capture; `preview_rollback()` refuses conflicts when current target fingerprint diverges from post-mutation state; `/revert` previews and blocks changed targets unless `--force`. `tests/unit/test_dp7a_rollback_revision.py` (4) + existing rollback/pilot revert tests pass (39 total in focused DP-6a/7a run; pilot revert 1 passed). Residuals closed: patch/rename/delete mutation journaling review (preview-confirmation accept tests), post-commit undo/conflict semantics (git boundary documented + `test_git_commit_creates_no_rollback_preimage`), full Pilot conflict-preview journey (`test_tui_pilot_slash_revert_conflict_preview_journey`). |
 | DP-8a / P2 | In `orch/graph/nodes/repo_context.py` exercise changed, removed and renamed files against index/LSP results. Require fresh reads before edits. In `scripts/measure_context_overhead.py` separate errors from successful cold/warm samples. Report sample size, recall, test selection and P95 on mixed-language fixtures. | **First slice done (working tree):** `measure_context_overhead.py` now samples a deterministic mixed-language temp fixture (cold index build + symbol lookup + references + test selection), excludes error samples from latency, and exits non-zero on zero successes or recall < 1.0. Windows hard-link detection (`repo_indexer._entry_st_nlink`) and LSP URI decoding (`url2pathname`) fixed; `rename_file` refresh/index pruning and "find_symbol/find_references do not satisfy read-before-write" regressions covered. **Slice complete 2026-12-17:** residual closed — `tests/unit/test_dp8_lsp_freshness.py` (7 tests) covers external-edit re-sync on pull, external-delete document close + cache purge, restart state clearing, revision-hash change detection, external rename/delete reaching repo context, and cross-directory rename index pruning; `_compute_workspace_revision` single-stats deterministically; real-workspace proof in [measurement](measurements/2026-12-17-context-overhead-real-workspace-dp8.md) (recall 1.0, p95 comparable to DP-8a). |
 | DP-9a / P2 | Record mount time, RSS, chunk handling and long-chat cost before extracting one approval or settings controller. Keep decorated dispatch on the app. Repeat Pilot approval identity/denial, restricted always, save failure/retry, focus and resize tests, then measure the same fixture again. |
+| DP-14 / P2, after slice 1 | Slice 1 (quick wins) done: gate constants pinned, skip budget enforced, coverage floor set, CI pytest steps time-bounded. Next items in analysis priority order: mypy error-count ratchet + strict island for trust-boundary code; ruff B/ASYNC/S extension with grandfathered per-file ignores; flake quarantine with expiry gate; pre-commit config; CI secret scanning; single `scripts/gates.*` entry point that AGENTS.md and ci.yml both call. Each item needs its own named pin test before closure; never raise a budget in the same breath as loosening a mechanism. |
 | DP-11 / blocked | Obtain actual target hosts and policy decision first. Record OS, backend, filesystem/network denial and process-tree cleanup separately. Unavailable capability remains blocked. |
 | DP-12 / blocked | After stable DP-5 diagnostics and explicit authorization, freeze fixtures, model/settings and equal context. Record each provider/transport outcome and residual disk state separately; retain peer and five-user studies as distinct deliverables. |
 
@@ -1707,6 +1788,16 @@ python -m ruff check src tests tui --isolated --select=F821 --no-cache
 python -m mypy src tui/tui_src --ignore-missing-imports --follow-imports=silent \
   --disable-error-code=import-untyped --no-error-summary
 ```
+
+On top of these local commands, the CI unit-tests job enforces the coverage
+floor (`fail_under = 75`), the xfail/skip budgets
+(`scripts/check_test_budget.py`) and a per-test `--timeout=120` on every
+pytest step; the gates' own constants are pinned by
+`tests/unit/test_quality_gate_pins.py` (DP-14 slice 1). Known drift, open
+as DP-14 item 10: this section includes `tests/benchmarks` and omits the
+`strata` and `basalt` marker exclusions that ci.yml carries; AGENTS.md
+carries `strata` but not `basalt` (its live tests pass only while a local
+server is up). Record which definition of the gate you ran.
 
 Preserve fresh-HOME verification. Live matrix results must name
 each interface and exercise separately; skipped/blocked cases are not passes.

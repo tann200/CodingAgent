@@ -81,7 +81,7 @@ jobs:
             --ignore-missing-imports --follow-imports=silent --disable-error-code=import-untyped --no-error-summary
       - name: Check module size ceilings & context-report CLI
         run: |
-          python -m pytest tests/unit/test_module_sizes.py -q -p no:logging
+          python -m pytest tests/unit/test_module_sizes.py tests/unit/test_quality_gate_pins.py -q -p no:logging --timeout=120
           python -m src.main context-report --tier compact-flat --json > /dev/null
 
   unit-tests:
@@ -105,30 +105,18 @@ jobs:
         run: |
           set -o pipefail
           # NB: pytest.ini already sets addopts=-q; avoid a second -q so the final
-          # summary line ("N xfailed"/"N xpassed") stays visible for the xfail gate.
-          python -m pytest tests/unit -m "not real_llm and not lmstudio and not ollama and not strata and not basalt" --no-header -p no:logging --cov=src --cov=tui/tui_src --cov-report=term-missing --cov-report=xml | tee unit_pytest_output.txt
-      - name: Check xfail count (IMPL-Q2)
-        # Fail the build if the number of xfail/xpass results exceeds the
-        # allowed threshold.  This prevents xfail from becoming a permanent
-        # workaround that masks real failures.  Current threshold: 10.
+          # summary line ("N xfailed"/"N xpassed"/"N skipped") stays visible for
+          # the budget gate.  The coverage floor lives in pyproject.toml
+          # ([tool.coverage.report] fail_under, DP-14) and is enforced by this
+          # step automatically.  --timeout=120 caps each unit test (DP-14).
+          python -m pytest tests/unit -m "not real_llm and not lmstudio and not ollama and not strata and not basalt" --no-header -p no:logging --cov=src --cov=tui/tui_src --cov-report=term-missing --cov-report=xml --timeout=120 | tee unit_pytest_output.txt
+      - name: Check xfail/skip budgets (IMPL-Q2 / DP-14)
+        # Fail the build if xfail/xpass results exceed the xfail budget (10,
+        # IMPL-Q2) or skipped results exceed the skip budget (DP-14), so
+        # neither becomes a permanent workaround that masks real failures.
+        # Budgets are pinned by tests/unit/test_quality_gate_pins.py.
         run: |
-          python - <<'PY'
-          import pathlib, re, sys
-          output = pathlib.Path("unit_pytest_output.txt").read_text(encoding="utf-8", errors="replace")
-          # Match e.g. "3 xfailed" or "2 xpassed"
-          xfail_match = re.search(r"(\d+) xfailed", output)
-          xpass_match = re.search(r"(\d+) xpassed", output)
-          xfail_count = int(xfail_match.group(1)) if xfail_match else 0
-          xpass_count = int(xpass_match.group(1)) if xpass_match else 0
-          total = xfail_count + xpass_count
-          _MAX_XFAIL = 10
-          print(f"xfail: {xfail_count}, xpass: {xpass_count}, total: {total} (threshold: {_MAX_XFAIL})")
-          if total > _MAX_XFAIL:
-              print(f"ERROR: xfail+xpass count ({total}) exceeds threshold ({_MAX_XFAIL}).")
-              print("Resolve stale xfails before merging.")
-              sys.exit(1)
-          print("xfail count within threshold — OK")
-          PY
+          python scripts/check_test_budget.py unit_pytest_output.txt
       - name: Upload coverage report
         if: success() && matrix.python-version == '3.11'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -174,12 +162,12 @@ jobs:
             tests/unit/test_quality_engineering_and_security.py \
             tests/unit/test_moe_offload_planner.py \
             tests/unit/test_startup_scripts.py \
-            -q -p no:logging
+            -q -p no:logging --timeout=120
       - name: Run real macOS sandbox-exec acceptance tests
         if: matrix.os == 'macos-latest'
         shell: bash
         run: |
-          python -m pytest tests/acceptance/test_real_macos_sandbox.py -q -p no:logging
+          python -m pytest tests/acceptance/test_real_macos_sandbox.py -q -p no:logging --timeout=120
 
   integration-mock:
     runs-on: ubuntu-latest
@@ -197,7 +185,7 @@ jobs:
           pip install -e .[dev]
       - name: Run mock-backed integration and hotpath benchmark tests
         run: |
-          python -m pytest tests/integration tests/benchmarks -q -p no:logging -m "not real_llm and not lmstudio and not ollama and not strata and not basalt"
+          python -m pytest tests/integration tests/benchmarks -q -p no:logging --timeout=120 -m "not real_llm and not lmstudio and not ollama and not strata and not basalt"
 
   integration-real:
     runs-on: ubuntu-latest
@@ -215,7 +203,7 @@ jobs:
           pip install -e .[dev]
       - name: Run real-Orchestrator integration tests
         run: |
-          python -m pytest tests/integration_real tests/unit/test_session_store_close.py -q -p no:logging
+          python -m pytest tests/integration_real tests/unit/test_session_store_close.py -q -p no:logging --timeout=120
 
   e2e-mock:
     runs-on: ubuntu-latest
@@ -233,7 +221,7 @@ jobs:
           pip install -e .[dev]
       - name: Run CI-safe e2e tests
         run: |
-          python -m pytest tests/e2e -q -p no:logging -m "not real_llm and not lmstudio and not ollama and not strata and not basalt"
+          python -m pytest tests/e2e -q -p no:logging --timeout=120 -m "not real_llm and not lmstudio and not ollama and not strata and not basalt"
 
   benchmarks:
     runs-on: ubuntu-latest
@@ -252,7 +240,7 @@ jobs:
           pip install -e .[dev]
       - name: Run benchmark tests (ET-3)
         run: |
-          python -m pytest tests/benchmarks -q -p no:logging
+          python -m pytest tests/benchmarks -q -p no:logging --timeout=120
 
   acceptance:
     runs-on: ubuntu-latest
@@ -271,7 +259,7 @@ jobs:
           pip install -e .[dev]
       - name: Run system acceptance tests
         run: |
-          python -m pytest tests/acceptance -q -p no:logging -m "not real_llm and not lmstudio and not ollama and not strata and not basalt"
+          python -m pytest tests/acceptance -q -p no:logging --timeout=120 -m "not real_llm and not lmstudio and not ollama and not strata and not basalt"
 
   live-provider-checks:
     runs-on: ubuntu-latest
@@ -289,5 +277,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e .[dev]
       - name: Run integration tests (optional)
+        # Declined exception to the DP-14 "--timeout on every pytest step" pin
+        # (pinned in tests/unit/test_quality_gate_pins.py): this nightly job
+        # calls real providers whose per-test durations are unbounded; the
+        # job-level timeout-minutes: 25 caps the whole run instead.
         run: |
           RUN_INTEGRATION=1 python -m pytest tests/integration tests/e2e/test_crud_lm_studio.py -q -p no:logging
