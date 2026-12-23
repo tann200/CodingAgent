@@ -138,4 +138,6 @@ def test_cli_init_and_validate_follow_canonical_context(
 
     capsys.readouterr()
     assert run_validate_config(str(tmp_path)) == 0
-    assert ".agent-test/config.json" in capsys.readouterr().out
+    # The CLI prints platform-native path separators (backslashes on
+    # Windows); normalize before asserting on the canonical relative path.
+    assert ".agent-test/config.json" in capsys.readouterr().out.replace("\\", "/")

@@ -14,6 +14,26 @@ from src.core.orchestration.tool_execution_pipeline import _run_sandbox_and_snap
 from src.tools import lint_dispatch, sandbox as sbox, verification_tools
 
 
+def _require_symlink_support(tmp_path: Path) -> None:
+    """Skip when the platform cannot create symlinks.
+
+    Windows requires SeCreateSymbolicLinkPrivilege (admin or Developer
+    Mode) for ``os.symlink``; without it the symlink-resolution coverage
+    is not exercisable, so the test skips with an explicit reason instead
+    of failing on a platform capability.
+    """
+    probe = tmp_path / "_symlink_probe"
+    try:
+        os.symlink(tmp_path, probe)
+    except OSError as exc:
+        pytest.skip(f"symlink creation unsupported on this platform: {exc}")
+    finally:
+        try:
+            probe.unlink()
+        except OSError:
+            pass
+
+
 class TestTask06SandboxProcessGroupsAndEnv:
     def test_sandbox_level_off_rejected_when_enforcement_or_autonomous_active(
         self, tmp_path, monkeypatch
@@ -73,7 +93,20 @@ class TestTask06SandboxProcessGroupsAndEnv:
         monkeypatch.setattr(sbox, "_bwrap_available", lambda: False)
         monkeypatch.setattr(sbox, "_sandbox_exec_available", lambda: False)
 
-        with patch("os.killpg", wraps=os.killpg) as mock_killpg:
+        # The timeout itself must surface as TimeoutExpired on every
+        # platform; only the process-group kill verification is POSIX-only
+        # (Windows has no os.killpg and uses taskkill/proc.kill instead).
+        if os.name == "posix":
+            with patch("os.killpg", wraps=os.killpg) as mock_killpg:
+                with pytest.raises(subprocess.TimeoutExpired):
+                    sbox.run_sandboxed(
+                        [sys.executable, "-c", "import time; time.sleep(5)"],
+                        cwd=tmp_path,
+                        timeout=0.05,
+                        capture_output=True,
+                    )
+            mock_killpg.assert_called()
+        else:
             with pytest.raises(subprocess.TimeoutExpired):
                 sbox.run_sandboxed(
                     [sys.executable, "-c", "import time; time.sleep(5)"],
@@ -81,10 +114,9 @@ class TestTask06SandboxProcessGroupsAndEnv:
                     timeout=0.05,
                     capture_output=True,
                 )
-        if os.name == "posix":
-            mock_killpg.assert_called()
 
-    def test_bwrap_binds_resolved_extra_dir_and_sbpl_network_true(self, tmp_path):
+    def test_bwrap_binds_resolved_extra_dir(self, tmp_path):
+        _require_symlink_support(tmp_path)
         sub = tmp_path / "real_sub"
         sub.mkdir()
         link = tmp_path / "link_sub"
@@ -97,6 +129,7 @@ class TestTask06SandboxProcessGroupsAndEnv:
         assert resolved_str in args
         assert str(link) not in args
 
+    def test_sandbox_exc_profile_network_toggle(self, tmp_path):
         profile_net = sbox._build_sandbox_exc_profile(
             tmp_path, "workspace", network=True
         )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import stat
 from pathlib import Path
 
@@ -40,7 +41,9 @@ def test_projection_write_is_redacted_atomic_and_0600(
     path = save_session(_snapshot("abc123", "password=mysecretpass123"))
 
     assert path == tmp_path / "session_abc123.json"
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    # POSIX-only: Windows synthesizes st_mode and cannot express 0600.
+    if os.name == "posix":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert "mysecretpass123" not in path.read_text(encoding="utf-8")
 
 

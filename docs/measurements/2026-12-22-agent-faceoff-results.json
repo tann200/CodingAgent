@@ -1,0 +1,165 @@
+{
+ "benchmark": "CodingAgent vs OpenCode agent-harness face-off (same local model weights)",
+ "date": "2026-12-22",
+ "run_window_local": {
+  "started": "2026-12-22T19:55:34",
+  "finished": "2026-12-22T20:00:38"
+ },
+ "revision": "55cc530 (working tree modified, uncommitted: model-discovery feature + repeat-guard fix)",
+ "host": {
+  "platform": "win32",
+  "python": "3.11.9",
+  "opencode": "1.19.5"
+ },
+ "model": {
+  "weights": "qwen4-35b-a3b",
+  "server": "http://127.0.0.1:8080/v1",
+  "health": {
+   "status": "ok",
+   "model": "qwen4-35b-a3b",
+   "service": "basalt",
+   "max_context": 300000
+  },
+  "note": "Both sides use the same server weights: CodingAgent via provider basalt, OpenCode via provider strata. This benchmark compares harnesses, not models."
+ },
+ "invocations": {
+  "codingagent": "python -m src.main --task <prompt> --workdir <ws> --provider basalt --model qwen4-35b-a3b --autonomous --output-format json --private + explicit --autonomous-approve tool list (14 tools) + --autonomous-approve-bash allowlist (12 exact commands); fallbacks disabled; sandbox enforcement on",
+  "opencode": "opencode run --model strata/qwen4-35b-a3b-ud-q4_k_m --dir <ws> --auto <prompt>"
+ },
+ "grader_validation": {
+  "selftest": "scripts/bench_agent_faceoff_selftest.py -> ALL PASS (all 3 reference solutions score 1.0)",
+  "empty_workspace": "0.0 (validated earlier in session)"
+ },
+ "timeout_s_per_run": 300,
+ "tasks": {
+  "creation": {
+   "title": "New project creation (wordfreq CLI package)",
+   "harnesses": {
+    "codingagent": {
+     "exit_code": 0,
+     "elapsed_s": 51.39,
+     "stdout_tail": "\\\\\\\"bar\\\\\\\": 2}\\\\n+    assert count_words(\\\\\\\"foo-bar, foo.bar; foo!bar\\\\\\\") == {\\\\\\\"foo\\\\\\\": 3, \\\\\\\"bar\\\\\\\": 3}\\\\n \\\\n \\\\n def test_words_are_runs_of_letters_and_digits():\\\\n\\\", \\\"lines_added\\\": 1, \\\"lines_removed\\\": 1}}\\n{\\\"ok\\\": true, \\\"result\\\": {\\\"status\\\": \\\"ok\\\", \\\"command\\\": \\\"python -m pytest tests -q\\\", \\\"stdout\\\": \\\"...........                                                              [100%]\\\\n11 passed in 0.12s\\\\n\\\", \\\"stderr\\\": \\\"\\\", \\\"returncode\\\": 0, \\\"sandbox_enforced\\\": true, \\\"interrupted\\\": false, \\\"no_output_expected\\\": false, \\\"validation_authority\\\": \\\"confirmed\\\"}}\"}\n",
+     "stderr_tail": "3359aa91-a6eb-4a6f-8f81-5e12903e5aaf provider='basalt' model='qwen4-35b-a3b'\n[19:56:20] [DEBUG] call_model: cid=3359aa91-a6eb-4a6f-8f81-5e12903e5aaf provider='basalt' model='qwen4-35b-a3b'\n[19:56:21] [DEBUG] call_model: cid=3359aa91-a6eb-4a6f-8f81-5e12903e5aaf provider='basalt' model='qwen4-35b-a3b'\n[19:56:25] [DEBUG] commit_step_transaction: committed snapshot step_20261222_195558_704656\n[19:56:25] [INFO] Final state verified reads: []\n[19:56:25] [INFO] Graph execution completed in 0 rounds\n[19:56:25] [DEBUG] inference_loop: add_message (session='917e8416', role=assistant, thread=MainThread)\n",
+     "checks": {
+      "package_import": true,
+      "hidden_tests": true,
+      "cli_top2": true,
+      "cli_stdin": true,
+      "own_tests": true,
+      "readme": true
+     },
+     "score": 1.0
+    },
+    "opencode": {
+     "exit_code": 0,
+     "elapsed_s": 44.02,
+     "stdout_tail": "Created and verified:\n\n- `wordfreq/__init__.py` — `word_frequencies()` and `most_common()` helpers\n- `pyproject.toml` — package metadata, installable with `pip install .`\n\nSmoke test passes: `most_common('the cat and the dog...')` → `[('the', 3), ('and', 2), ...]`\n",
+     "stderr_tail": "\u001b[0m\n> build · qwen4-35b-a3b-ud-q4_k_m\n\u001b[0m\n\u001b[0m← \u001b[0mWrite wordfreq/__init__.py\nWrote file successfully.\n\u001b[0m\n\u001b[0m← \u001b[0mWrite pyproject.toml\nWrote file successfully.\n\u001b[0m\n\u001b[0m$ \u001b[0mpython -c \"from wordfreq import word_frequencies, most_common; print(most_common('the cat and the dog and the bird'))\"\n[('the', 3), ('and', 2), ('cat', 1), ('dog', 1), ('bird', 1)]\n\u001b[0m\n",
+     "checks": {
+      "package_import": false,
+      "hidden_tests": false,
+      "cli_top2": false,
+      "cli_stdin": false,
+      "own_tests": false,
+      "readme": false
+     },
+     "score": 0.0
+    }
+   }
+  },
+  "analysis": {
+   "title": "Codebase analysis (audit 5 planted defects)",
+   "harnesses": {
+    "codingagent": {
+     "exit_code": 0,
+     "elapsed_s": 25.91,
+     "stdout_tail": "` shared across calls, so results accumulate between invocations |\\n| utils.py | `total_cost` | Off-by-one: `range(1, len(items))` skips the first item's price |\\n| reports.py | `write_report` | File opened but never closed (no `with`/`close`), risking truncated/unflushed output |\\n| reports.py | `write_report` | Hand-rolled CSV join breaks on commas/quotes/newlines and enables CSV-formula injection; use the `csv` module |\\n\\nEach entry includes the file, function, a description with a concrete failing example, and a fix with corrected code. No source files were modified (review-only task).\"}\n",
+     "stderr_tail": "9:57:34] [DEBUG] call_model: cid=531fe2d9-a940-4443-9c59-a3740d920fbb provider='basalt' model='qwen4-35b-a3b'\n[19:57:40] [DEBUG] begin_step_transaction: started step_20261222_195740_452614\n[19:57:40] [DEBUG] call_model: cid=531fe2d9-a940-4443-9c59-a3740d920fbb provider='basalt' model='qwen4-35b-a3b'\n[19:57:42] [DEBUG] commit_step_transaction: committed snapshot step_20261222_195740_452614\n[19:57:42] [INFO] Final state verified reads: []\n[19:57:42] [INFO] Graph execution completed in 0 rounds\n[19:57:42] [DEBUG] inference_loop: add_message (session='8a3a5b07', role=assistant, thread=MainThread)\n",
+     "checks": {
+      "bare_except_app_load_invoices": true,
+      "sql_concat_db_find_customer": true,
+      "mutable_default_utils_double_all": true,
+      "off_by_one_utils_total_cost": true,
+      "unclosed_file_reports_write_report": true
+     },
+     "score": 1.0
+    },
+    "opencode": {
+     "exit_code": 0,
+     "elapsed_s": 49.72,
+     "stdout_tail": "rror, json.JSONDecodeError)` and either re-raise or return `[]` deliberately.\n\n**reports.py — resource leak + broken CSV** (reports.py:6)\n- File opened without `with` and never closed (data may stay in the buffer; handle leaks on exceptions).\n- Manual `\",\".join` corrupts output when a field contains a comma or quote — use the `csv` module (`csv.writer`).\n- No encoding specified; add `encoding=\"utf-8\"`.\n\n**Cross-cutting**: no type hints, no tests, no docstring validation of input types (e.g. `items` assumed to be dicts with `\"price\"`). No secrets or network code present.\n\nWant me to fix these?\n",
+     "stderr_tail": "\u001b[0m\n> build · qwen4-35b-a3b-ud-q4_k_m\n\u001b[0m\n\u001b[0m✱ \u001b[0mGlob \"*\"\u001b[90m 4 matches\u001b[0m\n\u001b[0m→ \u001b[0mRead app.py\n\u001b[0m→ \u001b[0mRead db.py\n\u001b[0m→ \u001b[0mRead utils.py\n\u001b[0m→ \u001b[0mRead reports.py\n",
+     "checks": {
+      "bare_except_app_load_invoices": false,
+      "sql_concat_db_find_customer": false,
+      "mutable_default_utils_double_all": false,
+      "off_by_one_utils_total_cost": false,
+      "unclosed_file_reports_write_report": false
+     },
+     "score": 0.0
+    }
+   }
+  },
+  "documentation": {
+   "title": "Documentation (calc package README + API reference)",
+   "harnesses": {
+    "codingagent": {
+     "exit_code": 1,
+     "elapsed_s": 53.41,
+     "stdout_tail": "erence leads).\\n\\n**Deliverables (complete):**\\n- `README.md` — overview, installation, quick-start example using all five public exports, links to the API reference.\\n- `docs/API.md` — signature, parameters, return value, raised exceptions, and a runnable example for `add`, `subtract`, `multiply`, `divide` (including `precision` and the `ValueError` on zero divisor), and `RunningTotal` (constructor, `total` attribute, `add` method). Every documented output was verified against the implementation in `calc/core.py`, including Python's round-half-to-even behavior for `divide(10, 3)` → `3.33`.\"}\n",
+     "stderr_tail": "db41b3ae-e3a7-471e-9348-ed62d7f4b72c provider='basalt' model='qwen4-35b-a3b'\n[19:59:22] [DEBUG] call_model: cid=db41b3ae-e3a7-471e-9348-ed62d7f4b72c provider='basalt' model='qwen4-35b-a3b'\n[19:59:24] [DEBUG] call_model: cid=db41b3ae-e3a7-471e-9348-ed62d7f4b72c provider='basalt' model='qwen4-35b-a3b'\n[19:59:26] [DEBUG] commit_step_transaction: committed snapshot step_20261222_195852_471036\n[19:59:26] [INFO] Final state verified reads: []\n[19:59:26] [INFO] Graph execution completed in 0 rounds\n[19:59:26] [DEBUG] inference_loop: add_message (session='1bc89550', role=assistant, thread=MainThread)\n",
+     "checks": {
+      "readme_exists": true,
+      "api_doc_exists": true,
+      "all_public_api_documented": true,
+      "precision_default_documented": true,
+      "zero_division_documented": true,
+      "code_blocks_compile": true
+     },
+     "score": 1.0
+    },
+    "opencode": {
+     "exit_code": 0,
+     "elapsed_s": 72.47,
+     "stdout_tail": "md`** (189 lines) covers installation, quick start, full API reference for `add`, `subtract`, `multiply`, `divide` (including the `ValueError` case and a banker's-rounding note), `RunningTotal`, and the package layout / dual import paths.\n- All examples in the README were just re-verified against the actual `calc` package — every documented output matches the source exactly.\n- The source docstrings were already adequate, so they were left unchanged.\n\nNothing else is pending. If you'd like a different format (e.g. Sphinx docs under `docs/`, or doctests added to the package), just say the word.\n",
+     "stderr_tail": "t subtract(10, 4) == 6\nassert multiply(3, 4) == 12\nassert divide(10, 3) == 3.33\nassert divide(10, 3, precision=4) == 3.3333\nassert divide(2.5, 1, precision=0) == 2.0\nassert divide(3.5, 1, precision=0) == 4.0\ntry:\n    divide(1, 0)\n    raise SystemExit('no ValueError')\nexcept ValueError as e:\n    assert str(e) == 'division by zero'\nt = RunningTotal()\nassert t.total == 0\nassert t.add(5) == 5\nassert t.add(3) == 8\nassert t.total == 8\nimport calc\nassert calc.__all__ == ['add', 'subtract', 'multiply', 'divide', 'RunningTotal']\nprint('all README examples verified')\n\"\nall README examples verified\n\u001b[0m\n",
+     "checks": {
+      "readme_exists": true,
+      "api_doc_exists": false,
+      "all_public_api_documented": false,
+      "precision_default_documented": false,
+      "zero_division_documented": false,
+      "code_blocks_compile": false
+     },
+     "score": 0.167
+    }
+   }
+  }
+ },
+ "summary": {
+  "codingagent": {
+   "tasks_passed": 3,
+   "tasks_total": 3,
+   "mean_score": 1.0,
+   "checks_passed": 17,
+   "checks_total": 17,
+   "total_elapsed_s": 130.71
+  },
+  "opencode": {
+   "tasks_passed": 0,
+   "tasks_total": 3,
+   "mean_score": 0.056,
+   "checks_passed": 1,
+   "checks_total": 17,
+   "total_elapsed_s": 166.21
+  }
+ },
+ "findings": [
+  "F1: First-run CodingAgent documentation task scored 0.00 due to a ValueError crash in frontier_loop_node.py (int() on raw sig\u001ferr\u001fcount entries of last_failed_sig once 3+ failure signatures accumulated). Fixed via max_repeat_count()/repeat_replan_trigger() helpers in frontier_repeat_guard.py + regression test; the re-run scored 1.00.",
+  "F2: CodingAgent documentation run in the face-off scored 6/6 but exited 1; a controlled re-run of the same task exited 0 (status=completed, outcome=success). Headless terminal-outcome classification is non-deterministic for this task; the deterministic grader is the scoring source of truth.",
+  "F3: CodingAgent left a scratch file (_tmp_doc_check.py, self-labelled safe to delete) in the documentation workspace; no grading impact.",
+  "F4: OpenCode failed explicit deliverable specs: creation used wrong API names (word_frequencies/most_common instead of count_words) and skipped __main__.py, tests/, README.md; analysis answered inline in chat instead of writing the required ANALYSIS.md (visible tail shows it did identify defects, incl. reports.py leak/CSV, then asked \"Want me to fix these?\").",
+  "F5: Windows cp1257 console broke subprocess capture (UnicodeDecodeError) and CodingAgent JSON output; fixed with encoding=utf-8/errors=replace on all captures plus PYTHONIOENCODING/PYTHONUTF8 for children.",
+  "F6: First face-off run omitted --dir for OpenCode, which ran in the repo directory and contaminated README.md (removed afterwards). Re-run with --dir + --auto isolated all side effects; repo verified uncontaminated after the re-run."
+ ]
+}

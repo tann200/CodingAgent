@@ -108,13 +108,15 @@ class TestRegistryBuilder:
         reg = example_registry()
         tools = set(reg.list())
         assert "lsp" in tools
+        # FU23-H1: lsp_rename is a first-class mutating tool with its own
+        # @tool decorator, so auto-discovery registers it by name.
+        assert "lsp_rename" in tools
         for internal_sub in (
             "lsp_diagnostics",
             "lsp_references",
             "lsp_definition",
             "lsp_symbols",
             "lsp_hover",
-            "lsp_rename",
         ):
             assert internal_sub not in tools
 

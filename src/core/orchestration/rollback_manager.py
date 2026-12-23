@@ -16,8 +16,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from src.core.orchestration._rollback_helpers import (
+    JOURNAL_CORRUPT_KEY,
     FileSnapshot,
-    _chmod_private,
     _is_safe_snapshot_target,
     _read_snapshot_payload,
     _snapshot_from_dict,
@@ -62,6 +62,12 @@ class RollbackManager:
             except Exception:
                 self.snapshot_dir = self.workdir / ".codingAgent" / "snapshots"
             self.snapshot_dir.mkdir(parents=True, exist_ok=True)
+        # FU23-H6: remove temp files left by interrupted journal writes.
+        for stale_tmp in self.snapshot_dir.glob("*.tmp"):
+            try:
+                stale_tmp.unlink()
+            except OSError:
+                pass
         self.current_snapshot: Optional[str] = None
         self.snapshots: Dict[str, List[FileSnapshot]] = {}
         self._step_to_snapshot: Dict[str, str] = {}
@@ -285,7 +291,8 @@ class RollbackManager:
                     data = json.loads(snapshot_file.read_text(encoding="utf-8"))
                     if isinstance(data, dict) and isinstance(data.get("metadata"), dict):
                         meta = dict(data["metadata"])
-                except Exception:
+                except Exception as e:
+                    logger.warning("snapshot journal %s.json metadata unreadable: %s", sid, e)
                     meta = {}
             return self.snapshots[sid], meta
         snapshot_file = self.snapshot_dir / f"{sid}.json"
@@ -297,8 +304,10 @@ class RollbackManager:
             meta = dict(data.get("metadata") or {}) if isinstance(data.get("metadata"), dict) else {}
             self.snapshots[sid] = snaps
             return snaps, meta
-        except Exception:
-            return None, {}
+        except Exception as e:
+            # FU23-H6: a corrupt journal must not be reported as "never captured".
+            logger.error("snapshot journal %s.json is corrupt: %s", sid, e)
+            return None, {JOURNAL_CORRUPT_KEY: True}
 
     def get_snapshot_metadata(self, snapshot_id: str) -> Dict[str, Any]:
         """Return stored metadata for a snapshot (empty dict when absent)."""
@@ -373,6 +382,14 @@ class RollbackManager:
             return {"ok": False, "error": str(exc)}
         snaps, meta = self._load_snapshot_data(snapshot_id)
         if snaps is None:
+            if meta.get(JOURNAL_CORRUPT_KEY):
+                return {
+                    "ok": False,
+                    "error": (
+                        f"Snapshot {snapshot_id} journal is corrupt; "
+                        "preimages cannot be trusted for restore"
+                    ),
+                }
             return {"ok": False, "error": f"Snapshot {snapshot_id} not found"}
 
         selected = snaps
@@ -460,6 +477,14 @@ class RollbackManager:
 
         all_snapshots, meta = self._load_snapshot_data(snapshot_id)
         if all_snapshots is None:
+            if meta.get(JOURNAL_CORRUPT_KEY):
+                return {
+                    "ok": False,
+                    "error": (
+                        f"Snapshot {snapshot_id} journal is corrupt; "
+                        "preimages cannot be trusted for restore"
+                    ),
+                }
             return {"ok": False, "error": f"Snapshot {snapshot_id} not found"}
         if paths is not None:
             norm_targets = set()
@@ -743,6 +768,7 @@ class RollbackManager:
         captured = list(entries.values())
         _, existing_meta = self._load_snapshot_data(sid)
         existing_meta = existing_meta if isinstance(existing_meta, dict) else {}
+        existing_meta.pop(JOURNAL_CORRUPT_KEY, None)
         metadata: Dict[str, Any] = {
             "pre_mutation_revision": existing_meta.get("pre_mutation_revision")
             if existing_meta.get("pre_mutation_revision") is not None
@@ -765,8 +791,11 @@ class RollbackManager:
             if self._persist_snapshot_disk(sid, captured, metadata=metadata) is not True:
                 raise OSError("could not persist snapshot journal")
         else:
-            # Still persist metadata association.
-            self._persist_snapshot_disk(sid, captured, metadata={**existing_meta, **metadata})
+            # Still persist metadata association; FU23-H6: honor the receipt.
+            if self._persist_snapshot_disk(
+                sid, captured, metadata={**existing_meta, **metadata}
+            ) is not True:
+                raise OSError("could not persist snapshot metadata")
         self.snapshots[sid] = captured
         if snapshot_id is None:
             self.current_snapshot = sid
@@ -851,6 +880,7 @@ class RollbackManager:
         if path.exists() and not _is_safe_snapshot_target(path, self.workdir):
             return False
         # Load snapshot from memory or disk; create empty if first append
+        memory_existed = snapshot_id in self.snapshots
         if snapshot_id not in self.snapshots:
             snapshot_file = self.snapshot_dir / f"{snapshot_id}.json"
             if snapshot_file.exists():
@@ -868,6 +898,9 @@ class RollbackManager:
                 # First file being added to this transaction — create empty entry
                 self.snapshots[snapshot_id] = []
 
+        # FU23-H6: remember prior journal state so a persistence failure
+        # cannot leave the in-memory journal ahead of disk.
+        prior_entries = list(self.snapshots[snapshot_id])
         norm_path = self._normalize_rel_path(path)
         existing_paths: set[str] = set()
         for s in self.snapshots[snapshot_id]:
@@ -921,123 +954,27 @@ class RollbackManager:
                 logger.warning(f"append_to_snapshot: failed to read {file_path}: {e}")
                 return False
 
-        # REM-06: Skip disk persistence in --private mode.
+        # REM-06: Skip disk persistence in --private mode (memory-only journal).
         if getattr(self, "private", False):
             return True
 
-        # Persist updated snapshot to disk
-        try:
-            snapshot_file = self.snapshot_dir / f"{snapshot_id}.json"
-            snapshot_data = {
-                "snapshot_id": snapshot_id,
-                "timestamp": datetime.now().isoformat(),
-                "files": [_snapshot_to_dict(s) for s in self.snapshots[snapshot_id]],
-            }
-            try:
-                snapshot_file.parent.mkdir(parents=True, exist_ok=True)
-                try:
-                    from src.core.io_utils import atomic_write_json
-
-                    logger.debug(
-                        "rollback_manager.append: attempting atomic_write_json for %s",
-                        snapshot_file,
-                    )
-                    ok = atomic_write_json(snapshot_file, snapshot_data, logger=logger)
-                    if ok:
-                        _chmod_private(snapshot_file)
-                    if not ok:
-                        # mkstemp fallback for append persistence
-                        fd = None
-                        tmp_path = None
-                        try:
-                            import tempfile
-
-                            fd, tmp_path = tempfile.mkstemp(
-                                dir=str(snapshot_file.parent), suffix=".tmp"
-                            )
-                            try:
-                                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                                    fd = None
-                                    json.dump(snapshot_data, indent=2, fp=f)
-                                    try:
-                                        f.flush()
-                                        os.fsync(f.fileno())
-                                    except Exception:
-                                        pass
-                                try:
-                                    os.replace(tmp_path, str(snapshot_file))
-                                except Exception:
-                                    shutil.move(tmp_path, str(snapshot_file))
-                            except Exception:
-                                try:
-                                    if fd is not None:
-                                        os.close(fd)
-                                except Exception:
-                                    pass
-                                raise
-                        except Exception:
-                            try:
-                                if tmp_path and os.path.exists(tmp_path):
-                                    os.unlink(tmp_path)
-                            except Exception:
-                                pass
-                            # final fallback to Path.write_text
-                            snapshot_file.write_text(
-                                json.dumps(snapshot_data, indent=2), encoding="utf-8"
-                            )
-                except Exception:
-                    import traceback
-
-                    logger.debug(
-                        "rollback_manager.append: atomic_write_json unavailable for %s; falling back\n%s",
-                        snapshot_file,
-                        traceback.format_exc(),
-                    )
-                    # mkstemp fallback
-                    fd = None
-                    tmp_path = None
-                    try:
-                        import tempfile
-
-                        fd, tmp_path = tempfile.mkstemp(
-                            dir=str(snapshot_file.parent), suffix=".tmp"
-                        )
-                        try:
-                            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                                fd = None
-                                json.dump(snapshot_data, f, indent=2)
-                                try:
-                                    f.flush()
-                                    os.fsync(f.fileno())
-                                except Exception:
-                                    pass
-                            try:
-                                os.replace(tmp_path, str(snapshot_file))
-                            except Exception:
-                                shutil.move(tmp_path, str(snapshot_file))
-                        except Exception:
-                            try:
-                                if fd is not None:
-                                    os.close(fd)
-                            except Exception:
-                                pass
-                            raise
-                    except Exception:
-                        try:
-                            if tmp_path and os.path.exists(tmp_path):
-                                os.unlink(tmp_path)
-                        except Exception:
-                            pass
-                        # final fallback
-                        snapshot_file.write_text(
-                            json.dumps(snapshot_data, indent=2), encoding="utf-8"
-                        )
-            except Exception as e:
-                logger.warning(
-                    f"append_to_snapshot: failed to persist snapshot {snapshot_id}: {e}"
-                )
-        except Exception as e:
-            logger.warning(f"append_to_snapshot: failed to persist: {e}")
+        # FU23-H6: single atomic tier via _persist_snapshot_disk (fsync+replace,
+        # private mode, no in-place truncation fallback). On failure, roll the
+        # in-memory mutation back so the journal cannot diverge from disk, and
+        # report the failure honestly instead of returning success.
+        if self._persist_snapshot_disk(
+            snapshot_id, self.snapshots[snapshot_id]
+        ) is not True:
+            if memory_existed:
+                self.snapshots[snapshot_id] = prior_entries
+            else:
+                self.snapshots.pop(snapshot_id, None)
+            logger.warning(
+                "append_to_snapshot: failed to persist snapshot %s — "
+                "in-memory journal rolled back",
+                snapshot_id,
+            )
+            return False
 
         logger.debug(f"append_to_snapshot: added {file_path} to {snapshot_id}")
         return True

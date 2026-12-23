@@ -527,14 +527,18 @@ class TestProviderManagerIntegration:
         providers_json = tmp_path / "providers.json"
         providers_json.write_text(
             json.dumps(
-                [
-                    {
-                        "name": "GitHub Copilot",
-                        "type": "github_copilot",
-                        "models": ["gpt-4o"],
-                        "active": False,
+                {
+                    "providers": {
+                        "github_copilot": {
+                            "options": {
+                                "name": "GitHub Copilot",
+                                "type": "github_copilot",
+                                "active": False,
+                            },
+                            "models": {"gpt-4o": {}},
+                        }
                     }
-                ]
+                }
             )
         )
         from src.core.inference.llm_manager import ProviderManager
@@ -559,13 +563,26 @@ class TestCanonicalProviderAliases:
 
 
 class TestSetProviderActive:
+    """Custom providers.json files use the canonical nested on-disk shape."""
+
+    @staticmethod
+    def _fixture(active: bool) -> dict:
+        return {
+            "providers": {
+                "github_copilot": {
+                    "options": {
+                        "name": "GitHub Copilot",
+                        "type": "github_copilot",
+                        "active": active,
+                    },
+                    "models": {},
+                }
+            }
+        }
+
     def test_sets_active_true(self, tmp_path, monkeypatch):
         providers_json = tmp_path / "providers.json"
-        providers_json.write_text(
-            json.dumps(
-                [{"name": "GitHub Copilot", "type": "github_copilot", "active": False}]
-            )
-        )
+        providers_json.write_text(json.dumps(self._fixture(active=False)))
         monkeypatch.setattr(
             "src.core.inference.llm_manager.resolve_config_path",
             lambda _: providers_json,
@@ -574,15 +591,11 @@ class TestSetProviderActive:
 
         _set_provider_active("github_copilot", active=True)
         data = json.loads(providers_json.read_text())
-        assert data[0]["active"] is True
+        assert data["providers"]["github_copilot"]["options"]["active"] is True
 
     def test_sets_active_false(self, tmp_path, monkeypatch):
         providers_json = tmp_path / "providers.json"
-        providers_json.write_text(
-            json.dumps(
-                [{"name": "GitHub Copilot", "type": "github_copilot", "active": True}]
-            )
-        )
+        providers_json.write_text(json.dumps(self._fixture(active=True)))
         monkeypatch.setattr(
             "src.core.inference.llm_manager.resolve_config_path",
             lambda _: providers_json,
@@ -591,15 +604,11 @@ class TestSetProviderActive:
 
         _set_provider_active("github_copilot", active=False)
         data = json.loads(providers_json.read_text())
-        assert data[0]["active"] is False
+        assert data["providers"]["github_copilot"]["options"]["active"] is False
 
     def test_accepts_canonical_alias(self, tmp_path, monkeypatch):
         providers_json = tmp_path / "providers.json"
-        providers_json.write_text(
-            json.dumps(
-                [{"name": "GitHub Copilot", "type": "github_copilot", "active": False}]
-            )
-        )
+        providers_json.write_text(json.dumps(self._fixture(active=False)))
         monkeypatch.setattr(
             "src.core.inference.llm_manager.resolve_config_path",
             lambda _: providers_json,
@@ -608,7 +617,7 @@ class TestSetProviderActive:
 
         _set_provider_active("copilot", active=True)  # alias
         data = json.loads(providers_json.read_text())
-        assert data[0]["active"] is True
+        assert data["providers"]["github_copilot"]["options"]["active"] is True
 
 
 # ── Auth flow detection (migrated from SettingsPanelController — LEGACY-02) ──

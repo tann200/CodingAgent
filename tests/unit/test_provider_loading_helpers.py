@@ -10,15 +10,20 @@ from src.core.inference.provider_loading import (
 
 def test_load_provider_entries_filters_non_dict_values():
     result = load_provider_entries(
-        [
-            {"type": "openai"},
-            "bad",
-            1,
-            {"type": "anthropic"},
-        ]
+        {
+            "providers": {
+                "openai": {"options": {"type": "openai"}, "models": {}},
+                "bad": "not-a-mapping",
+                "worse": 1,
+                "anthropic": {"options": {"type": "anthropic"}, "models": {}},
+            }
+        }
     )
 
-    assert result == [{"type": "openai"}, {"type": "anthropic"}]
+    assert result == [
+        {"name": "openai", "type": "openai", "models": []},
+        {"name": "anthropic", "type": "anthropic", "models": []},
+    ]
 
 
 def test_instantiate_adapter_prefers_named_args():

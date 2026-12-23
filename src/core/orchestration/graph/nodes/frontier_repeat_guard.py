@@ -31,6 +31,42 @@ def check_repeat_block(
     return None
 
 
+def max_repeat_count(
+    last_failed_sig: "list[str] | None",
+) -> "tuple[int, str, str]":
+    """Return ``(count, signature, error)`` of the most-repeated failing call.
+
+    Entries are ``sig<US>err<US>count`` strings written by
+    :func:`update_failed_signature` (US = ``\\x1f``).  Malformed or
+    count-less entries contribute a count of 0.  Returns ``(0, "", "")``
+    when nothing has been recorded.
+    """
+    best_cnt, best_sig, best_err = 0, "", ""
+    for entry in last_failed_sig or []:
+        parts = entry.split("\x1f", 2)
+        sig = parts[0]
+        err = parts[1] if len(parts) > 1 else ""
+        cnt = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
+        if cnt > best_cnt:
+            best_cnt, best_sig, best_err = cnt, sig, err
+    return best_cnt, best_sig, best_err
+
+
+def repeat_replan_trigger(
+    last_failed_sig: "list[str] | None",
+    last_tool_name: "str | None",
+) -> "str | None":
+    """Return a replan message when the same failing call repeated 3+ times."""
+    cnt, sig, err = max_repeat_count(last_failed_sig)
+    if cnt < 3:
+        return None
+    return (
+        f"Blocked identical repeat ({cnt}x) of "
+        f"'{sig or last_tool_name or 'unknown tool'}': "
+        f"{err or 'change tool or arguments'}"
+    )
+
+
 def update_failed_signature(
     last_failed_sig: "list[str] | None",
     was_repeat_blocked: bool,

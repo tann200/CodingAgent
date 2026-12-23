@@ -14,6 +14,23 @@ import pytest
 from src.core.evaluation import regression
 from src.core.evaluation import scenario_evaluator as se
 from src.core.evaluation import cli
+from src.tools import sandbox
+
+
+def _eval_sandbox_available() -> bool:
+    """Mirror the enforcement gate used by ``run_eval_command``."""
+    return (
+        sandbox.sandbox_enforces_fs_and_network()
+        and sandbox.get_sandbox_level() != "off"
+    )
+
+
+# Scenario verification commands run through the sandboxed eval command runner,
+# which fails closed without an enforcing OS sandbox (see test_eval_command_runner).
+requires_eval_sandbox = pytest.mark.skipif(
+    not _eval_sandbox_available(),
+    reason="evaluation commands require an enforcing OS sandbox",
+)
 
 
 # ---------------------------------------------------------------------------
@@ -165,6 +182,7 @@ def fake_agent_module(monkeypatch: pytest.MonkeyPatch) -> str:
     return "_fake_eval_agent:make_agent"
 
 
+@requires_eval_sandbox
 def test_run_single_scenario_passes(fake_agent_module: str, capsys: pytest.CaptureFixture) -> None:
     rc = cli.main(
         ["run", "--agent", fake_agent_module, "--scenarios", "simple_function"]
@@ -180,6 +198,7 @@ def test_run_no_match_exits_2(fake_agent_module: str) -> None:
     assert rc == 2
 
 
+@requires_eval_sandbox
 def test_run_with_output_writes_report(
     fake_agent_module: str, tmp_path: Path
 ) -> None:
@@ -201,6 +220,7 @@ def test_run_with_output_writes_report(
     assert doc["results"][0]["status"] == "pass"
 
 
+@requires_eval_sandbox
 def test_run_with_baseline_regression_exits_1(fake_agent_module: str, tmp_path: Path) -> None:
     baseline = tmp_path / "baseline.json"
     regression.save_baseline(
@@ -260,6 +280,7 @@ def test_run_samples_pass_at_k(fake_agent_module: str) -> None:
     assert rc == 0
 
 
+@requires_eval_sandbox
 def test_baseline_save(
     fake_agent_module: str, tmp_path: Path, capsys: pytest.CaptureFixture
 ) -> None:

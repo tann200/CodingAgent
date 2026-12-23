@@ -9,14 +9,18 @@ import src.core.inference.llm_manager as lm
 def test_provider_manager_probes_models_once(monkeypatch, tmp_path):
     """Ensure ProviderManager.initialize calls adapter.get_models_from_api once and caches models."""
     # Prepare a fake providers.json in tmp_path
-    providers = [
-        {
-            "name": "lm_studio",
-            "type": "lm_studio",
-            "base_url": "http://localhost:1234/v1",
-            "models": ["qwen/qwen3.5-9b"],
+    providers = {
+        "providers": {
+            "lm_studio": {
+                "options": {
+                    "name": "lm_studio",
+                    "type": "lm_studio",
+                    "baseURL": "http://localhost:1234/v1",
+                },
+                "models": {"qwen/qwen3.5-9b": {}},
+            }
         }
-    ]
+    }
     cfg = tmp_path / "providers.json"
     cfg.write_text(importlib.import_module("json").dumps(providers))
 

@@ -83,6 +83,28 @@ def _load_config_file(path: Path) -> Dict[str, Any]:
     return {}
 
 
+def _normalize_providers_payload_if_needed(data: Dict[str, Any]) -> Dict[str, Any]:
+    """Convert a nested ``{"providers": {<id>: {...}}}`` payload to the flat list.
+
+    Config files (providers.json shape) use the canonical nested on-disk form;
+    merged-config consumers expect ``result["providers"]`` to be a flat list of
+    snake_case provider dicts.  Non-provider payloads pass through untouched.
+    """
+    inner = data.get("providers")
+    if isinstance(inner, dict) and inner:
+        try:
+            from src.core.inference.provider_schema import normalize_providers_payload
+
+            converted = normalize_providers_payload(data)
+            if converted:
+                out = dict(data)
+                out["providers"] = converted
+                return out
+        except Exception:
+            pass
+    return data
+
+
 _PROJECT_CONFIG_FILENAMES: tuple[str, ...] = (
     "config.json",
     "config.local.json",
@@ -306,9 +328,11 @@ def load_merged_config(
                 else:
                     # Never let an untrusted workspace override global providers list
                     continue
-            # providers.json is a list at the top-level; treat lists as the `providers`
-            # top-level key to avoid passing a list into _deep_merge (which expects dicts).
+            # providers.json files carry the nested {"providers": {<id>: ...}}
+            # on-disk shape; normalize them into the flat internal list under
+            # the `providers` key so consumers keep their existing contract.
             if isinstance(data, dict):
+                data = _normalize_providers_payload_if_needed(data)
                 result = _deep_merge(result, data)
             elif isinstance(data, list):
                 # Prefer later layers to override earlier ones; assign directly.

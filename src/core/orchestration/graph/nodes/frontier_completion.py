@@ -6,6 +6,9 @@ Owns what the frontier loop says about *finishing*:
 * :func:`plan_completion_patch` records that the run covered its plan.
 * :func:`persist_plan_progress` writes that record to the durable plan files.
 
+Terminal status/outcome resolution (:func:`finalize_frontier_exit`) lives in
+:mod:`src.core.orchestration.graph.nodes.frontier_exit` (FU23-H2 split).
+
 The frontier loop runs a whole plan as one LLM+tool loop, so — unlike the
 legacy ``execution_node`` — it never advances ``current_step`` and never sets a
 per-step ``completed`` flag.  That left ``evaluation_node``'s ``plan_completed``
@@ -44,7 +47,7 @@ _INCOMPLETE_ERRORS = frozenset(
 )
 
 
-def _completion_declared(result: Optional[Mapping[str, Any]]) -> bool:
+def completion_declared(result: Optional[Mapping[str, Any]]) -> bool:
     """Return True when the loop's last result declares the work finished.
 
     ``frontier_loop_node`` sets the flag on ``last_result`` when a turn comes
@@ -74,7 +77,7 @@ def plan_completion_patch(
     if not isinstance(plan, list) or not plan:
         return {}
 
-    if not _completion_declared(result):
+    if not completion_declared(result):
         return {}
 
     errors = state.get("errors") or []
@@ -376,133 +379,6 @@ def build_plan_mode_blocked_exit(
         "pending_action": pending_action,
         "run": run_state,
     }
-
-
-def finalize_frontier_exit(
-    *,
-    state: Mapping[str, Any],
-    orchestrator: Any,
-    history: list,
-    tool_call_count: int,
-    last_result: Optional[Dict[str, Any]],
-    last_tool_name: Optional[str],
-    errors: Any,
-    turns_taken: int,
-    inline_verifications: Any,
-    replan_required: Optional[str],
-    retrieved_snippets: Optional[Any] = None,
-    last_tool_args: Optional[Dict[str, Any]] = None,
-    verified_file_hashes: Optional[Dict[str, str]] = None,
-    cancelled: bool = False,
-    budget_exhausted: bool = False,
-    llm_error: Optional[str] = None,
-    turn_budget_exhausted: bool = False,
-) -> Dict[str, Any]:
-    """Assemble final exit state for frontier_loop_node."""
-    mod_files = set()
-    if (
-        orchestrator
-        and hasattr(orchestrator, "_session_modified_files")
-        and orchestrator._session_modified_files
-    ):
-        mod_files.update(orchestrator._session_modified_files)
-    _mod_state = state.get("modified_files")
-    if isinstance(_mod_state, (list, set, tuple)):
-        mod_files.update(_mod_state)
-
-    result = build_exit_result(
-        history=history,
-        tool_call_count=tool_call_count,
-        last_result=last_result,
-        last_tool_name=last_tool_name,
-        errors=errors,
-        turns_taken=turns_taken,
-        inline_verifications=inline_verifications,
-        replan_required=replan_required,
-        modified_files=sorted(mod_files),
-    )
-    result["modified_files"] = sorted(mod_files)
-    result["quality_handoff"] = None
-    if verified_file_hashes:
-        merged_hashes = dict(state.get("_verified_file_hashes") or {})
-        merged_hashes.update(verified_file_hashes)
-        result["_verified_file_hashes"] = merged_hashes
-    if state.get("active_role"):
-        result["active_role"] = state.get("active_role")
-    _progress = plan_completion_patch(state, result)
-    if _progress:
-        result.update(_progress)
-        persist_plan_progress(orchestrator, state)
-    if retrieved_snippets:
-        result["retrieved_snippets"] = retrieved_snippets
-
-    # Target Action & Run State Contract
-    from src.core.orchestration.graph.policy import create_last_action
-
-    run_state = dict(state.get("run") or {})
-    prev_turns = int(run_state.get("turns") or 0)
-    run_state["turns"] = prev_turns + turns_taken
-    run_state["tool_calls"] = tool_call_count
-
-    if cancelled:
-        run_state["status"], run_state["outcome"] = "cancelled", "cancelled"
-    elif "context_overflow" in (errors or []):
-        run_state["status"], run_state["outcome"] = "running", "compact"
-    elif llm_error:
-        run_state["status"], run_state["outcome"] = "failed", "failed"
-        if not isinstance(result.get("last_result"), dict) or result["last_result"].get("ok") is not False:
-            result["last_result"] = {"ok": False, "error": llm_error}
-    elif replan_required or (last_result and last_result.get("ok") is False) or ("inline_verification_failed" in (errors or [])):
-        prev_recoveries = int(run_state.get("recoveries") or 0)
-        rt_policy = (state.get("runtime") or {}).get("policy") if isinstance(state.get("runtime"), Mapping) else None
-        raw_limit = rt_policy.get("recovery_limit") if isinstance(rt_policy, Mapping) else None
-        recovery_limit = int(raw_limit) if raw_limit is not None else 2
-        if state.get("use_replan") is not False and prev_recoveries < recovery_limit:
-            run_state["recoveries"] = prev_recoveries + 1
-            run_state["status"], run_state["outcome"] = "recovering", "recover"
-            reason = (
-                replan_required
-                or str((last_result or {}).get("error") or "")
-                or "Previous attempt did not satisfy completion or verification checks."
-            )
-            guidance_hist = list(result.get("history") or [])
-            guidance_hist.append({
-                "role": "user",
-                "content": (
-                    f"<recovery_guidance attempt=\"{prev_recoveries + 1}/{recovery_limit}\">\n"
-                    f"{reason}\nApply a focused fix using different arguments or smaller targeted edits.\n"
-                    "</recovery_guidance>"
-                ),
-            })
-            result["history"] = replace_state_list(guidance_hist)
-        else:
-            run_state["status"], run_state["outcome"] = "failed", "failed"
-    elif mod_files:
-        run_state["status"], run_state["outcome"] = "verifying", "verify"
-    elif result.get("plan_completed") or (last_result and last_result.get("completed_without_tool")):
-        run_state["status"], run_state["outcome"] = "completed", "complete"
-    elif budget_exhausted or turn_budget_exhausted:
-        if not isinstance(result.get("last_result"), dict) or result["last_result"].get("ok") is not False:
-            msg = "Tool budget exhausted before task completion." if budget_exhausted else "Turn budget exhausted before task completion."
-            result["last_result"] = {"ok": False, "error": msg}
-        run_state["status"], run_state["outcome"] = "failed", "failed"
-    else:
-        run_state["status"], run_state["outcome"] = "completed", "complete"
-
-    result["run"] = run_state
-
-    if last_tool_name:
-        effective_args = (
-            last_tool_args
-            if isinstance(last_tool_args, dict)
-            else (state.get("planned_action") if isinstance(state.get("planned_action"), dict) else {})
-        )
-        result["last_action"] = create_last_action(
-            name=last_tool_name, arguments=effective_args, result=last_result,
-            side_effects=sorted(mod_files) if mod_files else [], modified_files=sorted(mod_files),
-        )
-
-    return result
 
 
 _CORE_TOOL_NAMES = frozenset({"read_file", "write_file", "edit_file_atomic", "glob", "grep", "bash"})

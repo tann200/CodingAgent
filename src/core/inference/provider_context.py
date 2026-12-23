@@ -11,7 +11,6 @@ per-run cost estimates.  Prices are in USD per 1 000 tokens — tuple is
 
 from __future__ import annotations
 
-import json
 import logging
 import threading
 from pathlib import Path
@@ -121,6 +120,26 @@ def estimate_cost_usd(
 
 
 _DEFAULT_CONTEXT_LENGTH = 32768
+
+# Model-type dependent default context windows (CTX-BY-MODEL).
+# Used ONLY when neither the live probe (set_active_context_length) nor a
+# providers.json ``context_length`` entry exists.  Previously every model
+# shared the generic 32K fallback, which under-budgeted 14–70B class models
+# before the first probe.  Values mirror the runtime policy windows plus the
+# 128K floor needed so the tier fraction still yields the 100K minimum
+# usable budget (0.75 × 131,072 ≈ 98K, lifted to 100K by the tier floor).
+_TIER_DEFAULT_CONTEXT_WINDOW: dict[str, int] = {
+    "small": 32_768,  # 7–14B class
+    "medium": 131_072,  # 14–70B class (Qwen4-35B, Gemma 4 26B A4B, Llama 4 Scout)
+    "large": 262_144,  # >70B class
+    "frontier": 262_144,  # cloud frontier / Gemma 4 31B
+}
+_NANO_DEFAULT_CONTEXT_WINDOW = 16_384  # sub-8.5B edge models (matches NANO policy)
+
+# Cache of model-id → default window so repeated prompt builds do not
+# re-read UserPrefs / re-classify on every turn.
+_model_default_ctx_cache: dict[str, int] = {}
+
 _PROVIDERS_SEARCH_PATHS = [
     Path(__file__).parent.parent.parent / "config" / "providers.json",
     Path(__file__).parent.parent.parent.parent / "config" / "providers.json",
@@ -156,6 +175,39 @@ def set_active_context_length(length: int, provider_id: str = "") -> None:
             f"provider_context: live context length set to {_live_context_length} "
             f"for provider '{provider_id}'"
         )
+
+
+def _model_type_default_context_length() -> int:
+    """Return the model-type dependent default context window.
+
+    CTX-BY-MODEL: derives the pre-probe fallback window from the active
+    model's capability tier instead of returning the generic 32K constant
+    for every model.  Falls back to ``_DEFAULT_CONTEXT_LENGTH`` when the
+    model id is unknown or classification fails (fail-open to the old
+    behaviour, never fail-closed on budgeting).
+    """
+    try:
+        from src.core.inference.model_tiers import classify_model, is_nano_model
+        from src.core.inference.thinking_utils import get_active_model_id
+
+        model_id = str(get_active_model_id() or "").strip()
+        if not model_id:
+            return _DEFAULT_CONTEXT_LENGTH
+        cached = _model_default_ctx_cache.get(model_id)
+        if cached:
+            return cached
+        if is_nano_model(model_id):
+            window = _NANO_DEFAULT_CONTEXT_WINDOW
+        else:
+            tier = classify_model(model_id)
+            window = _TIER_DEFAULT_CONTEXT_WINDOW.get(
+                str(tier.value).lower(), _DEFAULT_CONTEXT_LENGTH
+            )
+        _model_default_ctx_cache[model_id] = window
+        return window
+    except Exception as exc:  # pragma: no cover - defensive
+        logger.debug("provider_context: model-type default lookup failed: %s", exc)
+        return _DEFAULT_CONTEXT_LENGTH
 
 
 def _load_active_context_length(provider_id: str = "") -> int:
@@ -195,10 +247,13 @@ def _load_active_context_length(provider_id: str = "") -> int:
     for path in _PROVIDERS_SEARCH_PATHS:
         if path.exists():
             try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-                # providers.json is an array; prefer matching provider_id / UserPrefs,
-                # then explicit active: true, before falling back to first entry.
-                if isinstance(data, list):
+                from src.core.inference.provider_schema import load_providers_file
+
+                data = load_providers_file(path)
+                # Canonical nested on-disk shape normalizes to a flat list;
+                # prefer matching provider_id / UserPrefs, then explicit
+                # active: true, before falling back to first entry.
+                if data:
                     if selected_provider:
                         for provider in data:
                             if not isinstance(provider, dict):
@@ -226,7 +281,8 @@ def _load_active_context_length(provider_id: str = "") -> int:
                             return ctx
             except Exception as exc:
                 logger.debug(f"provider_context: failed to load {path}: {exc}")
-    return _DEFAULT_CONTEXT_LENGTH
+    # CTX-BY-MODEL: model-type dependent fallback instead of a flat 32K.
+    return _model_type_default_context_length()
 
 
 def get_live_context_window(provider_id: str = "") -> int:
@@ -325,6 +381,22 @@ _TIER_CONTEXT_FRACTION: dict[str, float] = {
     "frontier": 0.80,  # cloud / 200K+ ctx
 }
 
+# CTX-BY-MODEL: minimum USABLE context budget per tier.  100K is the smallest
+# budget that is practically useful for large-window models; nano/compact/small
+# tiers keep the generic 6,000 floor because their models cannot support 100K.
+# The floor is only honoured when the active window can actually support it
+# (see ``get_context_budget``), so small real windows are never over-budgeted.
+_TIER_MIN_BUDGET: dict[str, int] = {
+    "standard": 100_000,
+    "medium": 100_000,
+    "large": 100_000,
+    "frontier": 100_000,
+}
+
+# Headroom fraction kept for output/response reserve when the tier floor is
+# applied, so the floor can never consume the whole window.
+_TIER_FLOOR_HEADROOM = 0.85
+
 
 def get_context_budget(
     fraction: float = 0.65,
@@ -347,11 +419,23 @@ def get_context_budget(
     min_tokens — lower clamp (guarantees a usable minimum even for tiny models)
     max_tokens — upper clamp (avoids bloated prompts for very large context windows)
     model_tier — optional tier string (e.g. "small", "medium", "frontier")
+
+    CTX-BY-MODEL: when *model_tier* maps to a ``_TIER_MIN_BUDGET`` entry
+    (standard/medium/large/frontier → 100K minimum usable), the floor is
+    raised to that value — but only when the active context window is at
+    least 100K, capped at 85% of the window so output headroom survives.
+    Tiers absent from the table (nano/compact/small) keep the caller's
+    ``min_tokens`` unchanged.
     """
-    if model_tier:
-        fraction = _TIER_CONTEXT_FRACTION.get(model_tier.lower(), fraction)
+    tier_key = model_tier.lower() if model_tier else ""
+    if tier_key:
+        fraction = _TIER_CONTEXT_FRACTION.get(tier_key, fraction)
     ctx_len = _load_active_context_length()
     budget = int(ctx_len * fraction)
+    tier_floor = _TIER_MIN_BUDGET.get(tier_key, 0) if tier_key else 0
+    if tier_floor > 0 and ctx_len >= tier_floor:
+        tier_floor = min(tier_floor, int(ctx_len * _TIER_FLOOR_HEADROOM))
+        min_tokens = max(min_tokens, tier_floor)
     return max(min_tokens, min(budget, max_tokens))
 
 

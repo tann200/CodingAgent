@@ -24,7 +24,7 @@ LINK_CHECKED = (
 @pytest.mark.parametrize("name", LINK_CHECKED)
 def test_active_document_links_resolve(name: str):
     source = ROOT / name
-    for target in re.findall(r"\[[^\]]*\]\(([^)]+)\)", source.read_text()):
+    for target in re.findall(r"\[[^\]]*\]\(([^)]+)\)", source.read_text(encoding="utf-8")):
         if "://" in target or target.startswith(("#", "mailto:")):
             continue
         path = unquote(target.split("#", 1)[0])
@@ -36,19 +36,19 @@ def test_tasklist_is_the_single_backlog():
     tasklist = docs / "TASKLIST.md"
     assert list(docs.rglob("*TASKLIST*.md")) == [tasklist]
     for source in (ROOT / "README.md", ROOT / "ARCHITECTURE.md", docs / "README.md"):
-        assert re.search(r"\]\((?:docs/)?TASKLIST\.md\)", source.read_text())
-    text = tasklist.read_text()
+        assert re.search(r"\]\((?:docs/)?TASKLIST\.md\)", source.read_text(encoding="utf-8"))
+    text = tasklist.read_text(encoding="utf-8")
     rows = re.findall(r"^\| (DP-\d+) / P\d+ /", text, re.MULTILINE)
     assert rows
     assert len(rows) == len(set(rows))
     assert set(re.findall(r"\bDP-\d+", text)) == set(rows)
     for path in docs.rglob("*.md"):
         if path != tasklist:
-            assert not re.search(r"^\| DP-\d+ / P\d+ /", path.read_text(), re.MULTILINE), path
+            assert not re.search(r"^\| DP-\d+ / P\d+ /", path.read_text(encoding="utf-8"), re.MULTILINE), path
 
 
 def test_ci_pytest_file_arguments_exist():
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
     for job in workflow["jobs"].values():
         for step in job.get("steps", []):
             run = step.get("run", "")
@@ -60,12 +60,12 @@ def test_ci_pytest_file_arguments_exist():
 
 @pytest.mark.parametrize("job_name", ["unit-tests", "integration-mock", "e2e-mock", "acceptance"])
 def test_offline_ci_jobs_exclude_live_markers(job_name: str):
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
     steps = workflow["jobs"][job_name]["steps"]
     pytest_steps = [step["run"] for step in steps if "pytest " in step.get("run", "")]
     assert pytest_steps
     for run in pytest_steps:
-        for marker in ("real_llm", "lmstudio", "ollama", "strata"):
+        for marker in ("real_llm", "lmstudio", "ollama", "strata", "basalt"):
             assert f"not {marker}" in run
 
 
@@ -74,7 +74,7 @@ def test_offline_ci_jobs_exclude_live_markers(job_name: str):
     ["tests/e2e/test_stack_exercises_live.py", "tests/e2e/test_tui_google_live.py"],
 )
 def test_paid_exercise_entrypoints_remain_live_marked_and_opted_in(name: str):
-    source = (ROOT / name).read_text()
+    source = (ROOT / name).read_text(encoding="utf-8")
     tree = ast.parse(source)
     global_live = any(
         isinstance(node, ast.Assign)

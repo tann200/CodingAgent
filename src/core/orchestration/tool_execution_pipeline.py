@@ -13,7 +13,7 @@ import logging
 import uuid
 from typing import Any, Dict
 
-from src.core.messaging.event_types import ToolExecuteStart
+from src.core.messaging.event_types import ToolExecuteStart, UiNotification
 from src.core.orchestration.pipeline.dispatch import (
     TOOL_EXECUTOR_MAX_WORKERS,
     _CURRENT_TOOL_CANCEL_EVENT,
@@ -30,6 +30,9 @@ from src.core.orchestration.pipeline.dispatch import (
     is_current_tool_cancelled,
     register_current_tool_process,
     unregister_current_tool_process,
+)
+from src.core.orchestration.pipeline.injection_watch import (
+    injection_watch_forces_gate,
 )
 from src.core.orchestration.pipeline.permissions import (
     APPROVAL_TIMEOUT_SECONDS,
@@ -179,6 +182,24 @@ def execute_tool_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
         args,
         permission_required_tools=PERMISSION_REQUIRED_TOOLS,
     )
+    if not needs_gate and injection_watch_forces_gate(orch, name):
+        # SEC23-M2: a recent injection detection in this session forces
+        # an approval gate for mutating/bash tools instead of letting the
+        # model proceed unimpeded after the sanitizer flagged its output.
+        needs_gate = True
+        try:
+            orch.event_bus.publish_typed(
+                UiNotification(
+                    level="warning",
+                    message=(
+                        "Recent prompt-injection signal in this session — "
+                        f"'{name}' now requires approval."
+                    ),
+                    source="injection_watch",
+                )
+            )
+        except Exception:
+            pass
     permission_gate = _run_permission_gate(orch, name, args, tool_call_id, needs_gate)
     if permission_gate is not None:
         return permission_gate

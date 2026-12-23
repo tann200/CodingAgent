@@ -255,7 +255,7 @@ def _isolate_offline_provider_probes(request, monkeypatch):
     """
     if any(
         request.node.get_closest_marker(m) is not None
-        for m in ("real_llm", "ollama", "lmstudio", "strata")
+        for m in ("real_llm", "ollama", "lmstudio", "strata", "basalt")
     ):
         yield
         return

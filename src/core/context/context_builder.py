@@ -104,9 +104,13 @@ SYSTEM_PROMPT_DYNAMIC_BOUNDARY = "__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__"
 
 
 # F10: Import dynamic token budget helper (lazy — avoids circular imports at module load).
-def _default_max_tokens() -> int:
+def _default_max_tokens(model_tier: Optional[str] = None) -> int:
     try:
         if _get_context_budget is not None:
+            # CTX-BY-MODEL: pass the tier so the 100K minimum usable floor and
+            # tier fraction apply; without a tier the generic fraction is used.
+            if model_tier:
+                return _get_context_budget(model_tier=str(model_tier))
             return _get_context_budget()
     except Exception as exc:
         logger.debug("context_builder: _default_max_tokens failed: %s", exc)
@@ -571,7 +575,7 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
     ) -> List[Dict[str, str]]:
         # F10: Use dynamic token budget when max_tokens is not explicitly provided.
         if max_tokens is None:
-            max_tokens = _default_max_tokens()
+            max_tokens = _default_max_tokens(model_tier)
         # Token budgeting: reserve space for static system + tags overhead,
         # give remaining budget to conversation history.
         conversation_quota = max(

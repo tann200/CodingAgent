@@ -35,6 +35,10 @@ from src.core.inference.provider_config import (
 from src.core.inference.provider_discovery import (
     get_active_models as _get_active_models_helper,
 )
+from src.core.inference.provider_schema import (
+    normalize_providers_payload as _normalize_providers_payload,
+    serialize_providers_payload as _serialize_providers_payload,
+)
 from src.core.inference.provider_loading import (
     attach_provider_metadata as _attach_provider_metadata,
     cache_static_provider_models as _cache_static_provider_models,
@@ -43,6 +47,7 @@ from src.core.inference.provider_loading import (
     load_registered_providers as _load_registered_providers,
     resolve_adapter_class as _resolve_adapter_class,
 )
+from src.core.inference.model_discovery import provider_has_credentials as _provider_has_credentials, remember_discovered_models as _remember_discovered_models
 from src.core.inference.provider_probe import (
     cache_probed_models as _cache_probed_models,
     determine_explicit_status as _determine_explicit_status,
@@ -321,7 +326,7 @@ class ProviderManager(ProviderManagerProtocol):
                 return True
             with _providers_json_lock:
                 raw = json.loads(cfg_path.read_text(encoding="utf-8"))
-                providers = raw if isinstance(raw, list) else ([raw] if isinstance(raw, dict) else [])
+                providers = _normalize_providers_payload(raw)
                 changed = False
                 for p in providers:
                     if not isinstance(p, dict):
@@ -332,9 +337,7 @@ class ProviderManager(ProviderManagerProtocol):
                         p["active"] = should_be_active
                         changed = True
                 if changed:
-                    new_text = json.dumps(
-                        providers if isinstance(raw, list) else providers[0], indent=2
-                    )
+                    new_text = json.dumps(_serialize_providers_payload(providers), indent=2)
                     fd, tmp = tempfile.mkstemp(dir=cfg_path.parent, suffix=".tmp")
                     try:
                         with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -361,7 +364,7 @@ class ProviderManager(ProviderManagerProtocol):
             cfg_path = _resolve_config_path_dynamic(self.providers_config_path)
             with _providers_json_lock:
                 raw = json.loads(cfg_path.read_text(encoding="utf-8"))
-            providers = raw if isinstance(raw, list) else ([raw] if isinstance(raw, dict) else [])
+            providers = _normalize_providers_payload(raw)
             if _is_bundled_providers_config(cfg_path):
                 providers = _apply_user_prefs_to_providers(providers, canonical_provider)
             for p in providers:
@@ -486,6 +489,7 @@ class ProviderManager(ProviderManagerProtocol):
                 "mlx": "local",
                 "mlx_lm": "local",
                 "strata": "local",
+                "basalt": "local",
                 "local": "local",
                 "mock": "mock",
             }
@@ -740,13 +744,8 @@ class ProviderManager(ProviderManagerProtocol):
             load_entries = _lm_attr("_load_provider_entries", _load_provider_entries)
             entries = load_entries(raw)
         run_probe_cycle = _lm_attr("_run_provider_probe_cycle", _run_provider_probe_cycle)
-        if (
-            run_probe_cycle is _run_provider_probe_cycle
-            and os.environ.get("CODINGAGENT_DISABLE_BACKGROUND_PROBES", "")
-            .strip()
-            .lower()
-            in ("1", "true", "yes")
-        ):
+        _disable_probes = os.environ.get("CODINGAGENT_DISABLE_BACKGROUND_PROBES", "").strip().lower()
+        if run_probe_cycle is _run_provider_probe_cycle and _disable_probes in ("1", "true", "yes"):
             return
         run_probe_cycle(
             providers=entries,
@@ -785,6 +784,8 @@ class ProviderManager(ProviderManagerProtocol):
                 if self.get_active_provider_name()
                 else bool(provider_config and provider_config.get("active"))
             ),
+            has_credentials_fn=_provider_has_credentials,
+            remember_discovered_models_fn=_remember_discovered_models,
         )
 
     async def reload(self) -> None:

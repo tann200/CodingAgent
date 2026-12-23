@@ -23,8 +23,11 @@ import subprocess
 from pathlib import Path
 from typing import Dict
 
+import pytest
+
 from src.cli.headless_stream import classify_headless_status
 from src.core.evaluation import swebench
+from src.tools import sandbox
 from src.core.evaluation.comparison_protocol import (
     PROTOCOL_VERSION,
     REQUIRED_FAULT_CLASSES,
@@ -35,6 +38,22 @@ from src.core.evaluation.comparison_protocol import (
 from src.core.orchestration.task_receipt import (
     build_task_receipt,
     classify_terminal_outcome,
+)
+
+
+def _eval_sandbox_available() -> bool:
+    """Mirror the enforcement gate used by ``run_eval_command``."""
+    return (
+        sandbox.sandbox_enforces_fs_and_network()
+        and sandbox.get_sandbox_level() != "off"
+    )
+
+
+# Grading runs the fixture tests through the sandboxed eval command runner,
+# which fails closed without an enforcing OS sandbox (see test_eval_command_runner).
+requires_eval_sandbox = pytest.mark.skipif(
+    not _eval_sandbox_available(),
+    reason="evaluation commands require an enforcing OS sandbox",
 )
 
 
@@ -75,6 +94,7 @@ def _observed_passed_nodes(output: str) -> list[str]:
     return re.findall(r"^([\w./-]+::[\w\[\]-]+) +PASSED\b", output, re.M)
 
 
+@requires_eval_sandbox
 def test_held_out_repo_navigation_and_cross_file_regression_grading(
     tmp_path: Path,
 ) -> None:
@@ -190,6 +210,7 @@ def test_held_out_stale_edit_and_interruption_recovery_outcomes() -> None:
     assert classify_headless_status({**cancel_env, "quality_report": rec_qr}) == "failed"
 
 
+@requires_eval_sandbox
 def test_offline_seven_class_fault_matrix_passes_protocol_check(tmp_path: Path) -> None:
     """All 7 REQUIRED_FAULT_CLASSES produce zero false successes under protocol-check."""
     invoice_files = {

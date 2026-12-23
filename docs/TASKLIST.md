@@ -132,6 +132,55 @@ boundary tests, not a new framework. DP-11 remains deferred as previously
 requested; it is retained, not marked fixed. DP-12 requires stable fault lanes,
 appropriate hardware/toolchains, and explicit live-provider authorization.
 
+## Autonomy enforcement tasks (AU)
+
+Design: [autonomy-plugin-architecture](analysis/2026-12-23-autonomy-plugin-architecture.md).
+Project-agnostic, quality-first unattended execution. Time and token cost are
+secondary on local hardware; quality and delivery are the only success criteria.
+Ticket mechanism is an opt-in plugin; core keeps plain TODO tracking.
+
+| ID / priority / state | Scope | Acceptance | Depends on |
+| --- | --- | --- | --- |
+| AU-1 / P1 / open | Plugin skeleton: `src/plugins/ticketing/` package, entry point, config manifest, permission registration at load. | `plugin_tools` config loads plugin; tools appear with `origin="plugin"`; without config, ticket dicts rejected with clear error. Unit test. | — |
+| AU-2 / P1 / open | Schema + repair migration: move ticket schema/normalization/lenient-parse from `_todo_tickets.py` to plugin `schema.py` / `repair.py`; keep shim. | All existing tests pass via shim; plugin schema self-contained; shim deprecation warning. | AU-1 |
+| AU-3 / P1 / open | Optional import seam: `todo_tools.py` tries plugin schema import; falls back to plain-string-only mode. | Without plugin: plain strings work, ticket dicts error. With plugin: full schema. No circular imports. Unit tests both modes. | AU-2 |
+| AU-4 / P2 / open | Driver migration + CLI gate: move `ticket_loop.py` to plugin `driver.py`; `ticket-loop` subcommand gates on plugin loaded; public `read_todo(workdir)` replaces private import. | Without plugin: guidance + exit 1. With plugin: runs as before. No private cross-boundary imports. | AU-3 |
+| AU-5 / P1 / done | Encoding + spawn fix: `PYTHONIOENCODING=utf-8`, `PYTHONUTF8=1` in child env; UTF-8 reconfigure on driver stdout/stderr; spawn-env tests. | Child does not crash on cp1257 Windows. Unit test asserts env. Unblocks E2E re-run. | — |
+| AU-6 / P2 / open | Evidence-driven closure: plugin `evidence.py`; driver rejects closure without artifact; per-ticket report template; summary report. | Done-without-evidence rejected; evidence file must exist; report rendered. Unit tests. | AU-4 |
+| AU-7 / P2 / open | Project-agnostic goal intake + planning: plugin `planning.py`; reads supplied docs; self-determines tools/additions/checks; no domain hardcoding; no mid-run questions. | QA-solution goal + docs → quality tickets. Game goal + spec → engine/asset tickets. Schema-valid output. | AU-6 |
+| AU-8 / P1 / open | E2E validation: full chain (goal → plan → tickets → execute → verify → evidence → done) with a project-agnostic goal; record results. | Completes without user input; all tickets have evidence; summary report; failures recorded with repair attempts. | AU-5, AU-7 |
+| AU-9 / P2 / open | No-change completion classification (F-1, E2E 2026-12-23): a run whose acceptance criteria are already met by existing artifacts (`modified_file_count: 0`, verification `not_run`) must settle as `completed` with evidence, not `failed`/`rolled_back`; classify failure before status (C-1 pattern). Driver artifact-based judgment stays regardless. | Unit test: existing-artifact verification + step check exits 0 with `outcome=success`; E2E: a ticket whose artifacts already exist does not consume a retry. | — |
+
+Dependency order: AU-5 done (2026-12-23; E2E-validated). AU-1→2→3→4 is the
+plugin chain. AU-6→7→8 is quality enforcement. AU-9 is independent (engine
+status classification; surfaced by the 2026-12-23 E2E run).
+
+## Control plane tasks (CP) — side goal
+
+Design: [control-plane-feasibility](analysis/2026-12-23-control-plane-feasibility.md).
+Chat + ticket-driven local taskboard (Bolt-style, localhost, single-user).
+Side goal: never blocks the AU/E2E primary sequence. The security checklist in
+the design doc §7 is non-negotiable for every CP task; each item needs a
+focused test. Owner scope (2026-12-23): local-only (loopback, no external
+networking); web preview pane and Docker packaging deferred post-MVP;
+whole-system security review/hardening scheduled with CP-4/CP-5 — engine E2E
+runs first. Owner context (2026-12-23): do not reintroduce multi-tier memory
+systems — the vector-store tier was dropped in `3207028` after documented
+failures (no-op search, dimension corruption); CP persistence stays the
+minimal file-based artifacts (tickets, sidecar, ledger).
+
+| ID / priority / state | Scope | Acceptance | Depends on |
+| --- | --- | --- | --- |
+| CP-1 / P2 / open | Sidecar spike under `tools/control_plane/` (outside `src/`): loopback HTTP server with token auth driving headless CLI subprocesses; `POST /goal`, `GET /board` read-model over `.codingAgent/` artifacts; throwaway workspaces only; zero `src/` changes. | Demo: goal → run → board shows tickets/status; binds 127.0.0.1 only; every endpoint requires token; no engine files touched. | — |
+| CP-2 / P2 / open | Approval bridge: pending permission requests surfaced (`GET /approvals`) and replied (`POST /approvals/{id}`), bound to a non-empty session id + request digest (checklist §7.3). | TUI-only approval no longer blocks board-driven runs; empty/unknown session reply rejected fail-closed; focused test. | CP-1 |
+| CP-3 / P2 / open | Board read-model + event stream: aggregate todo/ledger/trace/artifacts into `GET /board`; SSE with resync-after-drop; single-writer lock per board (§7.6). | Concurrent UI + driver never corrupt `todo.json`; event stream updates without polling; snapshot reads race-free; lock test. | CP-1 |
+| CP-4 / P2 / open | SPEC.md revision + native-server decision gate: draft the SPEC change for a minimal in-repo server; remediation plan mapping each checklist §7 item to a test; schedule audit re-review. | SPEC revision drafted with security mapping; owner approval recorded; re-review scheduled before any CP-5 merge. | CP-1, CP-2, CP-3 |
+| CP-5 / P3 / open | Native minimal server (Path A) on the typed bus: loopback-first, token auth, board + chat + approvals; every §7 checklist item covered by a focused test. | All §7 tests green; ruff/mypy clean; in-repo demo: chat → ticket → run → artifact. | CP-4 |
+| CP-6 / P3 / open | UI polish: static HTML page (no in-repo build toolchain) — chat pane, board pane, diff/artifact view; CSP; untrusted-output rendering (§7.9). | Page covers the full MVP flow; XSS-safe rendering test; engine output rendered as text only. | CP-3 |
+
+Dependency order: CP-1 → CP-2/CP-3 → CP-4 → CP-5; CP-6 after CP-3. CP runs
+alongside, never ahead of, the primary AU/E2E sequence.
+
 ## Implementation cards
 
 Use **one card per change**, in order within a DP. Read the corresponding

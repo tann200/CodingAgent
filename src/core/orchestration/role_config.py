@@ -30,7 +30,7 @@ _IMPL_CORE: tuple[str, ...] = (
     "bash", "check_background_task", "run_tests", "run_js_tests",
     "run_linter", "run_ts_check", "syntax_check",
     "git_read", "git_status", "git_diff", "git_log", "manage_todo", "ask_user",
-    "lsp", "lsp_diagnostics", "lsp_references", "lsp_definition",
+    "lsp", "lsp_rename", "lsp_diagnostics", "lsp_references", "lsp_definition",
     "web_search", "read_web_page", "load_skill", "load_tool_group", "list_skills",
     "security_scan",
 )

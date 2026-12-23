@@ -1,6 +1,7 @@
 """Unit tests for Phase 3 usability and performance hardening (Section 11 & Section 12)."""
 
 import asyncio
+import os
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -368,7 +369,9 @@ def test_save_provider_credentials_writes_to_user_prefs(tmp_path: Path, monkeypa
     save_provider_credentials("mock_provider", "secret_key_xyz", "http://api.mock.com")
 
     assert prefs_file.exists()
-    assert (prefs_file.stat().st_mode & 0o777) == 0o600
+    # POSIX-only: Windows synthesizes st_mode and cannot express 0600.
+    if os.name == "posix":
+        assert (prefs_file.stat().st_mode & 0o777) == 0o600
 
     creds = load_provider_credentials("mock_provider")
     assert creds["api_key"] == "secret_key_xyz"

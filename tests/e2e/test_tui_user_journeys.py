@@ -345,6 +345,9 @@ async def test_role_models_survive_mount_and_unrelated_save(workspace, tmp_path)
     before = prefs.read_bytes()
     app = AgentApp(working_dir=workspace, trusted=True)
     async with app.run_test(size=(150, 55)) as pilot:
+        # The settings screen snapshots the provider list once at mount; the
+        # list is published asynchronously, so wait for it before opening.
+        assert await _wait_until(pilot, lambda: bool(app._settings.available_providers), timeout=10)
         await pilot.press("ctrl+s")
         await pilot.pause()
         for field, value in original.items():
@@ -373,6 +376,9 @@ async def test_settings_route_used_by_next_request(workspace, tmp_path, chat_end
     release.set()
     app = AgentApp(working_dir=workspace, trusted=True)
     async with app.run_test(size=(150, 55)) as pilot:
+        # The settings screen snapshots the provider list once at mount; the
+        # list is published asynchronously, so wait for it before opening.
+        assert await _wait_until(pilot, lambda: bool(app._settings.available_providers), timeout=10)
         await pilot.press("ctrl+s")
         await pick_select(pilot, "#field_lead_architect_provider", provider_option_index(app, "lm_studio"))
         assert app.screen.query_one("#field_lead_architect_provider").value == "lm_studio"
@@ -486,6 +492,9 @@ async def test_invalid_endpoint_and_failed_route_save_keep_active_adapter(worksp
     prefs = data / "prefs.json"
     app = AgentApp(working_dir=workspace, trusted=True)
     async with app.run_test(size=(150, 55)) as pilot:
+        # The settings screen snapshots the provider list once at mount; the
+        # list is published asynchronously, so wait for it before opening.
+        assert await _wait_until(pilot, lambda: bool(app._settings.available_providers), timeout=10)
         original = app._bridge._orchestrator.adapter
         await pilot.press("ctrl+s")
         await pick_select(pilot, "#field_qa_lead_provider", provider_option_index(app, "ollama"))

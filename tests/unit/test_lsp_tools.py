@@ -363,6 +363,249 @@ class TestLSPToolsWithDummy:
             assert "ok" in r
 
 
+# ── FU23-H1: lsp_rename write guardrails ─────────────────────────────────────
+
+def _text_edit(line: int, start_col: int, end_col: int, new_text: str) -> dict:
+    return {
+        "range": {
+            "start": {"line": line, "character": start_col},
+            "end": {"line": line, "character": end_col},
+        },
+        "newText": new_text,
+    }
+
+
+def _fake_orchestrator(*, capture_result: str = "snap-new", capture_raises: Exception | None = None):
+    from types import SimpleNamespace
+
+    calls: list[dict] = []
+
+    class _RB:
+        def capture_preimages(self, paths, snapshot_id=None, expected_revision=None, step_id=None):
+            calls.append(
+                {
+                    "paths": list(paths),
+                    "snapshot_id": snapshot_id,
+                    "expected_revision": expected_revision,
+                    "step_id": step_id,
+                }
+            )
+            if capture_raises is not None:
+                raise capture_raises
+            return capture_result
+
+    orch = SimpleNamespace(
+        explore_mode=False,
+        plan_mode=None,
+        rollback_manager=_RB(),
+        _step_snapshot_id=None,
+        _current_snapshot_id="snap-prev",
+        _validation_debt_tracker=SimpleNamespace(revision=3),
+        _affected_files=None,
+        change_log=None,
+    )
+    return orch, calls
+
+
+class TestLSPRenameWriteGuardrails:
+    """FU23-H1: lsp_rename is a first-class write tool with fail-closed guards."""
+
+    @pytest.mark.asyncio
+    async def test_rename_applies_and_journals_sid_fallback(self, tmp_path, monkeypatch):
+        """With an active orchestrator, preimages are journaled and the returned
+        snapshot id is written back to ``_current_snapshot_id``."""
+        from src.tools import lsp_tools
+        from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR, mark_file_read
+        from src.core.indexing.lsp_client import WorkspaceEdit
+
+        target = tmp_path / "a.py"
+        target.write_text("def foo():\n    return 1\n", encoding="utf-8")
+        mark_file_read(str(target))
+        orch, calls = _fake_orchestrator()
+
+        async def _fake_query(*_a, **_kw):
+            edit = WorkspaceEdit()
+            edit.changes[str(target)] = [_text_edit(0, 4, 7, "bar")]
+            return edit
+
+        monkeypatch.setattr(lsp_tools, "_query", _fake_query)
+        tok = _ACTIVE_ORCHESTRATOR_VAR.set(orch)
+        try:
+            result = await lsp_tools.lsp_rename(
+                "a.py", 0, 4, "bar", working_dir=str(tmp_path)
+            )
+        finally:
+            _ACTIVE_ORCHESTRATOR_VAR.reset(tok)
+
+        assert result["ok"] is True
+        assert "bar" in target.read_text(encoding="utf-8")
+        assert len(calls) == 1
+        # _step_snapshot_id missing -> falls back to the pipeline journal id.
+        assert calls[0]["snapshot_id"] == "snap-prev"
+        assert calls[0]["step_id"] == "snap-prev"
+        assert calls[0]["expected_revision"] == 4
+        assert orch._current_snapshot_id == "snap-new"
+
+    @pytest.mark.asyncio
+    async def test_rename_blocked_without_rollback_manager(self, tmp_path, monkeypatch):
+        """Fail closed: an active orchestrator without a rollback manager must
+        block the write (no unrevertible mutation)."""
+        from src.tools import lsp_tools
+        from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
+        from src.core.indexing.lsp_client import WorkspaceEdit
+        from types import SimpleNamespace
+
+        target = tmp_path / "a.py"
+        target.write_text("def foo():\n    return 1\n", encoding="utf-8")
+
+        async def _fake_query(*_a, **_kw):
+            edit = WorkspaceEdit()
+            edit.changes[str(target)] = [_text_edit(0, 4, 7, "bar")]
+            return edit
+
+        monkeypatch.setattr(lsp_tools, "_query", _fake_query)
+        orch = SimpleNamespace(
+            explore_mode=False, plan_mode=None, rollback_manager=None,
+            _step_snapshot_id=None, _current_snapshot_id=None,
+            _validation_debt_tracker=None, _affected_files=None, change_log=None,
+        )
+        tok = _ACTIVE_ORCHESTRATOR_VAR.set(orch)
+        try:
+            result = await lsp_tools.lsp_rename(
+                "a.py", 0, 4, "bar", working_dir=str(tmp_path)
+            )
+        finally:
+            _ACTIVE_ORCHESTRATOR_VAR.reset(tok)
+
+        assert result["ok"] is False
+        assert result.get("error_code") == "rollback_preimage_unavailable"
+        assert target.read_text(encoding="utf-8") == "def foo():\n    return 1\n"
+
+    @pytest.mark.asyncio
+    async def test_rename_blocked_when_preimage_capture_raises(self, tmp_path, monkeypatch):
+        """A raising capture_preimages must not degrade into a written file."""
+        from src.tools import lsp_tools
+        from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
+        from src.core.indexing.lsp_client import WorkspaceEdit
+
+        target = tmp_path / "a.py"
+        target.write_text("def foo():\n    return 1\n", encoding="utf-8")
+
+        async def _fake_query(*_a, **_kw):
+            edit = WorkspaceEdit()
+            edit.changes[str(target)] = [_text_edit(0, 4, 7, "bar")]
+            return edit
+
+        monkeypatch.setattr(lsp_tools, "_query", _fake_query)
+        orch, _calls = _fake_orchestrator(capture_raises=OSError("disk full"))
+        tok = _ACTIVE_ORCHESTRATOR_VAR.set(orch)
+        try:
+            result = await lsp_tools.lsp_rename(
+                "a.py", 0, 4, "bar", working_dir=str(tmp_path)
+            )
+        finally:
+            _ACTIVE_ORCHESTRATOR_VAR.reset(tok)
+
+        assert result["ok"] is False
+        assert result.get("error_code") == "rollback_preimage_unavailable"
+        assert target.read_text(encoding="utf-8") == "def foo():\n    return 1\n"
+
+    @pytest.mark.asyncio
+    async def test_rename_per_file_failure_is_honest(self, tmp_path, monkeypatch):
+        """One target failing to write must surface as ok=False with the
+        failure collected — never a degraded success receipt."""
+        from src.tools import lsp_tools
+        from src.core.indexing.lsp_client import WorkspaceEdit
+        import src.tools._edit_tools as edit_tools
+
+        a_py = tmp_path / "a.py"
+        b_py = tmp_path / "b.py"
+        a_py.write_text("def foo():\n    pass\n", encoding="utf-8")
+        b_py.write_text("from a import foo\n", encoding="utf-8")
+        from src.tools.guardrails import mark_file_read
+
+        mark_file_read(str(a_py))
+        mark_file_read(str(b_py))
+
+        async def _fake_query(*_a, **_kw):
+            edit = WorkspaceEdit()
+            edit.changes[str(a_py)] = [_text_edit(0, 4, 7, "bar")]
+            edit.changes[str(b_py)] = [_text_edit(0, 5, 8, "bar")]
+            return edit
+
+        real_write = edit_tools._atomic_write
+
+        def _flaky_write(path, content, *a, **kw):
+            if str(path).endswith("b.py"):
+                raise OSError("simulated disk error")
+            return real_write(path, content, *a, **kw)
+
+        monkeypatch.setattr(lsp_tools, "_query", _fake_query)
+        monkeypatch.setattr(edit_tools, "_atomic_write", _flaky_write)
+
+        result = await lsp_tools.lsp_rename(
+            "a.py", 0, 4, "bar", working_dir=str(tmp_path)
+        )
+
+        assert result["ok"] is False
+        assert "INCOMPLETE" in result["error"]
+        assert len(result["edited_files"]) == 1
+        assert len(result["failed_files"]) == 1
+        # The successful target was still written; the failed one is untouched.
+        assert "bar" in a_py.read_text(encoding="utf-8")
+        assert b_py.read_text(encoding="utf-8") == "from a import foo\n"
+
+    @pytest.mark.asyncio
+    async def test_rename_blocked_when_mode_guard_cannot_be_evaluated(self, tmp_path, monkeypatch):
+        """Fail closed: if the explore/plan guard itself cannot be evaluated,
+        the mutation is blocked rather than allowed."""
+        from src.tools import lsp_tools
+        import src.tools.guardrails as guardrails
+
+        target = tmp_path / "a.py"
+        target.write_text("def foo():\n    return 1\n", encoding="utf-8")
+
+        class _Boom:
+            def get(self, _default=None):
+                raise RuntimeError("contextvar unavailable")
+
+        monkeypatch.setattr(guardrails, "_ACTIVE_ORCHESTRATOR_VAR", _Boom())
+
+        result = await lsp_tools.lsp_rename(
+            "a.py", 0, 4, "bar", working_dir=str(tmp_path)
+        )
+
+        assert result["ok"] is False
+        assert "mode guard" in result["error"]
+        assert target.read_text(encoding="utf-8") == "def foo():\n    return 1\n"
+
+    @pytest.mark.asyncio
+    async def test_rename_without_orchestrator_still_applies(self, tmp_path, monkeypatch):
+        """Direct calls with no active orchestrator keep the pre-hardening
+        behaviour: edits apply without a journal (test harness / CLI path)."""
+        from src.tools import lsp_tools
+        from src.tools.guardrails import mark_file_read
+        from src.core.indexing.lsp_client import WorkspaceEdit
+
+        target = tmp_path / "a.py"
+        target.write_text("def foo():\n    return 1\n", encoding="utf-8")
+        mark_file_read(str(target))
+
+        async def _fake_query(*_a, **_kw):
+            edit = WorkspaceEdit()
+            edit.changes[str(target)] = [_text_edit(0, 4, 7, "bar")]
+            return edit
+
+        monkeypatch.setattr(lsp_tools, "_query", _fake_query)
+
+        result = await lsp_tools.lsp_rename(
+            "a.py", 0, 4, "bar", working_dir=str(tmp_path)
+        )
+
+        assert result["ok"] is True
+        assert "bar" in target.read_text(encoding="utf-8")
+
+
 
 # ── S2-C: Formatter ───────────────────────────────────────────────────────────
 

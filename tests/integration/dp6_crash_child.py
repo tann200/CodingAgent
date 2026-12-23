@@ -12,11 +12,13 @@ import asyncio
 import os
 import sys
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+import src.tools.sandbox as sandbox_mod
 from src.core.orchestration.durable_step_state import (
     persist_step_mutation,
     persist_verification_evidence,
@@ -77,21 +79,25 @@ def _after_check(orch: Orchestrator, session_id: str, workdir: str) -> None:
     _seed(orch, "calc.py", "X = 1")
     step_id = orch.begin_step_transaction()
     _edit(orch, "calc.py", "X = 1", "X = 2")
-    persist_verification_evidence(
-        orch,
-        {"session_id": session_id, "working_dir": workdir, "modified_files": ["calc.py"]},
-        results={
-            "tests": {
-                "status": "ok",
-                "ok": True,
-                "returncode": 0,
-                "sandbox_enforced": True,
-                "command": "pytest -q",
-            }
-        },
-        verification_passed=True,
-        settlement="verified",
-    )
+    # AU-13/SEC23-H1: evidence persistence only counts sandbox_enforced claims on a
+    # host that actually enforces FS/network isolation; simulate an enforcing host for
+    # this child's persist call so crash-recovery behavior is unchanged.
+    with mock.patch.object(sandbox_mod, "sandbox_enforces_fs_and_network", lambda: True):
+        persist_verification_evidence(
+            orch,
+            {"session_id": session_id, "working_dir": workdir, "modified_files": ["calc.py"]},
+            results={
+                "tests": {
+                    "status": "ok",
+                    "ok": True,
+                    "returncode": 0,
+                    "sandbox_enforced": True,
+                    "command": "pytest -q",
+                }
+            },
+            verification_passed=True,
+            settlement="verified",
+        )
     print(f"step_id={step_id}", flush=True)
 
 

@@ -12,6 +12,11 @@ from src.tools._bash_exec import (
     bash_readonly,
     check_background_task,
 )
+from src.tools._bash_safety import (
+    _check_gate1_dangerous_patterns,
+    _mask_quoted_shell_text,
+)
+from src.tools.command_approval import compute_bash_action_digest
 
 
 @pytest.fixture(autouse=True)
@@ -165,3 +170,150 @@ class TestBackgroundTaskOriginCheck:
         assert poll_res["status"] == "ok"
         assert poll_res["running"] is True
         assert poll_res["pid"] == int(bg_id)
+
+
+class TestGate1QuoteAwareMask:
+    """Gate 1 must be quote-aware: operators inside quoted/escaped arguments are
+    shell-inert and must not false-positive, while real operators and the legacy
+    destructive-word scan keep blocking."""
+
+    @pytest.mark.parametrize(
+        "cmd,expected",
+        [
+            # Approved e2e shapes: ';' inside double quotes is inert.
+            (
+                "python3 -c \"from pathlib import Path; Path('x.txt').write_text('ok')\"",
+                None,
+            ),
+            ("python3 -c 'import math; print(math.pi)'", None),
+            # Real operators outside quotes still block.
+            ("echo ok && whoami", "&&"),
+            ("echo a ; echo b", ";"),
+            ("ls | wc -l", " | "),
+            ("cat file > out.txt", ">"),
+            # Quoted decoys: legacy quote-stripped scan must still block.
+            ("rm '-rf' /", "rm -rf"),
+            # Pipe inside quotes is inert; real pipe outside blocks.
+            ('echo "a | b"', None),
+            ("grep 'foo|bar' file", None),
+            ("grep 'foo|bar' file | wc", " | "),
+            # Single-quoted content is fully inert (POSIX).
+            ("echo 'a && b'", None),
+            ("echo 'a; b' && whoami", "&&"),
+            # Command substitution stays live inside double quotes / backticks.
+            ('echo "$(whoami)"', "$("),
+            ("echo `id`", "`"),
+            # Backslash escapes outside quotes are literal.
+            ("echo \\; escaped", None),
+            # Unclosed quote fails closed: remainder stays visible.
+            ('echo "unterminated ; rm', ";"),
+        ],
+    )
+    def test_gate1_scan(self, cmd: str, expected):
+        assert _check_gate1_dangerous_patterns(cmd) == expected
+
+    def test_mask_is_length_preserving(self):
+        cmd = "echo 'a; b' && echo \"$(x)\" `y` > f"
+        import re
+
+        normalized = re.sub(r"\s+", " ", cmd).lower()
+        masked = _mask_quoted_shell_text(normalized)
+        assert len(masked) == len(normalized)
+
+    def test_bash_readonly_quoted_operators_allowed_real_blocked(self, tmp_path: Path):
+        # Previously false-positived (quote-strip exposed ';' inside quotes).
+        res = bash_readonly("echo 'a; b'", workdir=tmp_path)
+        assert res["status"] == "ok"
+        # Real operator outside quotes still blocks.
+        res = bash_readonly("echo a && echo b", workdir=tmp_path)
+        assert res["status"] == "error"
+        assert "dangerous pattern" in res["error"]
+        # Legacy destructive scan still blocks quoted decoys.
+        res = bash_readonly("rm '-rf' /", workdir=tmp_path)
+        assert res["status"] == "error"
+        assert "dangerous pattern" in res["error"]
+
+
+class TestGate3ApprovalDigestChannel:
+    """The interactive-approval digest channel relaxes ONLY the Gate 3
+    inline-code-execution block for an exact command+workdir the user approved.
+    Empty/stale/mismatched channels fail closed."""
+
+    @pytest.fixture(autouse=True)
+    def clean_channel(self):
+        from src.core.orchestration.approval_gate import clear_approved_bash_digests
+
+        clear_approved_bash_digests()
+        yield
+        clear_approved_bash_digests()
+
+    def _digest(self, cmd: str, workdir: Path) -> str:
+        return compute_bash_action_digest(cmd, workdir=workdir)
+
+    def test_blocked_without_approval(self, tmp_path: Path, monkeypatch):
+        monkeypatch.setenv("CODINGAGENT_SANDBOX_ALLOW_UNENFORCED", "1")
+        cmd = "python3 -c \"print('x')\""
+        res = bash(cmd, workdir=tmp_path)
+        assert res["status"] == "error"
+        assert "inline code execution flags are blocked" in res["error"]
+
+    def test_runs_when_digest_approved(self, tmp_path: Path, monkeypatch):
+        from src.core.orchestration.approval_gate import record_approved_bash_digest
+
+        monkeypatch.setenv("CODINGAGENT_SANDBOX_ALLOW_UNENFORCED", "1")
+        cmd = "python3 -c \"from pathlib import Path; Path('approved_output.txt').write_bytes(b'ok')\""
+        record_approved_bash_digest(self._digest(cmd, tmp_path))
+        res = bash(cmd, workdir=tmp_path)
+        assert res["status"] != "error", res
+        assert (tmp_path / "approved_output.txt").read_bytes() == b"ok"
+
+    def test_stale_channel_cleared_blocks_again(self, tmp_path: Path, monkeypatch):
+        from src.core.orchestration.approval_gate import (
+            clear_approved_bash_digests,
+            record_approved_bash_digest,
+        )
+
+        monkeypatch.setenv("CODINGAGENT_SANDBOX_ALLOW_UNENFORCED", "1")
+        cmd = "python3 -c \"print('x')\""
+        record_approved_bash_digest(self._digest(cmd, tmp_path))
+        # Simulate the next gate frame wiping the channel before evaluating.
+        clear_approved_bash_digests()
+        res = bash(cmd, workdir=tmp_path)
+        assert res["status"] == "error"
+        assert "inline code execution flags are blocked" in res["error"]
+
+    def test_mismatched_command_digest_blocked(self, tmp_path: Path, monkeypatch):
+        from src.core.orchestration.approval_gate import record_approved_bash_digest
+
+        monkeypatch.setenv("CODINGAGENT_SANDBOX_ALLOW_UNENFORCED", "1")
+        approved = "python3 -c \"print('approved')\""
+        record_approved_bash_digest(self._digest(approved, tmp_path))
+        # A different command text has a different digest -> still blocked.
+        res = bash("python3 -c \"print('other')\"", workdir=tmp_path)
+        assert res["status"] == "error"
+        assert "inline code execution flags are blocked" in res["error"]
+
+    def test_mismatched_workdir_digest_blocked(self, tmp_path: Path, monkeypatch):
+        from src.core.orchestration.approval_gate import record_approved_bash_digest
+
+        monkeypatch.setenv("CODINGAGENT_SANDBOX_ALLOW_UNENFORCED", "1")
+        cmd = "python3 -c \"print('x')\""
+        record_approved_bash_digest(self._digest(cmd, tmp_path))
+        other = tmp_path.parent / "gate3_other_wd"
+        other.mkdir(exist_ok=True)
+        res = bash(cmd, workdir=other)
+        assert res["status"] == "error"
+        assert "inline code execution flags are blocked" in res["error"]
+
+    def test_obfuscated_flag_not_relaxed_by_approved_digest(
+        self, tmp_path: Path, monkeypatch
+    ):
+        from src.core.orchestration.approval_gate import record_approved_bash_digest
+
+        monkeypatch.setenv("CODINGAGENT_SANDBOX_ALLOW_UNENFORCED", "1")
+        # Approval for a plain `-c` command must not authorize `-Bc` on a
+        # different command string (digest binds the full command text).
+        approved = "python3 -c \"print('x')\""
+        record_approved_bash_digest(self._digest(approved, tmp_path))
+        res = bash("python3 -Bc \"print(1)\"", workdir=tmp_path)
+        assert res["status"] == "error"

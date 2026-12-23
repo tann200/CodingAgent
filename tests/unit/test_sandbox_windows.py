@@ -24,7 +24,10 @@ def test_run_sandboxed_routes_to_windows_backend_on_windows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake_cp = subprocess.CompletedProcess(["cmd"], 0, stdout="win-ok", stderr="")
-    setattr(fake_cp, "sandbox_enforced", True)
+    # AU-13/SEC23-H1: the Windows job-object backend reports process isolation
+    # honestly — job objects do not enforce FS/network isolation.
+    setattr(fake_cp, "process_isolated", True)
+    setattr(fake_cp, "sandbox_enforced", False)
     setattr(fake_cp, "sandbox_backend", "windows_job_object")
 
     monkeypatch.setattr(sandbox, "_bwrap_available", lambda: False)
@@ -44,7 +47,9 @@ def test_run_sandboxed_routes_to_windows_backend_on_windows(
         )
     mock_run.assert_called_once()
     assert res.stdout == "win-ok"
-    assert getattr(res, "sandbox_enforced", False) is True
+    # AU-13: job objects isolate the process tree but do NOT enforce FS/network.
+    assert getattr(res, "process_isolated", False) is True
+    assert getattr(res, "sandbox_enforced", False) is False
 
 
 @pytest.mark.skipif(platform.system() != "Windows", reason="Windows-only live JobObject test")
@@ -60,7 +65,9 @@ def test_live_windows_job_object_executes_and_isolates_temp(tmp_path: Path) -> N
     )
     assert res.returncode == 0
     assert "codingagent-sandbox-tmp-" in res.stdout
-    assert getattr(res, "sandbox_enforced", False) is True
+    # AU-13/SEC23-H1: job objects confine the process tree, not FS/network access.
+    assert getattr(res, "process_isolated", False) is True
+    assert getattr(res, "sandbox_enforced", False) is False
     assert getattr(res, "sandbox_backend", "") == "windows_job_object"
 
 

@@ -80,12 +80,9 @@ class LmStudioAdapter(OpenAICompatibleAdapter):
             try:
                 ppath = Path(providers_config_path)
                 if ppath.exists():
-                    raw = json.loads(ppath.read_text(encoding="utf-8"))
-                    _providers_from_config = (
-                        raw
-                        if isinstance(raw, list)
-                        else ([raw] if isinstance(raw, dict) else [])
-                    )
+                    from src.core.inference.provider_schema import load_providers_file
+
+                    _providers_from_config = load_providers_file(ppath)
                     for p in _providers_from_config:
                         try:
                             ptype = str(p.get("type") or "").lower()
@@ -156,11 +153,15 @@ class LmStudioAdapter(OpenAICompatibleAdapter):
 
         if self.config_path and self.config_path.exists():
             try:
-                data = json.loads(self.config_path.read_text(encoding="utf-8"))
-                if isinstance(data, list) and data:
-                    self.provider = data[0] if isinstance(data[0], dict) else None
-                elif isinstance(data, dict):
-                    self.provider = data
+                from src.core.inference.provider_schema import (
+                    normalize_providers_payload,
+                )
+
+                data = normalize_providers_payload(
+                    json.loads(self.config_path.read_text(encoding="utf-8"))
+                )
+                if data and isinstance(data[0], dict):
+                    self.provider = data[0]
             except Exception:
                 _logger.warning(
                     "LmStudioAdapter: failed to read provider config at %s",
@@ -173,8 +174,9 @@ class LmStudioAdapter(OpenAICompatibleAdapter):
                 try:
                     cfg = Path(__file__).parents[3] / "config" / "providers.json"
                     if cfg.exists():
-                        raw2 = json.loads(cfg.read_text(encoding="utf-8"))
-                        candidates = raw2 if isinstance(raw2, list) else [raw2]
+                        from src.core.inference.provider_schema import load_providers_file
+
+                        candidates = load_providers_file(cfg)
                 except Exception as exc:
                     _logger.debug("lm_studio_adapter: failed to load providers.json: %s", exc)
             for p in candidates:

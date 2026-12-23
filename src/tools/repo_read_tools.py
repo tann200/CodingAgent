@@ -66,7 +66,7 @@ def _walk_tree(
             # Skip excluded directories
             if child.is_dir() and name in _EXCLUDE_DIRS:
                 continue
-            rel = str(child.relative_to(root))
+            rel = child.relative_to(root).as_posix()
             entry: Dict[str, Any] = {
                 "path": rel,
                 "type": "dir" if child.is_dir() else "file",
@@ -174,7 +174,7 @@ def find_files(pattern: str, workdir: str) -> Dict[str, Any]:
             if not p.is_file():
                 continue
             try:
-                rel = str(p.resolve().relative_to(base))
+                rel = p.resolve().relative_to(base).as_posix()
                 files.append(rel)
             except ValueError:
                 continue  # resolved outside base — skip
@@ -214,7 +214,7 @@ def find_symbol(name: str, workdir: str) -> Dict[str, Any]:
                 continue
             try:
                 tree = ast.parse(py_file.read_text(encoding="utf-8", errors="ignore"))
-                rel = str(py_file.resolve().relative_to(base))
+                rel = py_file.resolve().relative_to(base).as_posix()
                 for node in ast.walk(tree):
                     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == name:
                         results.append({

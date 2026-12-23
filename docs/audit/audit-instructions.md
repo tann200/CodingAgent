@@ -56,6 +56,8 @@ You must analyze:
 11. evaluation and verification harness
 12. CLI (`src/cli/`) and Textual TUI (`tui/tui_src/`) layers
 13. shell sandbox (`sandbox.py`, macOS SBPL, Windows isolation) and fail-closed redaction
+14. design assessments in `docs/analysis/` — treat them as claims to validate against live
+    code, never as trusted inputs
 
 Focus especially on:
 
@@ -324,6 +326,9 @@ Check for:
 * excessive context loading
 * slow retrieval pipelines
 * redundant LLM calls
+* tool-dispatch concurrency: wave partitioning (`partition_tool_call_waves`),
+  `max_parallel_reads` per tier, and serial barriers that no longer need to be serial
+* approval-wait latency and inference-vs-tool-exec wall-clock split
 
 Identify performance bottlenecks.
 

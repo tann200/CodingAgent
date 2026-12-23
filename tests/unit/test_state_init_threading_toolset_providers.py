@@ -157,22 +157,34 @@ class TestToolsetLoaderAbsolutePathResolution:
 # ===========================================================================
 
 # ---------------------------------------------------------------------------
-# providers.json array format
+# providers.json nested (OpenCode-style) format
 # ---------------------------------------------------------------------------
 
 
-class TestProvidersJsonMustBeArray:
-    """providers.json must be a JSON array."""
+class TestProvidersJsonMustBeNested:
+    """providers.json must use the nested {"providers": {<id>: {...}}} shape."""
 
-    def test_providers_json_is_array(self):
+    def test_providers_json_is_nested_map(self):
         import json
         from pathlib import Path
 
         path = Path(__file__).parent.parent.parent / "src" / "config" / "providers.json"
         raw = json.loads(path.read_text(encoding="utf-8"))
-        assert isinstance(raw, list), (
-            f"providers.json must be an array, got {type(raw).__name__}"
+        assert isinstance(raw, dict), (
+            f"providers.json must be a nested object, got {type(raw).__name__}"
         )
+        providers = raw.get("providers")
+        assert isinstance(providers, dict), (
+            "providers.json must have a top-level 'providers' map, "
+            f"got {type(providers).__name__}"
+        )
+        for provider_id, entry in providers.items():
+            assert isinstance(entry, dict), (
+                f"providers.json entry '{provider_id}' must be an object"
+            )
+            assert "options" in entry, (
+                f"providers.json entry '{provider_id}' must have 'options'"
+            )
 
 
 # ---------------------------------------------------------------------------

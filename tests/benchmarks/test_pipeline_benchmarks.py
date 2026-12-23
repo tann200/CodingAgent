@@ -104,7 +104,7 @@ class TestTokenEfficiencyAndParallelWavesBenchmark:
     """Benchmark token footprint reduction and parallel wave dispatch speed."""
 
     def test_compact_vs_frontier_toolset_token_efficiency(self, tmp_path: Path):
-        """compact-flat (10 tools) must reduce tool schema size by >= 40% vs frontier-flat (17 tools)."""
+        """compact-flat (10 tools) must reduce tool schema size by >= 40% vs frontier-flat (18 tools)."""
         workdir = _make_workdir(tmp_path)
         (workdir / ".git").mkdir()
         orch = _make_orchestrator(workdir)

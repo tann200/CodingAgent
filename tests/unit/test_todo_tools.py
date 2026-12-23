@@ -109,3 +109,66 @@ def test_threaded_concurrent_create_and_check(tmp_path):
     r = manage_todo("read", str(workdir))
     assert r["status"] == "ok"
     assert isinstance(r.get("steps", []), list)
+
+
+# ---------------------------------------------------------------------------
+# SEC23-M4: model-written secrets must never persist to the artifacts
+# ---------------------------------------------------------------------------
+
+
+def _secret() -> str:
+    # Matches the nvidia NIM provider pattern (nvapi- + 20+ chars).
+    return "nvapi-AAAA1111BBBB2222CCCC3333"
+
+
+def test_create_redacts_secrets_in_steps_goal_and_sidecar(tmp_path):
+    secret = _secret()
+    res = manage_todo(
+        "create",
+        str(tmp_path),
+        goal=f"Deploy with token {secret}",
+        steps=[
+            {
+                "description": f"Deploy using {secret}",
+                "acceptance_criteria": ["deploy succeeds"],
+                "verify": [f"curl -H 'Authorization: Bearer {secret}' https://example.invalid"],
+            },
+        ],
+    )
+    assert res["status"] == "ok"
+
+    ctx = tmp_path / ".codingAgent"
+    blobs = {
+        "todo.json": (ctx / "todo.json").read_text(encoding="utf-8"),
+        "TODO.md": (ctx / "TODO.md").read_text(encoding="utf-8"),
+        "todo_goal.txt": (ctx / "todo_goal.txt").read_text(encoding="utf-8"),
+    }
+    for name, blob in blobs.items():
+        assert secret not in blob, f"secret leaked into {name}"
+        assert "[REDACTED]" in blob, f"no redaction marker in {name}"
+
+
+def test_save_redacts_block_reason_without_mutating_caller_data(tmp_path):
+    # The block reason is model-influenced (it quotes rejected verify
+    # commands); it must be redacted on disk while the caller's in-memory
+    # structures keep their original values (redact_data copies).
+    secret = _secret()
+    steps = [
+        {
+            "description": "d",
+            "acceptance_criteria": ["ok"],
+            "verify": ["true"],
+        }
+    ]
+    res = manage_todo("create", str(tmp_path), steps=steps)
+    assert res["status"] == "ok"
+
+    reason = f"verify commands rejected as non-exact shell: rm -rf . && echo {secret}"
+    res = manage_todo("block", str(tmp_path), step_id=0, reason=reason)
+    assert res["status"] == "ok"
+
+    raw = (tmp_path / ".codingAgent" / "todo.json").read_text(encoding="utf-8")
+    assert secret not in raw
+    assert "[REDACTED]" in raw
+    # Caller's list is untouched by the save-side redaction.
+    assert steps[0]["description"] == "d"

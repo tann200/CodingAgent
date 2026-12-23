@@ -48,6 +48,7 @@ _LOCAL_PROVIDER_TYPES = {
     "openai_compat",
     "local",
     "strata",
+    "basalt",
 }
 
 

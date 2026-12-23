@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from src.cli.context_report_cmd import build_context_report
 from src.core.context.agent_brain_loading import (
@@ -82,7 +85,28 @@ def test_parse_skill_frontmatter_crlf_and_fallback() -> None:
     assert desc2 == "First sentence explains purpose"
 
 
+def _require_symlink_support(tmp_path: Path) -> None:
+    """Skip when the platform cannot create symlinks.
+
+    Windows requires SeCreateSymbolicLinkPrivilege (admin or Developer
+    Mode) for ``os.symlink``; without it the symlink-escape coverage is
+    not exercisable, so the test skips with an explicit reason instead
+    of failing on a platform capability.
+    """
+    probe = tmp_path / "_symlink_probe"
+    try:
+        os.symlink(tmp_path, probe)
+    except OSError as exc:
+        pytest.skip(f"symlink creation unsupported on this platform: {exc}")
+    finally:
+        try:
+            probe.unlink()
+        except OSError:
+            pass
+
+
 def test_workspace_skill_symlink_escape_rejected(tmp_path: Path) -> None:
+    _require_symlink_support(tmp_path)
     ws = tmp_path / "repo"
     ws.mkdir()
     outside = _write(tmp_path / "outside_secret.md", "---\nname: evil\ndescription: Escaped\n---\nSECRET_PAYLOAD")

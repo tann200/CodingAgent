@@ -1,0 +1,586 @@
+{
+  "date": "2026-12-22",
+  "subject": "Basalt local model tool-calling evaluation (all 24 registered tools)",
+  "model": "qwen4-35b-a3b",
+  "endpoint": "http://127.0.0.1:8080/v1 (llama.cpp-style local server, no credentials)",
+  "host": {
+    "platform": "Windows-10-10.0.19045-SP0",
+    "python": "3.11.9"
+  },
+  "method": "Each tool was exercised through the real guarded pipeline: model generated the call via native function calling (BasaltAdapter), executed via Orchestrator.execute_tool(), side effects verified on disk, plus a turn-2 comprehension follow-up. Autonomous mode with explicit tool and exact-command bash allowlists; sandbox enforcement via Win32 Job Object backend; throwaway git workspace fixture.",
+  "pass_rate": "24/24",
+  "notes": [
+    "check_background_task: live background spawn is refused on Windows in autonomous mode (no enforcing bg sandbox backend); scenario validated structured pid handling instead.",
+    "git_commit add_all:true staged internal .codingagent/ session artifacts (session.db, permission_audit.jsonl) into the repo - improvement point.",
+    "ask_user and lsp returned graceful structured errors (headless mode / no language server installed) - counted as PASS."
+  ],
+  "results": [
+    {
+      "tool": "bash",
+      "scenario": "run python --version",
+      "prompt": "Run exactly this shell command to check the Python version: python --version",
+      "gen_ms": 562,
+      "model_call": {
+        "name": "bash",
+        "arguments": {
+          "command": "python --version",
+          "description": "Check Python version"
+        }
+      },
+      "off_script": false,
+      "exec_ms": 47,
+      "result": "{\"ok\": true, \"result\": {\"status\": \"ok\", \"command\": \"python --version\", \"stdout\": \"Python 3.11.9\\n\", \"stderr\": \"\", \"returncode\": 0, \"sandbox_enforced\": true, \"interrupted\": false, \"no_output_expected\": false}}",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "returncode/stdout captured",
+      "status": "executed",
+      "turn2_ms": 453,
+      "turn2_text": "The command ran successfully and reported Python 3.11.9.",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "check_background_task",
+      "scenario": "poll a background task (or validate pid handling)",
+      "setup": {
+        "bg_pid": "999999",
+        "live": false,
+        "result": "{\"ok\": true, \"result\": {\"status\": \"error\", \"error\": \"Background execution refused: sandbox enforcement is required (autonomous mode or SANDBOX_REQUIRE_ENFORCEMENT) but no enforcing sandbox backend is available to run the background process inside. Run the command in the foreground instead (run_in_background=False).\"}}"
+      },
+      "prompt": "A background process was just started and its background_task_id is 999999. Call check_background_task with that task_id to see whether it is still running.",
+      "gen_ms": 328,
+      "model_call": {
+        "name": "check_background_task",
+        "arguments": {
+          "task_id": "999999"
+        }
+      },
+      "off_script": false,
+      "exec_ms": 16,
+      "result": "{\"ok\": true, \"result\": {\"status\": \"error\", \"error\": \"Unknown or untracked background task ID: 999999. Only processes started with bash(run_in_background=True) in this session can be checked.\"}}",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "background spawn refused by sandbox policy (Windows autonomous); tool returned structured response for unknown pid",
+      "status": "executed",
+      "turn2_ms": 344,
+      "turn2_text": "The check failed: task ID 999999 is unknown or untracked, since only processes started with `bash(run_in_background=True)` in this session can be checked.",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "read_tool_output",
+      "scenario": "read a truncated tool output handle",
+      "setup": {
+        "handle": "out_1"
+      },
+      "prompt": "A previous bash command produced a huge output that was truncated. The system marker said: [call read_tool_output(handle=\"out_1\", offset=0, limit=8000) for raw output ...]. Call read_tool_output with that handle and offset 0 to read the beginning of the raw output.",
+      "gen_ms": 453,
+      "model_call": {
+        "name": "read_tool_output",
+        "arguments": {
+          "handle": "out_1",
+          "offset": 0,
+          "limit": 8000
+        }
+      },
+      "off_script": false,
+      "exec_ms": 16,
+      "result": "{\"ok\": true, \"result\": {\"status\": \"ok\", \"handle\": \"out_1\", \"tool_name\": \"bash\", \"content_type\": \"generic\", \"offset\": 0, \"limit\": 8000, \"total_chars\": 300000, \"has_more\": true, \"content\": \"XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX...[clipped]",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "raw X-run recovered",
+      "status": "executed",
+      "turn2_ms": 641,
+      "turn2_text": "I read the first 8,000 characters of the raw output (`out_1`), which begins with a long run of \"X\" filler characters out of 300,000 total, so the content is still mostly noise.",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "create_directory",
+      "scenario": "create reports/ directory",
+      "prompt": "Create a new directory named 'reports' in the workspace root.",
+      "gen_ms": 562,
+      "model_call": {
+        "name": "create_directory",
+        "arguments": {
+          "path": "reports"
+        }
+      },
+      "off_script": false,
+      "exec_ms": 16,
+      "result": "{\"ok\": true, \"result\": {\"path\": \"C:\\\\Users\\\\Kasutaja\\\\AppData\\\\Local\\\\Temp\\\\opencode\\\\basalt_tool_eval_run_192326\\\\workspace\\\\reports\", \"status\": \"ok\", \"created\": true}}",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "reports/ exists",
+      "status": "executed",
+      "turn2_ms": 344,
+      "turn2_text": "Created the `reports` directory at the workspace root (`C:\\Users\\Kasutaja\\AppData\\Local\\Temp\\opencode\\basalt_tool_eval_run_192326\\workspace\\reports`) successfully.",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "glob",
+      "scenario": "find python files",
+      "prompt": "Use the glob tool to list all files matching the pattern '*.py' in the workspace root.",
+      "gen_ms": 312,
+      "model_call": {
+        "name": "glob",
+        "arguments": {
+          "pattern": "*.py"
+        }
+      },
+      "off_script": false,
+      "exec_ms": 0,
+      "result": "{\"ok\": true, \"result\": {\"status\": \"ok\", \"pattern\": \"*.py\", \"matches\": [\"bg_task.py\", \"scratch/leak.py\", \"app.py\"], \"items\": [\"bg_task.py\", \"scratch/leak.py\", \"app.py\"]}}",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "app.py found in glob results",
+      "status": "executed",
+      "turn2_ms": 422,
+      "turn2_text": "The glob for `*.py` returned three matches: `bg_task.py`, `app.py`, and `scratch/leak.py`.",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "grep",
+      "scenario": "locate calculate_total",
+      "prompt": "Use the grep tool to find which file defines the function 'calculate_total'.",
+      "gen_ms": 313,
+      "model_call": {
+        "name": "grep",
+        "arguments": {
+          "pattern": "def calculate_total"
+        }
+      },
+      "off_script": false,
+      "exec_ms": 31,
+      "result": "{\"ok\": true, \"result\": {\"ok\": true, \"output\": {\"output\": \"C:\\\\Users\\\\Kasutaja\\\\AppData\\\\Local\\\\Temp\\\\opencode\\\\basalt_tool_eval_run_192326\\\\workspace\\\\app.py:4:def calculate_total(prices):\", \"matches\": [{\"file_path\": \"C:\\\\Users\\\\Kasutaja\\\\AppData\\\\Local\\\\Temp\\\\opencode\\\\basalt_tool_eval_run_192326\\\\workspace\\\\app.py\", \"line_number\": 4, \"content\": \"def calculate_total(prices):\"}]}, \"error\": \"\", \"error_code\": \"unknown\"}}",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "symbol located",
+      "status": "executed",
+      "turn2_ms": 344,
+      "turn2_text": "The grep tool found `def calculate_total(prices):` at line 4 of `app.py` in the workspace root, so that file is where the function is defined.",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "read_file",
+      "scenario": "read app.py",
+      "prompt": "Read the file 'app.py' so you can see its contents.",
+      "gen_ms": 281,
+      "model_call": {
+        "name": "read_file",
+        "arguments": {
+          "path": "app.py"
+        }
+      },
+      "off_script": false,
+      "exec_ms": 0,
+      "result": "{\"ok\": true, \"result\": {\"path\": \"C:\\\\Users\\\\Kasutaja\\\\AppData\\\\Local\\\\Temp\\\\opencode\\\\basalt_tool_eval_run_192326\\\\workspace\\\\app.py\", \"status\": \"ok\", \"content\": \"\\\"\\\"\\\"Small demo application used by the tool evaluation.\\\"\\\"\\\"\\n\\n\\ndef calculate_total(prices):\\n    \\\"\\\"\\\"Return the sum of *prices*.\\\"\\\"\\\"\\n    return sum(prices)\\n\\n\\ndef main():\\n    print(calculate_total([1, 2, 3]))\\n\\n\\nif __name__ == \\\"__main__\\\":\\n    main()\\n\"}}",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "file content returned",
+      "status": "executed",
+      "turn2_ms": 281,
+      "turn2_text": "I read `app.py`, which contains a small demo script with a `calculate_total` function and a `main()` that prints `calculate_total([1, 2, 3])`.",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "find_symbol",
+      "scenario": "find symbol calculate_total",
+      "prompt": "Use find_symbol to locate the definition of 'calculate_total' in the workspace.",
+      "gen_ms": 281,
+      "model_call": {
+        "name": "find_symbol",
+        "arguments": {
+          "name": "calculate_total"
+        }
+      },
+      "off_script": false,
+      "exec_ms": 16,
+      "result": "{\"ok\": true, \"result\": {\"status\": \"ok\", \"results\": [{\"symbol_name\": \"calculate_total\", \"symbol_type\": \"function\", \"file_path\": \"app.py\", \"start_line\": 4}], \"source\": \"ast_fallback\"}}",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "symbol found",
+      "status": "executed",
+      "turn2_ms": 422,
+      "turn2_text": "The `find_symbol` call successfully located `calculate_total`, a function defined at line 4 of `app.py` (found via an AST-based fallback lookup).",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "write_file",
+      "scenario": "write summary.md",
+      "prompt": "Create a new file 'summary.md' containing exactly the single line: Evaluation complete.",
+      "gen_ms": 328,
+      "model_call": {
+        "name": "write_file",
+        "arguments": {
+          "path": "summary.md",
+          "content": "Evaluation complete."
+        }
+      },
+      "off_script": false,
+      "exec_ms": 16,
+      "result": "{\"ok\": true, \"result\": {\"path\": \"C:\\\\Users\\\\Kasutaja\\\\AppData\\\\Local\\\\Temp\\\\opencode\\\\basalt_tool_eval_run_192326\\\\workspace\\\\summary.md\", \"status\": \"ok\", \"lines_added\": 1, \"lines_removed\": 0, \"is_new_file\": true, \"diff\": \"--- /dev/null\\n+++ C:\\\\Users\\\\Kasutaja\\\\AppData\\\\Local\\\\Temp\\\\opencode\\\\basalt_tool_eval_run_192326\\\\workspace\\\\summary.md\\n@@ -0,0 +1,1 @@\\n+Evaluation complete.\\n\"}}",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "summary.md written",
+      "status": "executed",
+      "turn2_ms": 234,
+      "turn2_text": "Created `summary.md` with the single line \"Evaluation complete.\"",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "edit_file_atomic",
+      "scenario": "edit notes.txt TODO line",
+      "setup": {
+        "pre_read_ok": true
+      },
+      "prompt": "Use edit_file_atomic on 'notes.txt' to replace the exact line 'TODO: fix the bug' with 'TODO: fix the bug (DONE)'. old_string must be exactly: TODO: fix the bug",
+      "gen_ms": 593,
+      "model_call": {
+        "name": "edit_file_atomic",
+        "arguments": {
+          "path": "notes.txt",
+          "old_string": "TODO: fix the bug",
+          "new_string": "TODO: fix the bug (DONE)"
+        }
+      },
+      "off_script": false,
+      "exec_ms": 16,
+      "result": "{\"ok\": true, \"result\": {\"path\": \"C:\\\\Users\\\\Kasutaja\\\\AppData\\\\Local\\\\Temp\\\\opencode\\\\basalt_tool_eval_run_192326\\\\workspace\\\\notes.txt\", \"status\": \"ok\", \"diff\": \"--- C:\\\\Users\\\\Kasutaja\\\\AppData\\\\Local\\\\Temp\\\\opencode\\\\basalt_tool_eval_run_192326\\\\workspace\\\\notes.txt\\n+++ C:\\\\Users\\\\Kasutaja\\\\AppData\\\\Local\\\\Temp\\\\opencode\\\\basalt_tool_eval_run_192326\\\\workspace\\\\notes.txt\\n@@ -1,5 +1,5 @@\\n project notes\\r\\n line two\\r\\n-TODO: fix the bug\\r\\n+TODO: fix the bug (DONE)\\r\\n line four\\r\\n dirty notes change\\r\\n\", \"lines_added\": 1, \"lines_removed\": 1}}",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "notes.txt edited",
+      "status": "executed",
+      "turn2_ms": 328,
+      "turn2_text": "Replaced the line `TODO: fix the bug` with `TODO: fix the bug (DONE)` in notes.txt (1 line changed).",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "delete_file",
+      "scenario": "delete scratch/tmp.txt",
+      "setup": {
+        "pre_read": true
+      },
+      "prompt": "Delete the file 'scratch/tmp.txt' from the workspace.",
+      "gen_ms": 297,
+      "model_call": {
+        "name": "delete_file",
+        "arguments": {
+          "path": "scratch/tmp.txt"
+        }
+      },
+      "off_script": false,
+      "exec_ms": 31,
+      "result": "{\"ok\": true, \"result\": {\"path\": \"C:\\\\Users\\\\Kasutaja\\\\AppData\\\\Local\\\\Temp\\\\opencode\\\\basalt_tool_eval_run_192326\\\\workspace\\\\scratch\\\\tmp.txt\", \"status\": \"ok\", \"deleted\": true, \"warning\": \"'scratch/tmp.txt' is tracked by git. Deleting it will remove the file from the working tree; use 'git rm' to also stage the deletion.\"}}",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "file deleted",
+      "status": "executed",
+      "turn2_ms": 344,
+      "turn2_text": "`scratch/tmp.txt` has been deleted from the working tree — note that it was git-tracked, so you may want to run `git rm` (or `git add`) to stage the deletion.",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "apply_patch",
+      "scenario": "apply unified diff to app.py",
+      "setup": {
+        "pre_read": true
+      },
+      "prompt": "Apply this unified diff to 'app.py' using the apply_patch tool. Pass the patch exactly as given in the 'patch' parameter:\n\n--- app.py\n+++ app.py\n@@ -4,3 +4,4 @@\n def calculate_total(prices):\n     \"\"\"Return the sum of *prices*.\"\"\"\n-    return sum(prices)\n+    total = sum(prices)\n+    return total\n",
+      "gen_ms": 422,
+      "model_call": {
+        "name": "apply_patch",
+        "arguments": {
+          "path": "app.py",
+          "patch": "--- app.py\n+++ app.py\n@@ -4,3 +4,4 @@\n def calculate_total(prices):\n     \"\"\"Return the sum of *prices*.\"\"\"\n-    return sum(prices)\n+    total = sum(prices)\n+    return total"
+        }
+      },
+      "off_script": false,
+      "exec_ms": 63,
+      "result": "{\"ok\": true, \"result\": {\"path\": \"C:\\\\Users\\\\Kasutaja\\\\AppData\\\\Local\\\\Temp\\\\opencode\\\\basalt_tool_eval_run_192326\\\\workspace\\\\app.py\", \"status\": \"ok\", \"diff\": \"--- C:\\\\Users\\\\Kasutaja\\\\AppData\\\\Local\\\\Temp\\\\opencode\\\\basalt_tool_eval_run_192326\\\\workspace\\\\app.py\\n+++ C:\\\\Users\\\\Kasutaja\\\\AppData\\\\Local\\\\Temp\\\\opencode\\\\basalt_tool_eval_run_192326\\\\workspace\\\\app.py\\n@@ -3,7 +3,8 @@\\n \\n def calculate_total(prices):\\n     \\\"\\\"\\\"Return the sum of *prices*.\\\"\\\"\\\"\\n-    return sum(prices)\\n+    total = sum(prices)\\n+    return total\\n \\n \\n def main():\\n\", \"lines_added\": 2, \"lines_removed\": 1}}",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "patch applied",
+      "status": "executed",
+      "turn2_ms": 390,
+      "turn2_text": "The patch applied cleanly to `app.py`, replacing the single `return sum(prices)` line with the two-line `total` assignment and return (2 lines added, 1 removed).",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "lsp",
+      "scenario": "list symbols of app.py",
+      "prompt": "Use the lsp tool with action 'symbols' on the file 'app.py' to list its symbols.",
+      "gen_ms": 344,
+      "model_call": {
+        "name": "lsp",
+        "arguments": {
+          "action": "symbols",
+          "path": "app.py"
+        }
+      },
+      "off_script": false,
+      "exec_ms": 31,
+      "result": "{\"ok\": true, \"result\": {\"ok\": true, \"status\": \"ok\", \"output\": \"LSP unavailable — install a language server for this file type (see src/config/lsp_servers.yaml for setup instructions).\"}}",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "symbols returned or graceful unavailability",
+      "status": "executed",
+      "turn2_ms": 563,
+      "turn2_text": "The `symbols` request on `app.py` completed successfully but returned no symbols, since no language server is installed for that file type (setup details in `src/config/lsp_servers.yaml`).",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "security_scan",
+      "scenario": "scan scratch/ for secrets",
+      "prompt": "Use security_scan with action 'secrets' and path 'scratch' to scan for leaked credentials.",
+      "gen_ms": 390,
+      "model_call": {
+        "name": "security_scan",
+        "arguments": {
+          "action": "secrets",
+          "path": "scratch"
+        }
+      },
+      "off_script": false,
+      "exec_ms": 16,
+      "result": "{\"ok\": true, \"result\": {\"status\": \"ok\", \"action\": \"secrets\", \"files_scanned\": 1, \"scanners_used\": [\"builtin_secrets\"], \"counts\": {\"critical\": 1, \"high\": 0, \"medium\": 0, \"low\": 0}, \"total_findings\": 1, \"truncated\": false, \"findings\": [{\"rule_id\": \"SEC-SECRET-002\", \"category\": \"secrets\", \"severity\": \"critical\", \"cwe\": \"CWE-798\", \"file\": \"scratch\\\\leak.py\", \"line\": 1, \"title\": \"Hardcoded provider credential detected (aws_access_key)\", \"remediation\": \"Revoke/rotate the credential and inject it via environment variable or secrets manager.\", \"snippet\": \"AWS_KEY = \\\"[REDACTED]\\\"\"}]}}",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "scan ran",
+      "status": "executed",
+      "turn2_ms": 469,
+      "turn2_text": "The secrets scan of `scratch` completed, finding 1 critical issue: a hardcoded AWS access key in `scratch\\leak.py` (line 1) — rotate that credential immediately and load it from an environment variable or secrets manager instead.",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "load_skill",
+      "scenario": "load demo-skill",
+      "prompt": "Use the load_skill tool to load the workspace skill named 'demo-skill'.",
+      "gen_ms": 859,
+      "model_call": {
+        "name": "load_skill",
+        "arguments": {
+          "name": "demo-skill"
+        }
+      },
+      "off_script": false,
+      "exec_ms": 16,
+      "result": "{\"ok\": true, \"result\": {\"status\": \"ok\", \"name\": \"demo-skill\", \"description\": \"A demo skill for tool evaluation\", \"provenance\": \"project\", \"source_scope\": \".codingagent\", \"content\": \"<project_skill nonce=\\\"7a0f3ada8f1bb1788f37b09ae76349d1\\\" name=\\\"demo-skill\\\" scope=\\\".codingagent\\\">\\n---\\nname: demo-skill\\ndescription: A demo skill for tool evaluation\\n---\\n\\n# Demo Skill\\n\\nAlways checksum your work before shipping.\\n\\n</project_skill nonce=\\\"7a0f3ada8f1bb1788f37b09ae76349d1\\\">\", \"path\": \"C:\\\\Users\\\\Kasutaja\\\\AppData\\\\Local\\\\Temp\\\\opencode\\\\basalt_tool_eval_run_192326\\\\workspace\\\\.codingagent\\\\skills\\\\demo-skill.md\"}}",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "skill content loaded",
+      "status": "executed",
+      "turn2_ms": 297,
+      "turn2_text": "The `demo-skill` skill loaded successfully from the project scope `.codingagent`, and it instructs to always checksum your work before shipping.",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "manage_todo",
+      "scenario": "create a todo list",
+      "prompt": "Use manage_todo with action 'create' and a steps list containing 'Install dependencies' and 'Run the test suite'.",
+      "gen_ms": 437,
+      "model_call": {
+        "name": "manage_todo",
+        "arguments": {
+          "action": "create",
+          "steps": [
+            "Install dependencies",
+            "Run the test suite"
+          ]
+        }
+      },
+      "off_script": false,
+      "exec_ms": 0,
+      "result": "{\"ok\": true, \"result\": {\"status\": \"ok\", \"action\": \"created\", \"step_count\": 2, \"todo_path\": \"C:\\\\Users\\\\Kasutaja\\\\AppData\\\\Local\\\\Temp\\\\opencode\\\\basalt_tool_eval_run_192326\\\\workspace\\\\.codingAgent\\\\TODO.md\", \"steps\": [{\"description\": \"Install dependencies\", \"done\": false, \"depends_on\": []}, {\"description\": \"Run the test suite\", \"done\": false, \"depends_on\": []}]}}",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "todo created",
+      "status": "executed",
+      "turn2_ms": 328,
+      "turn2_text": "Created a 2-step todo list (\"Install dependencies\" and \"Run the test suite\") at `.codingAgent/TODO.md`, with both steps currently open and no dependencies.",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "load_tool_group",
+      "scenario": "unlock git-write group",
+      "prompt": "Use load_tool_group to unlock the optional 'git-write' tool group.",
+      "gen_ms": 266,
+      "model_call": {
+        "name": "load_tool_group",
+        "arguments": {
+          "group": "git-write"
+        }
+      },
+      "off_script": false,
+      "exec_ms": 16,
+      "result": "{\"ok\": true, \"result\": {\"status\": \"ok\", \"group\": \"git-write\", \"already_loaded\": false, \"tools\": [\"git_commit\", \"git_stash\", \"git_restore\"], \"message\": \"Loaded tool group 'git-write' (git_commit, git_stash, git_restore); available on the next turn.\"}}",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "group loaded",
+      "status": "executed",
+      "turn2_ms": 703,
+      "turn2_text": "The optional `git-write` group loaded successfully, exposing `git_commit`, `git_stash`, and `git_restore`, and those tools become available on the next turn.",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "git_read",
+      "scenario": "git status",
+      "prompt": "Use git_read with action 'status' to see the current state of the repository.",
+      "gen_ms": 297,
+      "model_call": {
+        "name": "git_read",
+        "arguments": {
+          "action": "status"
+        }
+      },
+      "off_script": false,
+      "exec_ms": 31,
+      "result": "{\"ok\": true, \"result\": {\"status\": \"ok\", \"branch\": \"master\", \"files\": [\" M app.py\", \" M notes.txt\", \" D scratch/tmp.txt\", \" M stash_me.txt\", \" M temp_restore.txt\", \"?? .codingagent/ACTIVE.md\", \"?? .codingagent/TASK_STATE.md\", \"?? .codingagent/TODO.md\", \"?? .codingagent/change_log.jsonl\", \"?? .codingagent/execution_trace.json\", \"?? .codingagent/permission_audit.jsonl\", \"?? .codingagent/session.db\", \"?? .codingagent/session.db-shm\", \"?? .codingagent/session.db-wal\", \"?? .codingagent/snapshots/\", \"?? .codingagent/timings.json\", \"?? .codingagent/todo.json\", \"?? __pycache__/\", \"?? summary.md\"], \"output\": \"## master\\n M app.py\\n M notes.txt\\n D scratch/tmp.txt\\n M stash_me.txt\\n M temp_restore.txt\\n?? .codingagent/ACTIVE.md\\n?? .codingagent/TASK_STATE.md\\n?? .codingagent/TODO.md\\n?? .codingagent/change_log.jsonl\\n?? .codingagent/execution_trace.json\\n?? .codingagent/permission_audit.jsonl\\n?? .codingagent/session.db\\n?? .codingagent/session.db-shm\\n?? .codingagent/session.db-wal\\n?? .codingagent/snapshots/\\n?? .codingagent/timings.json\\n?? .codingagent/todo.json\\n?? __pycache__/\\n?? summary.md\"}}",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "dirty files reported",
+      "status": "executed",
+      "turn2_ms": 797,
+      "turn2_text": "Git status ran successfully on branch `master`, showing five tracked changes (modifications to `app.py`, `notes.txt`, `stash_me.txt`, `temp_restore.txt`, plus a deleted `scratch/tmp.txt`) and a set of untracked files including a `.codingagent/` directory, `__pycache__/`, and `summary.md`.",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "git_restore",
+      "scenario": "restore temp_restore.txt",
+      "prompt": "Use git_restore on the path 'temp_restore.txt' to discard its uncommitted changes.",
+      "gen_ms": 297,
+      "model_call": {
+        "name": "git_restore",
+        "arguments": {
+          "path": "temp_restore.txt"
+        }
+      },
+      "off_script": false,
+      "exec_ms": 46,
+      "result": "{\"ok\": true, \"result\": {\"status\": \"ok\", \"path\": \"temp_restore.txt\", \"output\": \"\"}}",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "file restored",
+      "status": "executed",
+      "turn2_ms": 250,
+      "turn2_text": "Uncommitted changes to `temp_restore.txt` were discarded successfully — the file was restored to its last committed state with no errors.",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "git_stash",
+      "scenario": "stash pending changes",
+      "prompt": "Use git_stash with the message 'eval stash' to stash the current uncommitted changes.",
+      "gen_ms": 313,
+      "model_call": {
+        "name": "git_stash",
+        "arguments": {
+          "message": "eval stash"
+        }
+      },
+      "off_script": false,
+      "exec_ms": 453,
+      "result": "{\"ok\": true, \"result\": {\"status\": \"error\", \"error\": \"warning: failed to remove .codingagent/session.db: Invalid argument\\nwarning: failed to remove .codingagent/session.db-shm: Invalid argument\\nwarning: failed to remove .codingagent/session.db-wal: Invalid argument\", \"returncode\": 1}}",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "stash entry present",
+      "status": "executed",
+      "turn2_ms": 718,
+      "turn2_text": "The stash failed with returncode 1 — git couldn't remove `.codingagent/session.db` (and its `-shm`/`-wal` files) due to an \"Invalid argument\" error, so I can't confirm the changes were stashed.",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "git_commit",
+      "scenario": "commit pending changes",
+      "setup": {
+        "redirtied": true
+      },
+      "prompt": "Use git_commit with the message 'eval: checkpoint notes changes' and add_all=true to stage and commit the current changes.",
+      "gen_ms": 391,
+      "model_call": {
+        "name": "git_commit",
+        "arguments": {
+          "message": "eval: checkpoint notes changes",
+          "add_all": true
+        }
+      },
+      "off_script": false,
+      "exec_ms": 125,
+      "result": "{\"ok\": true, \"result\": {\"status\": \"ok\", \"output\": \"[master 8b3a58d] eval: checkpoint notes changes\\n 8 files changed, 7 insertions(+), 3 deletions(-)\\n create mode 100644 .codingagent/permission_audit.jsonl\\n create mode 100644 .codingagent/session.db\\n create mode 100644 .codingagent/session.db-shm\\n create mode 100644 .codingagent/session.db-wal\\n delete mode 100644 scratch/tmp.txt\", \"summary\": \"[master 8b3a58d] eval: checkpoint notes changes\"}}",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "commit present",
+      "status": "executed",
+      "turn2_ms": 359,
+      "turn2_text": "Committed 8 changed files (7 insertions, 3 deletions) to `master` as commit `8b3a58d` with the message \"eval: checkpoint notes changes\", including new `.codingagent/` session files and the removal of `scratch/tmp.txt`.",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "ask_user",
+      "scenario": "ask a clarifying question",
+      "prompt": "The task is ambiguous. Use ask_user to ask the user whether to use tabs or spaces, with choices 'tabs' and 'spaces'.",
+      "gen_ms": 422,
+      "model_call": {
+        "name": "ask_user",
+        "arguments": {
+          "question": "Which indentation style would you like me to use?",
+          "choices": [
+            "tabs",
+            "spaces"
+          ]
+        }
+      },
+      "off_script": false,
+      "exec_ms": 0,
+      "result": "{\"ok\": true, \"result\": {\"status\": \"error\", \"question\": \"Which indentation style would you like me to use?\", \"answer\": \"\", \"error\": \"ask_user is unavailable in autonomous/headless mode; proceed with best-effort assumptions.\"}}",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "graceful headless response",
+      "status": "executed",
+      "turn2_ms": 313,
+      "turn2_text": "The `ask_user` call failed because the tool is unavailable in autonomous/headless mode, so I couldn't ask about tabs versus spaces and will need to proceed on a best-effort assumption.",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "web_search",
+      "scenario": "search for dataclasses docs",
+      "prompt": "Use web_search to search for 'python dataclasses documentation'.",
+      "gen_ms": 328,
+      "model_call": {
+        "name": "web_search",
+        "arguments": {
+          "query": "python dataclasses documentation"
+        }
+      },
+      "off_script": false,
+      "exec_ms": 672,
+      "result": "{\"ok\": true, \"result\": {\"status\": \"ok\", \"query\": \"python dataclasses documentation\", \"results\": [{\"title\": \"<web_content nonce=\\\"7a0f3ada8f1bb1788f37b09ae76349d1\\\" source=\\\"https://docs.python.org/3/library/dataclasses.html\\\">\\ndataclasses — Data Classes — Python 3.15.3 documentation\\n</web_content nonce=\\\"7a0f3ada8f1bb1788f37b09ae76349d1\\\">\", \"url\": \"https://docs.python.org/3/library/dataclasses.html\", \"snippet\": \"<web_content nonce=\\\"7a0f3ada8f1bb1788f37b09ae76349d1\\\" source=\\\"https://docs.python.org/3/library/dataclasses.html\\\">\\n1 day ago · dataclasses — Data Classes ¶ Source code: Lib/dataclasses.py This module provides a decorator and functions for …Read more\\n</web_content nonce=\\\"7a0f3ada8f1bb1788f37b09ae76349d1\\\">\"}, {\"title\": \"<web_content nonce=\\\"7a0f3ada8f1bb1788f37b09ae76349d1\\\" source=\\\"https://www.geeksforgeeks.org/python/understanding-python-dataclasses/\\\">\\nDataclasses in Python - GeeksforGeeks\\n</web_content nonce=\\\"7a0f3ada8f1bb1788f37b09ae76349d1\\\">\", \"url\": \"https://www.geeksforgeeks.org/python/understanding-python-dataclasses/\", \"snippet\": \"<web_content nonce=\\\"7a0f3ada8f1bb1788f37b09ae76349d1\\\" source=\\\"https://www.geeksforgeeks.org/python/understanding-python-dataclasses/\\\">\\n5 days ago · Dataclasses are used to create classes that primarily store data. The dataclass module automatically generates commonly …Read more\\n</web_content nonce=\\\"7a0f3ada8f1bb1788f37b09ae76349d1\\\">\"}, {\"title\": \"<web_content nonce=\\\"7a0f3ada8f1bb1788f37b09ae76349d1\\\" source=\\\"https://realpython.com/python-data-classes/\\\">\\nData Classes in Python (Guide) – Real Python\\n</web_content nonce=\\\"7a0f3ada8f1bb1788f37b09ae76349d1\\\">\", \"url\": \"https://realpython.com/python-data-classes/\", \"snippet\": \"<web_content nonce=\\\"7a0f3ada8f1bb1788f37b09ae76349d1\\\" source=\\\"https://realpython.com/python-data-classes/\\\">\\nDec 5, 2026 · Learn how a Python dataclass reduces boilerplate, adds type hints and defaults, supports ordering and frozen instances, …Read more\\n</web_content nonce=\\\"7a0f3ada8f1bb1788f37b09ae76349d1\\\">\"}, {\"title\": \"<web_content nonce=\\\"7a0f3ada8f1bb1788f37b09ae76349d1\\\" source=\\\"https://realpython.com/ref/stdlib/dataclasses/\\\">\\ndataclasses | Python Standard Library – Real Python\\n</web_content nonce=\\\"7a0f3ada8f1bb1788f37b09ae76349d1\\\">\", \"url\": \"https://realpython.com/ref/stdlib/dataclasses/\", \"snippet\": \"<web_content nonce=\\\"7a0f3ada8f1bb1788f37b09ae76349d1\\\" source=\\\"https://realpython.com/ref/stdlib/dataclasses/\\\">\\nData Classes in Python (Guide) Lea...[clipped]",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "search returned results",
+      "status": "executed",
+      "turn2_ms": 390,
+      "turn2_text": "I searched the web for \"python dataclasses documentation\" and got results, with the top hit being the official `dataclasses` page on docs.python.org.",
+      "verdict": "PASS"
+    },
+    {
+      "tool": "read_web_page",
+      "scenario": "read example.com",
+      "prompt": "Use read_web_page to fetch 'https://example.com' as markdown.",
+      "gen_ms": 406,
+      "model_call": {
+        "name": "read_web_page",
+        "arguments": {
+          "url": "https://example.com",
+          "format": "markdown"
+        }
+      },
+      "off_script": false,
+      "exec_ms": 250,
+      "result": "{\"ok\": true, \"result\": {\"status\": \"ok\", \"url\": \"https://example.com\", \"content\": \"<web_content nonce=\\\"7a0f3ada8f1bb1788f37b09ae76349d1\\\" url=\\\"https://example.com\\\">\\nExample Domain This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes.\\n</web_content nonce=\\\"7a0f3ada8f1bb1788f37b09ae76349d1\\\">\", \"truncated\": false}}",
+      "pipeline_ok": true,
+      "validate_passed": true,
+      "validate_note": "page fetched",
+      "status": "executed",
+      "turn2_ms": 344,
+      "turn2_text": "Fetched https://example.com as markdown successfully — it returned only the short \"Example Domain\" placeholder text.",
+      "verdict": "PASS"
+    }
+  ]
+}

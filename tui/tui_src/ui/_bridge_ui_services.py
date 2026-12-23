@@ -103,6 +103,22 @@ class BridgeUiServicesMixin(BridgeProviderServicesMixin, AgentBridgeProtocol):
             return None
 
     @staticmethod
+    def load_redaction_module() -> Any:
+        """SEC23-M7: load the redaction module through the bridge boundary.
+
+        Presentation modules (e.g. ``ui/logging.py``'s redacting filter and
+        the pre-redacted log call sites) need ``redact_secrets`` but may not
+        import ``src.core`` directly — the boundary guard forbids it.
+        Returns None on failure so callers can fail closed.
+        """
+        try:
+            return _load_backend_module(
+                "src.core.security.redaction", "src/core/security/redaction.py"
+            )
+        except Exception:
+            return None
+
+    @staticmethod
     def _core_path(name: str, fallback: Path) -> Path:
         mod = BridgeUiServicesMixin.load_core_paths_module()
         fn = getattr(mod, name, None) if mod is not None else None

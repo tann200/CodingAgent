@@ -429,6 +429,20 @@ _VALIDATION_TOOL_NAMES = frozenset(
 )
 
 
+def _host_enforces_sandbox() -> bool:
+    """AU-13/SEC23-H1: True only when this host actually enforces FS+network isolation.
+
+    Lazy import + fail-closed: any import or predicate failure is treated as NOT
+    enforced so gates can never accidentally pay debt or confirm receipts.
+    """
+    try:
+        from src.tools.sandbox import sandbox_enforces_fs_and_network
+
+        return bool(sandbox_enforces_fs_and_network())
+    except Exception:
+        return False
+
+
 def record_tool_validation_outcome(
     debt: ValidationDebtTracker,
     tool_name: str,
@@ -496,6 +510,7 @@ def record_tool_validation_outcome(
             inner.get("sandbox_enforced") is True and res.get("ok") is not False
             and status_low not in ("fail", "failed", "error", "cancelled", "timeout")
             and not inner.get("error") and not inner.get("requires_approval")
+            and _host_enforces_sandbox()
         ),
         started_at=started_at,
     )

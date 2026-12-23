@@ -243,14 +243,22 @@ async def test_fake_stalled_provider_is_cancellable_promptly(
         tool_registry=SimpleNamespace(get_openai_functions=lambda **kw: []),
     )
 
+    model_entered = asyncio.Event()
+
     async def stalled_call_model(**_kwargs):
+        model_entered.set()
         await asyncio.sleep(60.0)
         return {"choices": [{"message": {"content": "too late"}}]}
 
     monkeypatch.setattr(fl_mod, "call_model", stalled_call_model)
 
     async def _cancel_soon() -> None:
-        await asyncio.sleep(0.06)
+        # Synchronize on the model call actually being in flight instead of a
+        # fixed delay: turn preparation can exceed any fixed sleep on slower
+        # platforms (Windows first-call overhead ~0.2s), and a fixed-delay
+        # cancel would trip the loop's pre-call cancellation check and never
+        # reach the provider — leaving model_call_count at 0.
+        await model_entered.wait()
         cancel_event.set()
 
     t0 = time.perf_counter()

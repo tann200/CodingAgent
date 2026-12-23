@@ -29,10 +29,14 @@ from src.tools._approval import (
     is_network_capable as _is_network_capable,
     is_tier3 as _is_tier3,
 )
+from src.tools._bash_gate1 import (  # noqa: F401  (re-exported for compatibility)
+    _check_gate1_dangerous_patterns,
+    _gate3_digest_relaxes_inline_code,
+    _is_code_exec_flag,
+    _mask_quoted_shell_text,
+)
 from src.tools._security import (
     BASH_STRICT_ALLOWLIST,
-    CODE_EXEC_FLAGS,
-    CODE_EXEC_INTERPRETERS,
     GIT_SAFE_SUBCOMMANDS,
     RESTRICTED_ALLOWED_SUBCOMMANDS,
     RESTRICTED_COMMANDS,
@@ -70,6 +74,7 @@ def _normalize_command(cmd: str) -> str:
         for ch in normalized
         if unicodedata.category(ch) not in ("Cc", "Cf") or ch in " \t\n\r"
     )
+
 
 # Output size caps — tests import these directly from file_tools; the re-export
 # there reads from here so the values are authoritative in this module.
@@ -145,31 +150,6 @@ _MUTATING_BRANCH_FLAGS: frozenset[str] = frozenset(
 _MUTATING_TAG_FLAGS: frozenset[str] = frozenset(
     {"-d", "-a", "-s", "-u", "-f", "--delete", "--force"}
 )
-
-
-def _is_code_exec_flag(interpreter: str, part: str) -> bool:
-    """Return True if part is an inline code execution flag for interpreter."""
-    base = os.path.basename(interpreter).lower()
-    is_interp = (
-        base in CODE_EXEC_INTERPRETERS
-        or base.startswith(("python", "node", "ruby", "php"))
-    )
-    if not is_interp:
-        return False
-    if part == "-" or part.startswith(("--eval=", "--execute=", "--print=")):
-        return True
-    if part in CODE_EXEC_FLAGS or (base.startswith("node") and part in ("-p", "--print")):
-        return True
-    if part.startswith("-") and not part.startswith("--"):
-        # Match combined short flags: -Bc, -Ic, -p (node), -R/-B/-E/-F (php), etc.
-        flags = part[1:]
-        if any(ch in ("c", "e", "r") for ch in flags):
-            return True
-        if base.startswith("node") and "p" in flags:
-            return True
-        if base.startswith("php") and any(ch in ("R", "B", "E", "F") for ch in flags):
-            return True
-    return False
 
 
 def _check_git_command_safety(cmd_parts: list[str]) -> tuple[bool, str]:
@@ -743,9 +723,16 @@ def _validate_bash_segment(
         and not BASH_STRICT_ALLOWLIST
         and os.path.basename(first_cmd) in ("python", "python3")
     )
+    # Interactive approval channel: only an Allow resolved for this EXACT
+    # command+workdir digest may relax the `-c` block below (fails closed).
+    _gate3_digest_approved = _gate3_digest_relaxes_inline_code(
+        first_cmd, cmd_parts, seg_str, workdir, _allow_sandboxed_python_c
+    )
     for part in cmd_parts[1:]:
         if _is_code_exec_flag(first_cmd, part):
             if _allow_sandboxed_python_c and part == "-c":
+                continue
+            if _gate3_digest_approved and part == "-c":
                 continue
             return {
                 "status": "error",

@@ -124,7 +124,7 @@ def test_set_change_context_survives_a_broken_state(tmp_path: Path):
 def test_fingerprint_distinguishes_content_size_and_absence(tmp_path: Path):
     target = tmp_path / "a.py"
     assert fingerprint(target) == (False, 0, "")
-    target.write_text("x = 1\n")
+    target.write_text("x = 1\n", newline="")  # byte-exact: no CRLF translation
     exists, size, digest = fingerprint(target)
     assert exists and size == 6 and digest
     assert fingerprint(target)[2] == digest
@@ -148,7 +148,7 @@ def test_fingerprint_of_a_missing_path_never_raises(tmp_path: Path):
 
 def test_created_file_is_recorded_with_attribution(orch: _FakeOrchestrator, tmp_path: Path):
     begin_change(orch, "write_file", {"path": "util.py"}, tmp_path)
-    (tmp_path / "util.py").write_text("def retry():\n    pass\n")
+    (tmp_path / "util.py").write_text("def retry():\n    pass\n", newline="")
 
     entry = record_change(orch, "write_file", {"path": "util.py"}, tmp_path)
     assert entry is not None
@@ -314,7 +314,7 @@ def test_record_publishes_a_typed_event(orch: _FakeOrchestrator, tmp_path: Path)
     bus = _RecordingBus()
     orch.event_bus = bus
     begin_change(orch, "write_file", {"path": "util.py"}, tmp_path)
-    (tmp_path / "util.py").write_text("x = 1\n")
+    (tmp_path / "util.py").write_text("x = 1\n", newline="")
     record_change(orch, "write_file", {"path": "util.py"}, tmp_path)
 
     assert len(bus.events) == 1

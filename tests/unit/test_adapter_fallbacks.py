@@ -5,15 +5,19 @@ from src.core.inference.adapters.ollama_adapter import OllamaAdapter
 
 def test_lm_studio_adapter_fallback(tmp_path):
     # write a temporary providers.json and pass its path explicitly to the adapter
-    mock_providers = [
-        {
-            "type": "lm_studio",
-            "name": "lm_studio",
-            "base_url": "http://mock-lm-studio:1234",
-            "api_key": "mock-key",
-            "models": ["mock/model"],
+    mock_providers = {
+        "providers": {
+            "lm_studio": {
+                "options": {
+                    "type": "lm_studio",
+                    "name": "lm_studio",
+                    "baseURL": "http://mock-lm-studio:1234",
+                    "apiKey": "mock-key",
+                },
+                "models": {"mock/model": {}},
+            }
         }
-    ]
+    }
     providers_path = tmp_path / "providers.json"
     providers_path.write_text(json.dumps(mock_providers), encoding="utf-8")
 
@@ -25,14 +29,18 @@ def test_lm_studio_adapter_fallback(tmp_path):
 
 def test_ollama_adapter_fallback(tmp_path):
     # write a temporary providers.json and pass its path to the OllamaAdapter
-    mock_providers = [
-        {
-            "type": "ollama",
-            "name": "ollama",
-            "base_url": "http://mock-ollama:11434",
-            "models": ["mock-ollama-model"],
+    mock_providers = {
+        "providers": {
+            "ollama": {
+                "options": {
+                    "type": "ollama",
+                    "name": "ollama",
+                    "baseURL": "http://mock-ollama:11434",
+                },
+                "models": {"mock-ollama-model": {}},
+            }
         }
-    ]
+    }
     providers_path = tmp_path / "providers.json"
     providers_path.write_text(json.dumps(mock_providers), encoding="utf-8")
 

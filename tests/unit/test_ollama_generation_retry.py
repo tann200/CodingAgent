@@ -17,7 +17,10 @@ from src.core.inference.adapters.ollama_adapter import (
     OllamaAdapter,
 )
 
-_CONFIG = '{"base_url": "http://127.0.0.1:11434", "models": ["qwen3.5:9b"]}'
+_CONFIG = (
+    '{"name": "ollama", "type": "ollama", '
+    '"base_url": "http://127.0.0.1:11434", "models": ["qwen3.5:9b"]}'
+)
 
 
 def _adapter() -> OllamaAdapter:

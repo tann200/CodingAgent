@@ -38,9 +38,11 @@ from src.core.orchestration.graph.nodes.in_loop_verification import (
 )
 from src.core.orchestration.graph.nodes.repo_context import refresh_index_after_write
 from src.core.orchestration.graph.nodes.tool_output_truncation import prune_tool_outputs
+from src.core.orchestration.graph.nodes.tool_result_safety import envelope_untrusted_reads
 from src.core.orchestration.graph.runtime_policy import resolve_effective_tool_schemas
 from src.core.orchestration.graph.token_usage import record_turn_token_usage
 from src.core.orchestration.graph.state import StateLike
+from src.core.orchestration.pipeline.injection_watch import note_injection_detection
 from src.core.orchestration.tool_parser import parse_response_tool_call, parse_tool_block
 
 logger = logging.getLogger(__name__)
@@ -367,6 +369,8 @@ async def dispatch_tool_calls_impl(
                 raw_res = {} if raw_res is None else {"ok": False, "error": str(raw_res)}
             tool_result = cast(Dict[str, Any], raw_res)
             tool_result = sanitize_fn(tool_result)
+            note_injection_detection(orchestrator, tool_name, tool_result)
+            tool_result = envelope_untrusted_reads(tool_name, tool_result)
 
             tool_call_count += 1
             last_result = tool_result

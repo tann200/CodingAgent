@@ -34,7 +34,7 @@ class TestOrchestrationGuardsAndCancellation:
 
     def test_polite_readonly_prefix_and_ab_oscillation_repeat_block(self) -> None:
         from src.core.orchestration.graph.completion_contract import TaskType, classify_task
-        from src.core.orchestration.graph.nodes.frontier_dispatch import (
+        from src.core.orchestration.graph.nodes.frontier_repeat_guard import (
             check_repeat_block,
             update_failed_signature,
         )
@@ -53,38 +53,97 @@ class TestOrchestrationGuardsAndCancellation:
         assert blocked is not None and blocked["ok"] is False
         assert "Blocked identical repeat" in blocked["error"]
 
+    def test_repeat_replan_trigger_parses_signature_entries(self) -> None:
+        # Regression: frontier_loop_node used to call int() on raw
+        # "sig<US>err<US>count" entries of last_failed_sig, crashing the graph
+        # with ValueError as soon as repeated failing calls accumulated.
+        from src.core.orchestration.graph.nodes.frontier_repeat_guard import (
+            check_repeat_block,
+            max_repeat_count,
+            update_failed_signature,
+        )
+
+        ring: list[str] = []
+        update_failed_signature(
+            ring, False, True, "write_file:abc", {"ok": False, "error": "must read first"}
+        )
+        # Fresh entries carry count 0; nothing is "most repeated" yet.
+        assert max_repeat_count(ring) == (0, "", "")
+        for _ in range(3):
+            blocked = check_repeat_block(ring, "write_file:abc", "write_file")
+            assert blocked is not None
+            update_failed_signature(
+                ring, True, True, "write_file:abc", {"ok": False, "error": "must read first"}
+            )
+        cnt, sig, err = max_repeat_count(ring)
+        assert cnt >= 3
+        assert sig == "write_file:abc"
+        assert err == "must read first"
+        # The old code path (int(entry)) would raise on every one of these:
+        for entry in list(ring) + ["no-separator", "a\x1fb\x1fnotdigit"]:
+            with pytest.raises(ValueError):
+                int(entry)
+        # Malformed input must not raise inside the helper.
+        assert max_repeat_count(None) == (0, "", "")
+        assert max_repeat_count(["no-separator"]) == (0, "", "")
+        assert max_repeat_count(["a\x1fb\x1fnotdigit"]) == (0, "", "")
+        # The call-site helper used by frontier_loop_node must build the
+        # replan message without raising, and stay silent below threshold.
+        from src.core.orchestration.graph.nodes.frontier_repeat_guard import (
+            repeat_replan_trigger,
+        )
+
+        assert repeat_replan_trigger(None, "write_file") is None
+        assert repeat_replan_trigger([], "write_file") is None
+        fresh: list[str] = []
+        update_failed_signature(
+            fresh, False, True, "read_file:x", {"ok": False, "error": "e"}
+        )
+        assert repeat_replan_trigger(fresh, "read_file") is None
+        msg = repeat_replan_trigger(ring, "write_file")
+        assert msg is not None
+        assert "Blocked identical repeat" in msg
+        assert "write_file:abc" in msg
+        assert "must read first" in msg
+
 
 class TestVerificationReuseAndStartupOverhead:
     def test_validation_debt_tracks_and_invalidates_confirmed_pytest_pass(self, tmp_path: Path) -> None:
         from src.core.orchestration.graph.validation_authority import ValidationDebtTracker
 
+        # The validation-key pipeline normalizes commands with POSIX shlex,
+        # which eats backslashes in unquoted Windows absolute paths. Forward
+        # slashes are identical to str(tmp_path) on POSIX and survive shlex
+        # on Windows, so the receipt keys match on both platforms.
+        wd = tmp_path.as_posix()
+
         tracker = ValidationDebtTracker()
         tracker.record_mutation()
-        assert tracker.has_confirmed_pytest_pass(workdir=tmp_path) is False
+        assert tracker.has_confirmed_pytest_pass(workdir=wd) is False
 
         # Unconfined run must NOT qualify
         tracker.record_command(
-            f"pytest -v {tmp_path}",
+            f"pytest -v {wd}",
             passed=True,
             exit_code=0,
             sandbox_enforced=False,
             started_at=tracker.revision,
         )
-        assert tracker.has_confirmed_pytest_pass(workdir=tmp_path) is False
+        assert tracker.has_confirmed_pytest_pass(workdir=wd) is False
 
         # Sandbox-enforced confirmed pass at current revision qualifies
         tracker.record_command(
-            f"pytest -v {tmp_path}",
+            f"pytest -v {wd}",
             passed=True,
             exit_code=0,
             sandbox_enforced=True,
             started_at=tracker.revision,
         )
-        assert tracker.has_confirmed_pytest_pass(workdir=tmp_path) is True
+        assert tracker.has_confirmed_pytest_pass(workdir=wd) is True
 
         # Any subsequent edit immediately invalidates receipt reuse
         tracker.record_mutation()
-        assert tracker.has_confirmed_pytest_pass(workdir=tmp_path) is False
+        assert tracker.has_confirmed_pytest_pass(workdir=wd) is False
 
     def test_prepare_system_prompt_skips_dead_build_runtime_context(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

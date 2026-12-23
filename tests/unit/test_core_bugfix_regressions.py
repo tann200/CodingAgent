@@ -203,7 +203,9 @@ class TestTodoStatusMarkdown:
 
         _save_todo(str(tmp_path), steps)
         ctx_dir = agent_context_path(tmp_path)
-        md = (ctx_dir / "TODO.md").read_text()
+        # _save_todo writes UTF-8; read with the explicit encoding so the
+        # default cp1257 on Windows does not choke on status glyphs like ✓.
+        md = (ctx_dir / "TODO.md").read_text(encoding="utf-8")
         return md
 
     def test_in_progress_shows_tilde(self, tmp_path):

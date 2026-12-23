@@ -21,6 +21,23 @@ from src.core.evaluation.swebench import (
     grade_runnable,
     load_instances,
 )
+from src.tools import sandbox
+
+
+def _eval_sandbox_available() -> bool:
+    """Mirror the enforcement gate used by ``run_eval_command``."""
+    return (
+        sandbox.sandbox_enforces_fs_and_network()
+        and sandbox.get_sandbox_level() != "off"
+    )
+
+
+# Instance grading executes pytest through the sandboxed eval command runner,
+# which fails closed without an enforcing OS sandbox (see test_eval_command_runner).
+requires_eval_sandbox = pytest.mark.skipif(
+    not _eval_sandbox_available(),
+    reason="evaluation commands require an enforcing OS sandbox",
+)
 
 
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
@@ -179,6 +196,7 @@ class TestGrading:
         assert grade.status == "fail"
         assert "no changes" in (grade.error or "")
 
+    @requires_eval_sandbox
     def test_correct_fix_passes(self, buggy_repo, tmp_path: Path) -> None:
         repo, commit = buggy_repo
         inst = make_instance(repo, commit)
@@ -189,6 +207,7 @@ class TestGrading:
         assert grade.fail_to_pass_passed == 1
         assert grade.patch and "calc.py" in grade.patch
 
+    @requires_eval_sandbox
     def test_wrong_fix_fails(self, buggy_repo, tmp_path: Path) -> None:
         repo, commit = buggy_repo
         inst = make_instance(repo, commit)
@@ -230,6 +249,7 @@ class TestGrading:
         grade = grade_runnable(repo_dir, inst)
         assert grade.patch and "new_file.txt" in grade.patch
 
+    @requires_eval_sandbox
     def test_test_command_override(self, buggy_repo, tmp_path: Path) -> None:
         repo, commit = buggy_repo
         inst = make_instance(
@@ -280,6 +300,7 @@ class TestGrading:
 
 
 class TestRunner:
+    @requires_eval_sandbox
     def test_end_to_end_pass(self, buggy_repo, tmp_path: Path) -> None:
         repo, commit = buggy_repo
         inst = make_instance(repo, commit)
@@ -351,6 +372,7 @@ class TestCliSwebench:
             ]
         )
 
+    @requires_eval_sandbox
     def test_run_passes(self, source: Path, tmp_path: Path, capsys) -> None:
         mod = _reg_module("_swe_agent_pass")
         setattr(
@@ -423,6 +445,7 @@ class TestCliSwebench:
         assert rc == 1
         assert "REGRESSION DETECTED" in capsys.readouterr().out
 
+    @requires_eval_sandbox
     def test_report_output(self, source: Path, tmp_path: Path, capsys) -> None:
         mod = _reg_module("_swe_agent_report")
         setattr(

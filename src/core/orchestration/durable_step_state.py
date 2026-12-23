@@ -29,6 +29,20 @@ _SETTLEMENT_TO_STATUS = {
 _MAX_HASH_FILE_BYTES = 2 * 1024 * 1024
 
 
+def _host_enforces_sandbox() -> bool:
+    """AU-13/SEC23-H1: True only when this host actually enforces FS+network isolation.
+
+    Lazy import + fail-closed: any import or predicate failure is treated as NOT
+    enforced so gates can never accidentally confirm receipts or evidence.
+    """
+    try:
+        from src.tools.sandbox import sandbox_enforces_fs_and_network
+
+        return bool(sandbox_enforces_fs_and_network())
+    except Exception:
+        return False
+
+
 def _resolve_session_id(orch: Any, state: Optional[Mapping[str, Any]] = None) -> str:
     if isinstance(state, Mapping) and state.get("session_id"):
         return str(state["session_id"])
@@ -240,6 +254,7 @@ def persist_verification_evidence(
         fp = compute_workspace_fingerprint(workdir, tracked)
 
         if hasattr(store, "record_verification_evidence"):
+            enforced_host = _host_enforces_sandbox()
             for check_name, raw in (results or {}).items():
                 if not isinstance(raw, Mapping) or check_name == "step_rollback":
                     continue
@@ -250,11 +265,12 @@ def persist_verification_evidence(
                     and not raw.get("error")
                     and not raw.get("skipped")
                 )
-                sandbox_enforced = bool(raw.get("sandbox_enforced") is True)
+                raw_enforced = bool(raw.get("sandbox_enforced") is True)
+                sandbox_enforced = raw_enforced and enforced_host
                 cmd = raw.get("command") if isinstance(raw.get("command"), str) else None
-                if not sandbox_enforced and isinstance(raw.get("commands"), list):
+                if not raw_enforced and isinstance(raw.get("commands"), list):
                     cmds = [c for c in raw["commands"] if isinstance(c, Mapping)]
-                    if cmds and all(c.get("sandbox_enforced") is True for c in cmds):
+                    if cmds and all(c.get("sandbox_enforced") is True for c in cmds) and enforced_host:
                         sandbox_enforced = True
                     if not cmd and cmds and isinstance(cmds[0].get("command"), str):
                         cmd = str(cmds[0]["command"])
@@ -382,6 +398,7 @@ def persist_terminal_receipt(
         fp = compute_workspace_fingerprint(workdir, tracked)
         outcome = str(receipt.get("outcome") or "blocked")
         passed = outcome == "success"
+        enforced_host = _host_enforces_sandbox()
         store.record_verification_evidence(
             sid,
             step_id=step_str,
@@ -390,8 +407,8 @@ def persist_terminal_receipt(
             check_name="terminal_receipt",
             command=None,
             passed=passed,
-            sandbox_enforced=passed,
-            authority="confirmed" if passed else "unconfirmed",
+            sandbox_enforced=passed and enforced_host,
+            authority="confirmed" if (passed and enforced_host) else "unconfirmed",
             receipt=dict(receipt),
         )
     except Exception as exc:

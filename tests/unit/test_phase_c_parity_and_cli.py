@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import sqlite3
 from pathlib import Path
 
@@ -91,8 +90,10 @@ def test_providers_json_includes_anthropic_openai_openrouter_and_llama_alias():
     )
 
     assert Adapter is LlamaServerAdapter
+    from src.core.inference.provider_schema import load_providers_file
+
     cfg_path = Path(__file__).resolve().parents[2] / "src" / "config" / "providers.json"
-    entries = json.loads(cfg_path.read_text(encoding="utf-8"))
+    entries = load_providers_file(cfg_path)
     by_type = {str(e.get("type")): e for e in entries if isinstance(e, dict)}
     for ptype in ("anthropic", "openai", "openrouter"):
         assert ptype in by_type

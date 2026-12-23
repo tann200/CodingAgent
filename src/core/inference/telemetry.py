@@ -54,10 +54,14 @@ def with_telemetry(func: Callable) -> Callable:
     """Telemetry wrapper to log latency, tokens, and model info."""
 
     def wrapper(self, *args, **kwargs):
-        start_time = time.time()
+        # perf_counter is monotonic with the highest available resolution
+        # (100 ns on Windows via QPC).  time.time() has ~15.6 ms granularity
+        # there and can jump with NTP adjustments, which would report fast
+        # calls as 0.0 s latency or even negative deltas.
+        start_time = time.perf_counter()
         try:
             response = func(self, *args, **kwargs)
-            latency = time.time() - start_time
+            latency = time.perf_counter() - start_time
 
             # Extract info from standardized payload
             if isinstance(response, dict):
@@ -112,7 +116,7 @@ def with_telemetry(func: Callable) -> Callable:
 
             return response
         except Exception as e:
-            latency = time.time() - start_time
+            latency = time.perf_counter() - start_time
             try:
                 from src.core.security.redaction import redact_secrets
                 safe_err = redact_secrets(str(e))

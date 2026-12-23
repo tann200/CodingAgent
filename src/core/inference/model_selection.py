@@ -111,6 +111,15 @@ def load_provider(
     resolve_config_path_fn: Callable[[Optional[str]], Path],
     open_fn: Callable[..., Any] = open,
 ) -> Any:
+    """Load providers.json and return normalized flat internal entries.
+
+    Returns a list of flat snake_case provider dicts (possibly empty), or
+    None when the file cannot be read/parsed.  The nested on-disk shape is
+    canonical; legacy flat-array payloads are rejected by the schema
+    boundary.
+    """
+    from src.core.inference.provider_schema import normalize_providers_payload
+
     try:
         resolved_path = resolve_config_path_fn(path)
         text = None
@@ -125,7 +134,7 @@ def load_provider(
         if not text:
             return None
         try:
-            return json.loads(text)
+            return normalize_providers_payload(json.loads(text))
         except Exception:
             return None
     except Exception:
@@ -142,6 +151,12 @@ def save_provider(
     atomic_write_json_importer: Callable[[], Callable[..., bool]] | None = None,
 ) -> bool:
     try:
+        from src.core.inference.provider_schema import (
+            merge_provider_entry,
+            normalize_providers_payload,
+            serialize_providers_payload,
+        )
+
         target = None
         if initial_path:
             try:
@@ -152,26 +167,23 @@ def save_provider(
             target = resolve_config_path_fn(path)
 
         target.parent.mkdir(parents=True, exist_ok=True)
-        to_write = data
-        if isinstance(data, dict) and target.exists():
+
+        # Normalize input to flat entries, merge against the existing file,
+        # then serialize back into the nested on-disk shape.
+        incoming = data if isinstance(data, list) else [data]
+        incoming = [item for item in incoming if isinstance(item, dict)]
+        existing_flat: List[Any] = []
+        if target.exists():
             try:
-                existing = json.loads(target.read_text(encoding="utf-8"))
-                if isinstance(existing, list):
-                    name = data.get("name")
-                    updated = [
-                        item
-                        if (not isinstance(item, dict) or item.get("name") != name)
-                        else data
-                        for item in existing
-                    ]
-                    if not any(
-                        isinstance(item, dict) and item.get("name") == name
-                        for item in existing
-                    ):
-                        updated.append(data)
-                    to_write = updated
+                existing_flat = normalize_providers_payload(
+                    json.loads(target.read_text(encoding="utf-8"))
+                )
             except Exception:
-                pass
+                existing_flat = []
+        merged = list(existing_flat)
+        for item in incoming:
+            merged = merge_provider_entry(merged, item)
+        to_write = serialize_providers_payload(merged)
 
         try:
             if atomic_write_json_importer is None:

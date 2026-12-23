@@ -283,7 +283,7 @@ class TestChatInputStructure:
 
     def test_import_uses_relative_logging(self):
         src_file = Path(_TUI_SRC) / "ui" / "components" / "chat_input.py"
-        text = src_file.read_text()
+        text = src_file.read_text(encoding="utf-8")
         assert "from ..logging import get_logger" in text, "Should use relative import"
         assert "from src.ui.logging" not in text, (
             "Should NOT use absolute src.ui import"
@@ -324,7 +324,7 @@ class TestFilePickerOverlay:
 
     def test_no_src_core_imports(self):
         src_file = Path(_TUI_SRC) / "ui" / "components" / "file_picker.py"
-        text = src_file.read_text()
+        text = src_file.read_text(encoding="utf-8")
         assert "from src.core" not in text
         assert "import src.core" not in text
 
@@ -344,14 +344,14 @@ class TestSessionListScreen:
 
     def test_no_src_core_imports(self):
         src_file = Path(_TUI_SRC) / "ui" / "screens" / "session_list.py"
-        text = src_file.read_text()
+        text = src_file.read_text(encoding="utf-8")
         assert "from src.core" not in text
         assert "import src.core" not in text
 
     def test_render_list_not_render(self):
         """_render was renamed to _render_list to avoid Widget._render clash."""
         src_file = Path(_TUI_SRC) / "ui" / "screens" / "session_list.py"
-        text = src_file.read_text()
+        text = src_file.read_text(encoding="utf-8")
         assert "def _render_list" in text
         assert "def _render(" not in text
 
@@ -425,13 +425,13 @@ class TestTimelineScreen:
 
     def test_no_src_core_imports(self):
         src_file = Path(_TUI_SRC) / "ui" / "screens" / "timeline.py"
-        text = src_file.read_text()
+        text = src_file.read_text(encoding="utf-8")
         assert "from src.core" not in text
         assert "import src.core" not in text
 
     def test_render_list_not_render(self):
         src_file = Path(_TUI_SRC) / "ui" / "screens" / "timeline.py"
-        text = src_file.read_text()
+        text = src_file.read_text(encoding="utf-8")
         assert "def _render_list" in text
         assert "def _render(" not in text
 
@@ -546,11 +546,11 @@ class TestAppStructure:
 
     def _get_source(self) -> str:
         src_file = Path(_TUI_SRC) / "ui" / "app.py"
-        return src_file.read_text()
+        return src_file.read_text(encoding="utf-8")
 
     def _get_mixin_source(self, name: str) -> str:
         src_file = Path(_TUI_SRC) / "ui" / f"{name}.py"
-        return src_file.read_text()
+        return src_file.read_text(encoding="utf-8")
 
     def test_no_src_core_direct_imports(self):
         """The app must not have top-level (module-scope) src.core imports.
@@ -666,7 +666,7 @@ class TestLmStudioDiagnostic:
 
     def _get_source(self) -> str:
         p = Path(__file__).parent.parent.parent / "scripts" / "lmstudio_diagnostic.py"
-        return p.read_text()
+        return p.read_text(encoding="utf-8")
 
     def test_psutil_imported_as_alias(self):
         text = self._get_source()
@@ -735,7 +735,7 @@ class TestCoreBridgeStructure:
 
     def _get_source(self) -> str:
         src_file = Path(_TUI_SRC) / "ui" / "core_bridge.py"
-        return src_file.read_text()
+        return src_file.read_text(encoding="utf-8")
 
     def test_step_start_handler(self):
         text = self._get_source()
@@ -778,7 +778,7 @@ class TestNoBareDictNoneDefaults:
     def _check_file(self, path: Path) -> None:
         import ast
 
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         tree = ast.parse(text)
         errors = []
         for node in ast.walk(tree):

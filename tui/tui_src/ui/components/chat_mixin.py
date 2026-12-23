@@ -494,7 +494,16 @@ class ChatDisplayMixin(AgentAppProtocol):
     async def _chat_handle_error(self: AgentAppProtocol, event) -> None:
         self._finalize_stream(detach=True)
         self._active_stream_view = None
-        logger.error(f"Worker error: {event.message}")
+        # SEC23-M7: pre-redact the error text before it reaches the log;
+        # fail closed if redaction is unavailable.  Boundary guard: resolve
+        # the redaction module through the bridge-owned loader.
+        try:
+            from .._redaction_loader import redact_secrets
+
+            _safe_msg = redact_secrets(str(event.message))
+        except Exception:
+            _safe_msg = "[log message redacted: redaction unavailable]"
+        logger.error(f"Worker error: {_safe_msg}")
         widget = Static(
             f"[bold red]✗ Error:[/] {escape(str(event.message))}",
             classes="error_msg",

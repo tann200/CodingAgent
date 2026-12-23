@@ -64,9 +64,11 @@ def test_lsp_unified_dispatches_and_validates_coordinates(monkeypatch):
     assert missing_coords["ok"] is False
     assert "line" in missing_coords["error"]
 
-    missing_rename = asyncio.run(lsp(action="rename", path="a.py"))
-    assert missing_rename["ok"] is False
-    assert "new_name" in missing_rename["error"]
+    # FU23-H1: mutating renames are no longer reachable through the read-only
+    # dispatcher — it fails closed with a redirect to the dedicated tool.
+    redirected = asyncio.run(lsp(action="rename", path="a.py"))  # type: ignore[arg-type]
+    assert redirected["ok"] is False
+    assert "lsp_rename" in redirected["error"]
 
     bad_action = asyncio.run(lsp(action="bogus", path="a.py"))  # type: ignore[arg-type]
     assert bad_action["ok"] is False
@@ -117,9 +119,14 @@ def test_conditional_tool_gating_git_lsp_and_background_task(tmp_path: Path, mon
     }
     assert "git_read" in fr_full_names
     assert "lsp" in fr_full_names
+    # FU23-H1: lsp_rename rides the same LSP-availability gate as lsp.
+    assert "lsp_rename" in fr_full_names
     assert "check_background_task" in fr_full_names
     assert "load_tool_group" in fr_full_names
-    assert len(fr_full_names) == 18  # dynamic extra displaces one low-priority baseline tool
+    # 18 yaml tools (incl. lsp_rename) + 1 dynamic extra exceed the frontier
+    # cap of 18, so the lowest-priority displacable baseline tool drops out.
+    assert "web_search" not in fr_full_names
+    assert len(fr_full_names) == 18
 
     # Compact tier (idle) includes delete_file, excludes manage_todo/list_files/git_read/check_background_task
     comp_names = {

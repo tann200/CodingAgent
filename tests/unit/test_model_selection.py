@@ -100,7 +100,8 @@ def test_load_provider_reads_and_parses_json(tmp_path):
         resolve_config_path_fn=lambda path=None: config_path,
     )
 
-    assert result == {"name": "test"}
+    # A bare single-provider dict is accepted as a one-entry list.
+    assert result == [{"name": "test"}]
 
 
 def test_load_provider_returns_none_for_invalid_or_missing_content(tmp_path):
@@ -129,16 +130,38 @@ def test_save_provider_writes_new_config_file(tmp_path):
         atomic_write_json_importer=lambda: lambda target, data, logger=None: target.write_text(json.dumps(data), encoding="utf-8") or True,
     )
 
-    assert json.loads(config_path.read_text(encoding="utf-8")) == {"name": "test", "type": "ollama"}
+    # Writers emit the canonical nested on-disk shape.
+    assert json.loads(config_path.read_text(encoding="utf-8")) == {
+        "providers": {
+            "test": {
+                "options": {"name": "test", "type": "ollama"},
+                "models": {},
+            }
+        }
+    }
 
 
-def test_save_provider_preserves_list_format_when_updating_existing_provider(tmp_path):
+def test_save_provider_updates_existing_provider_in_nested_format(tmp_path):
     config_path = tmp_path / "providers.json"
     config_path.write_text(
-        json.dumps([
-            {"name": "existing", "type": "ollama", "base_url": "http://old"},
-            {"name": "other", "type": "openai"},
-        ]),
+        json.dumps(
+            {
+                "providers": {
+                    "existing": {
+                        "options": {
+                            "name": "existing",
+                            "type": "ollama",
+                            "baseURL": "http://old",
+                        },
+                        "models": {},
+                    },
+                    "other": {
+                        "options": {"name": "other", "type": "openai"},
+                        "models": {},
+                    },
+                }
+            }
+        ),
         encoding="utf-8",
     )
 
@@ -151,10 +174,22 @@ def test_save_provider_preserves_list_format_when_updating_existing_provider(tmp
         atomic_write_json_importer=lambda: lambda target, data, logger=None: target.write_text(json.dumps(data), encoding="utf-8") or True,
     )
 
-    assert json.loads(config_path.read_text(encoding="utf-8")) == [
-        {"name": "existing", "type": "ollama", "base_url": "http://new"},
-        {"name": "other", "type": "openai"},
-    ]
+    assert json.loads(config_path.read_text(encoding="utf-8")) == {
+        "providers": {
+            "existing": {
+                "options": {
+                    "name": "existing",
+                    "type": "ollama",
+                    "baseURL": "http://new",
+                },
+                "models": {},
+            },
+            "other": {
+                "options": {"name": "other", "type": "openai"},
+                "models": {},
+            },
+        }
+    }
 
 
 def test_resolve_requested_model_returns_selected_match_without_publishing_event():

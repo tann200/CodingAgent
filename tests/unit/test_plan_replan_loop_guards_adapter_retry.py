@@ -17,6 +17,7 @@ P2-10: syntax_check timeout
 
 import asyncio
 import json
+import os
 from pathlib import Path
 
 # ruff: noqa: E501
@@ -297,6 +298,31 @@ class TestDistillerCheckpointWriteAndSchemaValidation:
 # ---------------------------------------------------------------------------
 
 
+def _assert_workdir_rejected(workdir: str) -> None:
+    """Assert ``_safe_resolve_workdir`` fails closed on ``workdir``.
+
+    On POSIX, paths such as /etc are rejected by the blocked-directory
+    check with "blocked system directory". On Windows the same path is
+    not absolute, so the fail-closed absolute-path check fires first;
+    either way the workdir is refused with a ValueError.
+    """
+    from src.tools.verification_tools import _safe_resolve_workdir
+
+    try:
+        _safe_resolve_workdir(workdir)
+    except ValueError as e:
+        msg = str(e)
+        if os.name == "posix":
+            assert "blocked system directory" in msg, msg
+        else:
+            # On Windows "/etc" is not an absolute path, so the
+            # fail-closed absolute-path check refuses it first; the
+            # directory is still rejected.
+            assert "absolute path" in msg, msg
+    else:
+        raise AssertionError(f"Should have raised ValueError for {workdir!r}")
+
+
 class TestVerificationRunTestsSafeWorkdirResolution:
     def test_run_tests_resolves_workdir(self, tmp_path):
         """run_tests should resolve workdir (no path traversal)."""
@@ -308,23 +334,11 @@ class TestVerificationRunTestsSafeWorkdirResolution:
 
     def test_run_tests_rejects_etc_traversal(self):
         """_safe_resolve_workdir must reject /etc as a blocked system directory."""
-        from src.tools.verification_tools import _safe_resolve_workdir
-
-        try:
-            _safe_resolve_workdir("/etc/passwd")
-            assert False, "Should have raised ValueError"
-        except ValueError as e:
-            assert "blocked system directory" in str(e)
+        _assert_workdir_rejected("/etc/passwd")
 
     def test_run_tests_rejects_etc_direct(self):
         """_safe_resolve_workdir must reject /etc directly."""
-        from src.tools.verification_tools import _safe_resolve_workdir
-
-        try:
-            _safe_resolve_workdir("/etc")
-            assert False, "Should have raised ValueError"
-        except ValueError as e:
-            assert "blocked system directory" in str(e)
+        _assert_workdir_rejected("/etc")
 
     def test_run_tests_rejects_relative_path(self):
         """_safe_resolve_workdir must require absolute paths."""
@@ -338,13 +352,7 @@ class TestVerificationRunTestsSafeWorkdirResolution:
 
     def test_run_tests_rejects_usr_traversal(self):
         """_safe_resolve_workdir must reject /usr as a blocked system directory."""
-        from src.tools.verification_tools import _safe_resolve_workdir
-
-        try:
-            _safe_resolve_workdir("/usr/bin")
-            assert False, "Should have raised ValueError"
-        except ValueError as e:
-            assert "blocked system directory" in str(e)
+        _assert_workdir_rejected("/usr/bin")
 
 
 # ---------------------------------------------------------------------------

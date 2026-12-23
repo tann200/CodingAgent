@@ -13,18 +13,32 @@ from src.core.security.redaction import is_secret_path, redact_secrets
 
 def _parse_grep_output(raw: str) -> list:
     """Parse grep -r -n output into structured dicts. Context separator lines are skipped."""
+    import os as _os
+
     results = []
     for line in raw.splitlines():
         # grep -n format: path:line_number:content
         # Skip binary-file notices and context separator lines (--)
         if line.startswith("--") or line.startswith("Binary file"):
             continue
+        # Windows absolute paths start with a drive letter + colon
+        # ("C:\dir\file.py:12:text"); keep the drive attached to the path so
+        # the next colon still separates path from line number.
+        prefix = ""
+        if (
+            _os.name == "nt"
+            and len(line) > 2
+            and line[0].isalpha()
+            and line[1] == ":"
+        ):
+            prefix = line[:2]
+            line = line[2:]
         parts = line.split(":", 2)
         if len(parts) == 3:
             try:
                 results.append(
                     {
-                        "file_path": parts[0],
+                        "file_path": prefix + parts[0],
                         "line_number": int(parts[1]),
                         "content": parts[2],
                     }

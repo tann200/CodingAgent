@@ -21,6 +21,9 @@ _BRIDGE_IMPLEMENTATION_FILES = {
     "tui_src/ui/_bridge_subscriptions.py",
     "tui_src/ui/_bridge_tools.py",
     "tui_src/ui/_bridge_ui_services.py",
+    # Helper imported by _bridge_provider.py (backend access happens here,
+    # collected into a plain payload for the bridge to publish).
+    "tui_src/ui/_provider_payload.py",
 }
 
 _LOADER_NAMES = {

@@ -37,13 +37,46 @@ class _ContextMemoryMixin:
     def _read_json_cached(self, path: Path) -> dict:  # pragma: no cover
         raise NotImplementedError
 
+    def _sanitize_context_block(self, content: Optional[str], *, block_name: str) -> Optional[str]:
+        """Sanitize a .codingAgent context block before prompt injection (AU-14/SEC23-H2).
+
+        Mirrors _get_past_mistakes: None passthrough; scan_memory_content flags ->
+        warn and omit the block; scan error -> warn and omit; otherwise escape
+        envelope closers (and forged structural openers) and redact secrets.
+        """
+        if content is None:
+            return None
+        try:
+            from src.core.memory.security import scan_memory_content
+
+            scan_error = scan_memory_content(content)
+        except Exception as exc:
+            logger.warning("context_builder: omitted %s due to scan error: %s", block_name, exc)
+            return None
+        if scan_error:
+            logger.warning("context_builder: omitted untrusted %s block from prompt", block_name)
+            return None
+        try:
+            from src.core.security.untrusted_envelopes import escape_envelope_closers
+
+            return redact_secrets(escape_envelope_closers(content))
+        except Exception as exc:
+            logger.warning("context_builder: omitted %s due to sanitization error: %s", block_name, exc)
+            return None
+
     def _get_task_state_content(self) -> Optional[str]:
         """Get TASK_STATE.md content with module-level mtime caching."""
-        return self._read_text_cached(self._agent_context_dir / "TASK_STATE.md")
+        return self._sanitize_context_block(
+            self._read_text_cached(self._agent_context_dir / "TASK_STATE.md"),
+            block_name="task_state",
+        )
 
     def _get_todo_content(self) -> Optional[str]:
         """Get TODO.md content with module-level mtime caching."""
-        return self._read_text_cached(self._agent_context_dir / "TODO.md")
+        return self._sanitize_context_block(
+            self._read_text_cached(self._agent_context_dir / "TODO.md"),
+            block_name="todo",
+        )
 
     def _get_preferences_content(self) -> Optional[str]:
         """Get preferences.md content with module-level mtime caching.
@@ -51,7 +84,10 @@ class _ContextMemoryMixin:
         Project-specific user preferences stored in .agent-context/preferences.md.
         This file contains user preferences, working style, and explicit instructions.
         """
-        return self._read_text_cached(self._agent_context_dir / "preferences.md")
+        return self._sanitize_context_block(
+            self._read_text_cached(self._agent_context_dir / "preferences.md"),
+            block_name="preferences",
+        )
 
     def _get_past_mistakes(
         self, task_description: str, limit: int = 4

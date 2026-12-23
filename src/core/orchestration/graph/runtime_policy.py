@@ -635,10 +635,12 @@ def _has_evicted_tool_outputs(orchestrator: Any = None) -> bool:
 
 
 def _is_conditionally_active_tool(tool_name: str, orchestrator: Any) -> bool:
-    """Gate situational tools (`git_read`, `lsp`, `read_tool_output`, `ask_user`)."""
+    """Gate situational tools (`git_read`, `lsp`, `lsp_rename`, `read_tool_output`, `ask_user`)."""
     if tool_name == "git_read":
         return _is_git_workspace(getattr(orchestrator, "working_dir", None))
-    if tool_name == "lsp":
+    if tool_name in ("lsp", "lsp_rename"):
+        # FU23-H1: the mutating rename tool rides the same availability gate as
+        # the read-only dispatcher — no language server, no rename candidate.
         return _is_lsp_available(getattr(orchestrator, "working_dir", None))
     if tool_name == "read_tool_output":
         return _has_evicted_tool_outputs(orchestrator)

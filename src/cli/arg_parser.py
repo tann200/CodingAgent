@@ -470,6 +470,34 @@ def parse_args(argv: list) -> argparse.Namespace:
     )
     sec_parser.add_argument("--json", action="store_true", default=False, help="Output structured JSON report.")
 
+    # Phase D: `ticket-loop` subcommand — unattended outer loop over todo tickets
+    tl_parser = subparsers.add_parser(
+        "ticket-loop",
+        help="Unattended driver: run one headless autonomous agent per TODO ticket until done or blocked.",
+    )
+    tl_parser.add_argument("--workdir", metavar="DIR", default=None,
+                           help="Working directory holding .codingAgent/todo.json (default: cwd).")
+    tl_parser.add_argument("--goal-file", metavar="FILE", default=None,
+                           help="Goal statement file used for a one-shot planning run when no ticket artifact exists yet.")
+    tl_parser.add_argument("--approve", metavar="TOOL", nargs="+", default=None,
+                           help="Tool names child runs may auto-approve in autonomous mode (forwarded to --autonomous-approve).")
+    tl_parser.add_argument("--approve-bash", metavar="COMMAND", nargs="+", action="append", default=None,
+                           help="Extra exact shell commands child runs may execute (forwarded to --autonomous-approve-bash). Repeatable.")
+    tl_parser.add_argument("--retries", type=int, default=2,
+                           help="Max attempts per ticket before it is blocked (default: 2).")
+    tl_parser.add_argument("--max-blocks", type=int, default=1,
+                           help="Stop the loop once this many tickets are blocked (default: 1).")
+    tl_parser.add_argument("--max-tickets", type=int, default=0,
+                           help="Cap on total child runs (0 = unlimited).")
+    tl_parser.add_argument("--timeout", type=float, default=3600.0,
+                           help="Per-run timeout in seconds (default: 3600).")
+    tl_parser.add_argument("--provider", metavar="NAME", default=None,
+                           help="Provider override forwarded to child runs.")
+    tl_parser.add_argument("--model", metavar="MODEL_ID", default=None,
+                           help="Model override forwarded to child runs.")
+    tl_parser.add_argument("--dry-run", action="store_true",
+                           help="Print the planned child command(s) without spawning them.")
+
     # Global (non-subcommand) flags
     parser.add_argument(
         "--output-format",

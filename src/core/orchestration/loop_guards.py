@@ -192,7 +192,13 @@ def render_active_plan_anchor(state: Mapping[str, Any]) -> str:
     cur_idx = int(state.get("current_step", 0) or 0)
     # Clamp into [0, total - 1]
     cur_idx = max(0, min(cur_idx, total - 1))
-    lines = [f"ACTIVE PLAN (step {cur_idx + 1} of {total}):"]
+    lines: List[str] = []
+    # Durable goal re-injection: keeps the original objective salient as the
+    # window fills (goal-drift guard). Present only when set (ticket-loop runs).
+    goal = str(state.get("goal") or "").strip()
+    if goal:
+        lines.append(f"GOAL: {goal[:200]}")
+    lines.append(f"ACTIVE PLAN (step {cur_idx + 1} of {total}):")
     # Show up to 4 steps around current_step so anchor stays compact (4-6 lines total)
     start = max(0, min(cur_idx, total - 4))
     window = steps[start : start + 4]
@@ -202,6 +208,18 @@ def render_active_plan_anchor(state: Mapping[str, Any]) -> str:
         lines.append(f"  {idx + 1}. {marker} {desc[:100]}")
     if start + 4 < total:
         lines.append(f"  ... (+{total - (start + 4)} more step(s))")
+    # Acceptance criteria of the active step (ticket schema), so verification
+    # targets survive compaction between chained turns.
+    if isinstance(raw_plan, list) and cur_idx < len(raw_plan):
+        active = raw_plan[cur_idx]
+        if isinstance(active, dict):
+            criteria = active.get("acceptance_criteria")
+            if isinstance(criteria, list) and criteria:
+                lines.append("ACCEPTANCE CRITERIA (current step):")
+                for c in criteria[:4]:
+                    text = str(c).strip()
+                    if text:
+                        lines.append(f"  - {text[:100]}")
     return "\n".join(lines)
 
 

@@ -253,6 +253,10 @@ class TestLoadProjectSettings:
             )
             s = load_project_settings(None, trusted=True)
             assert s.model == "from-cwd"
+            # Windows cannot delete the process CWD (WinError 32) and
+            # TemporaryDirectory cleanup runs before the monkeypatch
+            # fixture restores the original CWD, so move out first.
+            monkeypatch.chdir(tempfile.gettempdir())
 
     def test_permission_mode_from_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

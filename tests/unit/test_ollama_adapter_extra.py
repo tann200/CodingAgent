@@ -36,7 +36,18 @@ def tmp_provider_file(tmp_path):
     p = tmp_path / "providers.json"
     p.write_text(
         json.dumps(
-            {"base_url": "http://localhost:11434/api", "models": ["qwen3.5:9b"]}
+            {
+                "providers": {
+                    "ollama": {
+                        "options": {
+                            "name": "ollama",
+                            "type": "ollama",
+                            "baseURL": "http://localhost:11434/api",
+                        },
+                        "models": {"qwen3.5:9b": {}},
+                    }
+                }
+            }
         ),
         encoding="utf-8",
     )

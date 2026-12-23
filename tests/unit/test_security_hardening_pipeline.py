@@ -193,10 +193,16 @@ def test_enforcement_required_by_default_when_interactive():
 
 def test_run_sandboxed_refuses_unsandboxed_in_autonomous_mode():
     """With no bwrap/sandbox-exec available and enforcement required (autonomous),
-    run_sandboxed must raise rather than silently run with full privileges."""
+    run_sandboxed must raise rather than silently run with full privileges.
+
+    The Windows Win32 Job Object backend must also be disabled: on Windows it
+    is a real (non-kernel-isolating) execution backend, so simulating "no
+    backend available" requires patching it out too (same pattern as
+    test_sandbox.py / test_sandbox_bwrap.py)."""
     with (
         patch.object(sbox, "_bwrap_available", return_value=False),
         patch.object(sbox, "_sandbox_exec_available", return_value=False),
+        patch("src.tools._sandbox_windows.windows_sandbox_available", return_value=False),
         patch.object(sbox, "_REQUIRE_ENFORCEMENT", False),
         patch.object(sbox, "_autonomous_mode", return_value=True),
     ):
@@ -205,10 +211,15 @@ def test_run_sandboxed_refuses_unsandboxed_in_autonomous_mode():
 
 
 def test_run_sandboxed_refuses_by_default_when_interactive_and_no_backend():
-    """By default (fail-closed), run_sandboxed must reject execution when no backend is available."""
+    """By default (fail-closed), run_sandboxed must reject execution when no backend is available.
+
+    The Windows Win32 Job Object backend is patched out as well so the
+    simulated host genuinely has no backend (same pattern as
+    test_sandbox.py / test_sandbox_bwrap.py)."""
     with (
         patch.object(sbox, "_bwrap_available", return_value=False),
         patch.object(sbox, "_sandbox_exec_available", return_value=False),
+        patch("src.tools._sandbox_windows.windows_sandbox_available", return_value=False),
         patch.object(sbox, "_REQUIRE_ENFORCEMENT", False),
         patch.object(sbox, "_autonomous_mode", return_value=False),
         patch.object(sbox, "_allow_unenforced", return_value=False),

@@ -34,6 +34,14 @@ def analyze_repository(workdir: str) -> Dict[str, Any]:
         from src.core.security.redaction import is_secret_path
 
         workdir_path = Path(workdir).resolve()
+        # Fail closed on a missing/non-directory workdir. Without this guard,
+        # the persistence step's mkdir(parents=True) happily creates the whole
+        # tree: on POSIX it fails by accident (cannot mkdir at /), but on
+        # Windows a rooted path like /nonexistent/... resolves under the
+        # current drive and succeeds, littering the system drive and
+        # violating the documented error contract.
+        if not workdir_path.is_dir():
+            return {"status": "error", "error": f"workdir does not exist or is not a directory: {workdir}"}
         languages: Dict[str, Any] = {}
 
         def _safe_file(f: Path) -> bool:

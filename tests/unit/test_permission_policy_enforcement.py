@@ -254,3 +254,136 @@ class TestGateAllowRule:
             )
 
         assert result is None
+
+
+# ---------------------------------------------------------------------------
+# Approved-bash digest channel — only an interactive Allow for THIS bash call
+# may populate it; stale entries are wiped at the top of every gate call.
+# ---------------------------------------------------------------------------
+
+
+def _channel_digests() -> frozenset:
+    from src.core.orchestration.approval_gate import _approved_bash_digests
+
+    return _approved_bash_digests.get()
+
+
+@pytest.fixture
+def _clean_bash_channel():
+    from src.core.orchestration.approval_gate import clear_approved_bash_digests
+
+    clear_approved_bash_digests()
+    yield
+    clear_approved_bash_digests()
+
+
+class TestApprovedBashDigestChannel:
+    def test_interactive_allow_records_bash_digest(self, tmp_path, _clean_bash_channel):
+        from src.tools.command_approval import compute_bash_action_digest
+
+        cmd = "python3 -c \"print('x')\""
+        args = {"command": cmd, "workdir": str(tmp_path)}
+        expected = compute_bash_action_digest(cmd, workdir=str(tmp_path))
+
+        with (
+            patch("src.tools.tools_config.is_autonomous", return_value=False),
+            patch.object(pipe, "register_tool_gate", return_value=_GrantedEvent()),
+            patch.object(pipe, "is_tool_denied", return_value=False),
+            patch.object(pipe, "discard_tool_denied", return_value=None),
+        ):
+            result = pipe._run_permission_gate(
+                _make_orch(), "bash", args, "id-ch-1", needs_gate=True
+            )
+
+        assert result is None
+        assert expected in _channel_digests()
+
+    def test_interactive_deny_records_nothing(self, tmp_path, _clean_bash_channel):
+        cmd = "python3 -c \"print('x')\""
+        args = {"command": cmd, "workdir": str(tmp_path)}
+
+        with (
+            patch("src.tools.tools_config.is_autonomous", return_value=False),
+            patch.object(pipe, "register_tool_gate", return_value=_GrantedEvent()),
+            patch.object(pipe, "is_tool_denied", return_value=True),
+            patch.object(pipe, "discard_tool_denied", return_value=None),
+        ):
+            result = pipe._run_permission_gate(
+                _make_orch(), "bash", args, "id-ch-2", needs_gate=True
+            )
+
+        assert result is not None and result["ok"] is False
+        assert not _channel_digests()
+
+    def test_gate_call_wipes_stale_channel_first(self, _clean_bash_channel):
+        from src.core.orchestration.approval_gate import (
+            _approved_bash_digests,
+            record_approved_bash_digest,
+        )
+
+        record_approved_bash_digest("stale-digest")
+        assert "stale-digest" in _channel_digests()
+
+        # needs_gate=False early-returns without recording — but the wipe at
+        # the top must still have removed the stale entry.
+        result = pipe._run_permission_gate(
+            _make_orch(), "bash", {"command": "ls"}, "id-ch-3", needs_gate=False
+        )
+
+        assert result is None
+        assert "stale-digest" not in _channel_digests()
+
+    def test_allow_rule_never_records_digest(self, tmp_path, _clean_bash_channel):
+        reset_permission_policy(_policy(_allow("bash")))
+        args = {"command": "python3 -c \"print('x')\"", "workdir": str(tmp_path)}
+
+        with patch("src.tools.tools_config.is_autonomous", return_value=False):
+            result = pipe._run_permission_gate(
+                _make_orch(working_dir=str(tmp_path)),
+                "bash",
+                args,
+                "id-ch-4",
+                needs_gate=True,
+            )
+
+        assert result is None  # ALLOW rule skipped the prompt
+        assert not _channel_digests()
+
+    def test_autonomous_exact_skip_never_records(self, tmp_path, _clean_bash_channel):
+        args = {"command": "python3 -c \"print('x')\"", "workdir": str(tmp_path)}
+
+        with (
+            patch("src.tools.tools_config.is_autonomous", return_value=True),
+            patch(
+                "src.tools.tools_config.autonomous_command_allowed",
+                return_value=True,
+            ),
+        ):
+            result = pipe._run_permission_gate(
+                _make_orch(working_dir=str(tmp_path)),
+                "bash",
+                args,
+                "id-ch-5",
+                needs_gate=True,
+            )
+
+        assert result is None  # exact-command autonomous skip
+        assert not _channel_digests()
+
+    def test_non_bash_allow_records_nothing(self, tmp_path, _clean_bash_channel):
+        with (
+            patch("src.tools.tools_config.is_autonomous", return_value=False),
+            patch.object(pipe, "register_tool_gate", return_value=_GrantedEvent()),
+            patch.object(pipe, "is_tool_denied", return_value=False),
+            patch.object(pipe, "discard_tool_denied", return_value=None),
+        ):
+            result = pipe._run_permission_gate(
+                _make_orch(),
+                "write_file",
+                {"path": "x.txt", "content": "y"},
+                "id-ch-6",
+                needs_gate=True,
+            )
+
+        assert result is None
+        assert not _channel_digests()

@@ -43,10 +43,20 @@ def test_normalize_provider_models_expands_lmstudio_models():
 def test_set_provider_active_flag_updates_matching_provider(tmp_path):
     cfg = tmp_path / "providers.json"
     cfg.write_text(
-        json.dumps([
-            {"type": "github_copilot", "active": False},
-            {"type": "openai", "active": False},
-        ]),
+        json.dumps(
+            {
+                "providers": {
+                    "github_copilot": {
+                        "options": {"type": "github_copilot", "active": False},
+                        "models": {},
+                    },
+                    "openai": {
+                        "options": {"type": "openai", "active": False},
+                        "models": {},
+                    },
+                }
+            }
+        ),
         encoding="utf-8",
     )
 
@@ -67,17 +77,31 @@ def test_set_provider_active_flag_updates_matching_provider(tmp_path):
     )
 
     data = json.loads(cfg.read_text(encoding="utf-8"))
-    assert data[0]["active"] is True
-    assert data[1]["active"] is False
+    assert data["providers"]["github_copilot"]["options"]["active"] is True
+    assert data["providers"]["openai"]["options"]["active"] is False
 
 
 def test_get_active_provider_name_returns_first_active_provider(tmp_path):
     cfg = tmp_path / "providers.json"
     cfg.write_text(
-        json.dumps([
-            {"type": "openai", "active": False},
-            {"name": "LM Studio", "active": True},
-        ]),
+        json.dumps(
+            {
+                "providers": {
+                    "openai": {
+                        "options": {"type": "openai", "active": False},
+                        "models": {},
+                    },
+                    "lm_studio": {
+                        "options": {
+                            "name": "LM Studio",
+                            "type": "lm_studio",
+                            "active": True,
+                        },
+                        "models": {},
+                    },
+                }
+            }
+        ),
         encoding="utf-8",
     )
 
@@ -120,7 +144,19 @@ def test_get_active_provider_name_returns_none_for_missing_or_inactive_config(tm
     )
 
     inactive = tmp_path / "inactive.json"
-    inactive.write_text(json.dumps([{"type": "openai", "active": False}]), encoding="utf-8")
+    inactive.write_text(
+        json.dumps(
+            {
+                "providers": {
+                    "openai": {
+                        "options": {"type": "openai", "active": False},
+                        "models": {},
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
 
     assert (
         get_active_provider_name(

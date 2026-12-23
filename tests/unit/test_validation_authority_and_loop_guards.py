@@ -244,12 +244,19 @@ def test_hallucinated_tool_hint_plan_anchor_and_retry_temperature(tmp_path: Path
     assert cap_consecutive_invalid_turns(2) is True
 
 
-def test_blocked_bash_denial_does_not_create_unpayable_validation_debt():
+def test_blocked_bash_denial_does_not_create_unpayable_validation_debt(monkeypatch):
     """Permission/approval/preflight denials must never record red->green debt."""
     from src.core.orchestration.graph.validation_authority import (
         ValidationDebtTracker,
         record_tool_validation_outcome,
     )
+
+    # AU-13/SEC23-H1: case 4 exercises debt clearing, which requires an
+    # actually-enforcing host; simulate one (cases 1-3 short-circuit before
+    # the predicate is consulted).
+    import src.tools.sandbox as sandbox_mod
+
+    monkeypatch.setattr(sandbox_mod, "sandbox_enforces_fs_and_network", lambda: True)
 
     debt = ValidationDebtTracker()
 
@@ -305,3 +312,21 @@ def test_blocked_bash_denial_does_not_create_unpayable_validation_debt():
         started_at=debt.revision,
     )
     assert debt.unpaid_debt() == []
+
+    # 5. AU-13/SEC23-H1 gate: on a host that does NOT enforce FS/network isolation,
+    #    even a passing receipt claiming sandbox_enforced must not clear debt.
+    monkeypatch.setattr(sandbox_mod, "sandbox_enforces_fs_and_network", lambda: False)
+    debt2 = ValidationDebtTracker()
+    debt2.record_command("pytest -q", passed=False, exit_code=1)
+    debt2.record_mutation()
+    record_tool_validation_outcome(
+        debt2,
+        "bash",
+        {"command": "pytest -q"},
+        {
+            "ok": True,
+            "result": {"status": "ok", "returncode": 0, "command": "pytest -q", "sandbox_enforced": True},
+        },
+        started_at=debt2.revision,
+    )
+    assert debt2.unpaid_debt() == ["pytest -q"]

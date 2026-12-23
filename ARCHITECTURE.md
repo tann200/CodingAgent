@@ -47,7 +47,13 @@ behavioral parity evidence, not merely the absence of LangGraph.
 ## CLI and Textual client
 
 `src/cli/` provides task execution and status/doctor/setup/session/security/
-MCP/skill/evaluation commands. Headless results fail closed on unknown or
+MCP/skill/evaluation commands, plus `ticket-loop` (`src/cli/ticket_loop.py`),
+a process-level unattended driver that spawns one headless autonomous run per
+TODO ticket. The driver is a CLI service, not a graph node: it re-reads the
+durable todo artifact at every boundary, derives each child's bash allowlist
+only from the ticket's declared `verify` commands via the shared exact-match
+canonicalizer, and never executes model-generated commands itself. Headless
+results fail closed on unknown or
 nonterminal status: exit 0 only for completion, 130 for cancellation, 1 for
 failure. `--output stream-json` emits sanitized NDJSON with a terminal result.
 
@@ -163,10 +169,18 @@ before clipboard access or atomic file replacement.
 5. Dispatch with shared timeout/cancellation/sandbox facilities.
 6. Normalize/redact output, run permitted hooks and record diagnostics.
 
+Post-dispatch results run a fixed sequence: sanitize, then the
+injection-detection note, then a separate untrusted-read envelope step
+(`envelope_untrusted_reads` in `tool_result_safety.py`), so a detection
+warning stays inside the envelope. `injection_watch.py` records recent
+detections per session; the pipeline forces an approval gate on any
+mutating call while a detection is fresh, and fails closed to gating if
+the registry errors.
+
 New model integrations must use `Orchestrator.execute_tool()`, not raw tool
 functions or a new registry bypass.
 
-The registry has 24 canonical built-ins. Flat YAMLs contain 10/14/17 definitions;
+The registry has 25 canonical built-ins. Flat YAMLs contain 10/14/18 definitions;
 nano/compact/standard/frontier runtime ceilings are 10/10/14/18, including dynamic
 extras and explicitly exposed MCP tools. Whole definitions are admitted under
 estimated serialized-size budgets; errors in real-registry policy resolution
@@ -257,7 +271,11 @@ User data paths honor `CODINGAGENT_DATA_DIR`; preference paths also honor
 
 Bundled provider defaults are read-only. User preferences and one-run CLI
 overrides select routes; explicitly supplied legacy provider catalogs may have
-their own persistence behavior. `effective_route.py` projects provider/model,
+their own persistence behavior. `providers.json` is persisted in the nested
+`{"providers": {"<id>": {"options": {...}, "models": {...}}}}` shape;
+`src/core/inference/provider_schema.py` is the single normalize/serialize
+boundary (internal consumers stay flat snake_case; legacy top-level arrays are
+rejected fail-closed). `effective_route.py` projects provider/model,
 endpoint/destination, context, trust, permissions and credential presence/source
 for CLI and TUI without exposing secret values.
 
@@ -266,6 +284,16 @@ not proof that its adapter imports, endpoint is reachable or model is loaded.
 Probe status is distinct from task completion. Model/cross-provider fallback
 is denied for private runs or an unknown/unverifiable privacy decision; cross-provider fallback
 requires explicit opt-in. Confirmed escalation is run-scoped and default-off.
+
+Live model discovery (`src/core/inference/model_discovery.py`) merges a
+credential-gated live `/models` probe into every provider listing, live-first,
+behind an in-memory TTL cache (default 300s). Provider responses are untrusted:
+IDs are sanitized (control characters, length and count caps). Discovery
+results never rewrite the bundled `providers.json`, never block startup
+publishes on failure, and are never persisted beyond the process TTL cache.
+The TUI payload collector (`tui/tui_src/ui/_provider_payload.py`) merges the
+discovery cache when publishing provider data to the SystemSettings model
+listings.
 
 ## Security, outbound MCP and diagnostics
 
@@ -282,13 +310,20 @@ secret-reference names and TUI add requires explicit trust confirmation.
 Shell and verification commands use the shared analyzer/sandbox facilities and
 fail closed unless an explicit unsafe opt-out is configured. Linux bwrap and
 enforcing macOS SBPL provide containment. Native Windows Job Objects provide
-process/UI/temp limits, not kernel filesystem/network isolation. Opt-in WSL2
-bwrap reports availability after a version probe; equivalent policy enforcement
-still requires the deferred Windows/WSL2 acceptance lane.
+process/UI/temp limits, not kernel filesystem/network isolation; results from
+that backend report `sandbox_enforced=False` honestly and never confirm
+receipts or pay validation debt, and background tasks spawn confined with the
+job handle held open until the task is reaped. Opt-in WSL2 bwrap reports
+availability after a version probe; equivalent policy enforcement still
+requires the deferred Windows/WSL2 acceptance lane.
 
 Logs are redacted; execution traces are a bounded JSON array rewritten atomically,
 and timing diagnostics are bounded sidecars. Do not describe them as append-only
-JSONL telemetry. Shutdown/reload ownership remains an explicit open defect.
+JSONL telemetry. The stdlib root handler installed by `main()` and the TUI
+file/memory handlers run redacting filters that fail closed with a placeholder;
+TUI presentation code reaches redaction only through the bridge-owned loader,
+never `importlib` directly. Shutdown/reload ownership remains an explicit open
+defect.
 
 ## Evaluation and maintenance boundaries
 

@@ -215,24 +215,31 @@ async def test_lsp_tool_validation_mode_guards_and_unavailable_degradation(tmp_p
         r = await lsp_tools.lsp(act, "mod.py", working_dir=str(tmp_path))  # type: ignore[arg-type]
         assert r["ok"] is False and "requires integer 'line' and 'col'" in r["error"]
 
-    # Missing args for rename
-    r_ren = await lsp_tools.lsp("rename", "mod.py", line=0, col=4, working_dir=str(tmp_path))
-    assert r_ren["ok"] is False and "new_name" in r_ren["error"]
+    # FU23-H1: rename is no longer reachable through the read-only dispatcher;
+    # it fails closed with a redirect to the dedicated lsp_rename tool.
+    r_ren = await lsp_tools.lsp("rename", "mod.py", line=0, col=4)  # type: ignore[arg-type]
+    assert r_ren["ok"] is False and "lsp_rename" in r_ren["error"]
 
-    # Explore-mode and plan-mode fail-closed guards on lsp(action='rename')
+    # Explore-mode and plan-mode fail-closed guards on lsp_rename itself
     tok = _ACTIVE_ORCHESTRATOR_VAR.set(SimpleNamespace(explore_mode=True, plan_mode=None))
     try:
-        r_exp = await lsp_tools.lsp("rename", "mod.py", line=0, col=4, new_name="bar", working_dir=str(tmp_path))
+        r_exp = await lsp_tools.lsp_rename("mod.py", 0, 4, "bar", working_dir=str(tmp_path))
         assert r_exp["ok"] is False and "explore mode" in r_exp["error"]
     finally:
         _ACTIVE_ORCHESTRATOR_VAR.reset(tok)
 
     tok2 = _ACTIVE_ORCHESTRATOR_VAR.set(SimpleNamespace(explore_mode=False, plan_mode=SimpleNamespace(enabled=True)))
     try:
-        r_plan = await lsp_tools.lsp("rename", "mod.py", line=0, col=4, new_name="bar", working_dir=str(tmp_path))
+        r_plan = await lsp_tools.lsp_rename("mod.py", 0, 4, "bar", working_dir=str(tmp_path))
         assert r_plan["ok"] is False and "plan mode" in r_plan["error"]
     finally:
         _ACTIVE_ORCHESTRATOR_VAR.reset(tok2)
+
+    # Missing/invalid rename arguments are rejected before any query runs
+    r_empty = await lsp_tools.lsp_rename("mod.py", 0, 4, "   ", working_dir=str(tmp_path))
+    assert r_empty["ok"] is False and "new_name" in r_empty["error"]
+    r_coords = await lsp_tools.lsp_rename("mod.py", "0", 4, "bar", working_dir=str(tmp_path))  # type: ignore[arg-type]
+    assert r_coords["ok"] is False and "integer" in r_coords["error"]
 
     # Path escape rejected
     r_esc = await lsp_tools.lsp("diagnostics", "../../etc/passwd", working_dir=str(tmp_path))

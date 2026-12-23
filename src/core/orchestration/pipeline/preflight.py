@@ -251,12 +251,9 @@ def _compute_candidate_content(orch: Any, name: str, args: dict, path_arg: str) 
         except UnicodeDecodeError:
             orig_text = target_p.read_text(encoding="utf-8", errors="replace")
 
-        if name == "edit_file_atomic":
-            old_s, new_s = args.get("old_string"), args.get("new_string")
-            if isinstance(old_s, str) and isinstance(new_s, str) and old_s in orig_text:
-                return orig_text.replace(old_s, new_s, 1)
-        elif name == "edit_code_block":
-            old_s, new_s = args.get("block_to_find"), args.get("new_block")
+        if name in ("edit_file_atomic", "edit_code_block"):
+            k_old, k_new = ("old_string", "new_string") if name == "edit_file_atomic" else ("block_to_find", "new_block")
+            old_s, new_s = args.get(k_old), args.get(k_new)
             if isinstance(old_s, str) and isinstance(new_s, str) and old_s in orig_text:
                 return orig_text.replace(old_s, new_s, 1)
         elif name == "multiedit" and isinstance(args.get("edits"), list):
@@ -332,11 +329,8 @@ def _validate_candidate_syntax(orch: Any, path_arg: str, new_content: str) -> Op
         tsc_bin = shutil.which("tsc")
         if not tsc_bin:
             return None
-        return _sandbox_candidate_check(
-            run_sandboxed, wd, [tsc_bin, "--noEmit", "--allowJs", "--target", "es2020"],
-            ".tsx" if p_str.endswith(".tsx") else ".ts",
-            new_content, label="TS", marker="error TS",
-        )
+        return _sandbox_candidate_check(run_sandboxed, wd, [tsc_bin, "--noEmit", "--allowJs", "--target", "es2020"],
+                                        ".tsx" if p_str.endswith(".tsx") else ".ts", new_content, label="TS", marker="error TS")
     return None
 
 
@@ -380,10 +374,8 @@ def _run_sandbox_and_snapshot(
         try:
             step_id = getattr(orch, "_step_snapshot_id", None)
             tracker = getattr(orch, "_validation_debt_tracker", None)
-            expected_revision = None
             try:
-                cur_rev = int(getattr(tracker, "revision", 0) or 0)
-                expected_revision = cur_rev + 1
+                expected_revision = int(getattr(tracker, "revision", 0) or 0) + 1
             except Exception:
                 expected_revision = None
             orch._current_snapshot_id = orch.rollback_manager.capture_preimages(

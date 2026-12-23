@@ -108,8 +108,15 @@ def test_crash_after_edit_before_check_records_revision_and_rejects_missing_evid
 
 
 def test_crash_after_check_before_commit_keeps_unsettled_and_rejects_stale_evidence_after_disk_change(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # AU-13/SEC23-H1: evidence persistence only counts sandbox_enforced claims on a
+    # host that actually enforces FS/network isolation; simulate an enforcing host so
+    # this test keeps exercising the crash-recovery/staleness behavior it was written for.
+    import src.tools.sandbox as sandbox_mod
+
+    monkeypatch.setattr(sandbox_mod, "sandbox_enforces_fs_and_network", lambda: True)
+
     target = tmp_path / "calc.py"
     target.write_text("X = 1\n", encoding="utf-8")
 

@@ -47,6 +47,7 @@ def test_lock_and_rbw_concurrent_increments() -> None:
             "fallback_acquisitions",
             "fallback_acquire_timeouts",
             "fallback_releases",
+            "unlink_race_retries",
         ]
     ) == set(lm.keys())
     assert set(

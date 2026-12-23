@@ -229,6 +229,15 @@ class ProviderStatusChangeEvent(Message):
         super().__init__()
 
 
+class ProviderModelsListEvent(Message):
+    """Live model list discovered for a provider (any provider, not just active)."""
+
+    def __init__(self, provider: str = "", models: list | None = None) -> None:
+        self.provider = provider
+        self.models = list(models or [])
+        super().__init__()
+
+
 class SystemSettingsLoaded(Message):
     """Backend sends the current configuration to the UI on startup."""
 

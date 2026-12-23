@@ -49,6 +49,19 @@ def _runner(working_dir: Path):
     )
 
 
+def _py_hook(tmp_path: Path, name: str, body: str) -> str:
+    """Return a platform-neutral invocation of a Python hook script.
+
+    Inline ``python -c '...'`` snippets rely on POSIX single-quote rules and
+    are mangled by Windows ``cmd /c`` (which the hook runner selects on nt);
+    a script file behaves identically on both shells.  Paths are left
+    unquoted to match the invocation style the runner passes through.
+    """
+    script = tmp_path / name
+    script.write_text(body, encoding="utf-8")
+    return f"{sys.executable} {script}"
+
+
 # ---------------------------------------------------------------------------
 # TH-1  No config → always allowed
 # ---------------------------------------------------------------------------
@@ -70,7 +83,10 @@ def test_pre_hook_exit_0_allowed(tmp_path):
         tmp_path / ".codingAgent" / "hooks.json",
         {
             "pre_tool": [
-                {"match": "*", "cmd": f"{sys.executable} -c 'import sys; sys.exit(0)'"}
+                {
+                    "match": "*",
+                    "cmd": _py_hook(tmp_path, "hook_exit0.py", "import sys; sys.exit(0)"),
+                }
             ]
         },
     )
@@ -91,7 +107,11 @@ def test_pre_hook_exit_nonzero_denied(tmp_path):
             "pre_tool": [
                 {
                     "match": "*",
-                    "cmd": f"{sys.executable} -c 'import sys; sys.stderr.write(\"blocked\"); sys.exit(1)'",
+                    "cmd": _py_hook(
+                        tmp_path,
+                        "hook_deny.py",
+                        "import sys; sys.stderr.write('blocked'); sys.exit(1)",
+                    ),
                 }
             ]
         },
@@ -112,7 +132,10 @@ def test_wildcard_match(tmp_path):
         tmp_path / ".codingAgent" / "hooks.json",
         {
             "pre_tool": [
-                {"match": "*", "cmd": f"{sys.executable} -c 'import sys; sys.exit(1)'"}
+                {
+                    "match": "*",
+                    "cmd": _py_hook(tmp_path, "hook_deny.py", "import sys; sys.exit(1)"),
+                }
             ]
         },
     )
@@ -133,7 +156,7 @@ def test_specific_match(tmp_path):
             "pre_tool": [
                 {
                     "match": "bash",
-                    "cmd": f"{sys.executable} -c 'import sys; sys.exit(1)'",
+                    "cmd": _py_hook(tmp_path, "hook_deny.py", "import sys; sys.exit(1)"),
                 }
             ]
         },
@@ -161,7 +184,11 @@ def test_pre_hook_timeout_failclosed(tmp_path):
                 "pre_tool": [
                     {
                         "match": "*",
-                        "cmd": f"{sys.executable} -c 'import time; time.sleep(5); import sys; sys.exit(1)'",
+                        "cmd": _py_hook(
+                            tmp_path,
+                            "hook_slow.py",
+                            "import time, sys; time.sleep(5); sys.exit(1)",
+                        ),
                     }
                 ]
             },
@@ -184,7 +211,10 @@ def test_post_hook_never_raises(tmp_path):
         tmp_path / ".codingAgent" / "hooks.json",
         {
             "post_tool": [
-                {"match": "*", "cmd": f"{sys.executable} -c 'import sys; sys.exit(1)'"}
+                {
+                    "match": "*",
+                    "cmd": _py_hook(tmp_path, "hook_deny.py", "import sys; sys.exit(1)"),
+                }
             ]
         },
     )
@@ -206,7 +236,11 @@ def test_tool_name_env_var(tmp_path):
             "pre_tool": [
                 {
                     "match": "*",
-                    "cmd": f'{sys.executable} -c \'import os; open("{sentinel}", "w").write(os.environ["TOOL_NAME"])\'',
+                    "cmd": _py_hook(
+                        tmp_path,
+                        "hook_name.py",
+                        f"import os; open({str(sentinel)!r}, 'w').write(os.environ['TOOL_NAME'])",
+                    ),
                 }
             ]
         },
@@ -229,7 +263,11 @@ def test_tool_args_json_env_var(tmp_path):
             "pre_tool": [
                 {
                     "match": "*",
-                    "cmd": f'{sys.executable} -c \'import os; open("{sentinel}", "w").write(os.environ["TOOL_ARGS_JSON"])\'',
+                    "cmd": _py_hook(
+                        tmp_path,
+                        "hook_args.py",
+                        f"import os; open({str(sentinel)!r}, 'w').write(os.environ['TOOL_ARGS_JSON'])",
+                    ),
                 }
             ]
         },
@@ -255,7 +293,7 @@ def test_global_hooks_merged(tmp_path, monkeypatch):
             "pre_tool": [
                 {
                     "match": "bash",
-                    "cmd": f"{sys.executable} -c 'import sys; sys.exit(1)'",
+                    "cmd": _py_hook(tmp_path, "hook_deny.py", "import sys; sys.exit(1)"),
                 }
             ]
         },
@@ -285,7 +323,7 @@ def test_workspace_hooks_also_active(tmp_path, monkeypatch):
             "pre_tool": [
                 {
                     "match": "bash",
-                    "cmd": f"{sys.executable} -c 'import sys; sys.exit(1)'",
+                    "cmd": _py_hook(tmp_path, "hook_deny_global.py", "import sys; sys.exit(1)"),
                 }
             ]
         },
@@ -296,7 +334,7 @@ def test_workspace_hooks_also_active(tmp_path, monkeypatch):
             "pre_tool": [
                 {
                     "match": "write_file",
-                    "cmd": f"{sys.executable} -c 'import sys; sys.exit(1)'",
+                    "cmd": _py_hook(tmp_path, "hook_deny_ws.py", "import sys; sys.exit(1)"),
                 }
             ]
         },
@@ -416,7 +454,7 @@ def test_stub_not_wired_when_hooks_json_exists(tmp_path):
                 "pre_tool": [
                     {
                         "match": "bash",
-                        "cmd": f"{sys.executable} -c 'import sys; sys.exit(0)'",
+                        "cmd": _py_hook(tmp_path, "hook_exit0.py", "import sys; sys.exit(0)"),
                     }
                 ]
             }

@@ -9,14 +9,18 @@ def test_orchestrator_emits_startup_and_model_events(monkeypatch, tmp_path):
     calls = []
 
     # Fake provider config in tmp_path
-    providers = [
-        {
-            "name": "lm_studio",
-            "type": "lm_studio",
-            "base_url": "http://localhost:1234/v1",
-            "models": ["qwen/qwen3.5-9b"],
+    providers = {
+        "providers": {
+            "lm_studio": {
+                "options": {
+                    "name": "lm_studio",
+                    "type": "lm_studio",
+                    "baseURL": "http://localhost:1234/v1",
+                },
+                "models": {"qwen/qwen3.5-9b": {}},
+            }
         }
-    ]
+    }
     cfg = tmp_path / "providers.json"
     import json
 

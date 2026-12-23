@@ -264,7 +264,7 @@ def test_n8_symbol_graph_includes_rust_go_structs_and_impls(tmp_path: Path) -> N
 
 
 def test_h11_macos_sbpl_denies_home_reads_by_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from src.tools.sandbox import _build_sandbox_exc_profile
+    from src.tools.sandbox import _build_sandbox_exc_profile, _sbpl_escape
 
     fake_home = tmp_path / "home"
     workdir = fake_home / "work" / "proj"
@@ -277,8 +277,11 @@ def test_h11_macos_sbpl_denies_home_reads_by_default(tmp_path: Path, monkeypatch
     assert ";; ---- deny host $HOME reads by default (H-11) ----" in profile
     idx_home_deny = profile.find(";; ---- deny host $HOME reads by default (H-11) ----")
     idx_cred_deny = profile.find(";; ---- mask host credential directories")
-    assert f'(subpath "{home_res}")' in profile[idx_home_deny:idx_cred_deny]
-    assert f'(subpath "{workdir_res}")' in profile[idx_home_deny:idx_cred_deny]
+    # SBPL string literals escape backslashes; that is the identity on POSIX
+    # but changes Windows paths, so expected literals go through _sbpl_escape
+    # (same convention as test_defense_in_depth.py).
+    assert f'(subpath "{_sbpl_escape(home_res)}")' in profile[idx_home_deny:idx_cred_deny]
+    assert f'(subpath "{_sbpl_escape(workdir_res)}")' in profile[idx_home_deny:idx_cred_deny]
 
 
 def test_n9_guardrails_isolates_read_before_write_across_orchestrators(tmp_path: Path) -> None:

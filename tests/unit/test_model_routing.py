@@ -186,10 +186,26 @@ class TestPersistActiveProviderAtomic:
         cfg = tmp_path / "providers.json"
         cfg.write_text(
             json.dumps(
-                [
-                    {"name": "lm-studio", "type": "openai", "active": True},
-                    {"name": "ollama", "type": "ollama", "active": False},
-                ]
+                {
+                    "providers": {
+                        "lm-studio": {
+                            "options": {
+                                "name": "lm-studio",
+                                "type": "openai",
+                                "active": True,
+                            },
+                            "models": {},
+                        },
+                        "ollama": {
+                            "options": {
+                                "name": "ollama",
+                                "type": "ollama",
+                                "active": False,
+                            },
+                            "models": {},
+                        },
+                    }
+                }
             ),
             encoding="utf-8",
         )
@@ -198,7 +214,10 @@ class TestPersistActiveProviderAtomic:
         assert pm._persist_active_provider("ollama") is True
 
         entries = json.loads(cfg.read_text(encoding="utf-8"))
-        assert {e["name"]: e["active"] for e in entries} == {
+        assert {
+            key: entry["options"]["active"]
+            for key, entry in entries["providers"].items()
+        } == {
             "lm-studio": False,
             "ollama": True,
         }
@@ -210,12 +229,25 @@ class TestPersistActiveProviderAtomic:
     def test_unknown_target_clears_all_active_flags(self, tmp_path):
         cfg = tmp_path / "providers.json"
         cfg.write_text(
-            json.dumps([{"name": "ollama", "type": "ollama", "active": True}]),
+            json.dumps(
+                {
+                    "providers": {
+                        "ollama": {
+                            "options": {
+                                "name": "ollama",
+                                "type": "ollama",
+                                "active": True,
+                            },
+                            "models": {},
+                        }
+                    }
+                }
+            ),
             encoding="utf-8",
         )
         pm = ProviderManager(providers_config_path=str(cfg))
 
         assert pm._persist_active_provider("no_such_provider") is True
         entries = json.loads(cfg.read_text(encoding="utf-8"))
-        assert entries[0]["active"] is False
+        assert entries["providers"]["ollama"]["options"]["active"] is False
         assert list(tmp_path.glob("*.tmp")) == []

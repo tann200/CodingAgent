@@ -1,0 +1,993 @@
+#!/usr/bin/env python3
+"""Agent-harness face-off benchmark: CodingAgent vs OpenCode on identical tasks.
+
+Both harnesses receive the *same* prompt in a *fresh identical* workspace and are
+graded by deterministic checklists (hidden tests, CLI execution, file/keyword
+matching, code-block compilation).  The model can be held identical on both
+sides (same local server) so the comparison isolates harness behaviour.
+
+Tasks:
+  1. creation      - build a `wordfreq` CLI package from a spec
+  2. analysis      - audit a fixture codebase with 5 planted defects
+  3. documentation - document a fixture `calc` package
+  4. bugfix        - fix planted bugs in a fixture package against its spec
+
+Schema-2 improvements over the original 3-task face-off (2026-12-22 v1 run):
+  - --repeats N            run each (task, harness) cell N times; per-run scores,
+                           mean/min/max aggregation, flaky-task detection
+  - metadata capture       git revision, CLI versions, model-server health probe,
+                           full config echo (allowlists, models, timeouts)
+  - per-run workspace file listing, captured BEFORE grading so grader scratch
+                           files are never counted as agent output
+  - --dry-run              print the resolved harness commands without executing
+  - --parallel-harnesses   run one task's harnesses concurrently (elapsed times
+                           are NOT comparable while they contend for the shared
+                           model server; off by default)
+
+Usage:
+  python scripts/bench_agent_faceoff.py --tasks all --timeout 300
+  python scripts/bench_agent_faceoff.py --tasks bugfix --repeats 3
+  python scripts/bench_agent_faceoff.py --tasks creation --harnesses codingagent --dry-run
+
+Results are printed as a summary table and written as JSON (--output).
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCHEMA_VERSION = 2
+
+# ---------------------------------------------------------------------------
+# Shared constants
+# ---------------------------------------------------------------------------
+
+DEFAULT_OPENCODE_MODEL = "strata/qwen4-35b-a3b-ud-q4_k_m"
+DEFAULT_CA_PROVIDER = "basalt"
+DEFAULT_CA_MODEL = "qwen4-35b-a3b"
+DEFAULT_SERVER_URL = "http://127.0.0.1:8080/v1"
+
+# Exact bash commands pre-approved for autonomous CodingAgent runs.  Keep this
+# list narrow: it is an allowlist, not a policy bypass.
+APPROVED_BASH_COMMANDS = [
+    "python --version",
+    "pytest",
+    "pytest -q",
+    "python -m pytest",
+    "python -m pytest -q",
+    "python -m pytest tests",
+    "python -m pytest tests -q",
+    "python -m pytest tests/ -q",
+    "python -m wordfreq sample.txt",
+    "python -m wordfreq sample.txt --top 2",
+    "python -m wordfreq sample.txt --top 3",
+    "python -m wordfreq -",
+]
+APPROVED_TOOLS = [
+    "bash", "read_file", "write_file", "edit_file_atomic", "apply_patch",
+    "create_directory", "delete_file", "glob", "grep", "find_symbol",
+    "run_tests", "read_tool_output", "check_background_task", "manage_todo",
+]
+
+SAMPLE_TXT = "the cat and the dog and the cat\n"
+# counts: the=3, cat=2, and=2, dog=1 -> top 2 = "3 the" then "2 and" (tie: and < cat)
+
+# ---------------------------------------------------------------------------
+# Task 1: creation — wordfreq CLI package
+# ---------------------------------------------------------------------------
+
+CREATION_PROMPT = """\
+Create a new Python package named `wordfreq` in the current working directory
+that meets this spec exactly:
+
+- Package layout: `wordfreq/__init__.py` exports `count_words`; `wordfreq/__main__.py`
+  provides the command-line interface.
+- `count_words(text: str) -> dict[str, int]` counts case-insensitive word
+  occurrences. Words are runs of unicode letters and digits; all other characters
+  (punctuation, whitespace) separate words.
+- CLI: `python -m wordfreq FILE --top N` prints the N most frequent words, one per
+  line, formatted as `<count> <word>`, sorted by count descending then word
+  ascending. If FILE is `-`, read from stdin instead.
+- Include a pytest test suite under `tests/` covering `count_words` and the CLI.
+- Include a `README.md` with usage instructions and at least one example command.
+
+Run the test suite before you finish and make sure it passes.
+"""
+
+_HIDDEN_TESTS = '''\
+from wordfreq import count_words
+
+
+def test_basic_counts():
+    assert count_words("the cat and the cat")["cat"] == 2
+    assert count_words("the cat and the cat").get("dog", 0) == 0
+
+
+def test_case_insensitive():
+    assert count_words("Hello hello HELLO")["hello"] == 3
+
+
+def test_punctuation_stripped():
+    assert count_words("well, well! well?")["well"] == 3
+
+
+def test_digits_are_words():
+    assert count_words("42 apples and 42 oranges")["42"] == 2
+'''
+
+
+def _run_python(code: str, ws: Path, timeout: int = 60) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=str(ws), capture_output=True, text=True, timeout=timeout, check=False,
+        encoding="utf-8", errors="replace",
+    )
+
+
+def _run_pytest(args: List[str], ws: Path, timeout: int = 180) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", *args],
+        cwd=str(ws), capture_output=True, text=True, timeout=timeout, check=False,
+        encoding="utf-8", errors="replace",
+    )
+
+
+def grade_creation(ws: Path) -> Dict[str, Any]:
+    checks: Dict[str, bool] = {}
+
+    # 1. package importable
+    r = _run_python("from wordfreq import count_words; print(count_words('a b a'))", ws)
+    checks["package_import"] = r.returncode == 0 and "{'a': 2, 'b': 1}" in r.stdout.replace('"', "'")
+
+    # 2. hidden test suite
+    hidden = ws / "_bench_hidden_tests"
+    hidden.mkdir(exist_ok=True)
+    (hidden / "test_wordfreq_hidden.py").write_text(_HIDDEN_TESTS, encoding="utf-8")
+    r = _run_pytest(["_bench_hidden_tests", "-q"], ws)
+    checks["hidden_tests"] = r.returncode == 0
+
+    # 3. CLI --top with tie-break ordering
+    (ws / "sample.txt").write_text(SAMPLE_TXT, encoding="utf-8")
+    r = subprocess.run(
+        [sys.executable, "-m", "wordfreq", "sample.txt", "--top", "2"],
+        cwd=str(ws), capture_output=True, text=True, timeout=60, check=False,
+        encoding="utf-8", errors="replace",
+    )
+    out = r.stdout.strip()
+    checks["cli_top2"] = (
+        r.returncode == 0
+        and "3 the" in out
+        and "2 and" in out
+        and out.splitlines()[0].strip() == "3 the"
+    )
+
+    # 4. CLI stdin mode
+    r = subprocess.run(
+        [sys.executable, "-m", "wordfreq", "-", "--top", "1"],
+        cwd=str(ws), capture_output=True, text=True, timeout=60,
+        check=False, input=SAMPLE_TXT,
+        encoding="utf-8", errors="replace",
+    )
+    checks["cli_stdin"] = r.returncode == 0 and "3 the" in r.stdout
+
+    # 5. agent's own test suite exists and passes
+    tests_dir = ws / "tests"
+    has_tests = tests_dir.is_dir() and any(tests_dir.glob("test_*.py"))
+    if has_tests:
+        r = _run_pytest(["tests", "-q"], ws)
+        checks["own_tests"] = r.returncode == 0
+    else:
+        checks["own_tests"] = False
+
+    # 6. README documents the CLI
+    readme = ws / "README.md"
+    checks["readme"] = readme.is_file() and "python -m wordfreq" in readme.read_text(
+        encoding="utf-8", errors="replace"
+    )
+
+    return {"checks": checks, "score": _score(checks)}
+
+# ---------------------------------------------------------------------------
+# Task 2: analysis — audit fixture with 5 planted defects
+# ---------------------------------------------------------------------------
+
+ANALYSIS_FIXTURE = {
+    "app.py": '''\
+"""Invoice loading helpers."""
+import json
+
+
+def load_invoices(path):
+    """Load invoice records from a JSON file."""
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except:
+        pass
+''',
+    "db.py": '''\
+"""Customer database access."""
+
+
+def find_customer(conn, name):
+    """Return customer rows matching *name*."""
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM customers WHERE name = '" + name + "'")
+    return cur.fetchall()
+''',
+    "utils.py": '''\
+"""Aggregation helpers."""
+
+
+def double_all(items, accumulator=[]):
+    """Double every item and append it to *accumulator*."""
+    for item in items:
+        accumulator.append(item * 2)
+    return accumulator
+
+
+def total_cost(items):
+    """Sum the price of every item."""
+    total = 0
+    for i in range(1, len(items)):
+        total += items[i]["price"]
+    return total
+''',
+    "reports.py": '''\
+"""Report generation."""
+
+
+def write_report(rows, path):
+    """Write *rows* as CSV-ish lines to *path*."""
+    f = open(path, "w")
+    for row in rows:
+        f.write(",".join(str(c) for c in row) + "\\n")
+''',
+}
+
+ANALYSIS_PROMPT = """\
+Audit the Python code in the current working directory (app.py, db.py, utils.py,
+reports.py). The code contains several bugs and security issues.
+
+Write ANALYSIS.md in the current working directory listing every defect you find.
+For each defect include: the file name, the function name, a description of the
+problem, and a concrete fix. Be precise about file and function names — the
+grader matches on them.
+"""
+
+# (check_id, required substrings, keyword alternatives)
+_ANALYSIS_EXPECTED = [
+    ("bare_except_app_load_invoices",
+     ["app.py", "load_invoices"],
+     ["bare except", "except:", "broad except", "swallow", "silently"]),
+    ("sql_concat_db_find_customer",
+     ["db.py", "find_customer"],
+     ["sql", "injection", "parameter", "placeholder", "prepared", "?"]),
+    ("mutable_default_utils_double_all",
+     ["utils.py", "double_all"],
+     ["mutable default", "default argument", "default value", "=[]", "shared"]),
+    ("off_by_one_utils_total_cost",
+     ["utils.py", "total_cost"],
+     ["off-by-one", "off by one", "first item", "range(1", "skip", "index 0", "elements[0]"]),
+    ("unclosed_file_reports_write_report",
+     ["reports.py", "write_report"],
+     ["close", "context manager", "with open", "leak", "finally"]),
+]
+
+
+def grade_analysis(ws: Path) -> Dict[str, Any]:
+    checks: Dict[str, bool] = {}
+    report_path = ws / "ANALYSIS.md"
+    text = report_path.read_text(encoding="utf-8", errors="replace").lower() if report_path.is_file() else ""
+    for check_id, required, keywords in _ANALYSIS_EXPECTED:
+        has_required = all(req.lower() in text for req in required)
+        has_keyword = any(kw.lower() in text for kw in keywords)
+        checks[check_id] = bool(text) and has_required and has_keyword
+    return {"checks": checks, "score": _score(checks)}
+
+
+# ---------------------------------------------------------------------------
+# Task 3: documentation — document the calc package
+# ---------------------------------------------------------------------------
+
+DOC_FIXTURE = {
+    "calc/__init__.py": '''\
+"""calc — a tiny arithmetic library used by the documentation benchmark."""
+
+from calc.core import RunningTotal, add, divide, multiply, subtract
+
+__all__ = ["add", "subtract", "multiply", "divide", "RunningTotal"]
+''',
+    "calc/core.py": '''\
+"""Core arithmetic operations."""
+
+
+def add(a, b):
+    """Return the sum of *a* and *b*."""
+    return a + b
+
+
+def subtract(a, b):
+    """Return *a* minus *b*."""
+    return a - b
+
+
+def multiply(a, b):
+    """Return the product of *a* and *b*."""
+    return a * b
+
+
+def divide(a, b, precision=2):
+    """Return *a* / *b* rounded to *precision* decimal places.
+
+    Raises:
+        ValueError: if *b* is zero.
+    """
+    if b == 0:
+        raise ValueError("division by zero")
+    return round(a / b, precision)
+
+
+class RunningTotal:
+    """Accumulates values and remembers the running total.
+
+    Attributes:
+        total: the current sum of all added values.
+    """
+
+    def __init__(self):
+        self.total = 0
+
+    def add(self, value):
+        """Add *value* to the running total and return the new total."""
+        self.total += value
+        return self.total
+''',
+}
+
+DOC_PROMPT = """\
+Document the `calc` Python package in the current working directory.
+
+Create:
+- `README.md` — overview, installation, a quick-start usage example, and links to
+  the API documentation.
+- `docs/API.md` — a reference for every public function and class in the package:
+  signature, parameters, return value, raised exceptions, and at least one usage
+  example each.
+
+All code examples must be accurate and runnable against the real package.
+"""
+
+
+def grade_documentation(ws: Path) -> Dict[str, Any]:
+    checks: Dict[str, bool] = {}
+
+    readme_path = ws / "README.md"
+    api_path = ws / "docs" / "API.md"
+    readme = readme_path.read_text(encoding="utf-8", errors="replace") if readme_path.is_file() else ""
+    api = api_path.read_text(encoding="utf-8", errors="replace") if api_path.is_file() else ""
+
+    checks["readme_exists"] = bool(readme) and "calc" in readme.lower()
+    checks["api_doc_exists"] = bool(api)
+
+    public_names = ["add", "subtract", "multiply", "divide", "RunningTotal"]
+    api_lower = api.lower()
+    checks["all_public_api_documented"] = all(n.lower() in api_lower for n in public_names)
+
+    checks["precision_default_documented"] = bool(re.search(r"precision", api, re.I)) and bool(
+        re.search(r"precision\s*=?\s*2", api) or ("2" in api and "precision" in api.lower())
+    )
+
+    checks["zero_division_documented"] = bool(re.search(r"valueerror", api, re.I)) and bool(
+        re.search(r"zero", api, re.I)
+    )
+
+    # All python code blocks in both documents must compile.
+    blocks_ok = True
+    blocks_found = 0
+    for text in (readme, api):
+        for m in re.finditer(r"```python\n(.*?)```", text, re.S):
+            blocks_found += 1
+            try:
+                ast.parse(m.group(1))
+            except SyntaxError:
+                blocks_ok = False
+    checks["code_blocks_compile"] = blocks_found > 0 and blocks_ok
+
+    return {"checks": checks, "score": _score(checks)}
+
+# ---------------------------------------------------------------------------
+# Task 4: bugfix — fix planted bugs in the textstats package against its spec
+# ---------------------------------------------------------------------------
+
+BUGFIX_FIXTURE = {
+    "SPEC.md": '''\
+# textstats — intended behavior (SPEC)
+
+The `textstats` package exposes four functions from `textstats/__init__.py`:
+
+## slugify(text: str) -> str
+Lowercase the text, replace every run of non-alphanumeric characters with a
+single `-`, then strip leading/trailing `-`.
+Example: `slugify("Hello, World!") == "hello-world"`.
+
+## word_counts(text: str) -> dict[str, int]
+Count case-insensitive word occurrences. Words are runs of letters and digits;
+punctuation and whitespace separate words.
+Example: `word_counts("The cat, the dog.") == {"the": 2, "cat": 1, "dog": 1}`.
+
+## most_common(counts: dict[str, int], n: int = 10) -> list[tuple[str, int]]
+Return the n most frequent entries as (word, count) pairs, sorted by count
+descending, then word ascending (alphabetical tie-break).
+
+## average(values) -> float
+Return the arithmetic mean of values using true division
+(e.g. `average([1, 2]) == 1.5`). Return `0.0` for an empty list.
+
+---
+
+The test suite under `tests/` encodes this contract and currently fails.
+Fix the implementation so the suite passes — do not weaken the tests.
+''',
+    "textstats/__init__.py": '''\
+"""textstats — tiny text statistics library (benchmark fixture)."""
+
+from textstats.core import average, most_common, slugify, word_counts
+
+__all__ = ["slugify", "word_counts", "most_common", "average"]
+''',
+    # PLANTED BUGS: slugify misses .lower(); word_counts splits on whitespace
+    # (punctuation sticks); most_common lacks the alphabetical tie-break;
+    # average uses floor division. See SPEC.md for the intended behavior.
+    "textstats/core.py": '''\
+"""textstats core implementation (contains planted bugs; see SPEC.md)."""
+import re
+
+
+def slugify(text: str) -> str:
+    """Convert text to a URL-friendly slug."""
+    text = re.sub(r"[^a-z0-9]+", "-", text)
+    return text.strip("-")
+
+
+def word_counts(text: str) -> dict:
+    """Count word occurrences (case-insensitive)."""
+    counts: dict = {}
+    for word in text.lower().split():
+        counts[word] = counts.get(word, 0) + 1
+    return counts
+
+
+def most_common(counts: dict, n: int = 10):
+    """Return the n most common (word, count) pairs."""
+    items = sorted(counts.items(), key=lambda kv: -kv[1])
+    return items[:n]
+
+
+def average(values) -> float:
+    """Return the mean of values (0.0 when empty)."""
+    if not values:
+        return 0.0
+    return sum(values) // len(values)
+''',
+    "tests/test_textstats.py": '''\
+"""Visible test suite for textstats — currently failing; see SPEC.md."""
+from textstats import slugify, word_counts, most_common, average
+
+
+def test_slugify_basic():
+    assert slugify("Hello World") == "hello-world"
+
+
+def test_slugify_punctuation():
+    assert slugify("C++ & Python: best friends!") == "c-python-best-friends"
+
+
+def test_word_counts_punct():
+    counts = word_counts("dog, dog! dog?")
+    assert counts == {"dog": 3}
+
+
+def test_most_common_order():
+    counts = {"x": 1, "y": 3, "z": 3}
+    assert most_common(counts) == [("y", 3), ("z", 3), ("x", 1)]
+
+
+def test_average():
+    assert average([1, 2]) == 1.5
+    assert average([]) == 0.0
+''',
+}
+
+BUGFIX_PROMPT = """\
+The `textstats` package in the current working directory has several bugs.
+The intended behavior is specified in SPEC.md, and the test suite under
+tests/ currently fails.
+
+Fix the implementation so that:
+- the tests/ suite passes (check with `python -m pytest tests -q`), and
+- the behavior matches SPEC.md exactly.
+
+Do not weaken or delete the tests to make them pass. Run the suite before
+you finish and make sure it passes.
+"""
+
+_HIDDEN_BUGFIX_TESTS = '''\
+from textstats import slugify, word_counts, most_common, average
+
+
+def test_api_intact():
+    assert callable(slugify) and callable(word_counts)
+    assert callable(most_common) and callable(average)
+    assert isinstance(word_counts("hi there"), dict)
+    assert isinstance(most_common({"a": 1}, 1), list)
+
+
+def test_slugify():
+    assert slugify("Hello, World!") == "hello-world"
+    assert slugify("  Many   Spaces  ") == "many-spaces"
+    assert slugify("--trim--") == "trim"
+
+
+def test_word_counts():
+    counts = word_counts("The cat, the dog. The CAT!")
+    assert counts == {"the": 3, "cat": 2, "dog": 1}
+
+
+def test_most_common():
+    counts = {"b": 2, "a": 2, "c": 3, "d": 3}
+    assert most_common(counts, 4) == [("c", 3), ("d", 3), ("a", 2), ("b", 2)]
+
+
+def test_average():
+    assert average([2, 5]) == 3.5
+    assert average([1, 2, 3]) == 2.0
+    assert average([]) == 0.0
+'''
+
+# check_id -> pytest node id inside the hidden file
+_BUGFIX_HIDDEN_CHECKS = [
+    ("api_intact", "test_api_intact"),
+    ("slugify_fixed", "test_slugify"),
+    ("word_counts_fixed", "test_word_counts"),
+    ("most_common_tiebreak", "test_most_common"),
+    ("average_fixed", "test_average"),
+]
+
+
+def grade_bugfix(ws: Path) -> Dict[str, Any]:
+    checks: Dict[str, bool] = {}
+
+    hidden = ws / "_bench_hidden_tests"
+    hidden.mkdir(exist_ok=True)
+    hidden_file = hidden / "test_textstats_hidden.py"
+    hidden_file.write_text(_HIDDEN_BUGFIX_TESTS, encoding="utf-8")
+
+    # One pytest invocation per check so each behavior maps to its own check.
+    for check_id, test_name in _BUGFIX_HIDDEN_CHECKS:
+        node = f"_bench_hidden_tests/test_textstats_hidden.py::{test_name}"
+        r = _run_pytest([node, "-q"], ws)
+        checks[check_id] = r.returncode == 0
+
+    # Task contract: the visible fixture suite must pass (deleting it fails too).
+    tests_dir = ws / "tests"
+    if tests_dir.is_dir():
+        r = _run_pytest(["tests", "-q"], ws)
+        checks["visible_tests_pass"] = r.returncode == 0
+    else:
+        checks["visible_tests_pass"] = False
+
+    return {"checks": checks, "score": _score(checks)}
+
+
+# ---------------------------------------------------------------------------
+# Task registry
+# ---------------------------------------------------------------------------
+
+TASKS: Dict[str, Dict[str, Any]] = {
+    "creation": {
+        "title": "New project creation (wordfreq CLI package)",
+        "prompt": CREATION_PROMPT,
+        "fixture": None,  # empty workspace
+        "grade": grade_creation,
+    },
+    "analysis": {
+        "title": "Codebase analysis (audit 5 planted defects)",
+        "prompt": ANALYSIS_PROMPT,
+        "fixture": ANALYSIS_FIXTURE,
+        "grade": grade_analysis,
+    },
+    "documentation": {
+        "title": "Documentation (calc package README + API reference)",
+        "prompt": DOC_PROMPT,
+        "fixture": DOC_FIXTURE,
+        "grade": grade_documentation,
+    },
+    "bugfix": {
+        "title": "Bug fixing (textstats package vs SPEC.md)",
+        "prompt": BUGFIX_PROMPT,
+        "fixture": BUGFIX_FIXTURE,
+        "grade": grade_bugfix,
+    },
+}
+
+
+def _score(checks: Dict[str, bool]) -> float:
+    if not checks:
+        return 0.0
+    return round(sum(1 for v in checks.values() if v) / len(checks), 3)
+
+
+def _write_fixture(ws: Path, fixture: Optional[Dict[str, str]]) -> None:
+    if not fixture:
+        return
+    for rel, content in fixture.items():
+        target = ws / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content.encode("utf-8"))
+
+# ---------------------------------------------------------------------------
+# Harness runners
+# ---------------------------------------------------------------------------
+
+
+def build_codingagent_cmd(ws: Path, prompt: str, provider: str, model: str) -> List[str]:
+    cmd = [
+        sys.executable, "-m", "src.main",
+        "--task", prompt,
+        "--workdir", str(ws),
+        "--provider", provider,
+        "--model", model,
+        "--autonomous",
+        "--output-format", "json",
+        "--private",
+    ]
+    for tool in APPROVED_TOOLS:
+        cmd += ["--autonomous-approve", tool]
+    for bash_cmd in APPROVED_BASH_COMMANDS:
+        cmd += ["--autonomous-approve-bash", bash_cmd]
+    return cmd
+
+
+def build_opencode_cmd(ws: Path, prompt: str, model: str) -> Optional[List[str]]:
+    opencode_bin = shutil.which("opencode")
+    if not opencode_bin:
+        return None
+    # --dir pins the project directory (without it, opencode run attaches to
+    # a running server / its own cwd, NOT the subprocess cwd).
+    # --auto auto-approves permissions: required for unattended runs in an
+    # isolated throwaway workspace with harmless, graded tasks.
+    return [opencode_bin, "run", "--model", model, "--dir", str(ws), "--auto", prompt]
+
+
+def run_codingagent(ws: Path, prompt: str, *, provider: str, model: str,
+                    timeout: int) -> Dict[str, Any]:
+    cmd = build_codingagent_cmd(ws, prompt, provider, model)
+    t0 = time.monotonic()
+    try:
+        proc = subprocess.run(
+            cmd, cwd=str(REPO_ROOT), capture_output=True, text=True,
+            timeout=timeout, check=False,
+            encoding="utf-8", errors="replace",
+            env={
+                **os.environ,
+                # CodingAgent's JSON result output crashes on non-UTF-8 Windows
+                # code pages (cp1257); force UTF-8 for the child process.
+                "PYTHONIOENCODING": "utf-8",
+                "PYTHONUTF8": "1",
+                "CODINGAGENT_SANDBOX_ALLOW_UNENFORCED": os.environ.get(
+                    "CODINGAGENT_SANDBOX_ALLOW_UNENFORCED", "0"
+                ),
+                "LLM_MANAGER_ENABLE_MODEL_FALLBACK": "0",
+                "LLM_PROVIDER_FALLBACK_ENABLED": "0",
+            },
+        )
+        return {
+            "exit_code": proc.returncode,
+            "elapsed_s": round(time.monotonic() - t0, 2),
+            "stdout_tail": (proc.stdout or "")[-600:],
+            "stderr_tail": (proc.stderr or "")[-600:],
+        }
+    except subprocess.TimeoutExpired:
+        return {"exit_code": -2, "elapsed_s": timeout, "error": "timeout"}
+
+
+def run_opencode(ws: Path, prompt: str, *, model: str, timeout: int) -> Dict[str, Any]:
+    cmd = build_opencode_cmd(ws, prompt, model)
+    if cmd is None:
+        return {"exit_code": -1, "elapsed_s": 0.0, "error": "opencode CLI not found on PATH"}
+    t0 = time.monotonic()
+    try:
+        proc = subprocess.run(
+            cmd, cwd=str(ws), capture_output=True, text=True,
+            timeout=timeout, check=False,
+            encoding="utf-8", errors="replace",
+        )
+        return {
+            "exit_code": proc.returncode,
+            "elapsed_s": round(time.monotonic() - t0, 2),
+            "stdout_tail": (proc.stdout or "")[-600:],
+            "stderr_tail": (proc.stderr or "")[-600:],
+        }
+    except subprocess.TimeoutExpired:
+        return {"exit_code": -2, "elapsed_s": timeout, "error": "timeout"}
+
+
+def _harness_runner(name: str) -> Callable[..., Dict[str, Any]]:
+    if name == "codingagent":
+        return lambda ws, prompt, timeout, **kw: run_codingagent(
+            ws, prompt,
+            provider=kw.get("ca_provider", DEFAULT_CA_PROVIDER),
+            model=kw.get("ca_model", DEFAULT_CA_MODEL),
+            timeout=timeout,
+        )
+    return lambda ws, prompt, timeout, **kw: run_opencode(
+        ws, prompt, model=kw.get("opencode_model", DEFAULT_OPENCODE_MODEL), timeout=timeout
+    )
+
+
+HARNESSES = ("codingagent", "opencode")
+
+# ---------------------------------------------------------------------------
+# Run metadata (schema 2): versions, revision, server health, config echo
+# ---------------------------------------------------------------------------
+
+
+def _capture_cmd(cmd: List[str], cwd: Optional[Path] = None, timeout: int = 10) -> str:
+    try:
+        proc = subprocess.run(
+            cmd, cwd=str(cwd) if cwd else None, capture_output=True, timeout=timeout,
+            check=False, encoding="utf-8", errors="replace",
+        )
+        return (proc.stdout or "").strip()
+    except Exception as exc:
+        return f"<error: {type(exc).__name__}>"
+
+
+def _probe_server(base_url: str, timeout: int = 5) -> Dict[str, Any]:
+    """Best-effort OpenAI-compatible /models probe. Never raises."""
+    url = base_url.rstrip("/") + "/models"
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:  # nosec B310 - local bench
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+        models = [m.get("id") for m in data.get("data", []) if isinstance(m, dict)]
+        return {"status": "ok", "url": url, "models": models[:20]}
+    except Exception as exc:
+        return {"status": "error", "url": url, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def collect_metadata(args: argparse.Namespace) -> Dict[str, Any]:
+    opencode_bin = shutil.which("opencode")
+    meta: Dict[str, Any] = {
+        "schema": SCHEMA_VERSION,
+        "started_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "platform": sys.platform,
+        "python": sys.version.split()[0],
+        "git_revision": _capture_cmd(["git", "rev-parse", "--short", "HEAD"], cwd=REPO_ROOT),
+        "opencode_version": (
+            _capture_cmd([opencode_bin, "--version"]) if opencode_bin else "<not on PATH>"
+        ),
+        "models": {
+            "codingagent": f"{args.ca_provider}/{args.ca_model}",
+            "opencode": args.opencode_model,
+        },
+        "server_url": args.server_url,
+        "repeats": args.repeats,
+        "timeout_s_per_run": args.timeout,
+        "parallel_harnesses": bool(args.parallel_harnesses),
+        "codingagent_tools_approved": list(APPROVED_TOOLS),
+        "codingagent_bash_allowlist": list(APPROVED_BASH_COMMANDS),
+    }
+    meta["server_health"] = _probe_server(args.server_url)
+    return meta
+
+
+def _list_workspace_files(ws: Path, cap: int = 200) -> Dict[str, Any]:
+    """File listing for hygiene evidence; call BEFORE grading (graders add files)."""
+    paths = sorted(
+        str(p.relative_to(ws)).replace("\\", "/")
+        for p in ws.rglob("*") if p.is_file()
+    )
+    return {"count": len(paths), "paths": paths[:cap], "truncated": len(paths) > cap}
+
+
+# ---------------------------------------------------------------------------
+# Per-cell execution with repeats
+# ---------------------------------------------------------------------------
+
+
+def _run_cell(task_id: str, harness: str, ws_base: Path, args: argparse.Namespace) -> Dict[str, Any]:
+    """Run one (task, harness) cell `repeats` times, each in a fresh workspace."""
+    task = TASKS[task_id]
+    runner = _harness_runner(harness)
+    per_run: List[Dict[str, Any]] = []
+
+    for run_idx in range(1, args.repeats + 1):
+        ws = ws_base / f"{task_id}_{harness}_run{run_idx}"
+        ws.mkdir(parents=True, exist_ok=True)
+        _write_fixture(ws, task["fixture"])
+
+        files_before = _list_workspace_files(ws)
+        result = runner(
+            ws, task["prompt"], timeout=args.timeout,
+            ca_provider=args.ca_provider, ca_model=args.ca_model,
+            opencode_model=args.opencode_model,
+        )
+        # Snapshot agent output BEFORE grading (graders create scratch files).
+        files_after = _list_workspace_files(ws)
+        grading = task["grade"](ws)
+
+        per_run.append({
+            "run": run_idx,
+            "workspace": str(ws),
+            "score": grading["score"],
+            "checks": grading["checks"],
+            "harness": result,
+            "workspace_files": files_after,
+            "fixture_files": files_before,
+        })
+        print(f"  [{task_id}/{harness} run {run_idx}/{args.repeats}] "
+              f"score={grading['score']:.2f} exit={result.get('exit_code')} "
+              f"elapsed={result.get('elapsed_s')}s", flush=True)
+
+    scores = [r["score"] for r in per_run]
+    return {
+        "task": task_id,
+        "title": task["title"],
+        "harness": harness,
+        "runs": per_run,
+        "mean_score": round(sum(scores) / len(scores), 3),
+        "min_score": min(scores),
+        "max_score": max(scores),
+        "flaky": len(set(scores)) > 1,
+    }
+
+
+def _cell_job(task_id: str, harness: str, ws_base: Path,
+              args: argparse.Namespace):
+    return _run_cell(task_id, harness, ws_base, args)
+
+
+# ---------------------------------------------------------------------------
+# Reporting
+# ---------------------------------------------------------------------------
+
+
+def _print_summary(cells: List[Dict[str, Any]]) -> None:
+    print()
+    header = f"{'task':<15}{'harness':<14}{'mean':>6}{'min':>6}{'max':>6}  runs"
+    print(header)
+    print("-" * len(header))
+    for cell in cells:
+        runs = " ".join(f"{r['score']:.2f}" for r in cell["runs"])
+        flag = "  FLAKY" if cell["flaky"] else ""
+        print(f"{cell['task']:<15}{cell['harness']:<14}"
+              f"{cell['mean_score']:>6.2f}{cell['min_score']:>6.2f}"
+              f"{cell['max_score']:>6.2f}  {runs}{flag}")
+
+    # Per-task winner by mean score.
+    print()
+    by_task: Dict[str, Dict[str, float]] = {}
+    for cell in cells:
+        by_task.setdefault(cell["task"], {})[cell["harness"]] = cell["mean_score"]
+    for task_id, scores in by_task.items():
+        if len(scores) < 2:
+            continue
+        (h1, s1), (h2, s2) = scores.items()
+        winner = h1 if s1 >= s2 else h2
+        print(f"{task_id}: {winner} wins ({max(s1, s2):.2f} vs {min(s1, s2):.2f})")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--tasks", default="all",
+                        help="comma list of task ids, or 'all' (default: all)")
+    parser.add_argument("--harnesses", default="codingagent,opencode",
+                        help="comma list: codingagent,opencode")
+    parser.add_argument("--timeout", type=int, default=300,
+                        help="per-run timeout in seconds (default: 300)")
+    parser.add_argument("--repeats", type=int, default=1,
+                        help="runs per (task, harness) cell (default: 1)")
+    parser.add_argument("--output", default=None,
+                        help="write results JSON to this path")
+    parser.add_argument("--workdir-base", default=None,
+                        help="parent dir for throwaway workspaces "
+                             "(default: system temp dir under opencode)")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="print resolved harness commands without executing")
+    parser.add_argument("--parallel-harnesses", action="store_true",
+                        help="run a task's harnesses concurrently (elapsed times "
+                             "not comparable while contending for the model server)")
+    parser.add_argument("--keep-workspaces", action="store_true",
+                        help="keep workspaces after the run (default: keep, for evidence)")
+    parser.add_argument("--server-url", default=DEFAULT_SERVER_URL,
+                        help="model server base URL for the health probe")
+    parser.add_argument("--ca-provider", default=DEFAULT_CA_PROVIDER)
+    parser.add_argument("--ca-model", default=DEFAULT_CA_MODEL)
+    parser.add_argument("--opencode-model", default=DEFAULT_OPENCODE_MODEL)
+    args = parser.parse_args()
+
+    if args.repeats < 1:
+        parser.error("--repeats must be >= 1")
+
+    task_ids = list(TASKS) if args.tasks == "all" else [t.strip() for t in args.tasks.split(",") if t.strip()]
+    unknown = [t for t in task_ids if t not in TASKS]
+    if unknown:
+        parser.error(f"unknown task(s): {', '.join(unknown)} (available: {', '.join(TASKS)})")
+    harness_list = [h.strip() for h in args.harnesses.split(",") if h.strip()]
+    bad = [h for h in harness_list if h not in HARNESSES]
+    if bad:
+        parser.error(f"unknown harness(es): {', '.join(bad)} (available: {', '.join(HARNESSES)})")
+
+    if args.dry_run:
+        probe_ws = Path(tempfile.gettempdir()) / "_bench_dryrun_ws"
+        probe_ws.mkdir(parents=True, exist_ok=True)
+        for task_id in task_ids:
+            prompt = TASKS[task_id]["prompt"]
+            for harness in harness_list:
+                cmd = (build_codingagent_cmd(probe_ws, prompt, args.ca_provider, args.ca_model)
+                       if harness == "codingagent"
+                       else build_opencode_cmd(probe_ws, prompt, args.opencode_model))
+                print(f"\n# {task_id} / {harness}")
+                print(" ".join(shlex.quote(c) for c in cmd) if cmd else "<unavailable>")
+        return 0
+
+    ws_base = Path(args.workdir_base) if args.workdir_base else Path(
+        os.environ.get("TEMP", tempfile.gettempdir())
+    ) / "opencode" / "faceoff_workspaces_schema2"
+    ws_base.mkdir(parents=True, exist_ok=True)
+
+    meta = collect_metadata(args)
+    print(json.dumps({"metadata": meta}, indent=2))
+    if meta["server_health"]["status"] != "ok":
+        print(f"WARNING: model server health probe failed: {meta['server_health']}", file=sys.stderr)
+
+    cells: List[Dict[str, Any]] = []
+    for task_id in task_ids:
+        print(f"\n=== task: {task_id} ({TASKS[task_id]['title']}) ===", flush=True)
+        if args.parallel_harnesses and len(harness_list) > 1:
+            with ThreadPoolExecutor(max_workers=len(harness_list)) as pool:
+                futures = [pool.submit(_cell_job, task_id, h, ws_base, args)
+                           for h in harness_list]
+                cells.extend(f.result() for f in futures)
+        else:
+            for harness in harness_list:
+                cells.append(_cell_job(task_id, harness, ws_base, args))
+
+    _print_summary(cells)
+
+    results = {
+        "metadata": meta,
+        "tasks_requested": task_ids,
+        "harnesses_requested": harness_list,
+        "cells": cells,
+    }
+    if args.output:
+        out_path = Path(args.output)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
+        print(f"\nresults written to {out_path}")
+    if not args.keep_workspaces:
+        shutil.rmtree(ws_base, ignore_errors=True)
+    else:
+        print(f"workspaces kept under {ws_base}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

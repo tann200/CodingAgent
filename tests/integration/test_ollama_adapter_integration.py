@@ -15,14 +15,18 @@ class IntegrationTestOllamaAdapter(unittest.TestCase):
         # Use a temp file so tests don't mutate the real providers.json
         self._tmp = tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False)
         json.dump(
-            [
-                {
-                    "name": "ollama",
-                    "type": "ollama",
-                    "base_url": "http://localhost:11434",
-                    "models": [],
+            {
+                "providers": {
+                    "ollama": {
+                        "options": {
+                            "name": "ollama",
+                            "type": "ollama",
+                            "baseURL": "http://localhost:11434",
+                        },
+                        "models": {},
+                    }
                 }
-            ],
+            },
             self._tmp,
         )
         self._tmp.close()
@@ -58,8 +62,8 @@ class IntegrationTestOllamaAdapter(unittest.TestCase):
         self.assertTrue(len(updated_models) > 0)
 
     @patch("requests.get")
-    def test_update_models_preserves_array_format(self, mock_get):
-        """update_models_list must not revert providers.json from array to dict."""
+    def test_update_models_preserves_nested_format(self, mock_get):
+        """update_models_list must keep providers.json in the nested on-disk shape."""
         mock_response = MagicMock()
         mock_response.status_code = 200
         mock_response.json.return_value = {"models": [{"name": "llama3"}]}
@@ -69,8 +73,14 @@ class IntegrationTestOllamaAdapter(unittest.TestCase):
 
         raw = json.loads(Path(self.config_path).read_text(encoding="utf-8"))
         self.assertIsInstance(
-            raw, list, "providers.json must remain an array after update_models_list"
+            raw, dict, "providers.json must remain a nested object after update_models_list"
         )
+        providers = raw.get("providers")
+        self.assertIsInstance(providers, dict)
+        self.assertIn("ollama", providers)
+        models = providers["ollama"].get("models")
+        self.assertIsInstance(models, dict)
+        self.assertIn("llama3", models)
 
 
 if __name__ == "__main__":

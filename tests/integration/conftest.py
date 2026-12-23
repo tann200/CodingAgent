@@ -61,31 +61,35 @@ def providers_config(tmp_path_factory):
     so tests continue to run in CI without additional setup.
     """
     tmpdir = tmp_path_factory.mktemp("providers")
-    providers = []
+    providers: dict = {}
     # prefer explicit env vars if present
     lm_url = os.getenv("LM_STUDIO_URL")
     ollama_url = os.getenv("OLLAMA_URL") or os.getenv("OLLAMA_BASE_URL")
     if lm_url:
-        providers.append(
-            {"name": "lm_studio", "type": "lm_studio", "base_url": lm_url, "models": []}
-        )
+        providers["lm_studio"] = {
+            "options": {"name": "lm_studio", "type": "lm_studio", "baseURL": lm_url},
+            "models": {},
+        }
     if ollama_url:
-        providers.append(
-            {"name": "ollama", "type": "ollama", "base_url": ollama_url, "models": []}
-        )
+        providers["ollama"] = {
+            "options": {"name": "ollama", "type": "ollama", "baseURL": ollama_url},
+            "models": {},
+        }
     # fallback to a default local host for LM Studio (non-destructive)
     if not providers:
-        providers.append(
-            {
+        providers["lm_studio"] = {
+            "options": {
                 "name": "lm_studio",
                 "type": "lm_studio",
-                "base_url": "http://localhost:1234/v1",
-                "models": [],
-            }
-        )
+                "baseURL": "http://localhost:1234/v1",
+            },
+            "models": {},
+        }
 
     providers_path = tmpdir / "providers.json"
-    providers_path.write_text(json.dumps(providers), encoding="utf-8")
+    providers_path.write_text(
+        json.dumps({"providers": providers}), encoding="utf-8"
+    )
 
     # Ensure the project's provider manager uses this path
     _orig_config_path = None

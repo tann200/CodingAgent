@@ -144,6 +144,10 @@ def _run_one(cmd: List[str], cwd: Path, cap: int) -> str:
         cwd=str(cwd),
         capture_output=True,
         text=True,
+        # Git emits UTF-8 regardless of the Windows locale; decoding with the
+        # default cp1257/mbcs raises UnicodeDecodeError in the reader thread.
+        encoding="utf-8",
+        errors="replace",
         timeout=_GIT_TIMEOUT,
     )
     out = result.stdout
@@ -164,6 +168,8 @@ def _run_git_context(cwd: Path) -> str:
         cwd=str(cwd),
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=_GIT_TIMEOUT,
     )
     if probe.returncode != 0:

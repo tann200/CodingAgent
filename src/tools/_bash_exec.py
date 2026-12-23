@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re as _re
 import shlex
 import shutil
 import subprocess
@@ -41,6 +40,7 @@ from src.tools._bash_safety import (
     _MUTATING_TAG_FLAGS,  # noqa: F401
     _build_background_sandbox,
     _check_command_denylist,  # noqa: F401
+    _check_gate1_dangerous_patterns,
     _check_git_command_safety,  # noqa: F401
     _check_network_policy,  # noqa: F401
     _check_secret_path_args,  # noqa: F401
@@ -59,7 +59,7 @@ from src.tools.command_approval import (  # noqa: F401
 )
 from src.tools._security import (
     BASH_STRICT_ALLOWLIST,  # noqa: F401
-    DANGEROUS_PATTERNS,
+    DANGEROUS_PATTERNS,  # noqa: F401 (re-exported for backward compatibility)
     GIT_SAFE_SUBCOMMANDS,
     SAFE_COMMANDS,  # noqa: F401
     SED_WRITE_FLAGS,
@@ -112,18 +112,18 @@ def bash(
 
     sandbox_enforced = _is_os_sandbox_enforced()
 
-    # Gate 1: Strict naive operator blocking when OS sandbox is NOT enforced
+    # Gate 1: Strict operator blocking when OS sandbox is NOT enforced
     # (unconfined host fallback). When an OS sandbox IS actively enforced,
     # quote-aware AST segmentation + per-segment validation below takes over.
+    # Quote-aware: operators inside quoted/escaped arguments are shell-inert
+    # and must not false-positive (e.g. ``python3 -c "a; b"`` after approval).
     if not sandbox_enforced:
-        _cmd_lower = _re.sub(r"\s+", " ", command).lower()
-        _cmd_lower = _cmd_lower.replace("'", "").replace('"', "")
-        for pattern in DANGEROUS_PATTERNS:
-            if pattern in _cmd_lower:
-                return {
-                    "status": "error",
-                    "error": f"Command contains dangerous pattern '{pattern}'. No shell operators or destructive commands allowed.",
-                }
+        _gate1_hit = _check_gate1_dangerous_patterns(command)
+        if _gate1_hit is not None:
+            return {
+                "status": "error",
+                "error": f"Command contains dangerous pattern '{_gate1_hit}'. No shell operators or destructive commands allowed.",
+            }
 
     # Gate 2: AST-level bash security analysis (always active).
     try:
@@ -220,6 +220,45 @@ def bash(
         _sb_profile_path: Optional[str] = None
         if _bg_wrapped and len(_bg_wrapped) >= 3 and _bg_wrapped[1] == "-f":
             _sb_profile_path = str(_bg_wrapped[2])
+        # SEC23-M1: on Windows ``_build_background_sandbox`` never applies
+        # (bwrap/SBPL only), so confine the background spawn with the Win32
+        # Job Object backend instead — KILL_ON_JOB_CLOSE tree cleanup, UI
+        # isolation and private TEMP, mirroring the foreground dispatch in
+        # ``try_run_windows_sandbox``.  AU-13 honesty: job objects do NOT
+        # enforce FS/network isolation.  WSL2 bwrap delegation for background
+        # tasks is out of scope; refusal stays reserved for no-backend cases.
+        if _bg_wrapped is None and sys.platform == "win32":
+            try:
+                from src.tools._sandbox_windows import (
+                    spawn_windows_background,
+                    windows_sandbox_available,
+                )
+
+                _bg_level = _sandbox.get_sandbox_level()
+                if _bg_level != "off" and windows_sandbox_available():
+                    _win_proc = spawn_windows_background(
+                        cmd_parts,
+                        Path(workdir),
+                        _bg_level,
+                        scrub_env_fn=_sandbox._scrub_sandbox_env,
+                    )
+                    _SPAWNED_BG_PIDS.add(_win_proc.pid)
+                    _SPAWNED_BG_PROCS[_win_proc.pid] = (_win_proc, None)
+                    return {
+                        "status": "ok",
+                        "command": command,
+                        "background_task_id": str(_win_proc.pid),
+                        "no_output_expected": True,
+                        "interrupted": False,
+                        "sandbox_enforced": False,
+                        "sandbox_backend": "windows_job_object",
+                    }
+            except Exception as exc:
+                _logger.warning(
+                    "bash: Windows job-object background spawn failed (%s) — "
+                    "falling back to enforcement checks",
+                    exc,
+                )
         if _bg_wrapped is None:
             try:
                 _enforce = bool(_sandbox._enforcement_required())
@@ -371,15 +410,14 @@ def bash_readonly(
     # Pre-Gate: Unicode normalization — same as bash().
     command = _normalize_command(command)
 
-    # Gate 1: Shell-operator / metacharacter block.
-    _cmd_lower = _re.sub(r"\s+", " ", command).lower()
-    _cmd_lower = _cmd_lower.replace("'", "").replace('"', "")
-    for pattern in DANGEROUS_PATTERNS:
-        if pattern in _cmd_lower:
-            return {
-                "status": "error",
-                "error": f"Command contains dangerous pattern '{pattern}'. No shell operators or destructive commands allowed.",
-            }
+    # Gate 1: Shell-operator / metacharacter block (quote-aware, shared with
+    # bash() — operators inside quoted/escaped arguments are shell-inert).
+    _gate1_hit = _check_gate1_dangerous_patterns(command)
+    if _gate1_hit is not None:
+        return {
+            "status": "error",
+            "error": f"Command contains dangerous pattern '{_gate1_hit}'. No shell operators or destructive commands allowed.",
+        }
 
     # Gate 2: AST-level bash security analysis.
     try:
@@ -600,6 +638,15 @@ def check_background_task(
                 Path(sb_path).unlink(missing_ok=True)
             except Exception:
                 pass
+        # SEC23-M1: release the Windows job object (KILL_ON_JOB_CLOSE kills any
+        # leftover process tree) and private TEMP dir.  No-op for tasks not
+        # spawned via the job-object backend.
+        try:
+            from src.tools._sandbox_windows import release_windows_background
+
+            release_windows_background(pid)
+        except Exception:
+            pass
         return {"status": "ok", "pid": pid, "running": False, "exit_code": rc}
 
     try:

@@ -217,7 +217,9 @@ def glob(
                 candidate = dp / fname
                 try:
                     resolved = candidate.resolve()
-                    rel = str(resolved.relative_to(base))
+                    # as_posix keeps returned matches consistent with the
+                    # forward-slash rel_posix used for pattern matching.
+                    rel = resolved.relative_to(base).as_posix()
                 except (ValueError, OSError):
                     continue
                 if not resolved.is_file():

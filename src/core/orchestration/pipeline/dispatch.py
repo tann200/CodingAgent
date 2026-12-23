@@ -86,12 +86,8 @@ def _kill_proc_group(proc: Any) -> None:
                     proc.kill()
                     return
                 killpg(pgid, sigkill)
-            except (ProcessLookupError, PermissionError):
-                try:
-                    proc.kill()
-                except Exception:
-                    pass
             except Exception:
+                # Covers ProcessLookupError / PermissionError from killpg too.
                 try:
                     proc.kill()
                 except Exception:

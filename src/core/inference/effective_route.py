@@ -42,6 +42,7 @@ LOCAL_PROVIDER_TYPES = frozenset(
         "vllm",
         "litellm",
         "strata",
+        "basalt",
     }
 )
 
@@ -157,7 +158,15 @@ def _load_catalog(path: Path) -> tuple[list[dict[str, Any]], str]:
         return [], "providers_missing"
     except (OSError, ValueError):
         return [], "providers_unreadable"
-    entries = raw if isinstance(raw, list) else [raw]
+    # Canonical on-disk shape is the nested {"providers": {<id>: ...}} form;
+    # normalize to flat snake_case entries via the schema boundary.  A bare
+    # single-provider dict is still accepted as a one-entry list.
+    try:
+        from src.core.inference.provider_schema import normalize_providers_payload
+
+        entries = normalize_providers_payload(raw)
+    except Exception:
+        return [], "providers_unreadable"
     return [entry for entry in entries if isinstance(entry, dict)], ""
 
 

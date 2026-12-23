@@ -137,7 +137,27 @@ def test_secret_path_allowlist_and_expanded_denylist():
         assert is_secret_path(secret) is True, f"{secret} must be blocked"
 
 
-def test_git_internals_hardlink_and_dangling_symlink_guards(tmp_path):
+def _require_symlink_support(tmp_path):
+    """Skip when the platform cannot create symlinks.
+
+    Windows requires SeCreateSymbolicLinkPrivilege (admin or Developer
+    Mode) for ``os.symlink``; without it the symlink coverage is not
+    exercisable, so the test skips with an explicit reason instead of
+    failing on a platform capability.
+    """
+    probe = tmp_path / "_symlink_probe"
+    try:
+        os.symlink(tmp_path, probe)
+    except OSError as exc:
+        pytest.skip(f"symlink creation unsupported on this platform: {exc}")
+    finally:
+        try:
+            probe.unlink()
+        except OSError:
+            pass
+
+
+def test_git_internals_hardlink_and_grep_guards(tmp_path):
     # 1. Git internals: config/hooks read blocked; all .git writes blocked
     git_dir = tmp_path / ".git"
     git_dir.mkdir()
@@ -157,7 +177,7 @@ def test_git_internals_hardlink_and_dangling_symlink_guards(tmp_path):
     assert write_git["status"] == "error"
     assert write_git["reason_code"] == "git_internals_protected"
 
-    # 2. Hardlink laundering guard (st_nlink > 1)
+    # 2. Hardlink laundering guard (st_nlink > 1) — os.link works on Windows too
     secret_src = tmp_path / ".env"
     secret_src.write_text("API_KEY=supersecretvalue12345\n", encoding="utf-8")
     hardlink_alias = tmp_path / "innocent_notes.txt"
@@ -171,6 +191,21 @@ def test_git_internals_hardlink_and_dangling_symlink_guards(tmp_path):
     hl_read = read_file("innocent_notes.txt", workdir=tmp_path)
     assert hl_read["status"] == "error"
     assert hl_read["reason_code"] == "multi_link_file_protected"
+
+    # 5. Grep skips secret & hardlinked files even with broad include glob
+    normal = tmp_path / "app.txt"
+    normal.write_text("FINDME_NORMAL\n", encoding="utf-8")
+    (tmp_path / "firebase-adminsdk-prod.json").write_text("FINDME_SECRET\n", encoding="utf-8")
+    grep_res = grep("FINDME", path=".", workdir=tmp_path, include="*")
+    out_str = str(grep_res)
+    assert "FINDME_NORMAL" in out_str
+    assert "FINDME_SECRET" not in out_str
+
+
+def test_symlink_secret_read_and_dangling_write_guards(tmp_path):
+    _require_symlink_support(tmp_path)
+    secret_src = tmp_path / ".env"
+    secret_src.write_text("API_KEY=supersecretvalue12345\n", encoding="utf-8")
 
     # 3. Symlink to secret file blocked via realpath
     sym_alias = tmp_path / "readme_alias.txt"
@@ -186,15 +221,6 @@ def test_git_internals_hardlink_and_dangling_symlink_guards(tmp_path):
     assert dang_write["status"] == "error"
     assert dang_write["reason_code"] == "dangling_symlink_protected"
     assert dang_write["recoverable"] is False
-
-    # 5. Grep skips secret & hardlinked files even with broad include glob
-    normal = tmp_path / "app.txt"
-    normal.write_text("FINDME_NORMAL\n", encoding="utf-8")
-    (tmp_path / "firebase-adminsdk-prod.json").write_text("FINDME_SECRET\n", encoding="utf-8")
-    grep_res = grep("FINDME", path=".", workdir=tmp_path, include="*")
-    out_str = str(grep_res)
-    assert "FINDME_NORMAL" in out_str
-    assert "FINDME_SECRET" not in out_str
 
 
 def test_sandbox_credential_masking_sbpl_and_bwrap(tmp_path, monkeypatch):

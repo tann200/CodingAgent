@@ -8,6 +8,26 @@ from src.tools._edit_tools import edit_by_line_range, edit_file, edit_file_atomi
 from src.tools._file_io import delete_file, rename_file, write_file
 
 
+def _require_symlink_support(tmp_path: Path) -> None:
+    """Skip when the platform cannot create symlinks.
+
+    Windows requires SeCreateSymbolicLinkPrivilege (admin or Developer
+    Mode) for ``os.symlink``; without it the symlink-bypass coverage is
+    not exercisable, so the test skips with an explicit reason instead
+    of failing on a platform capability.
+    """
+    probe = tmp_path / "_symlink_probe"
+    try:
+        os.symlink(tmp_path, probe)
+    except OSError as exc:
+        pytest.skip(f"symlink creation unsupported on this platform: {exc}")
+    finally:
+        try:
+            probe.unlink()
+        except OSError:
+            pass
+
+
 def test_workspace_guard_dot_segments(tmp_path: Path):
     git_dir = tmp_path / ".git"
     git_dir.mkdir()
@@ -26,6 +46,7 @@ def test_workspace_guard_dot_segments(tmp_path: Path):
 
 
 def test_workspace_guard_symlink_bypass(tmp_path: Path):
+    _require_symlink_support(tmp_path)
     git_dir = tmp_path / ".git"
     git_dir.mkdir()
     git_config = git_dir / "config"
@@ -74,6 +95,7 @@ def test_delete_file_blocks_dot_segment_git_deletion(tmp_path: Path):
 
 
 def test_mutating_tools_block_symlink_bypasses(tmp_path: Path):
+    _require_symlink_support(tmp_path)
     env_file = tmp_path / ".env"
     env_file.write_text("SECRET=1")
 

@@ -18,6 +18,7 @@ from .bus import (
     FileModifiedEvent,
     GitBranchEvent,
     NotificationEvent,
+    ProviderModelsListEvent,
     ProviderStatusChangeEvent,
     RetryAttemptEvent,
     RetryFailedEvent,
@@ -180,6 +181,21 @@ class AppStatusHandlersMixin(AgentAppProtocol):
             markup=True,
         )
         await self._mount_chat_widget(widget)
+
+    @on(ProviderModelsListEvent)
+    def handle_provider_models_list(
+        self: AgentAppProtocol, event: ProviderModelsListEvent
+    ) -> None:
+        """Feed a live-discovered model list into the in-memory settings store.
+
+        In-memory only — the bundled providers.json catalog is never rewritten.
+        """
+        if not event.provider or not event.models:
+            return
+        try:
+            self._settings.update_provider_models(event.provider, event.models)
+        except Exception:
+            pass
 
     @on(ProviderStatusChangeEvent)
     def handle_provider_status(self: AgentAppProtocol, event) -> None:

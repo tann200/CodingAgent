@@ -46,44 +46,15 @@ class BridgeProviderMixin(AgentBridgeProtocol):
         except Exception:
             cfg = {}
 
-        # Gather available providers from providers.json (top-level list)
-        providers: list[dict] = []
+        # Gather available providers from providers.json (normalized via the
+        # schema boundary) with the in-memory live-discovery cache merged in.
+        # See tui.tui_src.ui._provider_payload for details.
         try:
-            import json
+            from ._provider_payload import collect_providers_payload
 
-            # __file__ = tui/src/ui/core_bridge.py → parents[3] = project root
-            _cfg_path = Path(__file__).parents[3] / "src" / "config" / "providers.json"
-            if not _cfg_path.exists():
-                _cfg_path = Path("src/config/providers.json")
-            if _cfg_path.exists():
-                raw = json.loads(_cfg_path.read_text(encoding="utf-8"))
-                entries = raw if isinstance(raw, list) else (raw.get("providers") or [])
-                try:
-                    from src.core.inference.provider_config import (
-                        apply_user_prefs_to_providers,
-                        canonical_provider_name,
-                        is_bundled_providers_config,
-                    )
-
-                    if is_bundled_providers_config(_cfg_path):
-                        entries = apply_user_prefs_to_providers(
-                            entries, canonical_provider_name
-                        )
-                except Exception:
-                    pass
-                providers = [
-                    {
-                        "name": p.get("name") or p.get("type") or "",
-                        "type": p.get("type") or "",
-                        "models": p.get("models") or [],
-                        "active": p.get("active", False),
-                        "base_url": p.get("base_url") or "",
-                    }
-                    for p in entries
-                    if isinstance(p, dict)
-                ]
+            providers: list[dict] = collect_providers_payload()
         except Exception:
-            pass
+            providers = []
 
         _route_provider = cfg.get("default_provider", "none")
         _route_model = cfg.get("default_model", "none")
@@ -190,21 +161,12 @@ class BridgeProviderMixin(AgentBridgeProtocol):
                 )
 
             self._post(
-                ProviderStatusChangeEvent(
-                    provider=provider_name,
-                    new_status=initial_status,
-                    old_status="",
-                )
+                ProviderStatusChangeEvent(provider=provider_name, new_status=initial_status, old_status="")
             )
 
             startup_model = route.model.value
             if startup_model:
-                self._post(
-                    ModelRoutingEvent(
-                        provider=provider_name,
-                        model=startup_model,
-                    )
-                )
+                self._post(ModelRoutingEvent(provider=provider_name, model=startup_model))
         except Exception as exc:
             logger.debug(f"_publish_active_provider_status: {exc}")
 
@@ -229,7 +191,9 @@ class BridgeProviderMixin(AgentBridgeProtocol):
             if not providers_path.exists():
                 return
             raw = json.loads(providers_path.read_text(encoding="utf-8"))
-            providers = raw if isinstance(raw, list) else raw.get("providers", [])
+            from src.core.inference.provider_schema import normalize_providers_payload
+
+            providers = normalize_providers_payload(raw)
             try:
                 from src.core.inference.provider_config import (
                     apply_user_prefs_to_providers,
@@ -341,6 +305,19 @@ class BridgeProviderMixin(AgentBridgeProtocol):
         logger.debug(f"Models: {provider} — {len(models)} models")
         if not provider or not isinstance(models, list):
             return
+        # Live-discovered models feed the /model picker for ANY provider,
+        # not just the active route. In-memory only; the bundled catalog is
+        # never rewritten.
+        try:
+            from tui.tui_src.ui.bus import ProviderModelsListEvent
+
+            self._post(
+                ProviderModelsListEvent(
+                    provider=provider, models=[str(m) for m in models]
+                )
+            )
+        except Exception:
+            pass
         try:
             from src.core.inference.effective_route import build_effective_route
             from src.core.inference.provider_config import canonical_provider_name

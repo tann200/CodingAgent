@@ -164,33 +164,39 @@ async def run_deferred_init(
                 # Check both the symlink entry itself (lstat) and its target (stat)
                 # so that world-writable symlinks pointing to safe targets are also
                 # caught.
-                try:
-                    import os as _os
-
-                    _target_stat = _dir.stat()  # follows symlinks → checks target
-                    _link_stat = _os.lstat(
-                        _dir
-                    )  # does NOT follow → checks symlink itself
-                    if (_target_stat.st_mode & _stat.S_IWOTH) or (
-                        _link_stat.st_mode & _stat.S_IWOTH
-                    ):
-                        logger.error(
-                            "deferred_init: plugin_dir '%s' is world-writable — "
-                            "refusing to load plugins. Fix permissions with: chmod o-w '%s'",
+                #
+                # POSIX-only: on Windows, st_mode is synthesized (0o40777 for
+                # directories) and always reports S_IWOTH regardless of the real
+                # ACLs, so the mode-bit check cannot distinguish safe from unsafe
+                # directories there. Windows permissions are governed by ACLs,
+                # which st_mode does not express; the workspace trust gate above
+                # remains the controlling boundary on that platform.
+                if os.name == "posix":
+                    try:
+                        _target_stat = _dir.stat()  # follows symlinks → checks target
+                        _link_stat = os.lstat(
+                            _dir
+                        )  # does NOT follow → checks symlink itself
+                        if (_target_stat.st_mode & _stat.S_IWOTH) or (
+                            _link_stat.st_mode & _stat.S_IWOTH
+                        ):
+                            logger.error(
+                                "deferred_init: plugin_dir '%s' is world-writable — "
+                                "refusing to load plugins. Fix permissions with: chmod o-w '%s'",
+                                _dir,
+                                _dir,
+                            )
+                            result.errors.append(
+                                f"plugin_dir is world-writable (skipped): {_dir}"
+                            )
+                            plugin_dir = None  # skip loading loop below
+                    except OSError as perm_exc:
+                        logger.warning(
+                            "deferred_init: could not stat plugin_dir '%s': %s",
                             _dir,
-                            _dir,
+                            perm_exc,
                         )
-                        result.errors.append(
-                            f"plugin_dir is world-writable (skipped): {_dir}"
-                        )
-                        plugin_dir = None  # skip loading loop below
-                except OSError as perm_exc:
-                    logger.warning(
-                        "deferred_init: could not stat plugin_dir '%s': %s",
-                        _dir,
-                        perm_exc,
-                    )
-                    plugin_dir = None
+                        plugin_dir = None
 
                 if plugin_dir is None:
                     return result

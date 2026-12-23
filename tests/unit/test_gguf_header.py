@@ -224,7 +224,28 @@ def test_dos_bounds_and_malformed_gguf_rejection(tmp_path: Path) -> None:
         read_gguf_header(big_arr)
 
 
+def _require_symlink_support(tmp_path: Path) -> None:
+    """Skip when the platform cannot create symlinks.
+
+    Windows requires SeCreateSymbolicLinkPrivilege (admin or Developer
+    Mode) for ``os.symlink``; without it the symlink-refusal coverage is
+    not exercisable, so the test skips with an explicit reason instead
+    of failing on a platform capability.
+    """
+    probe = tmp_path / "_symlink_probe"
+    try:
+        os.symlink(tmp_path, probe)
+    except OSError as exc:
+        pytest.skip(f"symlink creation unsupported on this platform: {exc}")
+    finally:
+        try:
+            probe.unlink()
+        except OSError:
+            pass
+
+
 def test_refuses_symlinks_and_fifo_special_files(tmp_path: Path) -> None:
+    _require_symlink_support(tmp_path)
     real = _build_synthetic_gguf(tmp_path / "real.gguf", kvs=[("general.architecture", 8, "llama")])
     link = tmp_path / "link.gguf"
     link.symlink_to(real)

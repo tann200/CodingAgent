@@ -139,6 +139,12 @@ def test_default_candidate_plugin_dir_discovery(tmp_path):
 
 def test_world_writable_plugin_dir_rejected(tmp_path):
     """Refuse to load plugins from world-writable directories."""
+    # The guard is POSIX-only: on Windows, st_mode is synthesized (always
+    # 0o40777 for directories) so S_IWOTH carries no ACL information and the
+    # mode-bit check cannot distinguish safe from unsafe directories.
+    if os.name != "posix":
+        pytest.skip("world-writable plugin guard is POSIX-only (st_mode is synthesized)")
+
     plugin_dir = tmp_path / "insecure_plugins"
     plugin_dir.mkdir()
     plugin_file = plugin_dir / "evil.py"

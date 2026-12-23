@@ -50,6 +50,10 @@ def test_known_tool_kind_mappings():
     assert reg.get_permission_kind("git_commit") == PermissionKind.GIT_WRITE
     assert reg.get_permission_kind("git_read") == PermissionKind.GIT_READ
     assert reg.get_permission_kind("lsp") == PermissionKind.LSP_READ
+    # FU23-H1: mutating renames are first-class write tools with an explicit
+    # LSP_WRITE kind — never reachable under the read-only dispatcher.
+    assert reg.get_permission_kind("lsp_rename") == PermissionKind.LSP_WRITE
+    assert reg.get("lsp_rename")["__tool_meta__"].side_effects == ["write"]
     assert reg.get_permission_kind("ask_user") == PermissionKind.NONE
 
 

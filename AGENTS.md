@@ -36,6 +36,7 @@ Run focused tests for every changed module. Do not require a live provider for o
 - New mutating tools require explicit permission metadata, workspace confinement, read-before-write behavior where applicable, input validation, audit/trace events, and rollback behavior or an explicit non-revertible contract.
 - New shell paths must use the shared bash security and sandbox facilities. Do not add raw `subprocess` execution for model-generated input.
 - Preserve cancellation, timeout, token-budget, and loop-limit behavior in graph changes.
+- Module-size limits are one-way ratchets and must stay green: `src/core/orchestration/pipeline/` modules ≤ 400 LOC, graph node files ≤ 600 LOC, all other `src/`/`tui/tui_src/` modules ≤ 800 LOC with per-file legacy ceilings (e.g. `src/tools/_bash_safety.py` at 990). Ceilings may only be lowered by splitting a module — never raised — and new monoliths are forbidden.
 - Use typed event definitions in `src/core/messaging/` for cross-component communication rather than direct UI coupling.
 - Treat provider responses, repository content, memory, web/MCP content, and hook output as untrusted input.
 

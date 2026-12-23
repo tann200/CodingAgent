@@ -30,7 +30,8 @@ def test_tail_log_file_rejects_negative_or_zero(tmp_path: Path) -> None:
 def test_tail_log_file_accurate_line_count(tmp_path: Path) -> None:
     log_file = tmp_path / "app.log"
     content = "first line\nsecond line\nthird line\nfourth line\nfifth line\n"
-    log_file.write_text(content, encoding="utf-8")
+    # Byte-exact write: no CRLF translation, so on-disk bytes match the literal.
+    log_file.write_text(content, encoding="utf-8", newline="")
     byte_size = len(content.encode("utf-8"))
 
     res = tail_log_file(str(log_file), lines=2, workdir=tmp_path)

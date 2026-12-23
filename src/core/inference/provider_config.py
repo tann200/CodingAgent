@@ -9,6 +9,10 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
 
 from src.core.inference._protocols import LockProtocol, LoggerProtocol
+from src.core.inference.provider_schema import (
+    normalize_providers_payload,
+    serialize_providers_payload,
+)
 
 
 def canonical_provider_name(name: Optional[str]) -> str:
@@ -130,7 +134,7 @@ def set_provider_active_flag(
         return
     with lock:
         raw = json.loads(cfg_path.read_text(encoding="utf-8"))
-        providers = raw if isinstance(raw, list) else [raw]
+        providers = normalize_providers_payload(raw)
         for provider in providers:
             provider_key = canonical_provider(
                 provider.get("type") or provider.get("name") or ""
@@ -139,12 +143,13 @@ def set_provider_active_flag(
                 provider["active"] = active
                 break
 
+        payload = serialize_providers_payload(providers)
         try:
             cfg_path.parent.mkdir(parents=True, exist_ok=True)
             from src.core.io_utils import atomic_write_json
 
             logger.debug("llm_manager: attempting atomic_write_json for %s", cfg_path)
-            ok = atomic_write_json(cfg_path, providers, logger=logger)
+            ok = atomic_write_json(cfg_path, payload, logger=logger)
             if ok:
                 logger.debug("llm_manager: atomic_write_json succeeded for %s", cfg_path)
                 return
@@ -166,7 +171,7 @@ def set_provider_active_flag(
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as handle:
                     fd = None
-                    json.dump(providers, handle, indent=2)
+                    json.dump(payload, handle, indent=2)
                     try:
                         handle.flush()
                         os.fsync(handle.fileno())
@@ -218,7 +223,7 @@ def get_active_provider_name(
                 pass
         with lock:
             raw = json.loads(cfg_path.read_text(encoding="utf-8"))
-        providers: list[Any] = raw if isinstance(raw, list) else ([raw] if isinstance(raw, dict) else [])
+        providers: list[Any] = normalize_providers_payload(raw)
         for provider in providers:
             if not isinstance(provider, dict):
                 continue
@@ -288,23 +293,18 @@ def _provider_matches(entry: dict[str, Any], provider_id: str) -> bool:
 
 
 def load_provider_file(config_path: Optional[Path] = None) -> list[dict[str, Any]]:
-    """Read a providers.json file in either supported top-level shape."""
+    """Read a providers.json file and return flat internal entries.
+
+    Only the nested ``{"providers": {<id>: {...}}}`` on-disk shape is
+    accepted; legacy flat arrays are rejected via
+    :func:`src.core.inference.provider_schema.normalize_providers_payload`.
+    """
+    from src.core.inference.provider_schema import load_providers_file
+
     path = Path(config_path) if config_path is not None else _BUNDLED_PROVIDERS_CONFIG
     if not path.exists():
         return []
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(raw, list):
-            return [e for e in raw if isinstance(e, dict)]
-        if isinstance(raw, dict):
-            inner = raw.get("providers", [])
-            if isinstance(inner, dict):
-                return [e for e in inner.values() if isinstance(e, dict)]
-            if isinstance(inner, list):
-                return [e for e in inner if isinstance(e, dict)]
-    except (json.JSONDecodeError, OSError):
-        pass
-    return []
+    return load_providers_file(path)
 
 
 def load_provider_credentials(

@@ -186,6 +186,18 @@ def main(argv: Optional[list] = None) -> int:
     if getattr(args, "debug", False):
         os.environ["CODINGAGENT_DEBUG"] = "1"
 
+    # SEC23-M6: route stdlib logging through GUILogger at startup so
+    # WARNING/ERROR text from libraries and modules (exception messages,
+    # tracebacks, URLs with query params) is redacted by GUILogger.log()'s
+    # fail-closed redaction instead of escaping unredacted to stderr via
+    # logging.lastResort.  Idempotent; never fatal to startup.
+    try:
+        from src.core.logger import install_stdlib_handler
+
+        install_stdlib_handler()
+    except Exception as _log_handler_err:
+        _dbg(f"[src.main] stdlib logging handler install failed: {_log_handler_err}")
+
     # Run pre-startup health checks (metaclass compatibility, etc.)
     _check_result = _check_tui_imports()
     if _check_result is not None:
@@ -282,6 +294,12 @@ def main(argv: Optional[list] = None) -> int:
         from src.cli.security_cmd import run_security
 
         return run_security(args)
+
+    # Phase D: Dispatch `ticket-loop` subcommand (unattended outer loop)
+    if getattr(args, "subcommand", None) == "ticket-loop":
+        from src.cli.ticket_loop import run_ticket_loop
+
+        return run_ticket_loop(args)
 
     # UX-2: Dispatch --validate-config flag
     if getattr(args, "validate_config", False):

@@ -17,6 +17,26 @@ from src.core.orchestration.rollback_manager import RollbackManager
 from src.core.security.redaction import is_secret_path
 
 
+def _require_symlink_support(tmp_path: Path) -> None:
+    """Skip when the platform cannot create symlinks.
+
+    Windows requires SeCreateSymbolicLinkPrivilege (admin or Developer
+    Mode) for ``os.symlink``; without it the symlink coverage is not
+    exercisable, so the test skips with an explicit reason instead of
+    failing on a platform capability.
+    """
+    probe = tmp_path / "_symlink_probe"
+    try:
+        os.symlink(tmp_path, probe)
+    except OSError as exc:
+        pytest.skip(f"symlink creation unsupported on this platform: {exc}")
+    finally:
+        try:
+            probe.unlink()
+        except OSError:
+            pass
+
+
 class TestStep1ConfigTrustRollbackAndLsp:
     def test_plugin_tools_blocked_in_untrusted_workspace_config(self, tmp_path: Path) -> None:
         assert "plugin_tools" in config_loader.UNTRUSTED_WORKSPACE_KEYS
@@ -60,6 +80,7 @@ class TestStep1ConfigTrustRollbackAndLsp:
     def test_rollback_skips_symlinks_and_secrets_and_blocks_snapshot_read(
         self, tmp_path: Path
     ) -> None:
+        _require_symlink_support(tmp_path)
         outer = tmp_path / "outer"
         ws = tmp_path / "ws"
         outer.mkdir()
@@ -80,7 +101,9 @@ class TestStep1ConfigTrustRollbackAndLsp:
         assert "secret1234567890" not in snap_text
         assert "safe content" in snap_text
         assert is_secret_path(snap_file) is True
-        assert (snap_file.stat().st_mode & 0o777) == 0o600
+        # POSIX-only: Windows synthesizes st_mode and cannot express 0600.
+        if os.name == "posix":
+            assert (snap_file.stat().st_mode & 0o777) == 0o600
 
     def test_rollback_rejects_snapshot_id_traversal_and_suffix_collision(
         self, tmp_path: Path
@@ -400,6 +423,39 @@ class TestStep5OrchestrationAndToolSchemaCriticals:
             },
         )
         assert violations == []
+
+    def test_transient_contract_errors_do_not_poison_state_errors(self) -> None:
+        from src.core.orchestration.graph.nodes.frontier_completion import (
+            _TRANSIENT_CONTRACT_ERRORS,
+            clear_transient_contract_errors,
+        )
+        from src.core.orchestration.task_receipt import classify_terminal_outcome
+
+        # O-C2: every audit-named transient code must be clearable, so a
+        # recovered run is not permanently classified "blocked".
+        for code in (
+            "unpaid_red_green_validation_debt",
+            "missing_named_deliverable",
+            "mutation_failed",
+            "empty_inspection",
+            "inline_verification_failed",
+        ):
+            assert code in _TRANSIENT_CONTRACT_ERRORS
+
+        errors = [
+            "unpaid_red_green_validation_debt",
+            "missing_named_deliverable",
+            "mutation_failed",
+            "empty_inspection",
+            "inline_verification_failed",
+            "real_persistent_failure",
+        ]
+        assert clear_transient_contract_errors(errors) == ["real_persistent_failure"]
+
+        # Leftover transient errors force "blocked"; cleared errors let the
+        # recovered run classify as success.
+        assert classify_terminal_outcome({"ok": True, "errors": errors}) == "blocked"
+        assert classify_terminal_outcome({"ok": True, "errors": []}) == "success"
 
     def test_extract_requested_new_files_ignores_python_dotted_symbols(self) -> None:
         from src.core.orchestration.graph.completion_contract import (

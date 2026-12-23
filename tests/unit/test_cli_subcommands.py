@@ -238,10 +238,28 @@ class TestStatusSubcommand:
         cfg = tmp_path / "providers.json"
         cfg.write_text(
             json.dumps(
-                [
-                    {"name": "ollama", "type": "ollama", "active": False, "default_model": "x"},
-                    {"name": "lm_studio", "type": "lm_studio", "active": True, "default_model": "qwen/qwen3.5-9b"},
-                ]
+                {
+                    "providers": {
+                        "ollama": {
+                            "options": {
+                                "name": "ollama",
+                                "type": "ollama",
+                                "active": False,
+                                "defaultModel": "x",
+                            },
+                            "models": {},
+                        },
+                        "lm_studio": {
+                            "options": {
+                                "name": "lm_studio",
+                                "type": "lm_studio",
+                                "active": True,
+                                "defaultModel": "qwen/qwen3.5-9b",
+                            },
+                            "models": {},
+                        },
+                    }
+                }
             )
         )
         import src.core.inference.provider_config as _pc

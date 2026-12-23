@@ -15,6 +15,10 @@ from src.tools._workspace_guard import check_file_safety
 
 _SNAPSHOT_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
 
+# FU23-H6: marker key distinguishing a corrupt journal from a missing one
+# when _load_snapshot_data cannot produce file entries.
+JOURNAL_CORRUPT_KEY = "journal_corrupt"
+
 
 @dataclass
 class FileSnapshot:

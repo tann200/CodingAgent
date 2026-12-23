@@ -33,23 +33,27 @@ except Exception:
 
 try:
     from src.core.orchestration.approval_gate import (
+        clear_approved_bash_digests,
         discard_tool_denied,
         is_tool_denied,
+        record_approved_bash_digest,
         register_tool_gate,
     )
 except Exception:
 
-    def register_tool_gate(  # type: ignore[misc]
-        tool_id: str, session_id: str = "", action_digest: str = ""
-    ) -> Any:
+    def register_tool_gate(tool_id: str, session_id: str = "", action_digest: str = "") -> Any:  # type: ignore[misc]
         return None
 
-    def is_tool_denied(  # type: ignore[misc]
-        tool_id: str, session_id: str = "", action_digest: str = ""
-    ) -> bool:
+    def is_tool_denied(tool_id: str, session_id: str = "", action_digest: str = "") -> bool:  # type: ignore[misc]
         return False
 
     def discard_tool_denied(tool_id: str) -> None:  # type: ignore[misc]
+        pass
+
+    def clear_approved_bash_digests() -> None:  # type: ignore[misc]
+        pass
+
+    def record_approved_bash_digest(digest: str) -> None:  # type: ignore[misc]
         pass
 
 
@@ -244,6 +248,10 @@ def _run_permission_gate(
     needs_gate: bool,
 ) -> Optional[Dict[str, Any]]:
     """Run the approval gate when needed, reconciling with PermissionPolicy."""
+    # Leak prevention: clear the stale approved-bash channel BEFORE evaluating;
+    # only an Allow resolved by THIS call may authorize shell execution.
+    clear_approved_bash_digests()
+
     matched_rule = None
     try:
         from src.core.orchestration.permission_policy import (
@@ -384,4 +392,9 @@ def _run_permission_gate(
 
     if not granted or denied:
         return {"ok": False, "error": f"Tool '{name}' was denied by the user."}
+
+    # Interactive Allow for this exact bash command: record the digest so the
+    # tool dispatch honors it (Gate 3 `-c` relaxation). Only this path writes.
+    if name == "bash":
+        record_approved_bash_digest(_gate_digest)
     return None

@@ -30,49 +30,47 @@ try:
         LM_DEFAULT_TIMEOUT,
     )
 except Exception:
-    # Provide minimal fallbacks to keep adapter operational during tests
+    # Provide minimal fallbacks to keep adapter operational during tests.
+    # Both helpers honor the canonical nested on-disk shape via the schema
+    # boundary (src.core.inference.provider_schema).
     def lm_resolve_config_path(path=None):  # type: ignore[misc]
         return Path(path) if path else Path("config/providers.json")
 
     def lm_load_provider(path=None):  # type: ignore[misc]
         try:
-            with open(path or "config/providers.json", "r", encoding="utf-8") as fh:
-                return json.load(fh)
+            from src.core.inference.provider_schema import load_providers_file
+
+            return load_providers_file(path or "config/providers.json")
         except Exception:
             return None
 
     def lm_save_provider(data, path=None, initial_path=None):  # type: ignore[misc]
         try:
+            from src.core.inference.provider_schema import (
+                merge_provider_entry,
+                normalize_providers_payload,
+                write_providers_file,
+            )
+
             target = (
                 Path(initial_path)
                 if initial_path
                 else Path(path or "config/providers.json")
             )
             target.parent.mkdir(parents=True, exist_ok=True)
-            to_write = data
-            if isinstance(data, dict) and target.exists():
-                try:
-                    existing = json.loads(target.read_text(encoding="utf-8"))
-                    if isinstance(existing, list):
-                        name = data.get("name")
-                        updated = [
-                            p
-                            if (not isinstance(p, dict) or p.get("name") != name)
-                            else data
-                            for p in existing
-                        ]
-                        if not any(
-                            isinstance(p, dict) and p.get("name") == name
-                            for p in existing
-                        ):
-                            updated.append(data)
-                        to_write = updated
-                except Exception as exc:
-                    _logger.debug("ollama_adapter: _write_models_cache inner error: %s", exc)
-            target.write_text(json.dumps(to_write), encoding="utf-8")
-            return True
-        except Exception as exc:
-            _logger.debug("ollama_adapter: _write_models_cache failed: %s", exc)
+            incoming = data if isinstance(data, list) else [data]
+            incoming = [item for item in incoming if isinstance(item, dict)]
+            try:
+                existing = normalize_providers_payload(
+                    json.loads(target.read_text(encoding="utf-8"))
+                )
+            except Exception:
+                existing = []
+            merged = list(existing)
+            for item in incoming:
+                merged = merge_provider_entry(merged, item)
+            return write_providers_file(target, merged)
+        except Exception:
             return False
 
     def lm_select_model_name(models, requested=None):  # type: ignore[misc]

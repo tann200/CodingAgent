@@ -4,6 +4,7 @@ hardened secret redaction, session/thread ID validation, and atomic 0o600 writes
 from __future__ import annotations
 
 import json
+import os
 import stat
 from pathlib import Path
 from types import SimpleNamespace
@@ -186,12 +187,17 @@ class TestPersistenceRedactionIdValidationAndMode:
         save_session(good, path=target)
         assert target.exists()
         assert "mysecretpass123" not in target.read_text(encoding="utf-8")
-        assert stat.S_IMODE(target.stat().st_mode) == 0o600
+        # Windows synthesizes st_mode (files report 0o666) and os.chmod only
+        # toggles the read-only flag, so the 0600 contract is POSIX-only.
+        if os.name == "posix":
+            assert stat.S_IMODE(target.stat().st_mode) == 0o600
 
     def test_atomic_write_json_and_user_prefs_set_0600_mode(self, tmp_path: Path) -> None:
         p = tmp_path / "prefs.json"
         prefs = UserPrefs(data={"theme": "nord"}, path=p)
         prefs.save()
         assert p.exists()
-        assert stat.S_IMODE(p.stat().st_mode) == 0o600
+        # POSIX-only: Windows synthesizes st_mode and cannot express 0600.
+        if os.name == "posix":
+            assert stat.S_IMODE(p.stat().st_mode) == 0o600
         assert json.loads(p.read_text(encoding="utf-8"))["theme"] == "nord"

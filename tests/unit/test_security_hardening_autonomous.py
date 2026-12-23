@@ -12,6 +12,7 @@ auto-approved.
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -371,11 +372,17 @@ class TestMC6NetworkPolicy:
     def test_network_policy_guard_none_when_sandbox_enforces(self):
         from src.tools import _bash_exec
 
+        # MC-6 consults the strict enforcement predicate
+        # (sandbox_enforces_fs_and_network), not sandbox_available(): a backend
+        # can be "available" (e.g. Win32 Job Objects) without kernel FS/network
+        # isolation, which would make the network-deny meaningless (audit S-C1).
         with (
             patch.object(
                 _bash_exec._sandbox, "get_sandbox_level", return_value="workspace"
             ),
-            patch.object(_bash_exec._sandbox, "sandbox_available", return_value=True),
+            patch.object(
+                _bash_exec._sandbox, "sandbox_enforces_fs_and_network", return_value=True
+            ),
         ):
             assert (
                 _bash_exec._check_network_policy(["git", "push"], "git", "git push")
@@ -541,8 +548,14 @@ class TestTW2BackgroundSandbox:
     def test_background_refused_when_enforcement_required_and_no_backend(self):
         from src.tools import _bash_exec as be
 
+        # SEC23-M1: disable the Windows job-object backend too, so this test
+        # really exercises the "no backend applies at all" refusal path.
         with (
             patch.object(be, "_build_background_sandbox", return_value=None),
+            patch(
+                "src.tools._sandbox_windows.windows_sandbox_available",
+                return_value=False,
+            ),
             patch.object(
                 be._sandbox, "_enforcement_required", return_value=True
             ),
@@ -559,8 +572,14 @@ class TestTW2BackgroundSandbox:
 
         mock_proc = MagicMock()
         mock_proc.pid = 424242
+        # SEC23-M1: disable the Windows job-object backend so the raw-Popen
+        # fallback path (warn + run) is what gets exercised.
         with (
             patch.object(be, "_build_background_sandbox", return_value=None),
+            patch(
+                "src.tools._sandbox_windows.windows_sandbox_available",
+                return_value=False,
+            ),
             patch.object(
                 be._sandbox, "_enforcement_required", return_value=False
             ),
@@ -595,7 +614,9 @@ class TestTW2BackgroundSandbox:
         assert result["background_task_id"] == "777"
         call_args, call_kwargs = mock_popen.call_args
         assert call_args[0] == ["bwrap", "--unshare-net", "--", "ls", "-la"]
-        assert call_kwargs.get("cwd") == "/tmp"
+        # bash() spawns with cwd=str(Path(workdir)); on Windows that is the
+        # platform-normalized "\tmp", so compare against the normalized path.
+        assert call_kwargs.get("cwd") == str(Path("/tmp"))
 
 
 # ---------------------------------------------------------------------------

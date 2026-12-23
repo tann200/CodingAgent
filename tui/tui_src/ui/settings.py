@@ -217,6 +217,17 @@ class SettingsStore:
                 return p.get("models", [])
         return []
 
+    def update_provider_models(self, provider_id: str, models: List[str]) -> None:
+        """Replace a provider's model list in memory from a live probe.
+
+        In-memory only: this never writes providers.json (the bundled catalog
+        stays read-only) and never persists to user settings.
+        """
+        for p in self._available_providers:
+            if self._provider_matches(p, provider_id):
+                p["models"] = [str(m) for m in models]
+                return
+
     def get_api_key(self, provider_id: str) -> str:
         """Return stored API key for provider_id from providers.json, or empty string."""
         try:

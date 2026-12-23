@@ -164,16 +164,17 @@ def test_llm_manager_fallback(monkeypatch):
 
 def test_local_provider_defaults_use_ipv4_loopback():
     """Bundled local providers and adapters default to 127.0.0.1 (avoids Windows ::1 stalls)."""
-    import json
     from pathlib import Path
+
     from src.core.inference.adapters._ollama_format import build_base_variants
     from src.core.inference.adapters.litellm_adapter import _DEFAULT_BASE_URL
     from src.core.inference.adapters.llama_server_adapter import LlamaServerAdapter
     from src.core.inference.adapters.mlx_adapter import MlxAdapter
     from src.core.inference.adapters.ollama_adapter import OllamaAdapter
+    from src.core.inference.provider_schema import load_providers_file
 
     providers_path = Path("src/config/providers.json")
-    providers = json.loads(providers_path.read_text(encoding="utf-8"))
+    providers = load_providers_file(providers_path)
     local_types = {"lm_studio", "ollama", "litellm", "mlx", "llama_server"}
     for entry in providers:
         if str(entry.get("type", "")).lower() in local_types:

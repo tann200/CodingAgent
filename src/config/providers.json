@@ -1,230 +1,293 @@
-[
-  {
-    "name": "strata",
-    "type": "strata",
-    "base_url": "http://127.0.0.1:8080/v1",
-    "models": [
-      "qwen4-35b-a3b",
-      "qwen3.5-9b"
-    ],
-    "default_model": "qwen4-35b-a3b",
-    "small_model": "qwen3.5-9b",
-    "supports_native_tools": true,
-    "skip_functions_compat": true,
-    "provider_supports_parallel_tools": false,
-    "disable_thinking": false,
-    "thinking_budget_tokens": 4096,
-    "temperature_structured": 0.0,
-    "temperature_creative": 0.4,
-    "active": false
-  },
-  {
-    "name": "lm_studio",
-    "type": "lm_studio",
-    "base_url": "http://127.0.0.1:1234/v1",
-    "models": [
-      "qwen/qwen3.5-9b",
-      "qwen4-35b-a3b",
-      "gemma-4-26b-a4b-it",
-      "gemma-4-e4b-it",
-      "Jackrong/Qwen3.5-27B-Claude-4.6-Opus-Reasoning-Distilled",
-      "llama-4-scout"
-    ],
-    "default_model": "qwen/qwen3.5-9b",
-    "supports_native_tools": true,
-    "skip_functions_compat": true,
-    "provider_supports_parallel_tools": false,
-    "disable_thinking": false,
-    "thinking_budget_tokens": 4096,
-    "temperature_structured": 0.0,
-    "temperature_creative": 0.4,
-    "active": true
-  },
-  {
-    "name": "ollama",
-    "type": "ollama",
-    "base_url": "http://127.0.0.1:11434",
-    "models": [
-      "qwen3.5:9b",
-      "qwen3.5:14b",
-      "llama-4-scout",
-      "deepseek-r1:14b",
-      "gemma-4:e4b"
-    ],
-    "default_model": "qwen3.5:9b",
-    "context_length": 32768,
-    "supports_native_tools": true,
-    "provider_supports_parallel_tools": false,
-    "disable_thinking": false,
-    "active": false
-  },
-  {
-    "name": "GitHub Copilot",
-    "type": "github_copilot",
-    "base_url": "https://api.githubcopilot.com",
-    "models": [
-      "gpt-4o",
-      "claude-sonnet-4.6",
-      "gpt-5",
-      "gpt-4o-mini",
-      "claude-opus-4.6",
-      "claude-sonnet-4.5",
-      "claude-3.7-sonnet",
-      "claude-3.5-sonnet",
-      "o3",
-      "o3-mini",
-      "o4-mini",
-      "gemini-3.5-flash",
-      "gemini-2.5-pro"
-    ],
-    "small_model": "gpt-4o-mini",
-    "supports_native_tools": true,
-    "provider_supports_parallel_tools": true,
-    "disable_thinking": false,
-    "active": false
-  },
-  {
-    "name": "Groq",
-    "type": "groq",
-    "models": [
-      "qwen/qwen3.8-27b",
-      "openai/gpt-oss-20b",
-      "openai/gpt-oss-120b",
-      "llama-3.3-70b-versatile"
-    ],
-    "default_model": "qwen/qwen3.8-27b",
-    "small_model": "openai/gpt-oss-20b",
-    "policy_tier": "compact",
-    "supports_native_tools": true,
-    "skip_functions_compat": true,
-    "provider_supports_parallel_tools": false,
-    "disable_thinking": false,
-    "active": false
-  },
-  {
-    "name": "Gemini",
-    "type": "gemini",
-    "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-    "models": [
-      "gemini-3.5-flash",
-      "gemini-3.5-flash-lite",
-      "gemini-2.5-flash",
-      "gemini-3.6-flash",
-      "gemini-3.8-flash",
-      "gemini-3.1-flash-lite",
-      "gemini-3.1-pro-preview",
-      "gemma-4-31b-it",
-      "gemma-4-26b-a4b-it"
-    ],
-    "default_model": "gemini-3.5-flash",
-    "small_model": "gemini-3.5-flash-lite",
-    "supports_native_tools": true,
-    "skip_functions_compat": true,
-    "provider_supports_parallel_tools": true,
-    "disable_thinking": false,
-    "active": false
-  },
-  {
-    "name": "LiteLLM",
-    "type": "litellm",
-    "base_url": "http://127.0.0.1:4000",
-    "models": [],
-    "supports_native_tools": true,
-    "provider_supports_parallel_tools": true,
-    "disable_thinking": false,
-    "active": false
-  },
-  {
-    "name": "mlx_lm",
-    "type": "mlx",
-    "base_url": "http://127.0.0.1:8080/v1",
-    "models": [],
-    "supports_native_tools": true,
-    "provider_supports_parallel_tools": false,
-    "disable_thinking": false,
-    "active": false
-  },
-  {
-    "name": "llama_server",
-    "type": "llama_server",
-    "base_url": "http://127.0.0.1:8080/v1",
-    "models": [],
-    "supports_native_tools": true,
-    "provider_supports_parallel_tools": false,
-    "disable_thinking": false,
-    "active": false
-  },
-  {
-    "name": "NVIDIA",
-    "type": "nvidia",
-    "base_url": "https://integrate.api.nvidia.com/v1",
-    "models": [
-      "nvidia/nemotron-3.5-super-vl-120b-a12b",
-      "nvidia/nemotron-3.5-lightning-30b-a3b",
-      "moonshotai/kimi-k3.1-pro",
-      "mistralai/mistral-large-4-1t-a52b",
-      "z-ai/glm-5.3-flash",
-      "nvidia/nemotron-3-ultra-550b-a55b",
-      "poolside/laguna-xs-2.1"
-    ],
-    "default_model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
-    "supports_native_tools": true,
-    "skip_functions_compat": true,
-    "provider_supports_parallel_tools": true,
-    "disable_thinking": false,
-    "active": false
-  },
-  {
-    "name": "Anthropic",
-    "type": "anthropic",
-    "base_url": "https://api.anthropic.com/v1",
-    "models": [
-      "claude-sonnet-4-6",
-      "claude-opus-4-6",
-      "claude-haiku-4-5"
-    ],
-    "default_model": "claude-sonnet-4-6",
-    "small_model": "claude-haiku-4-5",
-    "supports_native_tools": true,
-    "skip_functions_compat": true,
-    "provider_supports_parallel_tools": true,
-    "disable_thinking": false,
-    "active": false
-  },
-  {
-    "name": "OpenAI",
-    "type": "openai",
-    "base_url": "https://api.openai.com/v1",
-    "models": [
-      "gpt-5",
-      "gpt-4o",
-      "gpt-4o-mini",
-      "o3",
-      "o4-mini"
-    ],
-    "default_model": "gpt-4o",
-    "small_model": "gpt-4o-mini",
-    "supports_native_tools": true,
-    "skip_functions_compat": true,
-    "provider_supports_parallel_tools": true,
-    "disable_thinking": false,
-    "active": false
-  },
-  {
-    "name": "OpenRouter",
-    "type": "openrouter",
-    "base_url": "https://openrouter.ai/api/v1",
-    "models": [
-      "anthropic/claude-sonnet-4.6",
-      "openai/gpt-4o",
-      "google/gemini-2.5-pro",
-      "deepseek/deepseek-r1"
-    ],
-    "default_model": "anthropic/claude-sonnet-4.6",
-    "supports_native_tools": true,
-    "skip_functions_compat": true,
-    "provider_supports_parallel_tools": true,
-    "disable_thinking": false,
-    "active": false
+{
+  "providers": {
+    "strata": {
+      "options": {
+        "name": "strata",
+        "type": "strata",
+        "baseURL": "http://127.0.0.1:8080/v1",
+        "defaultModel": "qwen4-35b-a3b",
+        "smallModel": "qwen3.5-9b",
+        "supportsNativeTools": true,
+        "skipFunctionsCompat": true,
+        "providerSupportsParallelTools": true,
+        "disableThinking": false,
+        "thinkingBudgetTokens": 4096,
+        "temperatureStructured": 0.0,
+        "temperatureCreative": 0.4,
+        "active": false
+      },
+      "models": {
+        "qwen4-35b-a3b": {},
+        "qwen3.5-9b": {}
+      }
+    },
+    "basalt": {
+      "options": {
+        "name": "basalt",
+        "type": "basalt",
+        "baseURL": "http://127.0.0.1:8080/v1",
+        "defaultModel": "qwen4-35b-a3b",
+        "supportsNativeTools": true,
+        "skipFunctionsCompat": true,
+        "providerSupportsParallelTools": true,
+        "disableThinking": false,
+        "thinkingBudgetTokens": 4096,
+        "temperatureStructured": 0.0,
+        "temperatureCreative": 0.4,
+        "active": false
+      },
+      "models": {
+        "qwen4-35b-a3b": {}
+      }
+    },
+    "lm_studio": {
+      "options": {
+        "name": "lm_studio",
+        "type": "lm_studio",
+        "baseURL": "http://127.0.0.1:1234/v1",
+        "defaultModel": "qwen/qwen3.5-9b",
+        "supportsNativeTools": true,
+        "skipFunctionsCompat": true,
+        "providerSupportsParallelTools": false,
+        "disableThinking": false,
+        "thinkingBudgetTokens": 4096,
+        "temperatureStructured": 0.0,
+        "temperatureCreative": 0.4,
+        "active": true
+      },
+      "models": {
+        "qwen/qwen3.5-9b": {},
+        "qwen4-35b-a3b": {},
+        "gemma-4-26b-a4b-it": {},
+        "gemma-4-e4b-it": {},
+        "Jackrong/Qwen3.5-27B-Claude-4.6-Opus-Reasoning-Distilled": {},
+        "llama-4-scout": {}
+      }
+    },
+    "ollama": {
+      "options": {
+        "name": "ollama",
+        "type": "ollama",
+        "baseURL": "http://127.0.0.1:11434",
+        "defaultModel": "qwen3.5:9b",
+        "contextLength": 32768,
+        "supportsNativeTools": true,
+        "providerSupportsParallelTools": false,
+        "disableThinking": false,
+        "active": false
+      },
+      "models": {
+        "qwen3.5:9b": {},
+        "qwen3.5:14b": {},
+        "llama-4-scout": {},
+        "deepseek-r1:14b": {},
+        "gemma-4:e4b": {}
+      }
+    },
+    "github_copilot": {
+      "options": {
+        "name": "GitHub Copilot",
+        "type": "github_copilot",
+        "baseURL": "https://api.githubcopilot.com",
+        "smallModel": "gpt-4o-mini",
+        "supportsNativeTools": true,
+        "providerSupportsParallelTools": true,
+        "disableThinking": false,
+        "active": false
+      },
+      "models": {
+        "gpt-4o": {},
+        "claude-sonnet-4.6": {},
+        "gpt-5": {},
+        "gpt-4o-mini": {},
+        "claude-opus-4.6": {},
+        "claude-sonnet-4.5": {},
+        "claude-3.7-sonnet": {},
+        "claude-3.5-sonnet": {},
+        "o3": {},
+        "o3-mini": {},
+        "o4-mini": {},
+        "gemini-3.5-flash": {},
+        "gemini-2.5-pro": {}
+      }
+    },
+    "groq": {
+      "options": {
+        "name": "Groq",
+        "type": "groq",
+        "defaultModel": "qwen/qwen3.8-27b",
+        "smallModel": "openai/gpt-oss-20b",
+        "policyTier": "compact",
+        "supportsNativeTools": true,
+        "skipFunctionsCompat": true,
+        "providerSupportsParallelTools": false,
+        "disableThinking": false,
+        "active": false
+      },
+      "models": {
+        "qwen/qwen3.8-27b": {},
+        "openai/gpt-oss-20b": {},
+        "openai/gpt-oss-120b": {},
+        "llama-3.3-70b-versatile": {}
+      }
+    },
+    "gemini": {
+      "options": {
+        "name": "Gemini",
+        "type": "gemini",
+        "baseURL": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "defaultModel": "gemini-3.5-flash",
+        "smallModel": "gemini-3.5-flash-lite",
+        "supportsNativeTools": true,
+        "skipFunctionsCompat": true,
+        "providerSupportsParallelTools": true,
+        "disableThinking": false,
+        "active": false
+      },
+      "models": {
+        "gemini-3.5-flash": {},
+        "gemini-3.5-flash-lite": {},
+        "gemini-2.5-flash": {},
+        "gemini-3.6-flash": {},
+        "gemini-3.8-flash": {},
+        "gemini-3.1-flash-lite": {},
+        "gemini-3.1-pro-preview": {},
+        "gemma-4-31b-it": {},
+        "gemma-4-26b-a4b-it": {}
+      }
+    },
+    "litellm": {
+      "options": {
+        "name": "LiteLLM",
+        "type": "litellm",
+        "baseURL": "http://127.0.0.1:4000",
+        "supportsNativeTools": true,
+        "providerSupportsParallelTools": true,
+        "disableThinking": false,
+        "active": false
+      },
+      "models": {}
+    },
+    "mlx": {
+      "options": {
+        "name": "mlx_lm",
+        "type": "mlx",
+        "baseURL": "http://127.0.0.1:8080/v1",
+        "supportsNativeTools": true,
+        "providerSupportsParallelTools": false,
+        "disableThinking": false,
+        "active": false
+      },
+      "models": {}
+    },
+    "llama_server": {
+      "options": {
+        "name": "llama_server",
+        "type": "llama_server",
+        "baseURL": "http://127.0.0.1:8080/v1",
+        "supportsNativeTools": true,
+        "providerSupportsParallelTools": false,
+        "disableThinking": false,
+        "active": false
+      },
+      "models": {}
+    },
+    "nvidia": {
+      "options": {
+        "name": "NVIDIA",
+        "type": "nvidia",
+        "baseURL": "https://integrate.api.nvidia.com/v1",
+        "defaultModel": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        "supportsNativeTools": true,
+        "skipFunctionsCompat": true,
+        "providerSupportsParallelTools": true,
+        "disableThinking": false,
+        "active": false
+      },
+      "models": {
+        "z-ai/glm-5.3-flash": {},
+        "poolside/laguna-xs-2.1": {},
+        "moonshotai/kimi-k3.1-pro": {},
+        "nvidia/synthetic-video-detector": {},
+        "nvidia/riva-translate-4b-instruct-v2": {},
+        "nvidia/magpie-tts-zeroshot": {},
+        "nvidia/nemotron-3.5-lightning-30b-a3b": {},
+        "nvidia/studiovoice": {},
+        "nvidia/nemotron-3.5-bolt-e4b": {},
+        "nvidia/llama-3.1-nemotron-safety-guard-8b-v3": {},
+        "nvidia/active-speaker-detection": {},
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning": {},
+        "nvidia/ising-calibration-1.5-31b": {},
+        "nvidia/nemotron-3-ultra-550b-a55b": {},
+        "nvidia/nemotron-3.5-super-vl-120b-a12b": {},
+        "qwen/qwen-image": {},
+        "qwen/qwen-image-edit": {},
+        "qwen/qwen4-35b-a3b": {},
+        "black-forest-labs/flux_2-klein-4b": {},
+        "thinkingmachines/inkling-2-small": {},
+        "thinkingmachines/inkling-2-mini": {},
+        "minimaxai/minimax-m3.1-flash": {},
+        "stepfun-ai/step-5-preview": {}
+      }
+    },
+    "anthropic": {
+      "options": {
+        "name": "Anthropic",
+        "type": "anthropic",
+        "baseURL": "https://api.anthropic.com/v1",
+        "defaultModel": "claude-sonnet-4-6",
+        "smallModel": "claude-haiku-4-5",
+        "supportsNativeTools": true,
+        "skipFunctionsCompat": true,
+        "providerSupportsParallelTools": true,
+        "disableThinking": false,
+        "active": false
+      },
+      "models": {
+        "claude-sonnet-4-6": {},
+        "claude-opus-4-6": {},
+        "claude-haiku-4-5": {}
+      }
+    },
+    "openai": {
+      "options": {
+        "name": "OpenAI",
+        "type": "openai",
+        "baseURL": "https://api.openai.com/v1",
+        "defaultModel": "gpt-4o",
+        "smallModel": "gpt-4o-mini",
+        "supportsNativeTools": true,
+        "skipFunctionsCompat": true,
+        "providerSupportsParallelTools": true,
+        "disableThinking": false,
+        "active": false
+      },
+      "models": {
+        "gpt-5": {},
+        "gpt-4o": {},
+        "gpt-4o-mini": {},
+        "o3": {},
+        "o4-mini": {}
+      }
+    },
+    "openrouter": {
+      "options": {
+        "name": "OpenRouter",
+        "type": "openrouter",
+        "baseURL": "https://openrouter.ai/api/v1",
+        "defaultModel": "anthropic/claude-sonnet-4.6",
+        "supportsNativeTools": true,
+        "skipFunctionsCompat": true,
+        "providerSupportsParallelTools": true,
+        "disableThinking": false,
+        "active": false
+      },
+      "models": {
+        "anthropic/claude-sonnet-4.6": {},
+        "openai/gpt-4o": {},
+        "google/gemini-2.5-pro": {},
+        "deepseek/deepseek-r1": {}
+      }
+    }
   }
-]
+}

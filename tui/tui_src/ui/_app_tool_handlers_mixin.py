@@ -317,7 +317,18 @@ class AppToolHandlersMixin(AgentAppProtocol):
 
     @on(AskUserEvent)
     async def handle_ask_user(self: AgentAppProtocol, event: AskUserEvent) -> None:
-        logger.info("AskUserEvent received: %s", event.question[:80])
+        # SEC23-M7: pre-redact the question (model-echoable text) before it
+        # reaches the log; fail closed if redaction is unavailable.
+        # Boundary guard: resolve the redaction module through the
+        # bridge-owned loader.
+        try:
+            from ._redaction_loader import redact_secrets
+
+            logger.info("AskUserEvent received: %s", redact_secrets(event.question)[:80])
+        except Exception:
+            logger.info(
+                "AskUserEvent received: [log message redacted: redaction unavailable]"
+            )
         try:
             bar = self.query_one("#question_bar", QuestionPromptBar)
             bar.enqueue(

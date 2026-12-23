@@ -218,16 +218,31 @@ class TestAnalyzeBashCommandCache:
 # ---------------------------------------------------------------------------
 
 
+def _py_invocation() -> str:
+    """Platform-neutral python invocation for bash() commands.
+
+    bash() splits commands with POSIX shlex, so unquoted Windows paths with
+    backslashes get mangled, and the security allowlist matches bare
+    executable names (`python.exe` is not `python`). A bare `python` works
+    everywhere: where it is absent from PATH, _bash_exec substitutes
+    sys.executable automatically. The script itself is a relative name
+    resolved via workdir, so no platform-specific path ever appears in the
+    command string.
+    """
+    return "python"
+
+
 class TestBashTruncationFlags:
     def test_stdout_truncated_flag_set_when_cut(self, tmp_path):
         """When stdout is cut, output dict contains stdout_truncated=True."""
         from src.tools.file_tools import bash
 
-        # Generate output that will definitely exceed the token budget.
-        big = tmp_path / "big.txt"
-        # At ~4 chars per token, 2000 tokens ≈ 8000 chars; write 40 KB.
-        big.write_text("word " * 8_000)
-        result = bash(f"cat {big}", workdir=tmp_path)
+        # Generate output that will definitely exceed the truncation limits
+        # (_BASH_STDOUT_MAX = 16_384 chars). 40 KB via a helper script keeps
+        # the invocation platform-neutral (no `cat`, no POSIX path quoting).
+        script = tmp_path / "gen_out.py"
+        script.write_text("import sys; sys.stdout.write('word ' * 8_000)")
+        result = bash(f"{_py_invocation()} gen_out.py", workdir=tmp_path)
         assert result["status"] == "ok"
         assert result.get("stdout_truncated") is True
 
@@ -236,9 +251,9 @@ class TestBashTruncationFlags:
         from src.tools.file_tools import bash
 
         script = tmp_path / "gen_err.py"
-        # 600 tokens ≈ 2400 chars; write 10 KB to stderr.
+        # _BASH_STDERR_MAX = 6_000 chars; write 10 KB to stderr.
         script.write_text("import sys; sys.stderr.write('E ' * 5000)")
-        result = bash(f"python3 {script}", workdir=tmp_path)
+        result = bash(f"{_py_invocation()} gen_err.py", workdir=tmp_path)
         assert result["status"] == "ok"
         assert result.get("stderr_truncated") is True
 

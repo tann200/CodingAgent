@@ -2,8 +2,12 @@ from src.core.orchestration.message_manager import MessageManager
 
 
 def test_message_manager_truncation():
-    # Set small token window so truncation happens quickly
-    mm = MessageManager(max_tokens=20)
+    # Small token window so truncation happens quickly, but large enough that
+    # at least one user/assistant pair fits under any estimator (tiktoken is
+    # an optional dep: fallback regex counts ~8 tokens/pair, tiktoken ~30).
+    # Pair-aware truncation drops whole pairs, so a window smaller than one
+    # pair would leave only the system message.
+    mm = MessageManager(max_tokens=40)
 
     # Append a system message (should be preserved if possible)
     mm.append('system', 'system initialization instructions')

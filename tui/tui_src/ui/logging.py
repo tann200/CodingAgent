@@ -26,6 +26,48 @@ LOG_FILE: Optional[Path] = None
 
 MAX_BUFFER_LINES = 500
 
+# SEC23-M7: placeholder used when the redaction module cannot be loaded;
+# mirrors the fail-closed message from src.core.logger.GUILogger.
+REDACTION_UNAVAILABLE = "[log message redacted: redaction unavailable]"
+
+
+class _RedactingFilter(logging.Filter):
+    """SEC23-M7: redact secrets from records before handlers format them.
+
+    ``agent_tui`` runs with ``propagate=False`` and its own
+    FileHandler/InMemoryHandler, so root-level wiring cannot protect
+    ``agent.log``.  This filter redacts ``record.msg`` and the string
+    entries of ``record.args`` (``%s``-style call sites) in place.  If the
+    redaction module cannot be loaded — or redaction itself raises — it
+    fails closed: the record is replaced with a placeholder instead of
+    passing through unredacted.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            # Boundary guard: presentation code may not import src.core
+            # directly — the bridge-owned loader resolves the redaction
+            # module (and raises when unavailable; we fail closed below).
+            from ._redaction_loader import redact_secrets
+
+            if isinstance(record.msg, str):
+                record.msg = redact_secrets(record.msg)
+            args = record.args
+            if isinstance(args, tuple):
+                record.args = tuple(
+                    redact_secrets(a) if isinstance(a, str) else a for a in args
+                )
+            elif isinstance(args, dict):
+                record.args = {
+                    k: (redact_secrets(v) if isinstance(v, str) else v)
+                    for k, v in args.items()
+                }
+        except Exception:
+            # Fail closed: never let an unredacted record through.
+            record.msg = REDACTION_UNAVAILABLE
+            record.args = ()
+        return True
+
 
 class InMemoryHandler(logging.Handler):
     def __init__(self, maxlen: int = MAX_BUFFER_LINES):
@@ -100,6 +142,7 @@ def setup_logging(level: int = logging.DEBUG) -> logging.Logger:
         file_handler = logging.FileHandler(LOG_FILE, mode="a", encoding="utf-8")
         file_handler.setLevel(logging.DEBUG)
         file_handler.setFormatter(fmt)
+        file_handler.addFilter(_RedactingFilter())  # SEC23-M7
         _logger.addHandler(file_handler)
     except OSError:
         pass
@@ -107,6 +150,7 @@ def setup_logging(level: int = logging.DEBUG) -> logging.Logger:
     _memory_handler = InMemoryHandler(maxlen=MAX_BUFFER_LINES)
     _memory_handler.setLevel(logging.DEBUG)
     _memory_handler.setFormatter(fmt)
+    _memory_handler.addFilter(_RedactingFilter())  # SEC23-M7
     _logger.addHandler(_memory_handler)
 
     return _logger

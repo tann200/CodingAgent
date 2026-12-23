@@ -8,7 +8,10 @@ from src.core.messaging.event_types import ProviderContextWindow, ProviderModels
 
 
 def should_probe_provider(
-    *, provider_config: Optional[dict], canonical_provider: Callable[[Any], str]
+    *,
+    provider_config: Optional[dict],
+    canonical_provider: Callable[[Any], str],
+    has_credentials: bool = False,
 ) -> bool:
     if not provider_config:
         return True
@@ -34,7 +37,10 @@ def should_probe_provider(
         "mlx_lm",
         "litellm",
     }
-    if provider_config.get("active") is False and not is_local:
+    # An inactive non-local provider is skipped unless a credential is
+    # available — credentials prove the user configured it deliberately, so
+    # it stays probeable for live model discovery even while inactive.
+    if provider_config.get("active") is False and not is_local and not has_credentials:
         return False
     return True
 
@@ -171,6 +177,8 @@ def run_provider_probe_cycle(
     get_loaded_context_length_fn: Callable[[Any, Optional[str]], Any],
     set_active_context_length_fn: Callable[[Any, str], None],
     is_active_provider_fn: Callable[[str, Optional[dict]], bool],
+    has_credentials_fn: Optional[Callable[[str], bool]] = None,
+    remember_discovered_models_fn: Optional[Callable[[str, Any], None]] = None,
 ) -> None:
     for provider_key, adapter in list(providers_map.items()):
         try:
@@ -185,9 +193,16 @@ def run_provider_probe_cycle(
                 ),
                 None,
             )
+            has_creds = False
+            if has_credentials_fn is not None:
+                try:
+                    has_creds = bool(has_credentials_fn(provider_key))
+                except Exception:
+                    has_creds = False
             if not should_probe_provider_fn(
                 provider_config=provider_config,
                 canonical_provider=canonical_provider,
+                has_credentials=has_creds,
             ):
                 continue
 
@@ -210,6 +225,17 @@ def run_provider_probe_cycle(
                 )
 
                 if models:
+                    # Merge catalog IDs behind live-reported IDs so the
+                    # listing shows every bundled model too (live first).
+                    # The bundled catalog is never rewritten.
+                    try:
+                        from src.core.inference.model_discovery import merge_models
+
+                        catalog_ids = (provider_config or {}).get("models") or []
+                        if isinstance(catalog_ids, list) and catalog_ids:
+                            models = merge_models(models, catalog_ids)
+                    except Exception:
+                        pass
                     cache_probed_models_fn(
                         provider_key=provider_key,
                         models=models,
@@ -219,6 +245,11 @@ def run_provider_probe_cycle(
                         model_cache_lock=model_cache_lock,
                         now=now,
                     )
+                    if remember_discovered_models_fn is not None:
+                        try:
+                            remember_discovered_models_fn(provider_key, models)
+                        except Exception:
+                            pass
                     logger.info(
                         f"ProviderManager: cached models for {provider_key}: {models}"
                     )

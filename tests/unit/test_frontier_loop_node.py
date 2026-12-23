@@ -405,6 +405,31 @@ class TestFrontierLoopNodeMain:
         result = await self._run(state, orch)
         # Should exit immediately without calling LLM
         assert result["tool_call_count"] == 10
+        # FU23-H2: the exit must settle failed, not completed
+        assert result["run"]["status"] == "failed"
+        assert result["run"]["outcome"] == "failed"
+        assert result["run"]["budget_exhausted"] is True
+        assert result["last_result"] == {
+            "ok": False,
+            "error": "Tool budget exhausted before task completion.",
+        }
+
+    async def test_tool_budget_exhausted_with_modified_files_settles_failed(self):
+        """FU23-H2 regression: modified files must not launder a budget exit.
+
+        Before the fix, the modified-files branch was evaluated before the
+        budget branch, so a budget exit with files modified settled
+        ``verifying -> completed -> exit 0``.
+        """
+        orch = _make_orchestrator()
+        state = _make_state(tool_call_count=10, max_tool_calls=10)
+        state["modified_files"] = ["hello.py"]
+        result = await self._run(state, orch)
+        assert result["run"]["status"] == "failed"
+        assert result["run"]["outcome"] == "failed"
+        assert result["last_result"]["error"] == (
+            "Tool budget exhausted before task completion."
+        )
 
     async def test_analyst_findings_injected_into_task(self):
         """analyst_findings should be prepended to task when non-empty."""

@@ -285,7 +285,11 @@ def run_windows_sandboxed(
         if check and retcode != 0:
             raise subprocess.CalledProcessError(retcode, proc.args, output=stdout, stderr=stderr)
         result = subprocess.CompletedProcess(proc.args, retcode, stdout, stderr)
-        setattr(result, "sandbox_enforced", True)
+        # AU-13/SEC23-H1: Win32 job objects confine process lifetime/tree cleanup only;
+        # they do NOT enforce filesystem or network isolation. Report isolation
+        # honestly so downstream verification receipts never claim enforced confinement.
+        setattr(result, "process_isolated", True)
+        setattr(result, "sandbox_enforced", False)
         setattr(result, "sandbox_backend", "windows_job_object")
         return result
     finally:
@@ -304,6 +308,117 @@ def run_windows_sandboxed(
             except Exception:
                 pass
         shutil.rmtree(private_tmp, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------
+# Background spawn support (SEC23-M1): Job Object confinement for detached tasks
+# ---------------------------------------------------------------------------
+
+# pid -> (job_handle, kernel32, private_tmp) for background tasks started via
+# ``spawn_windows_background``.  The job handle MUST stay open for the child's
+# lifetime: ``JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`` terminates the whole job
+# tree the moment the last handle closes.  ``release_windows_background(pid)``
+# closes the handle (killing any leftover process tree) and removes the private
+# TEMP directory when the task is reaped.
+_BACKGROUND_JOBS: Dict[int, tuple] = {}
+
+
+def spawn_windows_background(
+    cmd: List[str],
+    cwd: Path,
+    level: str,
+    *,
+    scrub_env_fn: Callable[[Any], Dict[str, str]],
+) -> subprocess.Popen:
+    """Spawn *cmd* detached inside a Win32 Job Object (background task support).
+
+    Mirrors ``run_windows_sandboxed``'s env/private-TEMP/PATH setup and the
+    suspended-spawn → job-assign → resume pattern, but never waits for the
+    child.  The job handle is registered in ``_BACKGROUND_JOBS`` and kept open
+    for the child's lifetime (closing it earlier would trip
+    ``KILL_ON_JOB_CLOSE`` and kill the child immediately).  Call
+    ``release_windows_background(pid)`` once the task is reaped.
+
+    Raises after cleaning up partially acquired resources (child process, job
+    handle, private TEMP) on any failure.
+    """
+    kernel32, ntdll = _get_win32_apis()
+    private_tmp = Path(tempfile.mkdtemp(prefix="codingagent-sandbox-tmp-"))
+    job = None
+    proc = None
+    try:
+        job = kernel32.CreateJobObjectW(None, None)
+        if not job:
+            raise OSError(f"CreateJobObjectW failed: {_win_last_error()}")
+        _configure_job_object(kernel32, job, level=level)
+
+        run_env = scrub_env_fn(os.environ)
+        run_env["TEMP"] = str(private_tmp)
+        run_env["TMP"] = str(private_tmp)
+        py_bin_dir = str(Path(sys.executable).resolve().parent)
+        cur_path = run_env.get("PATH", "")
+        if py_bin_dir and py_bin_dir not in cur_path.split(os.pathsep):
+            run_env["PATH"] = f"{py_bin_dir}{os.pathsep}{cur_path}" if cur_path else py_bin_dir
+
+        proc = subprocess.Popen(
+            cmd,
+            cwd=str(cwd),
+            env=run_env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL,
+            # start_new_session is a no-op on Windows; a new process group
+            # keeps console Ctrl-C events from reaching the detached child.
+            creationflags=_CREATE_SUSPENDED | _CREATE_NEW_PROCESS_GROUP,
+        )
+        proc_handle = int(getattr(proc, "_handle"))
+        if not kernel32.AssignProcessToJobObject(job, proc_handle):
+            err_code = _win_last_error()
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            raise OSError(f"AssignProcessToJobObject failed: {err_code}")
+
+        status = ntdll.NtResumeProcess(proc_handle)
+        if status != 0:
+            kernel32.TerminateJobObject(job, 1)
+            raise OSError(f"NtResumeProcess failed with NTSTATUS 0x{status & 0xFFFFFFFF:08x}")
+
+        _BACKGROUND_JOBS[proc.pid] = (job, kernel32, private_tmp)
+        return proc
+    except Exception:
+        if proc is not None:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        if job:
+            try:
+                kernel32.CloseHandle(job)
+            except Exception:
+                pass
+        shutil.rmtree(private_tmp, ignore_errors=True)
+        raise
+
+
+def release_windows_background(pid: int) -> None:
+    """Release the Job Object and private TEMP dir of a reaped background task.
+
+    Closing the job handle trips ``JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE``,
+    terminating any child/grandchild processes still in the job (the audit's
+    "grandchildren survive" gap).  No-op when *pid* was not spawned via
+    ``spawn_windows_background`` in this process.
+    """
+    entry = _BACKGROUND_JOBS.pop(pid, None)
+    if entry is None:
+        return
+    job, kernel32, private_tmp = entry
+    try:
+        kernel32.CloseHandle(job)
+    except Exception:
+        pass
+    shutil.rmtree(private_tmp, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------

@@ -138,9 +138,10 @@ class TestGeminiAdapter:
             assert a.validate_connection() is False
 
     def test_providers_json_contains_gemini(self):
+        from src.core.inference.provider_schema import load_providers_file
+
         providers_path = Path(__file__).parents[2] / "src" / "config" / "providers.json"
-        providers = json.loads(providers_path.read_text(encoding="utf-8"))
-        entries = [p for p in providers if p.get("type") == "gemini"]
+        entries = [p for p in load_providers_file(providers_path) if p.get("type") == "gemini"]
         assert len(entries) == 1
         g = entries[0]
         assert g["active"] is False

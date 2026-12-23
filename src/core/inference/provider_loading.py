@@ -8,10 +8,13 @@ from src.core.messaging.event_types import ProviderModelsCached, ProviderModelsL
 
 
 def load_provider_entries(raw: Any) -> List[dict]:
-    providers = (
-        raw if isinstance(raw, list) else ([raw] if isinstance(raw, dict) else [])
-    )
-    return [provider for provider in providers if isinstance(provider, dict)]
+    from src.core.inference.provider_schema import normalize_providers_payload
+
+    return [
+        provider
+        for provider in normalize_providers_payload(raw)
+        if isinstance(provider, dict)
+    ]
 
 
 def resolve_adapter_class(

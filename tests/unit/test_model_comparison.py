@@ -16,6 +16,23 @@ from src.core.evaluation.scenario_evaluator import (
     ScenarioResult,
     get_default_scenarios,
 )
+from src.tools import sandbox
+
+
+def _eval_sandbox_available() -> bool:
+    """Mirror the enforcement gate used by ``run_eval_command``."""
+    return (
+        sandbox.sandbox_enforces_fs_and_network()
+        and sandbox.get_sandbox_level() != "off"
+    )
+
+
+# Scenario verification commands run through the sandboxed eval command runner,
+# which fails closed without an enforcing OS sandbox (see test_eval_command_runner).
+requires_eval_sandbox = pytest.mark.skipif(
+    not _eval_sandbox_available(),
+    reason="evaluation commands require an enforcing OS sandbox",
+)
 
 
 def _result(name: str, status: str) -> ScenarioResult:
@@ -108,6 +125,7 @@ class TestSaveComparison:
 
 
 class TestRunModels:
+    @requires_eval_sandbox
     def test_run_models_end_to_end(self, tmp_path: Path) -> None:
         scenarios = [s for s in get_default_scenarios() if s.name == "simple_function"]
         runs = compare.run_models(
@@ -119,6 +137,7 @@ class TestRunModels:
         assert runs["bad"]["summary"]["passed"] == 0
         assert runs["good"]["results"][0].status == "pass"
 
+    @requires_eval_sandbox
     def test_run_models_samples(self, tmp_path: Path) -> None:
         scenarios = [s for s in get_default_scenarios() if s.name == "simple_function"]
         runs = compare.run_models(
@@ -132,6 +151,7 @@ class TestRunModels:
 
 
 class TestCliCompare:
+    @requires_eval_sandbox
     def test_compare_subcommand(self, tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
         good = _register("_cmp_good", lambda: _Passing())
         bad = _register("_cmp_bad", lambda: _Noop())
@@ -154,6 +174,7 @@ class TestCliCompare:
         assert "winner=good" in out
         assert "pass_rate=100.0%" in out
 
+    @requires_eval_sandbox
     def test_compare_writes_report(self, tmp_path: Path) -> None:
         good = _register("_cmp_good2", lambda: _Passing())
         out = tmp_path / "report.json"

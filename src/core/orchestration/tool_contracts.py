@@ -328,6 +328,19 @@ class LspContract(BaseModel):
     status: str = ""
 
 
+class LspRenameInputContract(BaseModel):
+    path: str
+    line: int
+    col: int
+    new_name: str
+
+
+class LspRenameContract(BaseModel):
+    input_model: ClassVar[Type[BaseModel]] = LspRenameInputContract
+    output_model: ClassVar[Type[BaseModel]] = GenericStatusOutputContract
+    status: str = ""
+
+
 class LoadToolGroupInputContract(BaseModel):
     group: str
 
@@ -386,7 +399,7 @@ class SecurityScanContract(BaseModel):
     status: str = ""
 
 
-# Register contracts for all 23 registered canonical tools
+# Register contracts for all 25 registered canonical tools
 try:
     register_tool_contract("read_file", ReadFileContract)
     register_tool_contract("read_tool_output", ReadToolOutputContract)
@@ -410,6 +423,7 @@ try:
     register_tool_contract("read_web_page", ReadWebPageContract)
     register_tool_contract("web_search", WebSearchContract)
     register_tool_contract("lsp", LspContract)
+    register_tool_contract("lsp_rename", LspRenameContract)
     register_tool_contract("load_tool_group", LoadToolGroupContract)
     register_tool_contract("security_scan", SecurityScanContract)
 except Exception as _e:

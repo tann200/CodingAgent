@@ -10,14 +10,18 @@ def test_provider_manager_loads_adapter_from_config(tmp_path, monkeypatch):
     cfg_dir = tmp_path / "config"
     cfg_dir.mkdir()
     providers_path = cfg_dir / "providers.json"
-    providers = [
-        {
-            "name": "lm_studio",
-            "type": "lm_studio",
-            "base_url": "http://localhost:1234",
-            "models": [{"name": "qwen3.5:9b"}],
+    providers = {
+        "providers": {
+            "lm_studio": {
+                "options": {
+                    "name": "lm_studio",
+                    "type": "lm_studio",
+                    "baseURL": "http://localhost:1234",
+                },
+                "models": {"qwen3.5:9b": {}},
+            }
         }
-    ]
+    }
     providers_path.write_text(json.dumps(providers), encoding="utf-8")
 
     pm = ProviderManager(providers_config_path=str(providers_path))
@@ -50,14 +54,18 @@ def test_provider_manager_loads_ollama_adapter_from_config(tmp_path):
     cfg_dir = tmp_path / "config"
     cfg_dir.mkdir()
     providers_path = cfg_dir / "providers.json"
-    providers = [
-        {
-            "name": "ollama",
-            "type": "ollama",
-            "base_url": "http://localhost:11434/api",
-            "models": ["qwen3.5:9b"],
+    providers = {
+        "providers": {
+            "ollama": {
+                "options": {
+                    "name": "ollama",
+                    "type": "ollama",
+                    "baseURL": "http://localhost:11434/api",
+                },
+                "models": {"qwen3.5:9b": {}},
+            }
         }
-    ]
+    }
     providers_path.write_text(json.dumps(providers), encoding="utf-8")
 
     pm = ProviderManager(providers_config_path=str(providers_path))
@@ -86,14 +94,18 @@ def test_provider_manager_loads_strata_adapter_from_config(tmp_path):
     cfg_dir = tmp_path / "config"
     cfg_dir.mkdir()
     providers_path = cfg_dir / "providers.json"
-    providers = [
-        {
-            "name": "strata",
-            "type": "strata",
-            "base_url": "http://localhost:8080/v1",
-            "models": ["qwen4-35b-a3b"],
+    providers = {
+        "providers": {
+            "strata": {
+                "options": {
+                    "name": "strata",
+                    "type": "strata",
+                    "baseURL": "http://localhost:8080/v1",
+                },
+                "models": {"qwen4-35b-a3b": {}},
+            }
         }
-    ]
+    }
     providers_path.write_text(json.dumps(providers), encoding="utf-8")
 
     pm = ProviderManager(providers_config_path=str(providers_path))

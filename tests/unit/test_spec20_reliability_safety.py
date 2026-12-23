@@ -30,8 +30,12 @@ from src.tools.file_lock import FileLock
 
 def test_file_lock_timeout_and_remote_host(tmp_path):
     """FileLock raises TimeoutError when lock is held, and does not check PID for remote hosts."""
-    target_file = tmp_path / "test.txt"
-    target_file.write_text("initial")
+    # FileLock's documented contract is a *dedicated* lockfile: the fcntl
+    # path tolerates pre-existing files, but the non-fcntl (Windows) fallback
+    # creates an exclusive lockfile with O_CREAT|O_EXCL and removes it on
+    # release.  Locking a pre-created data file is outside that contract, so
+    # the test uses a dedicated lock path that does not exist yet.
+    target_file = tmp_path / "test.lock"
 
     lock1 = FileLock(str(target_file), timeout=1.0)
     lock1.acquire()
@@ -101,16 +105,23 @@ def test_session_lifecycle_bounded_daemon_hooks(tmp_path):
 
 
 def test_process_group_termination():
-    """_kill_proc_group terminates an entire process group."""
+    """_kill_proc_group terminates an entire process group (POSIX) or the
+    process itself when group primitives are unavailable (Windows)."""
     from src.core.orchestration.tool_execution_pipeline import _kill_proc_group
 
     mock_proc = MagicMock()
     mock_proc.pid = 12345
 
-    with patch("os.getpgid", return_value=12345) as mock_getpgid, patch("os.killpg") as mock_killpg:
+    if os.name == "posix":
+        with patch("os.getpgid", return_value=12345) as mock_getpgid, patch("os.killpg") as mock_killpg:
+            _kill_proc_group(mock_proc)
+            mock_getpgid.assert_called_once_with(12345)
+            mock_killpg.assert_called_once_with(12345, signal.SIGKILL)
+    else:
+        # Windows has no os.getpgid/os.killpg; _kill_proc_group must fall
+        # back to proc.kill() instead of raising AttributeError.
         _kill_proc_group(mock_proc)
-        mock_getpgid.assert_called_once_with(12345)
-        mock_killpg.assert_called_once_with(12345, signal.SIGKILL)
+        mock_proc.kill.assert_called_once_with()
 
 
 def test_kv_cache_governor_threshold_clamping():

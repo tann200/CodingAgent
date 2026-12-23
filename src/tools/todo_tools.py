@@ -15,7 +15,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from src.core.security.redaction import redact_data
 from src.tools._tool import tool, PermissionKind
+from src.tools._todo_tickets import (
+    assign_ticket_ids,
+    normalize_ticket_step,
+    read_goal_sidecar,
+    render_todo_markdown,
+    write_goal_sidecar,
+)
 from src.tools.file_lock import FileLock as _FileLock
 from src.tools.tools_config import agent_context_path
 
@@ -105,9 +113,10 @@ def _load_todo_json(workdir: str) -> List[Dict[str, Any]]:
     return []
 
 
-def _save_todo(workdir: str, steps: List[Dict[str, Any]]) -> None:
-    # Serialize JSON and Markdown to temp files and atomically replace the
-    # canonical files while holding a per-workdir lock to prevent races.
+def _save_todo(
+    workdir: str, steps: List[Dict[str, Any]], goal: Optional[str] = None
+) -> None:
+    # Serialize to temp files and atomically replace the canonical files under a lock.
     ctx_dir = agent_context_path(Path(workdir))
     ctx_dir.mkdir(parents=True, exist_ok=True)
     lockp = _lock_path(workdir)
@@ -132,32 +141,13 @@ def _save_todo(workdir: str, steps: List[Dict[str, Any]]) -> None:
         except Exception:
             logger.exception("Failed to prune backups for %s", target)
 
-    # Build markdown lines first (so failures creating JSON don't partially
-    # update the human-readable file).
-    _STATUS_ICONS = {
-        "pending": "[ ]",
-        "in_progress": "[~]",
-        "blocked": "[!]",
-        "done": "[x]",
-        "verified": "[✓]",
-    }
-    lines = ["# Agent TODO\n"]
-    for i, step in enumerate(steps):
-        status = step.get("status", "done" if step.get("done", False) else "pending")
-        checkbox = _STATUS_ICONS.get(status, "[ ]")
-        desc = step.get("description", f"Step {i + 1}")
-        deps = step.get("depends_on", [])
-        blocked_reason = step.get("blocked_reason")
+    # Explicit goal arg wins; the sidecar preserves the goal across re-saves.
+    goal_resolved = goal.strip() if goal and goal.strip() else read_goal_sidecar(ctx_dir)
 
-        suffix_parts = []
-        if deps:
-            dep_names = [f"Step {d + 1}" for d in deps]
-            suffix_parts.append(f"depends on: {', '.join(dep_names)}")
-        if blocked_reason:
-            suffix_parts.append(f"blocked: {blocked_reason}")
-        suffix = f" *({', '.join(suffix_parts)})*" if suffix_parts else ""
-
-        lines.append(f"- {checkbox} **Step {i + 1}:** {desc}{suffix}")
+    steps = redact_data(steps)  # SEC23-M4: model-authored secrets never persist
+    goal_resolved = redact_data(goal_resolved)  # feeds md render, json dump, sidecar
+    # Build markdown lines first (so JSON failures don't partially update the md file).
+    lines = render_todo_markdown(steps, goal_resolved)
 
     # Perform atomic writes under lock with backups and restore on failure
     with _FileLock(lockp, timeout=5.0):
@@ -213,8 +203,7 @@ def _save_todo(workdir: str, steps: List[Dict[str, Any]]) -> None:
             except Exception:
                 logger.exception("Failed to create backup for %s", target)
 
-        # Attempt to atomically replace temp files into place. If anything
-        # fails, try to restore backed-up originals.
+        # Atomically replace temp files into place; on failure restore backups.
         try:
             tmp_json.replace(json_path)
             tmp_md.replace(md_path)
@@ -244,6 +233,13 @@ def _save_todo(workdir: str, steps: List[Dict[str, Any]]) -> None:
         # Success — prune old backups
         _prune_backups(json_path)
         _prune_backups(md_path)
+
+        # Persist the goal sidecar (best-effort; Markdown/JSON stay canonical).
+        if goal_resolved:
+            try:
+                write_goal_sidecar(ctx_dir, goal_resolved)
+            except Exception:
+                logger.exception("manage_todo: failed to persist goal sidecar")
 
 
 def _get_orchestrator() -> Optional[Any]:
@@ -372,9 +368,10 @@ def manage_todo(
     workdir: str,
     description: Optional[str] = None,
     step_id: Optional[int] = None,
-    steps: Optional[List[str]] = None,
+    steps: Optional[List[Any]] = None,
     depends_on: Optional[List[List[int]]] = None,
     reason: Optional[str] = None,
+    goal: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Manage the agent TODO list.
@@ -385,6 +382,11 @@ def manage_todo(
       - "create": Create a new TODO with optional dependencies.
                   Pass: steps=["Step 1", "Step 2"],
                         depends_on=[None, [0]] (Step 2 depends on Step 0)
+                  Optional goal statement (re-injected each turn) via goal=.
+                  Steps may also be ticket dicts for long-horizon work:
+                  {"description": str, "acceptance_criteria": [str],
+                   "verify": [str], "deliverables": [str],
+                   "assumptions": [str], "research_mode": "repo"|"web"|"offline"}
       - "check":  Mark a step as completed.
       - "update": Update a step's description.
       - "read":   Return the current TODO list.
@@ -399,9 +401,10 @@ def manage_todo(
         workdir: Working directory (used to locate .codingAgent/)
         description: New description for update action, or block reason
         step_id: 0-based step index for check/update/start/block/verify actions
-        steps: List of step description strings for create action
+        steps: List of step descriptions (str) or ticket dicts for create action
         depends_on: List of dependency lists for each step (for create action)
         reason: Block reason for block action
+        goal: Durable goal statement stored with the TODO (create action)
 
     Returns:
         Dict with status and the current TODO state
@@ -498,27 +501,36 @@ def manage_todo(
                 logger.exception("manage_todo: dependency validation failed")
                 return {"status": "error", "error": str(e)}
 
-            # Build step dicts with normalized dependencies
+            # Normalize each step (plain string or ticket dict), keep positional
+            # dependency mapping, then assign stable ticket ids.
             new_steps = []
             for i, s in enumerate(steps):
-                step_dict: Dict[str, Any] = {"description": s, "done": False}
+                step_dict, norm_err = normalize_ticket_step(s, i)
+                if norm_err:
+                    return {"status": "error", "error": norm_err}
+                assert step_dict is not None
                 step_dict["depends_on"] = normalized[i]
                 new_steps.append(step_dict)
+            assign_ticket_ids(new_steps)
 
-            _save_todo(workdir, new_steps)
+            goal_text = str(goal).strip() if goal else ""
+            _save_todo(workdir, new_steps, goal=goal_text or None)
             # Best-effort: update RBW/session state and invalidate caches
             try:
                 _notify_rbw_after_write(workdir)
             except Exception:
                 pass
             logger.info("manage_todo: created TODO with %d steps", len(new_steps))
-            return {
+            result: Dict[str, Any] = {
                 "status": "ok",
                 "action": "created",
                 "step_count": len(new_steps),
                 "todo_path": str(_todo_path(workdir)),
                 "steps": new_steps,
             }
+            if goal_text:
+                result["goal"] = goal_text
+            return result
 
         elif action == "check":
             if step_id is None:
@@ -560,7 +572,7 @@ def manage_todo(
             # CP-5: when all steps are done, set verification_nudge_needed so the
             # agent is reminded to verify its work before declaring the task complete.
             all_done = done_count == len(current)
-            result: Dict[str, Any] = {
+            result = {
                 "status": "ok",
                 "action": "checked",
                 "step_id": step_id,
@@ -624,10 +636,13 @@ def manage_todo(
         elif action == "clear":
             p = _todo_path(workdir)
             jp = _todo_json_path(workdir)
+            gp = agent_context_path(Path(workdir)) / "todo_goal.txt"
             if p.exists():
                 p.unlink()
             if jp.exists():
                 jp.unlink()
+            if gp.exists():
+                gp.unlink()
             try:
                 _notify_rbw_after_write(workdir)
             except Exception:

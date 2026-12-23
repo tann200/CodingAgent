@@ -252,8 +252,16 @@ class BridgeAgentMixin(AgentBridgeProtocol):
                 )
             # else: mock mode — events come through the MockEventBus/dev path
         except Exception as exc:
-            # Log full stack at ERROR level and preserve original behaviour
-            _logger.exception(f"Agent error: {exc}")
+            # Log full stack at ERROR level and preserve original behaviour.
+            # SEC23-M7: pre-redact the exception text before it reaches the
+            # log; fail closed if redaction is unavailable.
+            try:
+                from src.core.security.redaction import redact_secrets
+
+                _safe_exc = redact_secrets(str(exc))
+            except Exception:
+                _safe_exc = "[log message redacted: redaction unavailable]"
+            _logger.exception(f"Agent error: {_safe_exc}")
             self._post(WorkerError(message=str(exc), traceback=""))
         finally:
             try:

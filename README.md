@@ -61,8 +61,18 @@ codingagent session list --json
 codingagent eval list
 codingagent skill list
 codingagent mcp list
+codingagent ticket-loop --goal-file goal.md --workdir /path/to/workspace
 codingagent --help
 ```
+
+`ticket-loop` is an unattended outer driver: it reads the workspace TODO
+tickets (`.codingAgent/todo.json`), runs one fresh headless autonomous agent
+per ticket and re-checks status after each run. Bash approvals per run come
+only from the ticket's declared `verify` commands (exact match, canonicalized)
+plus any explicit `--approve`/`--approve-bash` passthrough; per-ticket
+retries and a blocked-step budget bound the loop, and attempts persist in a
+ledger for crash-resume. It never asks the user questions and never widens
+sandboxing. Use `--dry-run` to print the planned child commands first.
 
 `doctor` may probe configured endpoints; tool-schema validation is an explicit
 diagnostic. `context-report` is an offline character-based token estimate, not
@@ -136,15 +146,19 @@ restore disk work is offloaded from the UI loop.
 
 Settings distinguish configured/checking/reachable/model-ready states.
 A failed preference save keeps the dialog/draft and does not claim a successful
-provider switch. CLI and TUI share the effective-route projection.
+provider switch. CLI and TUI share the effective-route projection. When a
+provider has credentials, model listings merge live discovery results from the
+provider's models endpoint with the bundled catalog (sanitized, TTL-cached in
+memory); the bundled catalog is never rewritten and discovery failures never
+block startup.
 
 ## Safety and execution boundaries
 
 - Model-controlled tools pass through `Orchestrator.execute_tool()` and the
   shared pipeline: alias normalization, permissions, workspace checks,
   read-before-write, validation, preimages, timeout/cancellation and redaction.
-  The built-in registry currently has **24 canonical tools**; dynamic exposure
-  is smaller. Flat toolsets contain **10 / 14 / 17** tools, with runtime schema
+  The built-in registry currently has **25 canonical tools**; dynamic exposure
+  is smaller. Flat toolsets contain **10 / 14 / 18** tools, with runtime schema
   ceilings **10 / 10 / 14 / 18** for nano/compact/standard/frontier profiles.
 - `load_tool_group` exposes supported optional groups on demand; tools such as
   `ask_user`, LSP, Git and saved-output inspection are conditionally advertised.
@@ -188,7 +202,7 @@ untrusted security/provider overrides.
 | --- | --- |
 | `compact-flat` | 10 |
 | `standard-flat` | 14 |
-| `frontier-flat` | 17 |
+| `frontier-flat` | 18 |
 
 Common environment controls: `CODINGAGENT_DATA_DIR` (user data/config),
 `CODINGAGENT_PREFS` (preferences), `CODINGAGENT_CONTEXT_DIR` (one relative

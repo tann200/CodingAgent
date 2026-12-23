@@ -194,7 +194,7 @@ def test_context_aware_read_guard_and_read_before_write_invariant(tmp_path):
     big_file = tmp_path / "big_module.py"
     lines = [f"# header line {i}\n" for i in range(1, 31)]
     lines += [f"def fn_{i}():\n    return {i}\n" for i in range(31, 600)]
-    big_file.write_text("".join(lines), encoding="utf-8")
+    big_file.write_text("".join(lines), encoding="utf-8", newline="")  # byte-exact: no CRLF translation
 
     reg = build_registry(working_dir=str(tmp_path))
     orch = SimpleNamespace(
@@ -286,7 +286,7 @@ def test_context_aware_read_guard_and_read_before_write_invariant(tmp_path):
 
 def test_read_file_direct_line_slicing_without_orchestrator(tmp_path):
     f = tmp_path / "sample.txt"
-    f.write_text("L1\nL2\nL3\nL4\nL5\n", encoding="utf-8")
+    f.write_text("L1\nL2\nL3\nL4\nL5\n", encoding="utf-8", newline="")  # byte-exact: no CRLF translation
     res = read_file("sample.txt", start_line=2, end_line=4, workdir=tmp_path)
     assert res["status"] == "ok"
     assert res["content"] == "L2\nL3\nL4\n"

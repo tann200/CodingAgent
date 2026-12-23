@@ -59,6 +59,13 @@ def _atomic_write(
     except OSError:
         orig_mode = None
 
+    # newline=None asks Python to translate "\n" to the platform separator.  If
+    # the content already carries CRLF (e.g. it was read from a CRLF file on
+    # Windows), that translation would double the carriage return and corrupt
+    # the file into "\r\r\n".  Write such content verbatim instead.
+    if newline is None and "\r\n" in content:
+        newline = ""
+
     fd, tmp = tempfile.mkstemp(
         dir=str(_target.parent),
         prefix=f".{_target.stem}.write.",
@@ -236,6 +243,17 @@ def _count_diff_changes(diff_lines: list[str]) -> tuple[int, int]:
     return lines_added, lines_removed
 
 
+def _normalize_newlines(text: str) -> str:
+    """Normalize CRLF/CR line endings to LF so two texts can be compared fairly.
+
+    ``Path.read_text()`` applies universal-newline translation, so a re-diff
+    taken after auto-format must normalize the raw original content the same
+    way; otherwise every line of a CRLF file reads as changed and the
+    added/removed counts are inflated by line-ending noise.
+    """
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def _read_original_content(p: Path) -> tuple[Optional[str], Optional[Dict[str, Any]]]:
     """Read original content of a file for editing, returning (content, None) on success or (None, err_dict) if binary/unreadable."""
     try:
@@ -335,8 +353,8 @@ def edit_file(
             from src.tools.verification_tools import format_file as _fmt
             if _fmt(str(p)).get("status") == "ok":
                 new_content = p.read_text(encoding="utf-8")
-                original_lines = original_content.splitlines(keepends=True)
-                new_lines = new_content.splitlines(keepends=True)
+                original_lines = _normalize_newlines(original_content).splitlines(keepends=True)
+                new_lines = _normalize_newlines(new_content).splitlines(keepends=True)
                 diff_lines = list(difflib.unified_diff(original_lines, new_lines, fromfile=str(p), tofile=str(p), lineterm="\n"))
                 diff = "".join(diff_lines)
         except Exception:
@@ -461,7 +479,11 @@ def edit_by_line_range(
             from src.tools.verification_tools import format_file as _fmt
             if _fmt(str(p)).get("status") == "ok":
                 new_content_str = p.read_text(encoding="utf-8")
-                diff = _gen_diff(original_content, new_content_str, from_file=str(p), to_file=str(p))
+                diff = _gen_diff(
+                    _normalize_newlines(original_content),
+                    _normalize_newlines(new_content_str),
+                    from_file=str(p), to_file=str(p),
+                )
         except Exception:
             pass
     diff_lines = diff.splitlines(keepends=True)
@@ -609,7 +631,11 @@ def edit_file_atomic(
 
             if _fmt(str(p)).get("status") == "ok":
                 new_content = p.read_text(encoding="utf-8")
-                diff = _gen_diff(original_content, new_content, from_file=str(p), to_file=str(p))
+                diff = _gen_diff(
+                    _normalize_newlines(original_content),
+                    _normalize_newlines(new_content),
+                    from_file=str(p), to_file=str(p),
+                )
         except Exception:
             pass
     diff_lines = diff.splitlines(keepends=True)
@@ -753,8 +779,8 @@ def multiedit(
             _fmt_result = _fmt(str(p))
             if _fmt_result.get("status") == "ok":
                 working_content = p.read_text(encoding="utf-8")
-                original_lines = original_content.splitlines(keepends=True)
-                new_lines = working_content.splitlines(keepends=True)
+                original_lines = _normalize_newlines(original_content).splitlines(keepends=True)
+                new_lines = _normalize_newlines(working_content).splitlines(keepends=True)
                 diff_lines = list(difflib.unified_diff(original_lines, new_lines, fromfile=str(p), tofile=str(p), lineterm="\n"))
                 diff = "".join(diff_lines)
         except Exception:

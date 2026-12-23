@@ -27,32 +27,46 @@ class BridgeProviderServicesMixin(AgentBridgeProtocol):
 
     @staticmethod
     def load_provider_file(config_path: Path) -> list:
-        """Read the bundled providers file in either supported top-level shape."""
+        """Read the providers file and normalize to flat snake_case entries.
+
+        The canonical on-disk shape is the nested
+        ``{"providers": {<id>: {"options": {...}, "models": {...}}}}`` form;
+        ``provider_schema`` converts it to the flat internal list.  A bare
+        single-provider dict is accepted as a one-entry list.  Unreadable or
+        legacy flat-array payloads fail closed to an empty list.
+        """
         path = Path(config_path)
         if not path.exists():
             return []
         try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(raw, list):
-                return raw
-            if isinstance(raw, dict):
-                inner = raw.get("providers", [])
-                if isinstance(inner, dict):
-                    return list(inner.values())
-                if isinstance(inner, list):
-                    return inner
-        except (json.JSONDecodeError, OSError):
-            pass
-        return []
+            from src.core.inference.provider_schema import load_providers_file
+
+            data = load_providers_file(path)
+            if isinstance(data, list):
+                return data
+            return []
+        except Exception:
+            return []
 
     @staticmethod
     def write_provider_file(config_path: Path, data: list) -> None:
-        """Atomically write the providers file, with a safe local fallback."""
+        """Serialize flat entries into the canonical nested shape and write.
+
+        Atomic write is preferred; falls back to a direct overwrite.
+        """
         path = Path(config_path)
         path.parent.mkdir(parents=True, exist_ok=True)
+        payload: Any
+        try:
+            from src.core.inference.provider_schema import serialize_providers_payload
+
+            entries = data if isinstance(data, list) else [data]
+            payload = serialize_providers_payload(entries)
+        except Exception:
+            payload = data
         try:
             io_utils = _services_mod()._io_utils()
-            if io_utils.atomic_write_json(path, data):
+            if io_utils.atomic_write_json(path, payload):
                 return
         except Exception:
             pass
@@ -60,7 +74,7 @@ class BridgeProviderServicesMixin(AgentBridgeProtocol):
         fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(data, handle, indent=2, ensure_ascii=False)
+                json.dump(payload, handle, indent=2, ensure_ascii=False)
             os.replace(tmp, str(path))
         except Exception:
             try:

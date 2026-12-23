@@ -4,10 +4,30 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from src.core.evaluation.scenario_evaluator import Scenario, ScenarioEvaluator
 from src.core.orchestration.event_bus import EventBus
+from src.tools import sandbox
 
 
+def _eval_sandbox_available() -> bool:
+    """Mirror the enforcement gate used by ``run_eval_command``."""
+    return (
+        sandbox.sandbox_enforces_fs_and_network()
+        and sandbox.get_sandbox_level() != "off"
+    )
+
+
+# Scenario verification commands run through the sandboxed eval command runner,
+# which fails closed without an enforcing OS sandbox (see test_eval_command_runner).
+requires_eval_sandbox = pytest.mark.skipif(
+    not _eval_sandbox_available(),
+    reason="evaluation commands require an enforcing OS sandbox",
+)
+
+
+@requires_eval_sandbox
 def test_scenario_evaluator_collects_pass_at_1_edit_malformed_verify_and_latency_metrics(
     tmp_path: Path,
 ):

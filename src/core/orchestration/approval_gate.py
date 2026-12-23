@@ -86,6 +86,59 @@ def current_shutdown_event() -> threading.Event | None:
     return scope.owner if scope is not None else None
 
 
+# ---------------------------------------------------------------------------
+# Approved-bash action channel (interactive Allow → tool dispatch)
+# ---------------------------------------------------------------------------
+# Digest-bound record of the exact bash commands the user explicitly approved
+# via an interactive permission gate during the CURRENT pipeline frame.
+#
+# Lifecycle (leak-proof by construction):
+#   1. ``_run_permission_gate`` clears this channel at the top of every call,
+#      so a value recorded by an earlier gate can never survive into a later
+#      dispatch in the same context.
+#   2. The channel is written ONLY when this call's interactive gate resolves
+#      Allow for a ``bash`` tool call (never for tool-level/broad approvals,
+#      autonomous exact-command skips, or permissions.json ALLOW rules).
+#   3. ``dispatch._dispatch_tool_call`` runs inside ``copy_context()`` taken
+#      after the gate resolves, so the tool worker sees the value; parallel
+#      tool threads have independent contexts.
+#
+# Consumers (e.g. the Gate 3 inline-code-exec relaxation in
+# ``src.tools._bash_safety``) recompute the command digest with the shared
+# ``compute_bash_action_digest`` and match against this set. Fail-closed:
+# any unexpected error is treated as "not approved".
+_approved_bash_digests: ContextVar[frozenset[str]] = ContextVar(
+    "approved_bash_digests", default=frozenset()
+)
+
+
+def clear_approved_bash_digests() -> None:
+    """Wipe the approved-bash channel for the current context."""
+    _approved_bash_digests.set(frozenset())
+
+
+def record_approved_bash_digest(digest: str) -> None:
+    """Add *digest* to the current context's approved-bash set."""
+    if not digest:
+        return
+    current = _approved_bash_digests.get()
+    if digest not in current:
+        _approved_bash_digests.set(current | {digest})
+
+
+def is_bash_digest_approved(digest: str) -> bool:
+    """Return whether *digest* was explicitly approved in this context.
+
+    Fail-closed: an empty digest or any unexpected error yields False.
+    """
+    if not digest:
+        return False
+    try:
+        return digest in _approved_bash_digests.get()
+    except Exception:
+        return False
+
+
 @contextmanager
 def gate_scope(orch: Any) -> Iterator[None]:
     from src.core.orchestration.event_bus import reset_session_id, set_session_id

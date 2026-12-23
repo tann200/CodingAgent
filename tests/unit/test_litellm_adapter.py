@@ -132,12 +132,12 @@ class TestLiteLLMAdapter:
         assert "llama-3.1-8b" in ids
 
     def test_providers_json_contains_litellm(self):
-        import json
         from pathlib import Path
 
+        from src.core.inference.provider_schema import load_providers_file
+
         providers_path = Path(__file__).parents[2] / "src" / "config" / "providers.json"
-        providers = json.loads(providers_path.read_text())
-        litellm_entries = [p for p in providers if p.get("type") == "litellm"]
+        litellm_entries = [p for p in load_providers_file(providers_path) if p.get("type") == "litellm"]
         assert len(litellm_entries) == 1
         assert litellm_entries[0]["active"] is False
 

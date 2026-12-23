@@ -181,6 +181,7 @@ class _AgentStateSpec(TypedDict, total=False):
     errors: List[str]
 
     # ── Plan & step ────────────────────────────────────────────────────────
+    goal: str | None
     current_plan: List[Dict[str, Any]] | None
     current_step: int | None
     plan_completed: bool | None

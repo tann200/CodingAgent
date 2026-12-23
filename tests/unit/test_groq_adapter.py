@@ -149,12 +149,12 @@ class TestGroqAdapter:
 
     def test_providers_json_contains_groq(self):
         """providers.json contains a Groq entry with inactive status."""
-        import json
         from pathlib import Path
 
+        from src.core.inference.provider_schema import load_providers_file
+
         providers_path = Path(__file__).parents[2] / "src" / "config" / "providers.json"
-        providers = json.loads(providers_path.read_text())
-        groq_entries = [p for p in providers if p.get("type") == "groq"]
+        groq_entries = [p for p in load_providers_file(providers_path) if p.get("type") == "groq"]
         assert len(groq_entries) == 1
         g = groq_entries[0]
         assert g["active"] is False

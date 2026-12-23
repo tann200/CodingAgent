@@ -19,7 +19,6 @@ from src.core.orchestration.graph.nodes.frontier_completion import (
     build_plan_mode_blocked_exit,
     clear_transient_contract_errors,
     compute_replan_trigger,
-    finalize_frontier_exit,
     handle_no_tool_completion,
 )
 from src.core.orchestration.graph.nodes.frontier_dispatch import (
@@ -27,11 +26,13 @@ from src.core.orchestration.graph.nodes.frontier_dispatch import (
     execute_raw_tool,
     normalize_tool_calls_with_ids,
 )
+from src.core.orchestration.graph.nodes.frontier_exit import finalize_frontier_exit
 from src.core.orchestration.graph.nodes.frontier_messages import (
     _extract_content_text,
     _extract_tool_call_from_text,
     _normalize_messages_for_native_tools,
 )
+from src.core.orchestration.graph.nodes.frontier_repeat_guard import repeat_replan_trigger
 from src.core.orchestration.graph.nodes.frontier_toolcalls import (
     _append_tool_call_history,
     _normalize_tool_call,
@@ -554,11 +555,8 @@ async def frontier_loop_node(
             replan_required = _replan_trigger.get("replan_required")
             break
 
-        if len(last_failed_sig) > 2 and int(last_failed_sig[2]) >= 3:
-            replan_required = (
-                f"Blocked identical repeat of '{last_tool_name}' 3 times: "
-                f"{last_failed_sig[1] or 'change tool or arguments'}"
-            )
+        replan_required = repeat_replan_trigger(last_failed_sig, last_tool_name)
+        if replan_required:
             break
 
         if tool_call_count >= max_tool_calls:

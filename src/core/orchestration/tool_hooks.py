@@ -100,6 +100,14 @@ def _extract_workspace_hook_scripts(cmd: str, working_dir: Optional[Path]) -> Li
     if not cmd or working_dir is None:
         return []
     ws_root = working_dir.resolve()
+    if os.name == "nt":
+        # Windows: backslash is the path separator, is never a valid filename
+        # character, and is not a shell escape character. Normalize to forward
+        # slashes BEFORE POSIX-mode lexing so shlex does not consume them as
+        # escapes — otherwise unquoted Windows paths (``sh C:\ws\guard.sh``)
+        # get mangled (``C:wsguard.sh``), the referenced script is never
+        # found, and hash-trust checks are silently skipped on Windows.
+        cmd = cmd.replace("\\", "/")
     try:
         lexer = shlex.shlex(cmd, posix=True, punctuation_chars=True)
         lexer.whitespace_split = False

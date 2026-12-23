@@ -90,8 +90,12 @@ def test_standalone_command_must_be_exact():
         assert debt.unpaid_debt() == ["node test.cjs"]
 
 
-def test_shell_receipt_from_another_workdir_cannot_clear_root_debt(tmp_path):
+def test_shell_receipt_from_another_workdir_cannot_clear_root_debt(tmp_path, monkeypatch):
     from src.core.orchestration.graph.validation_authority import record_tool_validation_outcome
+
+    # AU-13/SEC23-H1: debt clearing requires an actually-enforcing host; simulate one
+    # so this test keeps exercising the workdir-boundary rule it was written for.
+    monkeypatch.setattr("src.tools.sandbox.sandbox_enforces_fs_and_network", lambda: True)
 
     debt = ValidationDebtTracker()
     debt.record_command("node test.cjs", passed=False, exit_code=1)
