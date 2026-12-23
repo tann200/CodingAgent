@@ -23,8 +23,13 @@ verified 30/30 across 5 consecutive circuit-breaker runs). Windows gate 82
 failed / 5,262 passed / 41 deselected vs DP-10's 84/5,272/29: the +12
 deselected are the strata live tests, and the failure set is a strict subset of
 the baseline (the 3 circuit-breaker timing tests are fixed; 2 baseline flakes
-passed this run). TUI e2e timing flake recorded, not weakened). DP-13j
-remains blocked pending live-provider authorization.
+passed this run). TUI e2e timing flake recorded, not weakened). DP-10c done
+(four classifier layers mapped with source callers; cause vs terminal
+disposition parity pinned in `tests/unit/test_dp10_classifier_dispositions.py`
+— consolidation decided against: disjoint value spaces, receipt is the single
+disposition source; residuals: tool-layer `cancelled` lexical collision, dead
+`last_error_code` state field). DP-13j remains blocked pending live-provider
+authorization.
 
 [Implementation cards](#implementation-cards) ·
 [Audit crosswalk](#prior-finding-reconciliation) ·
@@ -59,7 +64,7 @@ tests, documentation, a green offline gate and hosted CI evidence.
 | DP-7 / P1 / complete | Revision-aware revert and mutation journaling scope. Rollback manager, bridge services, `/revert`. After DP-6. | Residuals closed: patch/rename/delete mutation journaling covered by preview-confirmation accepts (`test_phase_a_preview_and_ask_user.py`); post-commit undo delegated to git — `git_commit` captures no preimage (boundary test `test_git_commit_creates_no_rollback_preimage`; ARCHITECTURE/README updated); full Pilot conflict-preview journey (`test_tui_pilot_slash_revert_conflict_preview_journey`: refusal leaves changed target, `--force` restores). Durable SQLite disposition closed under DP-6 (complete). | High / safer recovery |
 | DP-8 / P2 / complete | Retrieval freshness/quality and valid cold/warm measurements. Repo index, LSP, `repo_context.py`, `measure_context_overhead.py`. | DP-8a first slice done (deterministic mixed-language measurement + rename/delete/read-before-write regression coverage). DP-8 freshness slice done: every LSP pull query re-syncs an externally edited open document and closes one deleted externally (`tests/unit/test_dp8_lsp_freshness.py`, 7 tests incl. cross-directory rename pruning and external rename/delete reaching repo context); `_compute_workspace_revision` single-stats and hashes deterministically; real-workspace overhead re-measured 2026-12-17, recall 1.0, p95 comparable to the DP-8a run ([measurement](measurements/2026-12-17-context-overhead-real-workspace-dp8.md)). Declared residuals: sync cache read can lag an external edit until the next pull query; mtime-granularity blind spot (same-tick same-size edit); no file watcher | Medium / repo-aware reliability |
 | DP-9 / P2 / open | Cohesive TUI approval/settings controllers and runtime profiling. Keep Textual/AgentBridge, no line-count rewrite. | Preserve message decorators, receipt identity, deny feedback, always restrictions, save failure/retry, focus/resize; before/after mount/RSS/chunk/long-chat measurements | Medium / lower regression risk and measured weight |
-| DP-10 / P1 / open | Revalidate inherited findings not covered by a current named receipt, including trace/receipt classifier consolidation and test/global-state isolation | Maintain the crosswalk below; fault tests for scenario autonomy restoration, streaming usage, bounded recovery counters, redaction sinks, shell aliases and session state. No “DONE” from an old addendum alone. DP-10a revalidated seven items (`5a9cd40`…`a78183d`); DP-10b platform-honest Windows test guards done; remaining unmatched dated findings stay open | High / prevents lost audit debt |
+| DP-10 / P1 / open | Revalidate inherited findings not covered by a current named receipt, including trace/receipt classifier consolidation and test/global-state isolation | Maintain the crosswalk below; fault tests for scenario autonomy restoration, streaming usage, bounded recovery counters, redaction sinks, shell aliases and session state. No “DONE” from an old addendum alone. DP-10a revalidated seven items (`5a9cd40`…`a78183d`); DP-10b platform-honest Windows test guards done; DP-10c mapped the four classifier layers and pinned cause/disposition parity (`tests/unit/test_dp10_classifier_dispositions.py`) — consolidation decided against (disjoint value spaces, receipt is the single disposition source); remaining unmatched dated findings stay open | High / prevents lost audit debt |
 | DP-11 / P2 / blocked, B1 deferred | Real Windows/WSL2 policy+capability parity and process-tree cleanup; native Windows confinement decision. Linux/macOS lanes on appropriate hosts. | Actual filesystem/network/process denials; WSL version probe is insufficient; OS evidence recorded separately; never relax sandbox to turn skips green | High / platform assurance |
 | DP-12 / P2 / blocked on prerequisites | Broader authorized provider/transport runs, current NVIDIA comparable-model run, held-out equal-context peer evaluation and five-user onboarding study | Exact artifacts/models/settings, verification and residual disk state; external MCP/web authorization; no readiness/cache-speed inference from one smoke | High / external validity |
 
@@ -564,6 +569,52 @@ mode, strata excluded): **82 failed, 5,262 passed, 39 skipped, 41 deselected,
 exactly the 12 strata live tests; the remaining +3 failures were wall-clock
 timing-sensitive circuit breaker unit tests (`test_circuit_breaker_transitions_to_half_open_after_timeout`, `test_circuit_breaker_probe_in_flight_set_on_half_open`, `test_circuit_breaker_half_open_single_probe_admission`) whose failing subset fluctuates run to run under host load. Root cause: `CircuitBreaker` measured OPEN→HALF_OPEN recovery with `time.monotonic()`, which on Windows is backed by `GetTickCount64()` (~15.6 ms ticks) — the tests use `recovery_timeout=0.001` (1 ms), so `time.monotonic() - _opened_at` read 0.0 and the transition never fired. Fix: `src/core/inference/circuit_breaker.py` now uses `time.perf_counter()` (~2.7 µs resolution on this host, QPC-backed) for all three interval measurements (`_opened_at`, `_probe_started_at`, stale-probe check). Verified: 30/30 circuit breaker tests pass across 5 consecutive runs, plus 64 passed across circuit breaker / LLM manager / provider fallback tests.
 
+**DP-10c classifier mapping and consolidation decision:** mapped all four
+classifier layers and dispositioned the Dec10 L2/M2 “debugging taxonomy”
+clause. Inventory with source callers: (1) `classify_exception`
+(`src/core/errors.py`) — diagnostic *cause* taxonomy (namespaced `tool.*` /
+`llm.*` / `plan.*` / `memory.*` / `delegation.*` / `system.*`), never raises;
+its sole production caller is `pipeline/dispatch.py` (tool-result
+`error_code`, `"system.unknown"` fallback if the classifier itself fails),
+projected verbatim into the bounded trace entry by `pipeline/post_hooks.py`.
+(2) `_derive_run_status` (`inference_loop_responses.py`) — run-envelope
+status (settlement → cancel → failure → non-terminal fail-closed → success);
+AU-9 classification stays upstream there. (3)
+`classify_terminal_outcome` (`task_receipt.py`) — terminal *disposition*
+`success|blocked|cancelled|recovery-required` with fail-closed precedence
+rollback → cancel → failure → verification → success;
+`build_task_receipt` is the single disposition source: CLI/headless consumes
+it via `classify_headless_status` (delegates, maps receipt outcome to process
+status, fails closed on non-terminal statuses) and `headless_runner.py`
+prints the redacted `summary_line`; TUI consumes the typed receipt outcome
+(`_bridge_agent.py`, `_app_status_handlers_mixin.py`,
+`components/task_receipt.py`) — no consumer re-derives independently. (4)
+Tool-layer `src/tools/_result.py::ErrorCode` — per-tool failure codes on
+`ToolResult`. **Decision:** the cause family and the disposition family
+answer different questions (“what went wrong?” vs “how did the run end?”)
+and their value spaces are disjoint, so no consolidation was performed.
+Instead `tests/unit/test_dp10_classifier_dispositions.py` pins the
+relationship in both orders: every `ErrorCode` value disjoint from
+`TerminalOutcome`; paired identical-outcome cases (cancel cause + cancel
+disposition; tool-failure cause inside a run whose disposition stays
+`success` — a cause never forces disposition; cancel cause whose
+`rollback_failed` evidence escalates the disposition to
+`recovery-required`); the real `_run_post_execution` projection carrying the
+`error_code` cause but never a disposition/status key. Focused run: **5
+passed** (7 with the DP-10a parity file). Residuals: (a) tool-layer
+`ErrorCode.CANCELLED == "cancelled"` is lexically identical to the terminal
+disposition `"cancelled"` — different layers, recorded not merged, pinned to
+stay confined to the cause channel; (b) `GraphState.last_error_code`
+(`graph/state.py`) is declared but never written anywhere in `src/` (the only
+other mention is the `errors.py` docstring example) — dead field, removal is
+a separate cleanup; (c) the TUI has no consumers of `error_code` /
+`classify_exception` at all. Gate: full offline suite **5601 passed / 68
+skipped / 41 deselected** (13 min); ruff E,F,W and isolated F821 clean; mypy
+0 errors. The one suite failure (`test_tui_resize_and_streaming_while_modal_holds_focus`,
+provider status stuck at `'checking'` at assertion time) passes in isolation —
+a timing flake in the same class as the recorded e2e baseline, not a slice
+regression; the DP-10c slice touched no product code.
+
 **DP-13h local evidence:** `tests/e2e/test_tui_layout_journeys.py` checks
 control bounds/hit-tests at 80×24/110×32/160×50 in light and dark themes
 (no overlap, correct hit targets, jump-to-latest scrolls and dismisses,
@@ -681,9 +732,9 @@ python -m pytest tests/e2e/test_tui*.py tests/unit/test_tui*.py \
 | H1, H4, M4, L1; B1 software subset | Covered privacy-fault, incomplete-scan, bounded schema and registered-tool guidance cases. DP-10 retains adversarial/error-path regression review |
 | H2; B1 platform remainder | DP-11, deferred/blocked. No availability-to-certification upgrade |
 | M9; B2 packaging | `mcp` extra exists; base/extra clean-wheel evidence is dated December 11. Recheck on dependency changes under DP-0/10 |
-| L2; B2 remainder | DP-10: internal outcome classifier/receipt/trace consolidation remains open. Actual trace is a bounded JSON array, not append-only JSONL |
+| L2; B2 remainder | DP-10a/10c: envelope/trace/receipt parity pinned (`test_dp10_outcome_classifier_parity.py`) and the classifier families mapped with cause/disposition parity pinned (`test_dp10_classifier_dispositions.py`) — consolidation decided against (disjoint value spaces; receipt is the single disposition source for CLI/TUI). Actual trace is a bounded JSON array, not append-only JSONL (ARCHITECTURE.md wording corrected) |
 | M1; C | DP-6 complete: durable step/revision/evidence authority in SQLite schema v5 + cross-process crash durability tests |
-| M2, M5; C | DP-7 complete: revision-aware edits closed (preview/conflict refusal, mutation-journaling review, git boundary docs, Pilot conflict journey); DP-8 complete (valid deterministic cold/warm measurement + LSP/repo-context freshness slice with real-workspace proof); debugging taxonomy remains open under DP-10 |
+| M2, M5; C | DP-7 complete: revision-aware edits closed (preview/conflict refusal, mutation-journaling review, git boundary docs, Pilot conflict journey); DP-8 complete (valid deterministic cold/warm measurement + LSP/repo-context freshness slice with real-workspace proof); debugging taxonomy dispositioned under DP-10c: four classifier layers mapped, cause vs disposition parity pinned, no consolidation (disjoint value spaces); residuals recorded (tool-layer `cancelled` lexical collision, dead `last_error_code` field) |
 | M8; C | Listing and thread-offloaded existing-snapshot restore implemented; post-commit undo delegated to git (`git_commit` captures no preimage — boundary test `test_git_commit_creates_no_rollback_preimage`); conflict semantics covered by refusal + `--force` journey test |
 | D | DP-12 external comparisons, transports, onboarding and broader provider confidence |
 
