@@ -42,7 +42,13 @@ injection/Unicode-tag gaps fixed in-slice with new named tests; focused
 gates 12 + 92 passed across the pinning files, targeted regression 94
 passed / 2 skipped, full offline gate green (5,614 passed / 68 skipped /
 41 deselected, 0 failed); per-item mechanism → pinning test → residual in
-the DP-10e evidence block). DP-13j remains blocked pending live-provider authorization.
+the DP-10e evidence block). DP-10f done (Nov 28 follow-up `CRIT-1/2` +
+`HIGH-1`–`HIGH-6` + `MED-1`–`MED-5` + `LOW-1/2` revalidated item-by-item —
+eleven mechanisms fixed or stale and named-test pinned, no code change
+required; focused gates 35 passed / 4 skipped; residuals recorded: live
+certification DP-12/DP-13j, interactive Windows pilot DP-11, retrieval
+policy decision docs-level, general perf ratios DP-12). Docs-only slice.
+DP-13j remains blocked pending live-provider authorization.
 
 [Implementation cards](#implementation-cards) ·
 [Audit crosswalk](#prior-finding-reconciliation) ·
@@ -77,7 +83,7 @@ tests, documentation, a green offline gate and hosted CI evidence.
 | DP-7 / P1 / complete | Revision-aware revert and mutation journaling scope. Rollback manager, bridge services, `/revert`. After DP-6. | Residuals closed: patch/rename/delete mutation journaling covered by preview-confirmation accepts (`test_phase_a_preview_and_ask_user.py`); post-commit undo delegated to git — `git_commit` captures no preimage (boundary test `test_git_commit_creates_no_rollback_preimage`; ARCHITECTURE/README updated); full Pilot conflict-preview journey (`test_tui_pilot_slash_revert_conflict_preview_journey`: refusal leaves changed target, `--force` restores). Durable SQLite disposition closed under DP-6 (complete). | High / safer recovery |
 | DP-8 / P2 / complete | Retrieval freshness/quality and valid cold/warm measurements. Repo index, LSP, `repo_context.py`, `measure_context_overhead.py`. | DP-8a first slice done (deterministic mixed-language measurement + rename/delete/read-before-write regression coverage). DP-8 freshness slice done: every LSP pull query re-syncs an externally edited open document and closes one deleted externally (`tests/unit/test_dp8_lsp_freshness.py`, 7 tests incl. cross-directory rename pruning and external rename/delete reaching repo context); `_compute_workspace_revision` single-stats and hashes deterministically; real-workspace overhead re-measured 2026-12-17, recall 1.0, p95 comparable to the DP-8a run ([measurement](measurements/2026-12-17-context-overhead-real-workspace-dp8.md)). Declared residuals: sync cache read can lag an external edit until the next pull query; mtime-granularity blind spot (same-tick same-size edit); no file watcher | Medium / repo-aware reliability |
 | DP-9 / P2 / open | Cohesive TUI approval/settings controllers and runtime profiling. Keep Textual/AgentBridge, no line-count rewrite. | Preserve message decorators, receipt identity, deny feedback, always restrictions, save failure/retry, focus/resize; before/after mount/RSS/chunk/long-chat measurements | Medium / lower regression risk and measured weight |
-| DP-10 / P1 / open | Revalidate inherited findings not covered by a current named receipt, including trace/receipt classifier consolidation and test/global-state isolation | Maintain the crosswalk below; fault tests for scenario autonomy restoration, streaming usage, bounded recovery counters, redaction sinks, shell aliases and session state. No “DONE” from an old addendum alone. DP-10a revalidated seven items (`5a9cd40`…`a78183d`); DP-10b platform-honest Windows test guards done; DP-10c mapped the four classifier layers and pinned cause/disposition parity (`tests/unit/test_dp10_classifier_dispositions.py`) — consolidation decided against (disjoint value spaces, receipt is the single disposition source); DP-10d revalidated the Nov 28 `CRIT-01`–`CRIT-09` family item-by-item — all nine fixed and named-test pinned with residuals recorded; DP-10e revalidated the Nov 28 `SEC-01`–`SEC-16` family — twelve fixed and pinned, two stale, `SEC-03`/`SEC-16` residuals fixed in-slice with new named tests; remaining unmatched dated findings stay open | High / prevents lost audit debt |
+| DP-10 / P1 / open | Revalidate inherited findings not covered by a current named receipt, including trace/receipt classifier consolidation and test/global-state isolation | Maintain the crosswalk below; fault tests for scenario autonomy restoration, streaming usage, bounded recovery counters, redaction sinks, shell aliases and session state. No “DONE” from an old addendum alone. DP-10a revalidated seven items (`5a9cd40`…`a78183d`); DP-10b platform-honest Windows test guards done; DP-10c mapped the four classifier layers and pinned cause/disposition parity (`tests/unit/test_dp10_classifier_dispositions.py`) — consolidation decided against (disjoint value spaces, receipt is the single disposition source); DP-10d revalidated the Nov 28 `CRIT-01`–`CRIT-09` family item-by-item — all nine fixed and named-test pinned with residuals recorded; DP-10e revalidated the Nov 28 `SEC-01`–`SEC-16` family — twelve fixed and pinned, two stale, `SEC-03`/`SEC-16` residuals fixed in-slice with new named tests; DP-10f revalidated the Nov 28 follow-up `CRIT-1/2` + `HIGH-1`–`HIGH-6` + `MED-1`–`MED-5` + `LOW-1/2` family — eleven fixed or stale and pinned, residuals scoped to DP-8/11/12 (docs-only slice); remaining unmatched dated findings stay open | High / prevents lost audit debt |
 | DP-11 / P2 / blocked, B1 deferred | Real Windows/WSL2 policy+capability parity and process-tree cleanup; native Windows confinement decision. Linux/macOS lanes on appropriate hosts. | Actual filesystem/network/process denials; WSL version probe is insufficient; OS evidence recorded separately; never relax sandbox to turn skips green | High / platform assurance |
 | DP-12 / P2 / blocked on prerequisites | Broader authorized provider/transport runs, current NVIDIA comparable-model run, held-out equal-context peer evaluation and five-user onboarding study | Exact artifacts/models/settings, verification and residual disk state; external MCP/web authorization; no readiness/cache-speed inference from one smoke | High / external validity |
 
@@ -930,6 +936,110 @@ repo-wide ruff E,F,W, isolated F821 and mypy clean. Module-size ratchets
 untouched — the five touched product files stay well under their ceilings
 (max 652 vs 800).
 
+**DP-10f Nov 28 follow-up family revalidation:** the Nov 28 follow-up audit
+(`docs/audit/2026-11-28-follow-up-audit.md`) `CRIT-1`/`CRIT-2` + `HIGH-1`–
+`HIGH-6` + `MED-1`–`MED-5` + `LOW-1`/`LOW-2` set was revalidated
+item-by-item: each finding traced to its current mechanism in source, the
+fix verified, and the named regression test confirmed to pin it. No code
+change was required — eleven items verified fixed or stale, three carry
+residuals scoped to DP-8/11/12. Per-item disposition (mechanism →
+pinning test → residual):
+
+- **CRIT-1** (REM-11 tree failed the offline gate: two LSP tests hit
+  non-awaitable `MagicMock` on `await self._proc.wait()`): fixed — the
+  awaitable-wait doubles hold and both named tests pass
+  (`test_spec19_mcp_lsp_improvements.py::test_lsp_client_init_timeout_
+  terminates_subprocess`, `::test_lsp_client_did_open_and_rename_document_
+  changes`, 2 passed); the DP-10e full gate (5,614 passed, 0 failed) covers
+  the suite. Residual: none.
+- **CRIT-2** (unattended/server use not evidenced): partially stale — the
+  server half is moot (HTTP server subsystem removed in `3207028`); live
+  provider evidence was recorded post-audit (§§12.3–12.29: Ollama, LM
+  Studio Gemma, Gemini, injection corpus, transport probes). Residual:
+  general live certification stays DP-12/DP-13j, blocked pending
+  live-provider authorization.
+- **HIGH-1** (competing session stores): fixed — legacy
+  `src/core/orchestration/session_store.py` is gone (pinned by
+  `test_session_snapshot.py::test_legacy_duplicate_session_store_module_is_
+  removed`); the canonical facade is `src/core/memory/session_store.py`
+  (`SqliteSessionStore`/`NullSessionStore` via `get_session_store`) and
+  `src/core/session_snapshot.py` is an explicitly non-canonical redacted
+  JSON projection consumed by `session_cmd.py`/`headless_runner.py`.
+  Pinned by `test_session_snapshot.py` (6 tests: redacted atomic 0600
+  writes, exact-id loads, private-mode zero-write, redaction fail-closed,
+  factory routing), `test_dp10_session_state_persistence.py` (3 DP-10a
+  tests) and the fork/hydration/e2e session journeys. Residual: none.
+- **HIGH-2** (evaluation harness on host with inherited environment):
+  fixed — `scenario_evaluator.py` routes every command through
+  `_command_runner.run_eval_command` (bash-tool gates, shared OS sandbox,
+  minimal secret-free env, `redact_secrets`); `swebench.py` git calls use
+  `_scrub_sandbox_env` + hardened `-c` flags. Pinned by
+  `test_eval_command_runner.py::test_run_eval_command_passes_scrubbed_env_
+  and_seed`, `::..._rejects_dangerous_command`,
+  `::..._fails_closed_without_sandbox`. Residual: none.
+- **HIGH-3** (evaluation regression can report false improvement): fixed —
+  `regression.py:305-306` folds `missing_scenarios` into
+  `hard_regressions`; the eval CLI propagates `seed`/`deterministic`
+  (`cli.py:41-97`). Pinned by `test_missing_scenarios_are_hard_regressions`
+  and `test_regression_fails_on_missing_baseline_scenarios`. Residual: none.
+- **HIGH-4** (fragmented compaction markers): fixed —
+  `src/core/memory/compaction_marker.py` is the one versioned marker
+  (v2, untrusted-data envelope); all six producer/reader paths
+  (`auto_compactor.py:192,625`, `compact_node.py:157`, `distiller.py:386`,
+  `compaction_engine.py:126,167`, `message_manager.py:221,296`) route
+  through `serialize_compaction_summary`/`parse_compaction_summary`/
+  `migrate_history`; old shapes migrate on read without trusting content.
+  Pinned by `test_compaction_marker.py` (10 passed). Residual: none.
+- **HIGH-5** (live server behavior blocked): stale — the HTTP server
+  subsystem was removed entirely in `3207028`; no server acceptance surface
+  remains to certify. Residual: none.
+- **HIGH-6** (Windows and interactive TUI unverified): open verification
+  item — the audit host had no Windows machine; this host is Windows, but
+  the fix detail is an interactive pilot (`/undo`, `/queue`, model
+  switching, focus, terminal sanitization), not an offline code fix.
+  Residual: scoped to DP-11 (Windows parity, deferred); DP-10b platform-
+  honest guards cover the offline side.
+- **MED-1** (retrieval not mandatory before planning/edit): residual — the
+  old README limitation sentence is gone and no enforce/best-effort
+  decision is recorded anywhere; DP-8 closed retrieval freshness/quality
+  but the explicit policy decision remains open (DP-8/12 scope, docs-level).
+- **MED-2** (dead/partially integrated components): fixed — verified by
+  absence (`ConfigWatcher` and the §12.28/§12.31–12.34 cleanup list no
+  longer exist in `src/`); bridge facade + canonical config resolver
+  closed the TUI boundary. Residual: none.
+- **MED-3** (CI ignores F821 in tests): fixed — `pyproject.toml:64-67`
+  `tests/**` per-file-ignores no longer include `F821`; repo-wide isolated
+  `ruff --select=F821` re-run clean in DP-10e. Residual: none.
+- **MED-4** (performance claims synthetic): partially closed — real CLI
+  wall-clock, VRAM, retrieval latency and bounded live token-waste
+  measurements recorded (§§12.15/12.19/12.29). Residual: general live
+  token-waste ratios/SLAs stay DP-12.
+- **MED-5** (`load_session()` substring ID match): fixed —
+  `session_snapshot.py` validates the session id and loads only
+  `session_{safe_sid}.json`; pinned by
+  `test_session_snapshot.py::test_load_session_requires_exact_id`
+  (rejects partial `bc` and traversal `../abc123`). Residual: none.
+- **LOW-1** (docs more optimistic than the gate): retained discipline —
+  the TASKLIST distinguishes complete/partial/open/blocked per item and
+  this slice records dispositions without inferring closure from historical
+  `DONE` language. No code fix; ongoing rule, not a one-time change.
+- **LOW-2** (`SqliteSessionStore` docstring stale): fixed — docstring
+  (`sqlite_session_store.py:44-50`) now names the canonical engine and the
+  projection boundary; factory routing pinned by
+  `test_session_snapshot.py::test_canonical_factory_selects_sqlite_or_null`
+  (the audit-era `test_session_store_factory.py` was merged into that file).
+  Residual: none.
+
+Gate: focused runs — session pins 10 passed (`test_session_snapshot.py` +
+`test_dp10_session_state_persistence.py`), evaluation pins 13 passed /
+4 skipped (`test_eval_command_runner.py`,
+`test_eval_harness_and_sandbox_ci.py`, `test_evaluation_anti_gaming.py`),
+marker pins 10 passed (`test_compaction_marker.py`), CRIT-1 LSP pins
+2 passed — 35 passed / 4 skipped total. No product or test code changed
+(docs-only slice), so the DP-10e full gate (5,614 passed / 68 skipped /
+41 deselected, 0 failed) remains the current suite evidence; repo-wide
+ruff E,F,W, isolated F821 and mypy were clean at DP-10e.
+
 **DP-13h local evidence:** `tests/e2e/test_tui_layout_journeys.py` checks
 control bounds/hit-tests at 80×24/110×32/160×50 in light and dark themes
 (no overlap, correct hit targets, jump-to-latest scrolls and dismisses,
@@ -1071,7 +1181,7 @@ closure evidence.
 | Oct 9 `SPEC-01`–`SPEC-20` | Item-by-item current disposition remains required under DP-10. Preserve the current sandbox, permission, redaction, provider, TUI and session regressions that overlap the specifications; retired server/scheduler behavior is removed rather than reimplemented. |
 | Nov 3 tools/TUI audits and remediation roadmap (`SPEC-P1.*`–`SPEC-P4.*`) | Any item without a current named test or source receipt remains open under DP-10. The multi-file transaction/Pilot/command-dispatch goals remain DP-6/7/9; do not infer closure from the roadmap's historical phase labels. |
 | Nov 9 tools/TUI audits and remediation roadmap (`TOOL-*`, `TUI-*`, `SPEC-P1.*`–`SPEC-P4.*`) | Current file-I/O, registry, event-loop, markup, session and rollback behavior must be revalidated under DP-10, with any residual scoped to DP-5/7/9. |
-| Nov 16 and Nov 28 full audits plus Nov 28 follow-up (`CRIT-*`, `HIGH-*`, remaining medium/low findings) | Nov 28 `CRIT-01`–`CRIT-09` revalidated item-by-item under DP-10d — all nine fixed in current code and pinned by named tests; per-item mechanism, pinning test and residual in the DP-10d evidence block. Nov 28 `SEC-01`–`SEC-16` revalidated item-by-item under DP-10e — twelve fixed and pinned by named tests, two stale with their subsystems deleted (`37ddf9c`, `3207028`); `SEC-03` caller-level fail-open and `SEC-16` LSP injection/Unicode-tag gaps fixed in-slice with new named tests; per-item detail in the DP-10e evidence block. Server/scheduler items are retired with their subsystems. `HIGH-*` and the remaining medium/low findings of these reports stay open under DP-10; live server, Windows/WSL2, TUI and evaluation gaps also remain DP-11/12 where applicable. |
+| Nov 16 and Nov 28 full audits plus Nov 28 follow-up (`CRIT-*`, `HIGH-*`, remaining medium/low findings) | Nov 28 `CRIT-01`–`CRIT-09` revalidated item-by-item under DP-10d — all nine fixed in current code and pinned by named tests; per-item mechanism, pinning test and residual in the DP-10d evidence block. Nov 28 `SEC-01`–`SEC-16` revalidated item-by-item under DP-10e — twelve fixed and pinned by named tests, two stale with their subsystems deleted (`37ddf9c`, `3207028`); `SEC-03` caller-level fail-open and `SEC-16` LSP injection/Unicode-tag gaps fixed in-slice with new named tests; per-item detail in the DP-10e evidence block. Server/scheduler items are retired with their subsystems. Nov 28 follow-up `CRIT-1/2` + `HIGH-1`–`HIGH-6` + `MED-1`–`MED-5` + `LOW-1/2` revalidated item-by-item under DP-10f — eleven mechanisms fixed or stale and named-test pinned, no code change required; residuals scoped: live certification DP-12/DP-13j, interactive Windows pilot DP-11 (`HIGH-6`), retrieval policy decision docs-level (DP-8/12, `MED-1`), general perf ratios DP-12 (`MED-4`); per-item detail in the DP-10f evidence block. Remaining `HIGH-*`/medium/low findings of the Nov 16 and Nov 28 full audits stay open under DP-10; live server, Windows/WSL2, TUI and evaluation gaps also remain DP-11/12 where applicable. |
 
 ### November 29 / December 2 and earlier history
 
