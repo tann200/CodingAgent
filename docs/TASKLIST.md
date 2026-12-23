@@ -28,8 +28,14 @@ passed this run). TUI e2e timing flake recorded, not weakened). DP-10c done
 disposition parity pinned in `tests/unit/test_dp10_classifier_dispositions.py`
 — consolidation decided against: disjoint value spaces, receipt is the single
 disposition source; residuals: tool-layer `cancelled` lexical collision, dead
-`last_error_code` state field). DP-13j remains blocked pending live-provider
-authorization.
+`last_error_code` state field). DP-10d done (Nov 28 `CRIT-01`–`CRIT-09`
+revalidated item-by-item against current code — all nine mechanisms fixed and
+pinned by named tests; focused gate 146 passed across the 11 pinning files;
+residuals recorded: streaming usage not requested, turn-level thinking dropped
+on plan-mode suspension, no close-time background-proc reaping, no async
+serialization in StreamView, silent history-persistence failures). One test
+file touched (bounded wait hardened in the copilot e2e flake); no product
+code. DP-13j remains blocked pending live-provider authorization.
 
 [Implementation cards](#implementation-cards) ·
 [Audit crosswalk](#prior-finding-reconciliation) ·
@@ -64,7 +70,7 @@ tests, documentation, a green offline gate and hosted CI evidence.
 | DP-7 / P1 / complete | Revision-aware revert and mutation journaling scope. Rollback manager, bridge services, `/revert`. After DP-6. | Residuals closed: patch/rename/delete mutation journaling covered by preview-confirmation accepts (`test_phase_a_preview_and_ask_user.py`); post-commit undo delegated to git — `git_commit` captures no preimage (boundary test `test_git_commit_creates_no_rollback_preimage`; ARCHITECTURE/README updated); full Pilot conflict-preview journey (`test_tui_pilot_slash_revert_conflict_preview_journey`: refusal leaves changed target, `--force` restores). Durable SQLite disposition closed under DP-6 (complete). | High / safer recovery |
 | DP-8 / P2 / complete | Retrieval freshness/quality and valid cold/warm measurements. Repo index, LSP, `repo_context.py`, `measure_context_overhead.py`. | DP-8a first slice done (deterministic mixed-language measurement + rename/delete/read-before-write regression coverage). DP-8 freshness slice done: every LSP pull query re-syncs an externally edited open document and closes one deleted externally (`tests/unit/test_dp8_lsp_freshness.py`, 7 tests incl. cross-directory rename pruning and external rename/delete reaching repo context); `_compute_workspace_revision` single-stats and hashes deterministically; real-workspace overhead re-measured 2026-12-17, recall 1.0, p95 comparable to the DP-8a run ([measurement](measurements/2026-12-17-context-overhead-real-workspace-dp8.md)). Declared residuals: sync cache read can lag an external edit until the next pull query; mtime-granularity blind spot (same-tick same-size edit); no file watcher | Medium / repo-aware reliability |
 | DP-9 / P2 / open | Cohesive TUI approval/settings controllers and runtime profiling. Keep Textual/AgentBridge, no line-count rewrite. | Preserve message decorators, receipt identity, deny feedback, always restrictions, save failure/retry, focus/resize; before/after mount/RSS/chunk/long-chat measurements | Medium / lower regression risk and measured weight |
-| DP-10 / P1 / open | Revalidate inherited findings not covered by a current named receipt, including trace/receipt classifier consolidation and test/global-state isolation | Maintain the crosswalk below; fault tests for scenario autonomy restoration, streaming usage, bounded recovery counters, redaction sinks, shell aliases and session state. No “DONE” from an old addendum alone. DP-10a revalidated seven items (`5a9cd40`…`a78183d`); DP-10b platform-honest Windows test guards done; DP-10c mapped the four classifier layers and pinned cause/disposition parity (`tests/unit/test_dp10_classifier_dispositions.py`) — consolidation decided against (disjoint value spaces, receipt is the single disposition source); remaining unmatched dated findings stay open | High / prevents lost audit debt |
+| DP-10 / P1 / open | Revalidate inherited findings not covered by a current named receipt, including trace/receipt classifier consolidation and test/global-state isolation | Maintain the crosswalk below; fault tests for scenario autonomy restoration, streaming usage, bounded recovery counters, redaction sinks, shell aliases and session state. No “DONE” from an old addendum alone. DP-10a revalidated seven items (`5a9cd40`…`a78183d`); DP-10b platform-honest Windows test guards done; DP-10c mapped the four classifier layers and pinned cause/disposition parity (`tests/unit/test_dp10_classifier_dispositions.py`) — consolidation decided against (disjoint value spaces, receipt is the single disposition source); DP-10d revalidated the Nov 28 `CRIT-01`–`CRIT-09` family item-by-item — all nine fixed and named-test pinned with residuals recorded; remaining unmatched dated findings stay open | High / prevents lost audit debt |
 | DP-11 / P2 / blocked, B1 deferred | Real Windows/WSL2 policy+capability parity and process-tree cleanup; native Windows confinement decision. Linux/macOS lanes on appropriate hosts. | Actual filesystem/network/process denials; WSL version probe is insufficient; OS evidence recorded separately; never relax sandbox to turn skips green | High / platform assurance |
 | DP-12 / P2 / blocked on prerequisites | Broader authorized provider/transport runs, current NVIDIA comparable-model run, held-out equal-context peer evaluation and five-user onboarding study | Exact artifacts/models/settings, verification and residual disk state; external MCP/web authorization; no readiness/cache-speed inference from one smoke | High / external validity |
 
@@ -615,6 +621,128 @@ provider status stuck at `'checking'` at assertion time) passes in isolation —
 a timing flake in the same class as the recorded e2e baseline, not a slice
 regression; the DP-10c slice touched no product code.
 
+**DP-10d Nov 28 CRIT family revalidation:** took the largest open crosswalk
+family (Nov 28 full audit `CRIT-01`–`CRIT-09`,
+`docs/audit/2026-11-28-full-engineering-audit.md:54-62`) item-by-item: each
+finding traced to its current mechanism, the fix verified in source, and the
+existing named regression test confirmed to pin it. No test or later audit wave
+referenced `CRIT-01…09` before this slice (only Nov28 H-1 had been
+dispositioned), so the family was genuinely unmatched. All nine are **fixed
+with current named tests**; this slice changed no product or test code.
+Per-item disposition (mechanism → pinning test → residual):
+
+- **CRIT-01** (missing `stream: True` in outbound payloads):
+  `openai_compat_adapter.py:709-717` injects `stream` into kwargs plus a
+  post-check before `_build_payload`, and `anthropic_adapter.py:443-444` sets
+  `payload["stream"] = True`; every OpenAI-compat subclass (Gemini, LM Studio,
+  Groq, OpenRouter, Copilot, MLX, llama-server, Strata, LiteLLM, Nvidia,
+  Basalt) inherits the fix. Pinned by
+  `test_streaming_and_circuit_breaker.py::TestStreamingPayloads` (openai +
+  anthropic payload assertions) and
+  `test_anthropic_adapter_messages.py::test_anthropic_adapter_streaming_assembly`.
+  Residual: the audit's `stream_options: {"include_usage": True}` secondary
+  suggestion is not implemented (streaming usage accounting is never requested
+  from the server); subclass payloads are pinned only via inheritance.
+- **CRIT-02** (failed runs reported complete / `ok=True` / exit 0):
+  `_derive_run_status` (`inference_loop_responses.py:216-281`) is fail-closed
+  (settlement → cancel → failure → non-terminal → success, redacted errors) and
+  `_apply_run_status` sets `ok = (status == "completed")`; loop-exit envelopes
+  carry `ok: False`; headless `exit_code_for_status` returns 0 strictly on
+  `complete` (130 on abort, 1 otherwise). Pinned by
+  `test_run_envelope_contract.py` (4 tests),
+  `test_failure_propagation_and_contracts.py::TestHeadlessStatusClassification`
+  and acceptance
+  `test_unattended_exit_codes.py::test_failed_unattended_task_produces_process_exit_code_one`.
+  Residual: the audit's HTTP `/task` vector is superseded by server removal;
+  exit-code enforcement is covered via classifier units plus the acceptance
+  subprocess test rather than a dedicated headless-runner e2e.
+- **CRIT-03** (read-only `bash` short-circuited the MUTATING contract): the
+  O-C4 gate (`completion_contract.py:317-335`) rejects bare-shell satisfaction
+  of a mutating task, and named-deliverable + red→green debt checks (339-363,
+  comment cites "REM-02 (CRIT-03)") run before the sole `is_complete=True`
+  return. Pinned by
+  `test_failure_propagation_and_contracts.py::TestCompletionContractIntegrity::test_read_only_bash_cannot_bypass_deliverable_or_debt_checks`
+  (exact audit scenario) and its zero-edits sibling. Residual: `working_dir is
+  None` skips the deliverable check (debt still enforced); a mutating tool
+  whose result lacks `ok`/`status` fails closed as incomplete.
+- **CRIT-04** (plan-mode suspension dropped sibling calls / ids / thinking):
+  suspension persists the full raw batch plus assistant content
+  (`frontier_loop_node.py:409-420` → `frontier_completion.py:356-361`) and
+  resume rebuilds the whole batch with index-wise `tool_call_id` reconciliation
+  against the committed assistant message (`frontier_turn_helpers.py:571-588`,
+  `frontier_dispatch.py:105-112`); the blind `history[-1]["tool_calls"][0]["id"]`
+  reuse is gone. Pinned by
+  `test_rollback_worktree_and_file_integrity.py::TestFrontierPlanBatchCancelAndPolicyTier::test_plan_mode_suspension_and_resume_preserves_full_batch`
+  and
+  `test_plan_checkpoint_sync.py::TestTask08PlanModeAndApprovalNode::test_multi_tool_batch_plan_mode_suspension_leaves_no_orphan_tool_calls`.
+  Residual: turn-level `thinking_blocks`/`reasoning_content` are not persisted
+  across suspension (per-call `extra_content` survives) — provider signature
+  continuity for interleaved thinking is unverified.
+- **CRIT-05** (binary snapshot re-serialization corruption):
+  `_persist_snapshot_disk` routes every re-persist call site through the shared
+  `_snapshot_to_dict`/`_snapshot_from_dict` preserving `encoding`
+  (`rollback_manager.py:804-833`, `_rollback_helpers.py:84-107`). Pinned by
+  `test_rollback_worktree_and_file_integrity.py::TestRollbackBinaryAndPrivateIntegrity::test_persist_snapshot_disk_preserves_binary_encoding`
+  (selective rollback of one file re-persists the binary, fresh manager reloads
+  from disk, byte equality) plus four binary roundtrip tests. No material
+  residual.
+- **CRIT-06** (background `bash` double-append, env leak, missing
+  `start_new_session`): the caller appends `cmd_parts` only when the wrapper
+  tail does not already equal it (`_bash_exec.py:211-219`); env passes through
+  `_scrub_sandbox_env` (291-295, Windows job path scrubs too);
+  `start_new_session=True` on POSIX; reaping plus `.sb` profile unlink happen
+  in `check_background_task`. Pinned by
+  `test_shell_and_failclosed_pipeline.py::TestShellParserAndGTFOBins::test_background_bash_does_not_double_append_cmd_parts_and_scrubs_env`
+  (argv equality, `start_new_session`, key-scrub assertions),
+  `test_security_hardening_autonomous.py::TestTW2BackgroundSandbox` (4 tests)
+  and the Windows job-object suites. Residual: no `Orchestrator.close()`
+  reaping — un-polled background tasks leak the tracked `Popen` handle and
+  `.sb` profile file; the tail-comparison heuristic leaves a dead re-append
+  branch as latent re-introduction risk.
+- **CRIT-07** (`/undo` non-reentrant lock deadlock + msg_mgr desync):
+  `_history_lock` is released before `_save_history()` and the undone turn is
+  synced into `orch.msg_mgr.messages` (`_bridge_session.py:168-203`, REM-05
+  comment); the slash-command call site and every other holder were audited —
+  no lock is held across any save in `tui/`. Pinned by
+  `test_tui_deadlocks_and_controls.py::TestUndoDeadlockAndSync::test_undo_last_user_message_does_not_deadlock_and_syncs_msg_mgr`
+  (worker thread + 2 s deadlock detector). Residual: a redaction-failure
+  persistence skip and a failed msg_mgr sync are both silent (`except:
+  pass`) — TUI history and LLM context can diverge without signal.
+- **CRIT-08** (`StreamView.stop_stream()` awaited under `_flush_lock`): every
+  `await` now sits outside the lock (`stream_view.py:103-151`, REM-05 comment)
+  and the DP-13h unconditional full replacement removed the prefix-reuse branch
+  that triggered the buggy path. Pinned by
+  `test_tui_deadlocks_and_controls.py::TestStreamViewAndBashBlockLive::test_stream_view_stop_stream_releases_lock_before_await`
+  (timeout deadlock detector + non-blocking acquire assertion). Residual: the
+  audit's `asyncio.Lock` serialization was not adopted — a late-scheduled flush
+  can still interleave with `stop()`/`Markdown.update()` on the event loop
+  (ordering race, not deadlock); `finalize()` dispatches the async
+  `stop_stream` via `call_later`, whose coroutine-await reliability depends on
+  Textual callback handling.
+- **CRIT-09** (`/queue` replaced `deque` with `list`, crashing `popleft()`):
+  `_slash_queue` checks `isinstance(q, deque)` and defensively converts any
+  list (`_slash_model_commands_mixin.py:348-350`); the app initializes a deque
+  (`app.py:133`, protocol-pinned in `_app_protocol.py:61`) and drains with
+  `popleft()` (`_app_message_handlers_mixin.py:100`); no other site reassigns
+  it. Pinned by
+  `test_tui_deadlocks_and_controls.py::TestSlashCommandsBridgeAndAppControls::test_slash_queue_preserves_deque_and_theme_saves`
+  and `test_ergonomics_and_headless.py::test_tui_slash_queue_command`. No
+  material residual (`/queue pop` LIFO vs drain FIFO asymmetry is an
+  intentional UX choice).
+
+Gate: focused run over all 11 pinning files — **146 passed** (12.4 s).
+Full offline suite **5600 passed / 68 skipped / 41 deselected** with two
+TUI e2e failures, both load-timing flakes in the recorded baseline class:
+`test_restart_search_fork_resume_and_delete` (passes in isolation; recorded
+host flake) and `test_copilot_cancel_and_disconnect_retry` (passed 3/3 in
+isolation but failed 2/3 under load — its `#deploy_box.is_on_screen` assert
+raced the modal's layout). Hardened that one assert into a bounded
+`_wait_until` (same pattern as `5f097a3`, which hardened this test's sibling
+mount wait); the assertion keeps full strength (deploy box must still appear
+on screen, just not synchronously). Rerun passes; ruff clean on the touched
+file. ruff E,F,W + isolated F821 and mypy clean repo-wide; module-size
+ratchets untouched (docs + one test file only, no `src/`/`tui/` change).
+
 **DP-13h local evidence:** `tests/e2e/test_tui_layout_journeys.py` checks
 control bounds/hit-tests at 80×24/110×32/160×50 in light and dark themes
 (no overlap, correct hit targets, jump-to-latest scrolls and dismisses,
@@ -756,7 +884,7 @@ closure evidence.
 | Oct 9 `SPEC-01`–`SPEC-20` | Item-by-item current disposition remains required under DP-10. Preserve the current sandbox, permission, redaction, provider, TUI and session regressions that overlap the specifications; retired server/scheduler behavior is removed rather than reimplemented. |
 | Nov 3 tools/TUI audits and remediation roadmap (`SPEC-P1.*`–`SPEC-P4.*`) | Any item without a current named test or source receipt remains open under DP-10. The multi-file transaction/Pilot/command-dispatch goals remain DP-6/7/9; do not infer closure from the roadmap's historical phase labels. |
 | Nov 9 tools/TUI audits and remediation roadmap (`TOOL-*`, `TUI-*`, `SPEC-P1.*`–`SPEC-P4.*`) | Current file-I/O, registry, event-loop, markup, session and rollback behavior must be revalidated under DP-10, with any residual scoped to DP-5/7/9. |
-| Nov 16 and Nov 28 full audits plus Nov 28 follow-up (`CRIT-*`, `HIGH-*`, remaining medium/low findings) | Server/scheduler items are retired with their subsystems. Every other unmatched finding remains open under DP-10; live server, Windows/WSL2, TUI and evaluation gaps also remain DP-11/12 where applicable. |
+| Nov 16 and Nov 28 full audits plus Nov 28 follow-up (`CRIT-*`, `HIGH-*`, remaining medium/low findings) | Nov 28 `CRIT-01`–`CRIT-09` revalidated item-by-item under DP-10d — all nine fixed in current code and pinned by named tests; per-item mechanism, pinning test and residual in the DP-10d evidence block. Server/scheduler items are retired with their subsystems. `HIGH-*` and the remaining medium/low findings of these reports stay open under DP-10; live server, Windows/WSL2, TUI and evaluation gaps also remain DP-11/12 where applicable. |
 
 ### November 29 / December 2 and earlier history
 

@@ -711,6 +711,7 @@ async def test_setup_route_failure_preserves_previous_and_save_reopens(workspace
 
 
 async def test_copilot_cancel_and_disconnect_retry(workspace, monkeypatch):
+    from tui.tui_src.ui.features.oauth.screen import DeploymentSelectScreen
     from tui.tui_src.ui.features.settings.screen import SettingsScreen
     from tui.tui_src.ui.logging import get_memory_handler
 
@@ -734,7 +735,19 @@ async def test_copilot_cancel_and_disconnect_retry(workspace, monkeypatch):
         await pilot.press("ctrl+s")
         form = app.screen
         await focus_input(app, pilot, "copilot_login_btn")
-        assert app.screen.query_one("#deploy_box").is_on_screen
+
+        def _deploy_box_on_screen():
+            screen = app.screen
+            if not isinstance(screen, DeploymentSelectScreen):
+                return False
+            try:
+                return screen.query_one("#deploy_box").is_on_screen
+            except Exception:
+                return False
+
+        # Load-sensitive: the modal may need a few refresh cycles to lay out
+        # its box (5f097a3 hardened the sibling mount wait in this test).
+        assert await _wait_until(pilot, _deploy_box_on_screen, timeout=5)
         await pilot.press("escape")
         assert app.screen is form
         assert not Auth.connected
