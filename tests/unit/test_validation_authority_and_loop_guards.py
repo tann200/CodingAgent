@@ -15,10 +15,12 @@ from src.core.orchestration.graph.nodes.frontier_dispatch import execute_raw_too
 from src.core.orchestration.graph.validation_authority import (
     ValidationDebtTracker,
     classify_shell_validation,
+    get_or_create_debt_tracker,
     normalize_validation_command,
     wrap_with_pipefail,
 )
 from src.core.orchestration.loop_guards import (
+    INVALIDATING_TOOLS,
     ReadDedupCache,
     augment_turn_messages,
     cap_consecutive_invalid_turns,
@@ -330,3 +332,73 @@ def test_blocked_bash_denial_does_not_create_unpayable_validation_debt(monkeypat
         started_at=debt2.revision,
     )
     assert debt2.unpaid_debt() == ["pytest -q"]
+
+
+def test_lsp_rename_invalidates_dedup_cache_and_bumps_validation_debt() -> None:
+    """DE26-7: an lsp_rename must invalidate cached reads and bump debt revision.
+
+    The FU23-H1 remediation registered lsp_rename as a mutating tool but
+    missed INVALIDATING_TOOLS, so renames skipped dedup invalidation (stale
+    reads served from cache), debt.record_mutation() (prior green evidence
+    never invalidated), and rollback post-state recording.
+    """
+    calls: list[dict] = []
+
+    def _exec(action: dict) -> dict:
+        calls.append(action)
+        return {"ok": True, "status": "ok", "content": f"call_{len(calls)}"}
+
+    orch = SimpleNamespace(execute_tool=_exec)
+    # Prime the pure-read dedup cache and prove the hit path works.
+    asyncio.run(execute_raw_tool(orch, {"name": "read_file", "arguments": {"path": "x.py"}}, "small", False))
+    asyncio.run(execute_raw_tool(orch, {"name": "read_file", "arguments": {"path": "x.py"}}, "small", False))
+    assert len(calls) == 1
+
+    debt = get_or_create_debt_tracker(orch)
+    revision_before = debt.revision
+
+    # The rename executes (it is never deduped) ...
+    asyncio.run(
+        execute_raw_tool(
+            orch,
+            {"name": "lsp_rename", "arguments": {"path": "x.py", "old_name": "a.py", "new_name": "b.py"}},
+            "small",
+            False,
+        )
+    )
+    assert len(calls) == 2
+    # ... invalidates the cached read (next identical read re-executes) ...
+    asyncio.run(execute_raw_tool(orch, {"name": "read_file", "arguments": {"path": "x.py"}}, "small", False))
+    assert len(calls) == 3
+    # ... and records the mutation so prior green verification goes stale.
+    assert debt.revision == revision_before + 1
+
+
+def test_every_registered_mutating_tool_invalidates_read_cache() -> None:
+    """DE26-7 drift guard: every registered mutating tool must be in the set.
+
+    INVALIDATING_TOOLS is derived from MODIFYING_TOOLS, which prevents
+    constants-level drift; this test prevents registry-level drift (the
+    FU23-M13 ghost-name class) for any tool registered with a write
+    side-effect, so a newly added mutating tool cannot silently skip
+    dedup invalidation, verification debt, and rollback post-state.
+    """
+    from src.tools._registry import build_registry
+
+    reg = build_registry(validate_toolsets=False)
+    mutating = set()
+    for name in reg.list():
+        entry = reg.get(name) or {}
+        if "write" in (entry.get("side_effects") or []):
+            mutating.add(name)
+
+    # Sanity: the criterion must find the known mutating tools, else the
+    # registry shape changed and the check below is vacuous.
+    assert {"write_file", "edit_file_atomic", "lsp_rename"} <= mutating
+
+    # manage_todo mutates agent state (not workspace files) -- the documented
+    # exemption mirrored by _INVALIDATION_EXEMPTIONS in loop_guards.
+    missing = mutating - INVALIDATING_TOOLS - {"manage_todo"}
+    assert not missing, (
+        f"registered mutating tools missing from INVALIDATING_TOOLS: {sorted(missing)}"
+    )

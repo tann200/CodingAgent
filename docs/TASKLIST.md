@@ -126,6 +126,41 @@ pins; the CI quality job calls it for lint/type steps; AGENTS.md/README/
 TASKLIST point at it; five doc-command pins retargeted to the table;
 the recorded command drift is resolved. DP-14 complete — all ten
 items closed.
+DE26 Phase-1 complete (2026-12-24, the first three prioritized fixes from
+the 2026-12-24 deep audit §14 — `audit/2026-12-24-full-engineering-audit.md`,
+committed with this remediation per the FU23/SEC23 precedent; each fix has a
+named regression test): DE26-6 (High) — `write_file` now writes content
+verbatim (`newline=""`) instead of translating through `os.linesep` whenever
+the preview gate is off (the default): CRLF content can no longer corrupt
+into `"\r\r\n"` on Windows, and disk == pre-write diff receipt == model
+input on every platform (pin:
+`test_write_file_preserves_crlf_content_verbatim`; `os.linesep` patched so
+the regression is caught on any host). DE26-7 (Medium) — `INVALIDATING_TOOLS`
+is derived from `MODIFYING_TOOLS` + shell/run_tests names with a documented
+`manage_todo` exemption, so `lsp_rename` — the only registered mutating tool
+that was missing — and any future mutating tool can no longer skip dedup
+invalidation, `debt.record_mutation()`, `persist_step_mutation()` and
+rollback post-state; the `ReadDedupCache` docstring over-promise is
+corrected (pins:
+`test_lsp_rename_invalidates_dedup_cache_and_bumps_validation_debt`,
+`test_every_registered_mutating_tool_invalidates_read_cache` — a registry
+drift guard for the FU23-M13 ghost-name class). DE26-10 (Medium) — the TUI
+`_RedactingFilter` now renders `getMessage()` eagerly and redacts the whole
+rendered string (non-string args such as exception objects included) and
+pre-renders `record.exc_text` from any `exc_info` form, so
+`logger.exception()` tracebacks are redacted before the Formatter appends
+them; fail-closed suppresses tracebacks too; the stdlib→GUILogger bridge
+was checked and is unaffected (pins:
+`test_redacting_filter_redacts_exc_info_traceback`,
+`test_redacting_filter_redacts_msg_and_args_forms`,
+`test_agent_tui_log_file_and_memory_redact_secrets` end-to-end
+`logger.exception()` case). Full canonical gate (`scripts/gates.py`) on the
+remediated tree: all six gates passed; pytest **5,672 passed / 68 skipped /
+55 deselected / 3 subtests** (baseline 5,668/68/55/3 + the 4 new pins; two
+consecutive clean runs, 696.35 s / 675.98 s). One timing `F` at ~99% of the
+first (timeout-aborted) gate run did not reproduce in either clean run —
+recorded per the DP-10b convention, not weakened. DE26 Phase 2+ items remain
+open (audit §14); the macOS platform-smoke CI timeout fix remains deferred.
 DP-13j remains blocked pending live-provider authorization.
 
 [Implementation cards](#implementation-cards) ·

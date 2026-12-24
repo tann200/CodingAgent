@@ -320,8 +320,16 @@ def write_file(
     try:
         _fd, _tmp_path = tempfile.mkstemp(dir=str(p.parent), suffix=".tmp")
         try:
-            # Wrap fd in a text-mode file and write
-            with os.fdopen(_fd, "w", encoding="utf-8", newline="" if reviewed else None) as _f:
+            # DE26-6: write content verbatim (newline="") -- never let text-mode
+            # newline translation rewrite "\n" to os.linesep.  The dca135e guard
+            # in _edit_tools._atomic_write names this exact corruption: content
+            # read from a CRLF file (the Windows norm, core.autocrlf=true) would
+            # gain doubled carriage returns ("\r\r\n") on write, while the
+            # pre-write diff receipt is computed from the intended content and
+            # would not show it.  Content fidelity is the contract for a
+            # raw-write tool: disk == receipt == model input, independent of the
+            # preview gate (``reviewed``) and of the host platform.
+            with os.fdopen(_fd, "w", encoding="utf-8", newline="") as _f:
                 _fd = None
                 _f.write(content)
                 try:

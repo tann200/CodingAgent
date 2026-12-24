@@ -8,6 +8,7 @@ from collections import OrderedDict
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from src.core.context.workspace_bootstrap import build_workspace_bootstrap_summary
+from src.tools.constants import MODIFYING_TOOLS
 
 PURE_READ_DEDUP_TOOLS: frozenset[str] = frozenset(
     {
@@ -24,28 +25,28 @@ PURE_READ_DEDUP_TOOLS: frozenset[str] = frozenset(
 
 IDEMPOTENT_STATE_READ_TOOLS: frozenset[str] = frozenset({"manage_todo"})
 
+#: Shell/test-runner names that mutate the workspace through arbitrary side
+#: effects without appearing in MODIFYING_TOOLS.
+_SHELL_EXEC_NAMES: frozenset[str] = frozenset(
+    {"bash", "run_bash", "execute_bash", "run_command", "execute_command", "run_tests"}
+)
+
+#: Tools deliberately exempt from read-cache invalidation.  ``manage_todo``
+#: mutates agent state, not workspace files: its reads are deduplicated
+#: per-turn via IDEMPOTENT_STATE_READ_TOOLS, and clearing the workspace read
+#: cache on every todo update would force pointless re-reads.  (DE26-7: this
+#: is the documented, test-pinned exemption the ReadDedupCache docstring used
+#: to over-promise away.)
+_INVALIDATION_EXEMPTIONS: frozenset[str] = frozenset({"manage_todo"})
+
+#: DE26-7: derived from the single source of truth (``src.tools.constants``)
+#: so guard-set membership cannot drift when a mutating tool is added there --
+#: the exact drift class that hid ``lsp_rename``'s missing mutation
+#: bookkeeping (stale dedup reads, skipped verification debt, skipped
+#: rollback post-state recording).  Registry-level drift is pinned by
+#: ``test_every_registered_mutating_tool_invalidates_read_cache``.
 INVALIDATING_TOOLS: frozenset[str] = frozenset(
-    {
-        "write_file",
-        "edit_file",
-        "edit_file_atomic",
-        "edit_by_line_range",
-        "multiedit",
-        "apply_patch",
-        "delete_file",
-        "rename_file",
-        "create_directory",
-        "ast_rename",
-        "bash",
-        "run_bash",
-        "execute_bash",
-        "run_command",
-        "execute_command",
-        "run_tests",
-        "git_commit",
-        "git_restore",
-        "git_stash",
-    }
+    (MODIFYING_TOOLS | _SHELL_EXEC_NAMES) - _INVALIDATION_EXEMPTIONS
 )
 
 _RETRY_TEMP_DELTAS: Tuple[float, ...] = (-0.15, +0.15, 0.0)
@@ -63,7 +64,10 @@ class ReadDedupCache:
 
     - Caches identical ``(canonical_tool, sorted_args)`` results for pure read tools
       so small models do not waste turns re-reading unchanged files/searches.
-    - Completely invalidated on any mutating tool or ``bash`` call.
+    - Completely invalidated on any workspace-mutating tool or shell call
+      (``INVALIDATING_TOOLS``, derived from ``MODIFYING_TOOLS``; the
+      idempotent state tool ``manage_todo`` is exempt by design -- see
+      ``_INVALIDATION_EXEMPTIONS``).
     - Separately deduplicates idempotent ``manage_todo(action="read")`` calls
       within the same turn.
     """

@@ -8,12 +8,18 @@ M7: the TUI ``agent_tui`` logger (propagate=False, own FileHandler +
 InMemoryHandler) redacts secrets through ``_RedactingFilter`` on the way to
 ``agent.log`` / the memory buffer, and the high-risk log call sites
 pre-redact before logging.  Both paths fail closed.
+
+DE26-10 (SEC23-M7 completeness): the filter also redacts the rendered
+exception text (``logger.exception()`` tracebacks -- appended by the
+Formatter *after* filters run) and non-string args, which the original
+string-only check let through.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 from pathlib import Path
 
 # Synthetic token matching the nvidia provider pattern in
@@ -105,6 +111,15 @@ def test_agent_tui_log_file_and_memory_redact_secrets(tmp_path: Path, monkeypatc
         logger.warning("socket failure: key=%s", SECRET)
         logger.error(f"crash with token {SECRET}")
 
+        # DE26-10: logger.exception() -- the traceback + non-string-arg
+        # channels.  The Formatter appends the exc_info traceback AFTER
+        # filters run, so the filter must pre-render record.exc_text; the
+        # %s arg (an exception object) must not bypass redaction either.
+        try:
+            raise RuntimeError(f"db url leaked {SECRET}")
+        except RuntimeError as db_err:
+            logger.exception("db connection failed: %s", db_err)
+
         mem_lines = tui_logging.get_memory_handler().get_lines()
         assert mem_lines, "memory handler captured nothing"
         assert all(SECRET not in line for line in mem_lines), "secret leaked to memory buffer"
@@ -133,7 +148,12 @@ def test_agent_tui_log_file_and_memory_redact_secrets(tmp_path: Path, monkeypatc
 
 
 def test_redacting_filter_redacts_msg_and_args_forms():
-    """_RedactingFilter redacts record.msg and tuple/dict string args in place."""
+    """DE26-10 contract: the filter renders then redacts the whole message.
+
+    Eager rendering (getMessage()) covers record.msg and every args entry --
+    string or not -- because the formatter would otherwise interpolate
+    non-string args (e.g. exception objects) after filters have run.
+    """
     from tui.tui_src.ui.logging import _RedactingFilter
 
     filt = _RedactingFilter()
@@ -148,9 +168,11 @@ def test_redacting_filter_redacts_msg_and_args_forms():
         exc_info=None,
     )
     assert filt.filter(tuple_record) is True
-    assert SECRET not in tuple_record.getMessage()
-    assert tuple_record.args[0] == "[REDACTED]"
-    assert tuple_record.args[1] == 42  # non-strings pass through untouched
+    rendered = tuple_record.getMessage()
+    assert SECRET not in rendered
+    assert "[REDACTED]" in rendered
+    assert "count 42" in rendered  # non-string arg is rendered, secret-free
+    assert tuple_record.args == ()  # args consumed by the eager render
 
     # Dict-style args arrive at LogRecord wrapped in a 1-tuple and are
     # unwrapped to the mapping itself (see logging.LogRecord.__init__).
@@ -164,8 +186,57 @@ def test_redacting_filter_redacts_msg_and_args_forms():
         exc_info=None,
     )
     assert filt.filter(dict_record) is True
-    assert SECRET not in dict_record.getMessage()
-    assert dict_record.args["tok"] == "[REDACTED]"
+    assert dict_record.getMessage() == "config [REDACTED]"
+
+
+def test_redacting_filter_redacts_exc_info_traceback():
+    """DE26-10: exception tracebacks and non-string args are redacted.
+
+    logging.Formatter appends formatException(record.exc_info) AFTER
+    filters run, so the filter pre-renders record.exc_text (which the
+    formatter then honors verbatim).  LogRecord stores exc_info exactly
+    as passed -- True, a bare exception instance, or a (type, value, tb)
+    tuple -- so the filter must tolerate every form.
+    """
+    from tui.tui_src.ui.logging import _RedactingFilter
+
+    filt = _RedactingFilter()
+    try:
+        raise RuntimeError(f"provider auth failed for {SECRET}")
+    except RuntimeError as err:
+        exc_tuple = sys.exc_info()
+        err_obj = err  # `as err` is unbound once the except block exits
+
+    # Tuple form + non-string arg (the exception object interpolated by %s).
+    record = logging.LogRecord(
+        name="tests.unit.m7",
+        level=logging.ERROR,
+        pathname=__file__,
+        lineno=1,
+        msg="request failed: %s",
+        args=(err_obj,),
+        exc_info=exc_tuple,
+    )
+    assert filt.filter(record) is True
+    formatted = logging.Formatter().format(record)
+    assert SECRET not in formatted, "unredacted secret in formatted message/traceback"
+    assert "[REDACTED]" in formatted
+    assert "RuntimeError" in formatted  # traceback shape survives redaction
+
+    # Bare-instance form (LogRecord keeps it raw -- probe-verified).
+    instance_record = logging.LogRecord(
+        name="tests.unit.m7",
+        level=logging.ERROR,
+        pathname=__file__,
+        lineno=1,
+        msg="boom",
+        args=(),
+        exc_info=err_obj,
+    )
+    assert filt.filter(instance_record) is True
+    formatted2 = logging.Formatter().format(instance_record)
+    assert SECRET not in formatted2
+    assert "RuntimeError" in formatted2
 
 
 def test_redacting_filter_fails_closed_when_redaction_unavailable(monkeypatch):
@@ -192,6 +263,25 @@ def test_redacting_filter_fails_closed_when_redaction_unavailable(monkeypatch):
     assert record.msg == REDACTION_UNAVAILABLE
     assert record.args == ()
     assert SECRET not in record.getMessage()
+
+    # DE26-10: a record carrying a secret-bearing traceback must fail closed
+    # too -- the traceback is suppressed, never passed through unredacted.
+    try:
+        raise RuntimeError(f"traceback leaked {SECRET}")
+    except RuntimeError:
+        tb_record = logging.LogRecord(
+            name="tests.unit.m7",
+            level=logging.ERROR,
+            pathname=__file__,
+            lineno=1,
+            msg="boom",
+            args=(),
+            exc_info=sys.exc_info(),
+        )
+    assert filt.filter(tb_record) is True
+    formatted = logging.Formatter().format(tb_record)
+    assert SECRET not in formatted
+    assert "RuntimeError" not in formatted  # traceback suppressed entirely
 
 
 # ── M7: pre-redacted call site (defense in depth) ───────────────────────────

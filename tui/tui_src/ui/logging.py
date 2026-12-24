@@ -32,15 +32,27 @@ REDACTION_UNAVAILABLE = "[log message redacted: redaction unavailable]"
 
 
 class _RedactingFilter(logging.Filter):
-    """SEC23-M7: redact secrets from records before handlers format them.
+    """SEC23-M7/DE26-10: redact secrets from records before handlers format them.
 
     ``agent_tui`` runs with ``propagate=False`` and its own
     FileHandler/InMemoryHandler, so root-level wiring cannot protect
-    ``agent.log``.  This filter redacts ``record.msg`` and the string
-    entries of ``record.args`` (``%s``-style call sites) in place.  If the
-    redaction module cannot be loaded — or redaction itself raises — it
-    fails closed: the record is replaced with a placeholder instead of
-    passing through unredacted.
+    ``agent.log``.  This filter redacts, in place:
+
+    - the fully interpolated message (``record.getMessage()``), covering
+      ``record.msg`` and every ``record.args`` entry, string or not
+      (DE26-10: non-string args such as exception objects previously
+      bypassed the string-only check and were interpolated unredacted
+      when the formatter ran);
+    - the rendered exception text: ``logging.Formatter.format()``
+      appends ``formatException(record.exc_info)`` *after* filters run,
+      so the filter pre-renders and redacts ``record.exc_text``, which
+      the formatter then honors verbatim (DE26-10: ``logger.exception()``
+      tracebacks carrying secrets in exception text previously reached
+      ``agent.log`` and the visible TUI console).
+
+    If the redaction module cannot be loaded — or redaction itself raises
+    — it fails closed: the record is replaced with a placeholder and any
+    traceback is suppressed instead of passing through unredacted.
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
@@ -50,23 +62,56 @@ class _RedactingFilter(logging.Filter):
             # module (and raises when unavailable; we fail closed below).
             from ._redaction_loader import redact_secrets
 
-            if isinstance(record.msg, str):
-                record.msg = redact_secrets(record.msg)
-            args = record.args
-            if isinstance(args, tuple):
-                record.args = tuple(
-                    redact_secrets(a) if isinstance(a, str) else a for a in args
-                )
-            elif isinstance(args, dict):
-                record.args = {
-                    k: (redact_secrets(v) if isinstance(v, str) else v)
-                    for k, v in args.items()
-                }
+            # DE26-10: render eagerly so every interpolated value is
+            # covered (getMessage() applies %-formatting/str() to
+            # non-string args), redact the rendered text, and drop the
+            # now-consumed args.
+            try:
+                rendered = record.getMessage()
+            except Exception:
+                # Unformattable msg/args combination: keep the raw
+                # message text (redacted below) rather than losing the
+                # record or passing args through unredacted.
+                rendered = str(record.msg)
+            record.msg = redact_secrets(rendered)
+            record.args = ()
+
+            # DE26-10: pre-render the traceback so the Formatter appends
+            # redacted text instead of calling formatException() after
+            # this filter has already run.  Skip when exc_text is already
+            # set (a second handler's filter pass sees the redacted text).
+            if record.exc_info and not record.exc_text:
+                record.exc_text = redact_secrets(_render_exc_text(record.exc_info))
         except Exception:
-            # Fail closed: never let an unredacted record through.
+            # Fail closed: never let an unredacted record or traceback
+            # through.
             record.msg = REDACTION_UNAVAILABLE
             record.args = ()
+            record.exc_info = None
+            record.exc_text = None
         return True
+
+
+def _render_exc_text(exc_info: object) -> str:
+    """Render *exc_info* to text, tolerating every documented exc_info form.
+
+    ``LogRecord`` stores ``exc_info`` as the caller passed it (DE26-10
+    probe: no stdlib normalization happens before filters run), so a
+    record can carry ``True``, a bare exception instance, or a
+    ``(type, value, tb)`` tuple.
+    """
+    import traceback
+
+    if isinstance(exc_info, BaseException):
+        exc_info = (type(exc_info), exc_info, exc_info.__traceback__)
+    elif exc_info is True:
+        exc_info = sys.exc_info()
+    if not isinstance(exc_info, tuple) or len(exc_info) != 3:
+        return ""
+    etype, value, tb = exc_info
+    if etype is None and value is None and tb is None:
+        return ""
+    return "".join(traceback.format_exception(etype, value, tb))
 
 
 class InMemoryHandler(logging.Handler):
