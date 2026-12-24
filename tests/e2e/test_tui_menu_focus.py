@@ -101,7 +101,11 @@ async def test_palette_keyboard_selection_and_drawers(app):
         await pilot.press("enter")
         assert app.query_one("#console_panel").display
         await pilot.click("#console_output", offset=(1, 1))
-        assert app.focused is app.query_one("#console_output")
+        # click->focus is processed asynchronously; an immediate assert can
+        # race under load (flake observed in the full gate run).
+        assert await _wait_until(
+            pilot, lambda: app.focused is app.query_one("#console_output"), timeout=3
+        )
         await pilot.press("ctrl+l")
         assert not app.query_one("#console_panel").display
         assert app.focused is area
@@ -122,7 +126,10 @@ async def test_nested_select_escape_and_sidebar_focus(app):
         await pilot.press("escape")
         assert app.focused is area
         await pilot.click("#right_sidebar", offset=(2, 2))
-        assert app.focused is app.query_one("#right_sidebar")
+        # Same async click->focus race as test_palette_keyboard_selection_and_drawers.
+        assert await _wait_until(
+            pilot, lambda: app.focused is app.query_one("#right_sidebar"), timeout=3
+        )
         await pilot.resize_terminal(95, 36)
         assert app.focused is area
         await pilot.resize_terminal(140, 50)
