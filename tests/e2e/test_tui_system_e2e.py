@@ -44,6 +44,11 @@ def _init_git_repo(ws: Path) -> None:
     subprocess.run(["git", "init", "-q"], cwd=ws, check=True)
     subprocess.run(["git", "config", "user.email", "e2e@local"], cwd=ws, check=True)
     subprocess.run(["git", "config", "user.name", "E2E"], cwd=ws, check=True)
+    # Agent state must never be tracked: the production revert flow runs
+    # `git stash --include-untracked`, and on Windows a live SQLite
+    # session.db cannot be removed while the app holds it (EINVAL), which
+    # fails the stash and races the subsequent checkout.
+    (ws / ".gitignore").write_text(".codingAgent/\n", encoding="utf-8")
     subprocess.run(["git", "add", "."], cwd=ws, check=True)
     subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=ws, check=True)
 
@@ -142,6 +147,30 @@ def _collect_chat_text(app: AgentApp) -> str:
         except Exception:
             pass
     return "\n".join(chunks)
+
+
+def test_init_git_repo_ignores_agent_state(tmp_path: Path) -> None:
+    """The fixture repo must gitignore .codingAgent.
+
+    The production revert flow (session_screen._do_revert) runs
+    ``git stash --include-untracked`` before the checkout; when agent
+    state is untracked-but-not-ignored, Windows cannot unlink the live
+    SQLite session.db while the app holds it (EINVAL), the stash fails,
+    and the failure races the subsequent checkout (observed full-gate
+    flake in the git-revert e2e test).
+    """
+    _init_git_repo(tmp_path)
+    agent_dir = tmp_path / ".codingAgent"
+    agent_dir.mkdir()
+    (agent_dir / "session.db").write_text("sqlite-placeholder", encoding="utf-8")
+    status = subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert ".codingAgent" not in status.stdout
 
 
 @pytest.mark.asyncio
@@ -545,7 +574,11 @@ async def test_tui_e2e_real_session_screen_timeline_fork_and_git_revert(
         await pilot.click("#btn_confirm")
         reverted = await _wait_until(
             pilot,
-            lambda: target.read_text(encoding="utf-8") == "VERSION = 1\n",
+            # is_file() guard: the revert worker stashes/checks out in a
+            # background thread, so the target can transiently not exist
+            # mid-checkout — a wait predicate must keep waiting, not raise.
+            lambda: target.is_file()
+            and target.read_text(encoding="utf-8") == "VERSION = 1\n",
             timeout=10.0,
         )
         assert reverted, "Confirming RevertConfirmScreen should restore app.py to VERSION = 1 via real git"
