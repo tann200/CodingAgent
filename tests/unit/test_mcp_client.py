@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import pytest
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from src.core.mcp.mcp_client import McpStdioClient, McpToolDefinition, McpToolResult
@@ -224,3 +225,137 @@ class TestMcpClientDisconnect:
         # Should not raise
         await client.disconnect()
         assert client._connected is False
+
+
+# ---------------------------------------------------------------------------
+# DE26-9: stdio redaction parity with the HTTP/SSE/WS siblings
+# ---------------------------------------------------------------------------
+
+
+class _FakeStdout:
+    """Async iterator over preset byte lines, standing in for a pipe."""
+
+    def __init__(self, lines):
+        self._lines = list(lines)
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if not self._lines:
+            raise StopAsyncIteration
+        return self._lines.pop(0)
+
+
+def _capture_debug_logs(monkeypatch_target_logger_name: str):
+    """Manual logging.Handler capture (the gate runs with -p no:logging, so
+    pytest's caplog fixture is unavailable).  Returns (captured, handler,
+    logger, restore-fn)."""
+    import logging
+
+    captured: list = []
+
+    class _Capture(logging.Handler):
+        def emit(self, record):
+            captured.append(record.getMessage())
+
+    handler = _Capture(level=logging.DEBUG)
+    target_logger = logging.getLogger(monkeypatch_target_logger_name)
+    old_level = target_logger.level
+    target_logger.addHandler(handler)
+    target_logger.setLevel(logging.DEBUG)
+
+    def _restore():
+        target_logger.removeHandler(handler)
+        target_logger.setLevel(old_level)
+
+    return captured, _restore
+
+
+class TestMcpClientRedactionParity:
+    @pytest.mark.asyncio
+    async def test_call_tool_error_is_redacted(self, monkeypatch):
+        client = McpStdioClient(name="srv", cmd=["dummy"])
+        client._connected = True
+        monkeypatch.setattr(
+            "src.core.security.redaction.redact_secrets",
+            lambda s: s.replace("SENTINEL", "[REDACTED]"),
+        )
+
+        async def _boom(method, params, timeout=30):
+            raise RuntimeError("db auth failed: password=SENTINEL")
+
+        client._request = _boom
+        result = await client.call_tool("query", {})
+        assert result.ok is False
+        assert "SENTINEL" not in (result.error or "")
+        assert "[REDACTED]" in (result.error or "")
+
+    @pytest.mark.asyncio
+    async def test_read_loop_redacts_server_jsonrpc_error(self, monkeypatch):
+        client = McpStdioClient(name="srv", cmd=["dummy"])
+        monkeypatch.setattr(
+            "src.core.security.redaction.redact_secrets",
+            lambda s: s.replace("SENTINEL", "[REDACTED]"),
+        )
+        client._process = SimpleNamespace(
+            stdout=_FakeStdout(
+                [b'{"id": 1, "error": {"message": "auth failed: token=SENTINEL"}}']
+            ),
+            stderr=None,
+            # McpStdioClient.__del__ checks returncode; a finished fake keeps
+            # the safety-net kill path from running against the stub.
+            returncode=0,
+        )
+        fut = asyncio.get_running_loop().create_future()
+        client._pending[1] = fut
+
+        await client._read_loop()
+
+        assert fut.done()
+        exc = fut.exception()
+        assert isinstance(exc, RuntimeError)
+        assert "SENTINEL" not in str(exc)
+        assert "[REDACTED]" in str(exc)
+
+    @pytest.mark.asyncio
+    async def test_read_loop_redacts_non_json_stdout_debug_log(self, monkeypatch):
+        client = McpStdioClient(name="srv", cmd=["dummy"])
+        monkeypatch.setattr(
+            "src.core.security.redaction.redact_secrets",
+            lambda s: s.replace("SENTINEL", "[REDACTED]"),
+        )
+        client._process = SimpleNamespace(
+            stdout=_FakeStdout([b"server banner: credential SENTINEL exposed"]),
+            stderr=None,
+            returncode=0,
+        )
+
+        captured, _restore = _capture_debug_logs("src.core.mcp.mcp_client")
+        try:
+            await client._read_loop()
+        finally:
+            _restore()
+
+        assert any("[REDACTED]" in m and "SENTINEL" not in m for m in captured)
+
+    @pytest.mark.asyncio
+    async def test_stderr_loop_redacts_debug_log(self, monkeypatch):
+        client = McpStdioClient(name="srv", cmd=["dummy"])
+        monkeypatch.setattr(
+            "src.core.security.redaction.redact_secrets",
+            lambda s: s.replace("SENTINEL", "[REDACTED]"),
+        )
+        client._process = SimpleNamespace(
+            stdout=None,
+            stderr=_FakeStdout([b"connection string password=SENTINEL"]),
+            returncode=0,
+        )
+
+        captured, _restore = _capture_debug_logs("src.core.mcp.mcp_client")
+        try:
+            await client._stderr_loop()
+        finally:
+            _restore()
+
+        assert any("[REDACTED]" in m and "SENTINEL" not in m for m in captured)

@@ -285,7 +285,11 @@ class McpStdioClient:
         except asyncio.TimeoutError:
             return McpToolResult(ok=False, error=f"Tool call '{name}' timed out")
         except Exception as exc:
-            return McpToolResult(ok=False, error=str(exc))
+            # DE26-9: redact credentials a server may embed in errors
+            # (parity with the HTTP/SSE/WS sibling clients).
+            from src.core.mcp.mcp_http_client import _safe_mcp_err
+
+            return McpToolResult(ok=False, error=_safe_mcp_err(exc))
 
     async def register_tools(self, registry, policy=None) -> int:
         """Discover tools and register them in *registry*.
@@ -405,6 +409,11 @@ class McpStdioClient:
         """Background task: read stdout lines and dispatch JSON-RPC responses."""
         if not self._process or not self._process.stdout:
             return
+        # DE26-9: the stdio transport must apply the same redaction as the
+        # HTTP/SSE/WS siblings -- server JSON-RPC errors and raw stdout
+        # fragments can carry embedded credentials.
+        from src.core.mcp.mcp_http_client import _safe_mcp_err
+
         try:
             async for raw_line in self._process.stdout:
                 line = raw_line.decode(errors="replace").strip()
@@ -414,7 +423,11 @@ class McpStdioClient:
                     msg = json.loads(line)
                 except json.JSONDecodeError:
                     logger.debug(
-                        "mcp_client[%s]: non-JSON stdout: %s", self.name, line[:120]
+                        "mcp_client[%s]: non-JSON stdout: %s",
+                        self.name,
+                        # Redact the full line BEFORE truncating so a secret
+                        # straddling the 120-char boundary is fully masked.
+                        _safe_mcp_err(line)[:120],
                     )
                     continue
                 msg_id = msg.get("id")
@@ -422,7 +435,12 @@ class McpStdioClient:
                     fut = self._pending[msg_id]
                     if not fut.done():
                         if "error" in msg:
-                            fut.set_exception(RuntimeError(str(msg["error"])))
+                            # Redact at the source: this exception propagates
+                            # to every _request caller (call_tool, list_tools,
+                            # initialize).
+                            fut.set_exception(
+                                RuntimeError(_safe_mcp_err(msg["error"]))
+                            )
                         else:
                             fut.set_result(msg.get("result", {}))
                 else:
@@ -471,11 +489,16 @@ class McpStdioClient:
         """Background task: drain stderr lines and log at debug level."""
         if not self._process or not self._process.stderr:
             return
+        # DE26-9: stderr may carry credentials (server connection strings).
+        from src.core.mcp.mcp_http_client import _safe_mcp_err
+
         try:
             async for raw_line in self._process.stderr:
                 line = raw_line.decode(errors="replace").strip()
                 if line:
-                    logger.debug("mcp_client[%s:stderr]: %s", self.name, line)
+                    logger.debug(
+                        "mcp_client[%s:stderr]: %s", self.name, _safe_mcp_err(line)
+                    )
         except (asyncio.CancelledError, Exception):
             pass
 
