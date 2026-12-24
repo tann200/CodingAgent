@@ -162,6 +162,68 @@ first (timeout-aborted) gate run did not reproduce in either clean run —
 recorded per the DP-10b convention, not weakened. DE26 Phase 2+ items remain
 open (audit §14); the macOS platform-smoke CI timeout fix remains deferred.
 DP-13j remains blocked pending live-provider authorization.
+DE26/FU23 Phase-2 complete (2026-12-24–25, audit §14 items 4–12 — the
+robustness phase, FU23 carry-overs first; each fix has a named
+regression test): FU23-H3 — a single per-process session-id resolver
+(`src/core/memory/session_ids.py`) unifies the three divergent fallback
+vocabularies; id-less contexts get a random `session-<12 hex>` id with
+one WARNING per context instead of shared `"default"`/`session-0`
+buckets (commit `ad329cb`). FU23-H4 — session-boundary frozen-memory
+refresh (`refresh_frozen_memory()`, fail-safe) plus `_render_snapshot`
+truncation to the declared 2,200-char limit (commit `90bb52d`).
+FU23-H5 — per-block prompt-token ceilings via the shared
+`truncate_text_to_max_tokens`, a 1,024-token conversation-quota floor,
+and a loud quota-zero drop WARNING (commit `4450518`). DE26-4 +
+FU23-M3 (system-drop half) — `token_budget._estimate_tokens` delegates
+to the shared `estimate_message_tokens` (tool_calls counted,
+None-content safe); the system message is never droppable in
+`_plan_truncation` (warn + break; overflow reaches the provider loudly)
+(commit `5b1fce7`; test-only companion `7ea628f` stabilized two
+click→focus assertions in `test_tui_menu_focus.py` — a Textual load
+flake, not an audit item). DE26-2 — the selective-rollback journal
+prune honors its persistence receipt (False → in-memory journal
+reverts to the full set + WARNING), and the adjacent unlink-swallow
+branch restores the popped entry on failure (commit `a0dd223`).
+FU23-M5 — provider error taxonomy at the orchestration boundary:
+permanent config/auth/billing failures ({400, 401, 402, 403, 422} +
+`no_model_configured`; 404 and 429 deliberately transient) leave
+circuit breakers untouched with a WARNING and abort the same-provider
+model fallback; the cross-provider chain still tries candidates but no
+longer poisons their breakers (commit `165ebcb`). DE26-9 — stdio MCP
+redaction parity with the HTTP/SSE/WS siblings at all four sites
+(call_tool error, JSON-RPC error redacted at source, non-JSON stdout
+debug log redact-then-truncate, stderr log) (commit `86a6c71`).
+FU23-M12 + FU23-M11 + DE26-11 — provider-config boundary trio:
+`adapters/openai_adapter.py` aliases the OpenAI-compatible adapter so
+the bundled `"type": "openai"` entry resolves and instantiates
+end-to-end; `tui _provider_payload` routes through `load_providers_file`
+(documented empty-list contract); the integration conftest parses via
+the canonical schema boundary with a testable `_apply_provider_env`.
+Gate verification additionally exposed a cross-suite leak in the same
+conftest: the session-scoped autouse fixture patched the process-wide
+ProviderManager with restore only at session end (leaking the temp
+config into the acceptance/e2e phases) and the now-live sessionstart
+env population persisted session-wide; fixed with a function-scoped
+fixture plus env record/restore at sessionfinish (commit `30558bb`).
+DE26-3 — checkpoint saver routes writes through the shared
+`atomic_write_text` (mkstemp + fsync + bounded-retry replace,
+single-line format preserved) and corrupt/stateless checkpoints
+WARNING instead of silently degrading to "no checkpoint" (commit
+`ba8e9f4`). Test-only companion `787f310` hardened the git-revert e2e
+fixture (gitignore `.codingAgent/` so `git stash --include-untracked`
+cannot hit the locked SQLite session.db on Windows; is_file() guard on
+the revert wait predicate) after two consecutive gate runs failed on
+different e2e tests that both passed isolated reruns — timing/lock
+flakes, not regressions. Full canonical gate (`scripts/gates.py`)
+green on every remediated tree; pytest baselines progressed
+5,672 → 5,683 → 5,688 → 5,694 → 5,699 → 5,713 → 5,725 → 5,728
+(constant 68/55/3 skips/deselections). CI verified per push via the
+GitHub API — all jobs green including macOS platform-smoke (the
+runner-capacity cancellation of earlier runs did not reproduce); the
+macOS CI timeout fix itself remains deferred. Evidence: the
+audit-report addendum ("Remediation addendum — DE26/FU23 Phase 2" in
+`audit/2026-12-24-full-engineering-audit.md`). DE26 Phase 3+ items
+remain open (audit §14).
 
 [Implementation cards](#implementation-cards) ·
 [Audit crosswalk](#prior-finding-reconciliation) ·

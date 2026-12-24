@@ -382,4 +382,152 @@ Phase-1 remediation, per the FU23/SEC23 precedent).
   hygiene). The macOS platform-smoke CI timeout fix remains deferred by the
   owner.
 
+## Remediation addendum — DE26/FU23 Phase 2 (post-`85771be`, 2026-12-24–25)
+
+The findings and PASS/FAIL table above remain the frozen audit record at
+`85771be`. This addendum records the §14 Phase-2 resolution evidence
+(items 4–12: FU23 carry-overs first, then the DE26 robustness items); the
+Phase-1 addendum above covers items 1–3. Each fix landed as its own
+commit with named regression tests (DP-14 discipline) and a full
+canonical-gate verification before push; CI was verified per push via
+the GitHub API. Gate baselines progressed 5,672 → 5,683 (H3) → 5,688
+(H4) → 5,694 (H5) → 5,699 (DE26-4/M3 + stabilization) → 5,713 (DE26-2 +
+FU23-M5 + DE26-9) → 5,725 (trio + DE26-3) → 5,728 (+3 gate-hygiene
+pins); skips/deselections constant (68/55/3).
+
+- **FU23-H3 — RESOLVED** (`ad329cb`). Single per-process session-id
+  resolver (`src/core/memory/session_ids.py`): the three divergent
+  fallback vocabularies are unified; an id-less context gets a random
+  `session-<12 hex>` id with one WARNING per context instead of landing
+  in shared `"default"`/`session-0` buckets. Display labels unchanged.
+  Pins: `tests/unit/test_session_id_resolver.py` (10: passthrough,
+  process-stable unique fallback, per-process isolation, once-per-context
+  WARNING, facade falsy-id bucketing, durable-state boundary, checkpoint
+  thread key, token-budget keying, legacy-literal source drift guard) +
+  5 retargeted legacy-vocabulary pins.
+- **FU23-H4 — RESOLVED** (`90bb52d`). Session-boundary frozen-memory
+  refresh (`refresh_frozen_memory()`, fail-safe on missing file) plus
+  `_render_snapshot` truncation to the declared 2,200-char limit (the
+  lead-confirmed advisory-limit observation folded in). Prompt-cache
+  stability within a session preserved. Pins:
+  `tests/unit/test_frozen_snapshot.py` (5: truncation shape, byte-format
+  preservation within limit, refresh recapture + fail-safe,
+  start_new_task boundary refresh, load_memory_snapshot recapture).
+- **FU23-H5 — RESOLVED** (`4450518`). Per-block prompt-token ceilings
+  via the shared `truncate_text_to_max_tokens` (`prompt_blocks.py`), a
+  1,024-token conversation-quota floor (`context_builder.py`), and a
+  loud quota-zero drop WARNING (`message_assembly.py`; empty
+  conversations still drop silently). Pins: 6 across
+  `test_prompt_blocks.py` / `test_message_assembly.py` /
+  `test_context_builder.py`.
+- **DE26-4 + FU23-M3 (system-drop half) — RESOLVED** (`5b1fce7`).
+  `token_budget._estimate_tokens` delegates to the shared
+  `estimate_message_tokens` (tool_calls payload counted, None-content
+  safe — the counting half of FU23-M3 was already fixed by `00e88c1`);
+  the system message is now never droppable in `_plan_truncation`
+  (warn + break; overflow reaches the provider loudly instead of
+  silently amputating the agent's identity). Pins: 5 across
+  `test_token_budget.py` / `test_message_manager.py`. Test-only
+  companion `7ea628f` stabilized two click→focus assertions in
+  `tests/e2e/test_tui_menu_focus.py` (Textual focus race under gate
+  load; passes 5/5 in isolation; not an audit item).
+- **DE26-2 — RESOLVED** (`a0dd223`). The selective-rollback journal
+  prune honors its persistence receipt: a False receipt reverts the
+  in-memory journal to the full set + WARNING (memory and disk agree);
+  the adjacent empty-remaining unlink-swallow branch restores the popped
+  entry on failure (same divergence class). Pins:
+  `TestSelectiveRollbackPruneReceipt` (3) in
+  `tests/unit/test_rollback_journal_failclosed.py`.
+- **FU23-M5 — RESOLVED** (`165ebcb`). Provider error taxonomy at the
+  orchestration boundary: `is_permanent_config_error` /
+  `is_permanent_error_exception` classify {400, 401, 402, 403, 422} +
+  `no_model_configured` as permanent (404 deliberately transient —
+  ambiguous; all 429s transient — the canonical rate-limit signal);
+  status codes are read from every adapter shape (top-level, `meta`,
+  `raw.meta`). Permanent errors leave circuit breakers untouched
+  (+WARNING) and abort the same-provider model fallback; the
+  cross-provider chain still tries candidates (different credentials =
+  real resilience) but no longer poisons candidate breakers. Pins: 5 in
+  `test_call_postprocess_helpers.py` + 2 in
+  `test_circuit_breaker_fallback.py`.
+- **DE26-9 — RESOLVED** (`86a6c71`). Stdio MCP redaction parity with
+  the HTTP/SSE/WS siblings (`_safe_mcp_err`, lazy import — the ws/sse
+  precedent) at all four sites: `call_tool` error, server JSON-RPC error
+  redacted at the source (covers every `_request` caller), non-JSON
+  stdout debug log (redact-then-truncate), stderr debug log. Pins: 4 in
+  `TestMcpClientRedactionParity` (gitleaks-safe marker-aware sentinel;
+  no synthetic secret shapes).
+- **FU23-M12 + FU23-M11 + DE26-11 (provider-config trio) — RESOLVED**
+  (`30558bb`). New `adapters/openai_adapter.py` aliases
+  `OpenAICompatibleAdapter` under both probed names (openrouter
+  pattern), so the bundled `"type": "openai"` entry resolves and
+  instantiates end-to-end instead of silently providing nothing;
+  `tui/tui_src/ui/_provider_payload.py` routes through
+  `load_providers_file` (the documented "empty list when unavailable"
+  contract — raw `json.loads` raised instead); the integration conftest
+  parses via the canonical schema boundary (the flat-list parser was
+  dead logic against the live nested shape) with the env loop extracted
+  into testable `_apply_provider_env`. Gate verification additionally
+  exposed a cross-suite leak in the same conftest: the session-scoped
+  autouse `providers_config` fixture patched the process-wide
+  ProviderManager singleton with restore only at session end, and pytest
+  runs all five suites in ONE process — the acceptance/e2e phases ran
+  against the leaked temp config (gate stderr: e2e orchestrators logging
+  `available providers` from it), and the now-live sessionstart env
+  population persisted session-wide. Fixed with a function-scoped
+  fixture (per-test mutation confined to tests/integration) plus
+  pre-sessionstart env snapshot restored at `pytest_sessionfinish`.
+  Pins: 2 in `test_provider_loading_helpers.py`, 2 in new
+  `test_tui_provider_payload.py`, 5 in new
+  `test_integration_conftest_env.py` (incl. the env-restore and
+  fixture-scope guards) — 9 total.
+- **DE26-3 — RESOLVED** (`ba8e9f4`). `checkpoint_saver.save_thread_state`
+  routes through the shared `atomic_write_text` (mkstemp + fsync +
+  bounded-retry replace; the fixed `.jsonl.tmp` name collided between
+  concurrent writers and the unsynchronized write had no fsync — a
+  crash could promote a torn file as the crash-recovery checkpoint);
+  single-line payload format and the best-effort contract unchanged
+  (False receipt warns). `load_thread_state` distinguishes missing
+  (silent None) from existing-but-corrupt/stateless (WARNING naming the
+  path and reason — recovery may redo rounds but the operator can see
+  why); unreadable-path races stay silent. Pins:
+  `TestCheckpointWriteAtomicity` (5) in
+  `tests/unit/test_graph_checkpointing.py`.
+- **Gate-hygiene companion (test-only, `787f310`).** Two consecutive
+  full-gate runs failed on DIFFERENT e2e tests (stream journeys
+  `[retry]`; system git-revert) and both passed isolated reruns on the
+  same tree (stream 12/12 incl. the failed mode; system 3/3) —
+  timing/lock flakes, not regressions. Triage exposed two fixture
+  fragilities, fixed with a named pin (`test_init_git_repo_ignores_agent_state`):
+  the fixture repos did not gitignore `.codingAgent/`, so production's
+  `git stash --include-untracked` hit the live SQLite `session.db`
+  (Windows cannot unlink it while the app holds it — EINVAL — and the
+  failed stash races the subsequent checkout); the revert wait predicate
+  also read `app.py` without an existence guard, so a transient
+  mid-checkout state raised `FileNotFoundError` through `_wait_until`
+  instead of keeping the wait alive. The stream-journeys 5s
+  first-request wait was deliberately left as-is (passed 12/12
+  isolated and under full-gate load in the second run; bumping it
+  without a repro would mask a real signal).
+
+- **Gate evidence (remediated trees):** full canonical gate
+  `scripts/gates.py` on every remediated tree — ruff E/F/W, ruff-f821,
+  ruff scoped B/ASYNC/S, mypy repo-wide, mypy strict-island all passed;
+  pytest five offline suites green at each step (counts above). The one
+  gate failure encountered this phase (a `test_palette_keyboard_selection_and_drawers`
+  click→focus race under load, `7ea628f`) was a Textual timing flake,
+  not a regression: the diff had zero TUI-runtime involvement, the test
+  passed 5/5 in isolation, and the stabilized file passed clean in the
+  re-run and every subsequent gate.
+- **CI evidence:** GitHub API verified per push. The `7ea628f` and
+  `86a6c71` runs and the trio/DE26-3/e2e-hardening push (tip `787f310`)
+  are all-jobs green, including `platform-smoke (macos-latest)` — the
+  runner-capacity cancellation that affected earlier runs (692–695) did
+  not reproduce; `live-provider-checks` skipped as designed (DP-13j
+  still blocked on certification authorization).
+- **Scope:** §14 Phase 3/4 items remain open (DE26-1, FU23-L15, DE26-8/12/13/
+  14/15/16, FU23-M13/L16/L17/L4/L12/L14/LM2, and the Phase-4 structural
+  items). The macOS platform-smoke CI timeout fix remains deferred by the
+  owner. DP-13j remains blocked pending live-provider authorization.
+
 <!-- DE26-END -->
