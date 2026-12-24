@@ -210,13 +210,21 @@ class MessageManager:
                     break
 
             if drop_idx is None:
-                # Only system messages remain.
-                # Drop them only if we're still above the hard max_tokens limit,
-                # not just to create a compact buffer.
+                # Only system messages remain.  FU23-M3: the system message
+                # is never droppable -- dropping it silently amputates the
+                # agent's identity and instructions.  When still above the
+                # hard limit, stop truncating and warn: the overflow reaches
+                # the provider, which fails loudly with real context numbers,
+                # instead of the agent running amnesiac.
                 if before_total > self.max_tokens:
-                    drop_idx = 0
-                else:
-                    break
+                    logger.warning(
+                        "MessageManager: truncation stopped with only the "
+                        "system message remaining (%d tokens, limit %d); the "
+                        "system message is never dropped (FU23-M3)",
+                        self._message_tokens(kept[0]) if kept else 0,
+                        self.max_tokens,
+                    )
+                break
 
             dropped = kept.pop(drop_idx)
             dropped_messages.append(dropped)

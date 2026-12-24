@@ -8,6 +8,7 @@ import threading
 from dataclasses import dataclass
 from typing import Optional
 
+from src.core.memory.auto_compactor import estimate_message_tokens
 from src.core.memory.session_ids import resolve_session_id
 
 logger = logging.getLogger(__name__)
@@ -253,10 +254,20 @@ class TokenBudgetMonitor:
         )
 
     def _estimate_tokens(self, message: dict) -> int:
-        """Estimate tokens for a single message (~4 chars per token)."""
-        content = message.get("content", "")
-        role = message.get("role", "")
-        return max(1, (len(role) + len(content)) // 4)
+        """Estimate tokens for a single message.
+
+        DE26-4: delegate to the shared char-based estimator so the
+        compaction trigger counts serialized ``tool_calls``/``function_call``
+        payloads -- assistant tool-call turns carry JSON arguments (file
+        diffs, shell commands) that can dwarf content, and the old
+        role+content-only count under-counted tool-heavy turns, firing
+        compaction late.  It also crashed on ``content=None`` (tool-call
+        turns commonly omit content) and mishandled multipart content.
+        Counting scope mirrors ``MessageManager._message_tokens`` (the
+        00e88c1 fix); units stay budget-appropriate (~4 chars/token -- no
+        per-message tokenizer load in the graph hot path).
+        """
+        return estimate_message_tokens(message)
 
 
 def get_token_budget_monitor() -> TokenBudgetMonitor:

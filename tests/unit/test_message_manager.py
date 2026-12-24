@@ -416,3 +416,51 @@ def test_compact_callback_failure_still_commits_truncation():
     # Truncation committed despite the callback failure.
     assert mm._total_tokens() <= mm.max_tokens
     assert len(mm.all()) < 21
+
+
+# ---------------------------------------------------------------------------
+# FU23-M3 (system-drop half): the system message is never droppable
+# ---------------------------------------------------------------------------
+
+
+def test_system_message_never_dropped_when_oversized():
+    """FU23-M3: an oversized system message must not be silently amputated;
+    non-system truncation still works."""
+    mm = MessageManager(max_tokens=20)
+    # Repeated words (not a z-run): ANY estimator sees this as oversized
+    # (the regex fallback counts a z-run as a single token).
+    mm.append("system", "sys " + "word " * 500)
+    for i in range(5):
+        mm.append("user", f"u{i} " + "word " * 30)
+
+    msgs = mm.all()
+    roles = [m["role"] for m in msgs]
+    assert "system" in roles  # never dropped
+    assert msgs[0]["role"] == "system"
+    # Non-system messages were still truncated away.
+    assert roles.count("user") < 5
+
+
+def test_system_never_drop_path_warns():
+    """FU23-M3: the never-drop path is loud, not silent."""
+    # Cannot use pytest's caplog fixture because tests are run with
+    # -p no:logging (which disables the logging plugin).  Use a manual
+    # logging.Handler instead (repo pattern).
+    import logging
+
+    captured: list = []
+
+    class _Capture(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            captured.append(record)
+
+    handler = _Capture(level=logging.WARNING)
+    target_logger = logging.getLogger("src.core.orchestration.message_manager")
+    target_logger.addHandler(handler)
+    try:
+        mm = MessageManager(max_tokens=20)
+        mm.append("system", "sys " + "word " * 500)
+        mm.append("user", "u0 " + "word " * 30)
+        assert any("FU23-M3" in r.getMessage() for r in captured)
+    finally:
+        target_logger.removeHandler(handler)

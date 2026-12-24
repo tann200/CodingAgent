@@ -135,6 +135,35 @@ class TestTokenEstimation:
             "Token estimate should be less than raw character count"
         )
 
+    def test_estimate_tokens_counts_tool_calls_payload(self):
+        """DE26-4: assistant tool-call turns carry JSON arguments that can
+        dwarf content; the estimate must include them (content-only counting
+        under-counted tool-heavy turns and fired compaction late)."""
+        monitor = TokenBudgetMonitor()
+        payload = [
+            {
+                "id": "1",
+                "function": {
+                    "name": "f",
+                    "arguments": " ".join(f"arg{i}" for i in range(200)),
+                },
+            }
+        ]
+        plain = {"role": "assistant", "content": "short"}
+        heavy = {"role": "assistant", "content": "short", "tool_calls": payload}
+        assert monitor._estimate_tokens(heavy) > monitor._estimate_tokens(plain) * 5
+
+    def test_estimate_tokens_none_content_does_not_raise(self):
+        """DE26-4: tool-call turns commonly omit content (None); the old
+        len(None) crashed -- the estimate must tolerate it."""
+        monitor = TokenBudgetMonitor()
+        msg = {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [{"id": "1", "function": {"name": "f", "arguments": "{}"}}],
+        }
+        assert monitor._estimate_tokens(msg) >= 1
+
 
 # ---------------------------------------------------------------------------
 # Regression: check_budget uses _context_budget from provider
@@ -181,3 +210,27 @@ class TestTokenBudgetContextBudget:
         monitor.check_budget(state)
         budget = monitor.get_budget("cb-sess3")
         assert budget.max_tokens == 4096
+
+    def test_tool_heavy_history_fires_compaction(self):
+        """DE26-4 end-to-end: a tool-heavy history must push the raw total
+        up (tool_calls serialized), firing the compaction trigger -- the
+        content-only count under-counted these turns and compacted late."""
+        monitor = TokenBudgetMonitor()
+        state = {
+            "history": [
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {"id": "1", "function": {"name": "f", "arguments": "z" * 2000}}
+                    ],
+                }
+            ],
+            "session_id": "de26-4-sess",
+            "rounds": 10,
+            "_context_budget": 100,
+        }
+        # ~502 estimated tokens (tool_calls payload) vs a 100-token budget:
+        # the 85% compact threshold must fire.  Content-only counting saw
+        # ~2 tokens and returned "ok".
+        assert monitor.check_budget(state) == "compact"
