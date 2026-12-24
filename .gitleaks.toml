@@ -1,0 +1,196 @@
+# .gitleaks.toml — CodingAgent secret-scanning configuration.
+#
+# Extends the default gitleaks ruleset so the scan is not vacuous, then
+# allowlists only the already-triaged false-positive families below. Each
+# entry is path-AND-shape scoped (condition = "and"): a finding is suppressed
+# only when it is in the named file AND its secret matches one of that file's
+# triaged shapes. A real credential of a different shape, or in a different
+# file, is still reported. Shapes are character-class patterns; no secret
+# material is embedded here.
+#
+# Regeneration/audit trail: shapes were derived programmatically from a
+# gitleaks v8.30.1 full-history (685 commits) and clean-HEAD tree scan and
+# triaged against current source (DP-14 slice 4).
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = 'sha256 file-content hashes recorded by the repo indexer in gitignored metadata; structural digests, not credentials'
+condition = "and"
+paths = ['\.codingAgent/repo_index_meta\.json']
+regexes = ['[0-9][a-z]{2}[0-9][a-z]{2}[0-9]{4}[a-z]{2}[0-9][a-z][0-9][a-z][0-9]{2}[a-z][0-9][a-z]{2}[0-9]{2}[a-z][0-9]{5}[a-z][0-9]', '[a-z][0-9][a-z][0-9][a-z]{2}[0-9][a-z]{3}[0-9]{5}[a-z][0-9]{7}[a-z][0-9]{2}[a-z]{2}[0-9][a-z]{3}', '[0-9][a-z][0-9]{5}[a-z][0-9]{2}[a-z][0-9]{2}[a-z]{2}[0-9][a-z][0-9]{2}[a-z]{2}[0-9][a-z][0-9]{2}[a-z][0-9][a-z][0-9][a-z][0-9][a-z]', '[a-z][0-9]{3}[a-z][0-9][a-z][0-9]{6}[a-z]{2}[0-9]{4}[a-z][0-9][a-z][0-9][a-z]{3}[0-9][a-z][0-9]{4}', '[a-z][0-9]{2}[a-z][0-9][a-z][0-9][a-z][0-9]{4}[a-z][0-9]{8}[a-z]{2}[0-9][a-z]{2}[0-9][a-z][0-9][a-z]{2}[0-9]', '[0-9]{6}[a-z][0-9]{6}[a-z][0-9][a-z][0-9][a-z][0-9][a-z][0-9]{2}[a-z][0-9]{2}[a-z]{2}[0-9][a-z]{2}[0-9]{2}', '[a-z][0-9][a-z][0-9][a-z][0-9]{2}[a-z][0-9][a-z]{2}[0-9]{5}[a-z][0-9]{3}[a-z]{2}[0-9][a-z][0-9][a-z]{3}[0-9][a-z]{3}', '[a-z]{2}[0-9]{3}[a-z][0-9]{2}[a-z][0-9]{2}[a-z]{2}[0-9]{3}[a-z]{3}[0-9]{2}[a-z]{3}[0-9][a-z][0-9]{2}[a-z][0-9]{3}', '[a-z][0-9]{3}[a-z]{2}[0-9]{5}[a-z]{2}[0-9]{2}[a-z]{3}[0-9]{2}[a-z][0-9][a-z][0-9]{3}[a-z]{3}[0-9]{2}[a-z]', '[0-9][a-z][0-9]{3}[a-z]{2}[0-9]{6}[a-z][0-9][a-z]{2}[0-9]{2}[a-z][0-9]{5}[a-z]{2}[0-9]{4}[a-z]', '[a-z][0-9]{2}[a-z][0-9][a-z][0-9]{2}[a-z][0-9][a-z]{2}[0-9]{10}[a-z][0-9][a-z]{2}[0-9]{2}[a-z][0-9]{3}']
+
+[[allowlists]]
+description = 'documentation example token in a skill reference doc; not a credential'
+condition = "and"
+paths = ['src/config/agent-brain/skills/security_review\.md']
+regexes = ['[A-Z][a-z]{4}[0-9][a-z]{2}/[a-z]{6}/[a-z]{6}']
+
+[[allowlists]]
+description = 'PEM-matching regex source and example blob that live in the redaction module; they match the private-key rule but are detection code, not a key'
+condition = "and"
+paths = ['src/core/security/redaction\.py']
+regexes = ['-----BEGIN [A-Z ]+KEY-----']
+
+[[allowlists]]
+description = 'synthetic sk- key fixtures for TUI redaction journey tests'
+condition = "and"
+paths = ['tests/e2e/test_tui_user_journeys\.py']
+regexes = ['sk\-[a-z]{9}\-[a-z]{2}[0-9]{2}[a-z]\-[a-z]{6}', 'sk\-[a-z]{9}\-[a-z]{2}[0-9]{2}[a-z]\-[a-z]{5}']
+
+[[allowlists]]
+description = 'synthetic sk- key fixture for the DP-6 crash-recovery child process'
+condition = "and"
+paths = ['tests/integration/dp6_crash_child\.py']
+regexes = ['sk\-[0-9]{10}[a-z]{22}']
+
+[[allowlists]]
+description = 'synthetic uppercase token fixture for CRUD integration tests'
+condition = "and"
+paths = ['tests/integration/test_crud_live\.py']
+regexes = ['[A-Z]{6}_[A-Z]{6}_[A-Z]{2}[0-9]{4}']
+
+[[allowlists]]
+description = 'synthetic sk- key fixture for DP-6 crash-recovery integration tests'
+condition = "and"
+paths = ['tests/integration/test_dp6_crash_recovery_integration\.py']
+regexes = ['sk\-[0-9]{10}[a-z]{22}']
+
+[[allowlists]]
+description = 'synthetic sk- key fixture for DP-6 cross-process crash tests'
+condition = "and"
+paths = ['tests/integration/test_dp6_cross_process_crash\.py']
+regexes = ['sk\-[0-9]{10}[a-z]{22}']
+
+[[allowlists]]
+description = 'synthetic uppercase token fixture for mock pipeline tests'
+condition = "and"
+paths = ['tests/integration/test_pipeline_mock\.py']
+regexes = ['[A-Z]{6}_[A-Z]{6}_[A-Z]{2}[0-9]{4}']
+
+[[allowlists]]
+description = 'synthetic uppercase token fixture for pipeline orchestration tests'
+condition = "and"
+paths = ['tests/unit/orchestration/test_pipeline_orchestration\.py']
+regexes = ['[A-Z]{6}_[A-Z]{6}_[A-Z]{2}[0-9]{4}']
+
+[[allowlists]]
+description = 'synthetic sk- prefix fixture for advanced memory tests'
+condition = "and"
+paths = ['tests/unit/test_advanced_memory\.py']
+regexes = ['sk\-[0-9]{10}']
+
+[[allowlists]]
+description = 'synthetic audit-remediation fixtures (sk- keys, curl auth header)'
+condition = "and"
+paths = ['tests/unit/test_audit_2026_12_02_remediation\.py']
+regexes = ['sk\-[0-9]{10}[a-z]{10}', 'sk\-[0-9]{10}[a-z]{16}']
+
+[[allowlists]]
+description = 'synthetic generic key fixture for the phase-0 security audit tests'
+condition = "and"
+paths = ['tests/unit/test_audit_phase0_security\.py']
+regexes = ['[a-z]{6}[0-9]{10}']
+
+[[allowlists]]
+description = 'synthetic sk- key fixture for DP-10 headless redaction tests'
+condition = "and"
+paths = ['tests/unit/test_dp10_headless_redaction_sinks\.py']
+regexes = ['sk\-[0-9]{10}[a-z]{22}']
+
+[[allowlists]]
+description = 'synthetic sk- key fixture for DP-10 outcome-classifier parity tests'
+condition = "and"
+paths = ['tests/unit/test_dp10_outcome_classifier_parity\.py']
+regexes = ['sk\-[0-9]{10}[a-z]{22}']
+
+[[allowlists]]
+description = 'synthetic sk- key fixture for DP-10 session-state persistence tests'
+condition = "and"
+paths = ['tests/unit/test_dp10_session_state_persistence\.py']
+regexes = ['sk\-[0-9]{10}[a-z]{22}']
+
+[[allowlists]]
+description = 'synthetic hyphenated token fixture for DP-4 init-failure tests'
+condition = "and"
+paths = ['tests/unit/test_dp4_init_failure\.py']
+regexes = ['[a-z]{9}\-[a-z]{6}\-[0-9]{3}']
+
+[[allowlists]]
+description = 'synthetic sk- key fixture for DP-6 durable-SQLite state tests'
+condition = "and"
+paths = ['tests/unit/test_dp6_durable_sqlite_state\.py']
+regexes = ['sk\-[0-9]{10}[a-z]{22}']
+
+[[allowlists]]
+description = 'synthetic sk- key fixture for ergonomics/headless tests'
+condition = "and"
+paths = ['tests/unit/test_ergonomics_and_headless\.py']
+regexes = ['sk\-[0-9]{10}[a-z]{16}']
+
+[[allowlists]]
+description = 'synthetic ghp_ GitHub-PAT fixture for memory-provenance tests'
+condition = "and"
+paths = ['tests/unit/test_memory_provenance\.py']
+regexes = ['ghp_[0-9]{36}']
+
+[[allowlists]]
+description = 'synthetic ghp_ GitHub-PAT fixture for memory-provenance tests'
+condition = "and"
+paths = ['tests/unit/test_phase2_item4_memory_provenance\.py']
+regexes = ['ghp_[0-9]{36}']
+
+[[allowlists]]
+description = 'synthetic query/config string fixtures for repo-indexer tests'
+condition = "and"
+paths = ['tests/unit/test_repo_indexer\.py']
+regexes = ['[a-z]{3}_[a-z]{7}=[0-9]{2}', '[a-z]{3}_[a-z]{7}=[0-9]']
+
+[[allowlists]]
+description = 'synthetic redaction fixtures: sk-/sk-proj- keys, PEM blocks, generic tokens, and a curl auth header used as redaction inputs'
+condition = "and"
+paths = ['tests/unit/test_secret_redaction\.py']
+regexes = ['[A-Z]{2}[a-z]{2}[A-Z][a-z][A-Z]\-[a-z]{3}[0-9]{3}[A-Z]{3}[0-9]{3}[a-z]{3}[0-9]{3}[A-Z]{3}[0-9]{3}[a-z]{3}[0-9]{3}', '[a-z]{6}[0-9]{9}', 'sk\-proj\-[0-9]{32}', '[a-z]{4}[0-9]{10}', '-----BEGIN [A-Z ]+KEY-----', '[a-z]{13}[0-9]{10}[a-z]{6}']
+
+[[allowlists]]
+description = 'synthetic redaction-bypass fixtures (generic token, sk-proj- key)'
+condition = "and"
+paths = ['tests/unit/test_secret_redaction_bypasses\.py']
+regexes = ['[a-z]{3}[0-9]{9}', 'sk\-proj\-[0-9]{32}']
+
+[[allowlists]]
+description = 'synthetic ghp_ GitHub-PAT fixture for reliability/safety tests'
+condition = "and"
+paths = ['tests/unit/test_spec20_reliability_safety\.py']
+regexes = ['ghp_[0-9]{36}']
+
+[[allowlists]]
+description = 'synthetic sk- key fixture for trust/sandbox bypass tests'
+condition = "and"
+paths = ['tests/unit/test_task04_trust_and_sandbox_bypasses\.py']
+regexes = ['sk\-[0-9]{10}[a-z]{16}']
+
+[[allowlists]]
+description = 'synthetic sk- key fixture for eval/OTel CI tests'
+condition = "and"
+paths = ['tests/unit/test_task17_eval_otel_ci\.py']
+regexes = ['sk\-[0-9]{10}[a-z]{16}[0-9]{4}']
+
+[[allowlists]]
+description = 'synthetic GGUF-header fixture for the task-35 header tests'
+condition = "and"
+paths = ['tests/unit/test_task35_gguf_header\.py']
+regexes = ['[a-z]{3}[0-9]{2}\.[a-z]{11}_[a-z]_[a-z]{3}']
+
+[[allowlists]]
+description = 'synthetic sk- key fixture for task-36 ergonomics/headless tests'
+condition = "and"
+paths = ['tests/unit/test_task36_ergonomics_and_headless\.py']
+regexes = ['sk\-[0-9]{10}[a-z]{16}']
+
+[[allowlists]]
+description = 'synthetic sk- key fixture for trust/sandbox bypass tests'
+condition = "and"
+paths = ['tests/unit/test_trust_and_sandbox_bypasses\.py']
+regexes = ['sk\-[0-9]{10}[a-z]{16}']

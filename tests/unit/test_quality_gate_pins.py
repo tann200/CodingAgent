@@ -25,6 +25,15 @@ exact value so it cannot drift silently:
    ``reason=``, window <= 120 days); every CI pytest step that filters with
    ``-m`` also excludes ``quarantine``, and the AGENTS.md/README/TASKLIST
    gate commands carry the exclusion.
+8. CI secret scan (DP-14 item 9): ``.gitleaks.toml`` extends the default
+   ruleset (never vacuous) and every allowlist entry is path-AND-shape
+   scoped (``condition = "and"`` with non-empty paths/regexes/description);
+   the allowlist path inventory is frozen; live entries point at files that
+   exist in the checkout and retired/gitignored ones stay in the frozen
+   historical set (the CI history scan still needs them); the ``secret-scan``
+   CI job downloads a version-pinned, sha256-verified gitleaks and scans git
+   mode (tracked files/history, ``--redact``, explicit ``--exit-code 1``),
+   and README/AGENTS.md document the scan.
 
 Changing a budget is a deliberate two-file edit: mechanism + this pin, in the
 same commit that justifies it.
@@ -570,3 +579,221 @@ def test_gate_docs_carry_quarantine_exclusion():
             f"{path.name} gate command is missing 'and not quarantine' "
             "(DP-14 item 7)"
         )
+
+
+# --- DP-14 item 9: CI secret-scanning pins ---
+
+_GITLEAKS_CONFIG_PATH = _REPO_ROOT / ".gitleaks.toml"
+
+# Version-pinned gitleaks release artifact used by the CI secret-scan job
+# (linux_x64 tarball from the official GitHub release).  The job verifies
+# this sha256 before extraction; bumping the version is a deliberate
+# two-file edit (ci.yml + this pin) after re-deriving the allowlist scan.
+_PINNED_GITLEAKS_VERSION = "8.30.1"
+_PINNED_GITLEAKS_LINUX_SHA256 = (
+    "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+)
+
+# Frozen allowlist inventory (DP-14 item 9): every `paths` regex in
+# .gitleaks.toml.  Each entry is a triaged false-positive family scoped by
+# path AND shape (condition = "and"); a new synthetic fixture that trips a
+# rule is a deliberate two-file edit (config entry + this pin), the same
+# discipline as the frozen S603/S607 deferral inventory.
+_PINNED_GITLEAKS_ALLOWLIST_PATHS = frozenset(
+    {
+        r"\.codingAgent/repo_index_meta\.json",
+        r"src/config/agent-brain/skills/security_review\.md",
+        r"src/core/security/redaction\.py",
+        r"tests/e2e/test_tui_user_journeys\.py",
+        r"tests/integration/dp6_crash_child\.py",
+        r"tests/integration/test_crud_live\.py",
+        r"tests/integration/test_dp6_crash_recovery_integration\.py",
+        r"tests/integration/test_dp6_cross_process_crash\.py",
+        r"tests/integration/test_pipeline_mock\.py",
+        r"tests/unit/orchestration/test_pipeline_orchestration\.py",
+        r"tests/unit/test_advanced_memory\.py",
+        r"tests/unit/test_audit_2026_12_02_remediation\.py",
+        r"tests/unit/test_audit_phase0_security\.py",
+        r"tests/unit/test_dp10_headless_redaction_sinks\.py",
+        r"tests/unit/test_dp10_outcome_classifier_parity\.py",
+        r"tests/unit/test_dp10_session_state_persistence\.py",
+        r"tests/unit/test_dp4_init_failure\.py",
+        r"tests/unit/test_dp6_durable_sqlite_state\.py",
+        r"tests/unit/test_ergonomics_and_headless\.py",
+        r"tests/unit/test_memory_provenance\.py",
+        r"tests/unit/test_phase2_item4_memory_provenance\.py",
+        r"tests/unit/test_repo_indexer\.py",
+        r"tests/unit/test_secret_redaction\.py",
+        r"tests/unit/test_secret_redaction_bypasses\.py",
+        r"tests/unit/test_spec20_reliability_safety\.py",
+        r"tests/unit/test_task04_trust_and_sandbox_bypasses\.py",
+        r"tests/unit/test_task17_eval_otel_ci\.py",
+        r"tests/unit/test_task35_gguf_header\.py",
+        r"tests/unit/test_task36_ergonomics_and_headless\.py",
+        r"tests/unit/test_trust_and_sandbox_bypasses\.py",
+    }
+)
+
+# Paths whose file is no longer in the checkout (renamed/deleted test files)
+# or is a gitignored runtime artifact.  The CI scan covers full git history,
+# so these entries stay necessary for the commits that still contain them;
+# they are frozen here so a retired path cannot silently accumulate.
+_PINNED_GITLEAKS_HISTORICAL_PATHS = frozenset(
+    {
+        r"\.codingAgent/repo_index_meta\.json",
+        r"tests/integration/test_crud_live\.py",
+        r"tests/integration/test_pipeline_mock\.py",
+        r"tests/unit/test_advanced_memory\.py",
+        r"tests/unit/test_phase2_item4_memory_provenance\.py",
+        r"tests/unit/test_task04_trust_and_sandbox_bypasses\.py",
+        r"tests/unit/test_task17_eval_otel_ci\.py",
+        r"tests/unit/test_task35_gguf_header\.py",
+        r"tests/unit/test_task36_ergonomics_and_headless\.py",
+    }
+)
+# Gitignored runtime paths are never checked against the checkout disk state
+# (they exist only on machines where the agent has run).
+_PINNED_GITLEAKS_RUNTIME_PATHS = frozenset({r"\.codingAgent/repo_index_meta\.json"})
+
+
+def _load_gitleaks_config():
+    text = _GITLEAKS_CONFIG_PATH.read_text(encoding="utf-8")
+    return tomllib.loads(text)
+
+
+def test_gitleaks_config_non_vacuous_and_scoped():
+    """The secret-scan config must extend defaults and scope every suppression.
+
+    A vacuous config (default rules replaced/emptied) or a blanket allowlist
+    (empty paths/regexes, no ``condition = "and"``) would make the CI scan
+    pass while missing real secrets; both fail here.
+    """
+    data = _load_gitleaks_config()
+    extend = data.get("extend") or {}
+    assert extend.get("useDefault") is True, (
+        ".gitleaks.toml must keep [extend] useDefault = true so the default "
+        "ruleset stays active (DP-14 item 9)"
+    )
+    allowlists = data.get("allowlists") or []
+    assert allowlists, ".gitleaks.toml has no allowlist entries"
+    for entry in allowlists:
+        desc = str(entry.get("description") or "").strip()
+        assert desc, f"allowlist entry without description: {entry.get('paths')}"
+        assert entry.get("condition") == "and", (
+            f"allowlist entry must use condition = 'and' (path-AND-shape "
+            f"scoping), got {entry.get('condition')!r}: {desc}"
+        )
+        paths = entry.get("paths") or []
+        regexes = entry.get("regexes") or []
+        assert paths and all(str(p).strip() for p in paths), (
+            f"allowlist entry without concrete paths would suppress "
+            f"globally: {desc}"
+        )
+        assert regexes and all(str(r).strip() for r in regexes), (
+            f"allowlist entry without shape regexes would suppress "
+            f"globally: {desc}"
+        )
+
+
+def test_gitleaks_allowlist_inventory_frozen():
+    """The allowlist path inventory must match the frozen pin exactly.
+
+    Adding, removing or re-scoping a suppression is a deliberate two-file
+    edit (.gitleaks.toml + this pin) in the same commit that justifies it.
+    """
+    data = _load_gitleaks_config()
+    actual = {
+        pattern
+        for entry in data.get("allowlists") or []
+        for pattern in entry.get("paths") or []
+    }
+    assert actual == _PINNED_GITLEAKS_ALLOWLIST_PATHS, (
+        "gitleaks allowlist inventory drifted: "
+        f"{sorted(actual ^ _PINNED_GITLEAKS_ALLOWLIST_PATHS)}"
+    )
+
+
+def test_gitleaks_allowlist_paths_stay_honest():
+    """Live entries point at checkout files; retired ones stay classified.
+
+    Every non-historical, non-runtime path must resolve to a file that
+    exists in the checkout (a stale entry for a deleted/renamed file is
+    dead weight); every frozen historical path except gitignored runtime
+    artifacts must NOT exist (if it comes back, reclassify it
+    deliberately).  The CI history scan still needs the historical entries,
+    so they are kept, frozen.
+    """
+    data = _load_gitleaks_config()
+    for entry in data.get("allowlists") or []:
+        for pattern in entry.get("paths") or []:
+            if pattern in _PINNED_GITLEAKS_RUNTIME_PATHS:
+                continue
+            # These path regexes escape only dots; unescape to the literal.
+            literal = pattern.replace(r"\.", ".")
+            exists = (_REPO_ROOT / literal).is_file()
+            if pattern in _PINNED_GITLEAKS_HISTORICAL_PATHS:
+                assert not exists, (
+                    f"gitleaks allowlist path {pattern} is classified as "
+                    "historical but exists in the checkout; if the file is "
+                    "back, move it out of the historical pin deliberately"
+                )
+            else:
+                assert exists, (
+                    f"gitleaks allowlist path {pattern} does not exist in "
+                    "the checkout; if the file was renamed/deleted, move "
+                    "the entry into the frozen historical set deliberately"
+                )
+
+
+def test_ci_secret_scan_job_pinned():
+    """The secret-scan job stays wired: pinned artifact, git mode, redaction.
+
+    Pins: job present with a bounded timeout; full-history checkout; the
+    version-pinned, sha256-verified gitleaks download; the repo config;
+    git-mode ``detect`` (never ``--no-git``, which would scan untracked
+    build artifacts); ``--redact`` so a future finding cannot leak into
+    the CI log; and an explicit non-zero exit code on findings.
+    """
+    ci = yaml.safe_load(_CI_PATH.read_text(encoding="utf-8"))
+    assert isinstance(ci, dict)
+    job = (ci.get("jobs") or {}).get("secret-scan")
+    assert isinstance(job, dict), "ci.yml is missing the secret-scan job (DP-14 item 9)"
+    assert isinstance(job.get("timeout-minutes"), int), (
+        "secret-scan job must carry a timeout-minutes bound"
+    )
+    steps = job.get("steps") or []
+    checkout = steps[0] if steps else {}
+    assert (checkout.get("with") or {}).get("fetch-depth") == 0, (
+        "secret-scan checkout must use fetch-depth: 0 so the scan covers "
+        "full history, not the shallow default"
+    )
+    scripts = [s.get("run") for s in steps if isinstance(s.get("run"), str)]
+    assert scripts, "secret-scan job has no run step"
+    script = "\n".join(scripts)
+    assert _PINNED_GITLEAKS_VERSION in script, (
+        f"secret-scan must download gitleaks v{_PINNED_GITLEAKS_VERSION}"
+    )
+    assert _PINNED_GITLEAKS_LINUX_SHA256 in script, (
+        "secret-scan must verify the gitleaks artifact sha256 before use"
+    )
+    assert ".gitleaks.toml" in script, "secret-scan must use the repo config"
+    assert "gitleaks detect" in script and "--no-git" not in script, (
+        "secret-scan must run gitleaks in git mode (tracked files/history)"
+    )
+    assert "--redact" in script, "secret-scan must redact findings from logs"
+    assert "--exit-code 1" in script, (
+        "secret-scan must fail the job explicitly on findings"
+    )
+
+
+def test_secret_scan_docs_mention_gitleaks():
+    """README documents the CI scan; AGENTS.md carries the scoping rule."""
+    readme = _README_PATH.read_text(encoding="utf-8")
+    assert "gitleaks" in readme, (
+        "README must document the CI gitleaks secret scan (DP-14 item 9)"
+    )
+    agents = _AGENTS_PATH.read_text(encoding="utf-8")
+    assert ".gitleaks.toml" in agents, (
+        "AGENTS.md must carry the .gitleaks.toml allowlist-scoping rule "
+        "(DP-14 item 9)"
+    )

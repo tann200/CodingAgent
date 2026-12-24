@@ -57,6 +57,7 @@ Run focused tests for every changed module. Do not require a live provider for o
 ## Security Rules
 
 - Never commit or log API keys, OAuth tokens, passwords, credentials, private keys, or raw sensitive tool output.
+- CI scans the full git history with a version-pinned gitleaks against `.gitleaks.toml`. Allowlist entries must stay path-AND-shape scoped (`condition = "and"`, concrete `paths` + `regexes`) to triaged false positives (synthetic test fixtures, detection code, indexer digests); never add a global or broad suppression. Adding a synthetic secret to tests is a two-file edit: scoped config entry + `tests/unit/test_quality_gate_pins.py` inventory pin, same commit.
 - Do not put secrets into prompts, session stores, execution traces, logs, or exports.
 - Fail closed when a permission, sandbox, validation, or workspace-boundary dependency cannot enforce its contract.
 - Revalidate or block redirect targets for any network-fetch or remote MCP client implementation; validate both initial and final destinations.

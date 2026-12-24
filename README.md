@@ -246,8 +246,11 @@ and Python edits. The conversation uses a local HTTP fixture with the
 production provider adapter. No API key, TypeScript or Go is required.
 
 CI checks quality, Python 3.11/3.12 unit tests, platform smoke, integrations,
-acceptance, e2e and synthetic benchmarks. Optional live-provider jobs are
-separate. Local green is not hosted CI green; dated measurements are not SLAs.
+acceptance, e2e and synthetic benchmarks, and scans the full git history for
+secrets with a version-pinned gitleaks (`.gitleaks.toml` extends the default
+ruleset; allowlist entries are path-AND-shape scoped to triaged false
+positives only). Optional live-provider jobs are separate. Local green is not
+hosted CI green; dated measurements are not SLAs.
 
 ## Current limitations
 

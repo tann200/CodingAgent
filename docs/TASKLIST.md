@@ -95,8 +95,22 @@ missing, malformed, expired or over-long-window (120-day cap) marker; the
 four CI `-m`-filtered pytest steps and the AGENTS.md/README/TASKLIST gate
 commands exclude quarantine explicitly. Six named pins freeze the
 registry, window cap, frozen inventory, helper behavior and the
-CI/doc filter rule. A second documented load flake (`test_copilot_cancel_and_disconnect_retry`) joined the same inventory through the pin's designed two-file update path after failing under load during attribution runs. Items 8–10 (pre-commit config, CI secret scanning,
-single gate entry point) stay open under DP-14.
+CI/doc filter rule. A second documented load flake (`test_copilot_cancel_and_disconnect_retry`) joined the same inventory through the pin's designed two-file update path after failing under load during attribution runs. DP-14 slice 4 done
+(item 9, 2026-12-24): CI secret scanning landed — a `secret-scan` job
+scans the full git history with gitleaks v8.30.1 (version-pinned,
+sha256-verified release artifact; `fetch-depth: 0`; git mode; `--redact`;
+explicit `--exit-code 1`); `.gitleaks.toml` extends the default ruleset
+and carries 30 path-AND-shape-scoped allowlist entries (`condition =
+"and"`) derived from a triaged full-history (685 commits, 61 findings)
+and clean-tree scan — synthetic test fixtures, redaction detection code,
+indexer digests, a doc example token; the config-verified history scan
+reports zero leaks. Five named pins freeze the config shape (non-vacuous,
+no blanket suppression), the frozen path inventory, per-path honesty
+(live entries exist in the checkout; a frozen historical set keeps the
+renamed/deleted-file and gitignored-runtime entries the history scan
+still needs), the CI job wiring (pinned version + sha256, git mode,
+redaction, exit code) and the README/AGENTS.md mentions. Items 8 and 10
+(pre-commit config, single gate entry point) stay open under DP-14.
 DP-13j remains blocked pending live-provider authorization.
 
 [Implementation cards](#implementation-cards) ·
@@ -135,7 +149,7 @@ tests, documentation, a green offline gate and hosted CI evidence.
 | DP-10 / P1 / open | Revalidate inherited findings not covered by a current named receipt, including trace/receipt classifier consolidation and test/global-state isolation | Maintain the crosswalk below; fault tests for scenario autonomy restoration, streaming usage, bounded recovery counters, redaction sinks, shell aliases and session state. No “DONE” from an old addendum alone. DP-10a revalidated seven items (`5a9cd40`…`a78183d`); DP-10b platform-honest Windows test guards done; DP-10c mapped the four classifier layers and pinned cause/disposition parity (`tests/unit/test_dp10_classifier_dispositions.py`) — consolidation decided against (disjoint value spaces, receipt is the single disposition source); DP-10d revalidated the Nov 28 `CRIT-01`–`CRIT-09` family item-by-item — all nine fixed and named-test pinned with residuals recorded; DP-10e revalidated the Nov 28 `SEC-01`–`SEC-16` family — twelve fixed and pinned, two stale, `SEC-03`/`SEC-16` residuals fixed in-slice with new named tests; DP-10f revalidated the Nov 28 follow-up `CRIT-1/2` + `HIGH-1`–`HIGH-6` + `MED-1`–`MED-5` + `LOW-1/2` family — eleven fixed or stale and pinned, residuals scoped to DP-8/11/12 (docs-only slice); DP-10g revalidated the Nov 28 full audit §5–13 inline findings — eight real residuals fixed in-slice with named pins (ORDER BY tiebreaks, compactor cap + redaction, MessageManager, eval CLI, distiller, `validate_args`, grep fallback), scoped/policy residuals and carried-forward clauses recorded in the DP-10g evidence block; DP-10h revalidated the Nov 16 `ARCH-C1`–`C13` + `SEC-H1`–`H16` family — 26 fixed and named-test pinned, 3 stale-retired with subsystems deleted, two test-only gaps fixed in-slice (SEC-H13 allowlist strictness, ARCH-C4 `list_dir` items), no production code change; remaining unmatched dated findings stay open | High / prevents lost audit debt |
 | DP-11 / P2 / blocked, B1 deferred | Real Windows/WSL2 policy+capability parity and process-tree cleanup; native Windows confinement decision. Linux/macOS lanes on appropriate hosts. | Actual filesystem/network/process denials; WSL version probe is insufficient; OS evidence recorded separately; never relax sandbox to turn skips green | High / platform assurance |
 | DP-12 / P2 / blocked on prerequisites | Broader authorized provider/transport runs, current NVIDIA comparable-model run, held-out equal-context peer evaluation and five-user onboarding study | Exact artifacts/models/settings, verification and residual disk state; external MCP/web authorization; no readiness/cache-speed inference from one smoke | High / external validity |
-| DP-14 / P2 / partial | Quality-gate hardening from the 2026-12-23 ten-item gap analysis: the gates' own constants were loose (raising a ratchet ceiling, the xfail budget or adding skips was a one-line edit no test noticed). Pin the constants, add a skip budget beside the xfail gate, set a coverage floor, enforce pytest-timeout in CI. `.github/workflows/ci.yml`, `scripts/check_test_budget.py`, `tests/unit/test_quality_gate_pins.py`, `pyproject.toml`, `pytest.ini`, `tests/conftest.py`. Slice 1 = quick wins (items 1–4), done; slice 2 = items 5–6 (mypy strict island + exit-code gate, scoped ruff B/ASYNC/S gate), done; slice 3 = item 7 (flake quarantine with expiry gate), done. | `tests/unit/test_quality_gate_pins.py` (23 pins) covers the ceilings dict, default limits, `_MAX_XFAIL=10`/`_MAX_SKIP=56`, coverage floor 75, per-step `--timeout` structure with a pinned exception set, budget parser/gate behavior, the mypy island flag set + island-path coverage, the scoped ruff command + frozen S-rule deferral inventory, and the quarantine marker registry/window cap/inventory, expiry-helper boundary behavior and the CI/doc filter rule; budget CLI verified both directions; full offline gate + ruff/mypy per slice. Open items 8–10: pre-commit config, CI secret scanning, single gate entry point (AGENTS.md/ci.yml/TASKLIST command drift). | Medium / gate constants become enforced ratchets |
+| DP-14 / P2 / partial | Quality-gate hardening from the 2026-12-23 ten-item gap analysis: the gates' own constants were loose (raising a ratchet ceiling, the xfail budget or adding skips was a one-line edit no test noticed). Pin the constants, add a skip budget beside the xfail gate, set a coverage floor, enforce pytest-timeout in CI. `.github/workflows/ci.yml`, `scripts/check_test_budget.py`, `tests/unit/test_quality_gate_pins.py`, `pyproject.toml`, `pytest.ini`, `tests/conftest.py`, `.gitleaks.toml`. Slice 1 = quick wins (items 1–4), done; slice 2 = items 5–6 (mypy strict island + exit-code gate, scoped ruff B/ASYNC/S gate), done; slice 3 = item 7 (flake quarantine with expiry gate), done; slice 4 = item 9 (CI secret scanning: version-pinned gitleaks full-history scan + path-AND-shape-scoped `.gitleaks.toml`), done. | `tests/unit/test_quality_gate_pins.py` (28 pins) covers the ceilings dict, default limits, `_MAX_XFAIL=10`/`_MAX_SKIP=56`, coverage floor 75, per-step `--timeout` structure with a pinned exception set, budget parser/gate behavior, the mypy island flag set + island-path coverage, the scoped ruff command + frozen S-rule deferral inventory, and the quarantine marker registry/window cap/inventory, expiry-helper boundary behavior and the CI/doc filter rule, the gitleaks config shape (non-vacuous, every allowlist path-AND-shape scoped), frozen allowlist path inventory, per-path honesty (live vs frozen historical), the secret-scan CI job wiring and the doc mentions; budget CLI verified both directions; full offline gate + ruff/mypy per slice. Open items 8, 10: pre-commit config, single gate entry point (AGENTS.md/ci.yml/TASKLIST command drift). | Medium / gate constants become enforced ratchets |
 
 **DP-0 evidence:** consolidation commit
 `5552360a4ebf6136c1e677fe71ee0e9176d2d261` passed the final local offline gate
@@ -1773,6 +1787,77 @@ strict-island mypy clean on 12 files; repo-wide ruff E,F,W, isolated F821
 and scoped B/ASYNC/S all green; module-size ratchets green (no ceiling
 raised; no `src/`/`tui/` change this slice).
 
+**DP-14 quality-gate hardening, slice 4 evidence (2026-12-24):** Slice 4
+implements item 9 of the ten-item gap analysis (CI secret scanning);
+items 8 and 10 stay open under DP-14.  gitleaks v8.30.1 was obtained from
+its official GitHub release (the same binary version the config was
+derived with).
+
+9. *CI secret scanning (gitleaks).*  A new `secret-scan` CI job runs
+   `gitleaks detect` in git mode over the full git history
+   (`fetch-depth: 0`; tracked files/commits only — build artifacts,
+   caches and venvs are never scanned), with `--redact` so a future real
+   finding cannot persist in CI logs and an explicit `--exit-code 1` so
+   findings fail the job; `timeout-minutes: 10` bounds the run.  The
+   gitleaks artifact is version-pinned (v8.30.1 linux_x64 tarball) and
+   its sha256 (`551f6fc8…470eb`) is verified with `sha256sum -c` before
+   extraction — a replaced release asset fails the job.  `.gitleaks.toml`
+   keeps `[extend] useDefault = true` (the scan is never vacuous) and
+   carries 30 `[[allowlists]]` entries, each `condition = "and"`: a
+   finding is suppressed only when it is in the named file AND matches
+   one of that file's triaged shapes; a real credential of a different
+   shape or in a different file is still reported.  Entries were derived
+   programmatically from two gitleaks v8.30.1 scans — full history (685
+   commits, 61 findings) and a clean-HEAD tree scan — and every finding
+   was triaged against current source as a false positive: synthetic
+   redaction/fixture tokens in test files (`sk-`, `sk-proj-`, `ghp_`,
+   PEM blocks, curl auth headers), the PEM-matching regex source and
+   example blob in `redaction.py` (detection code, not a key), sha256
+   content digests in the gitignored `.codingAgent/repo_index_meta.json`
+   (history-only; the file is a runtime indexer artifact), and one
+   documentation example token in a skill reference doc.  No secret
+   material is embedded in the config — shapes are character-class
+   regexes only, plus rule-documented public token prefixes.
+   Verification: the config-verified history scan reports **zero leaks**
+   (exit 0, 685 commits); a `--no-git` tree scan of the dirty local
+   directory surfaces only bytecode/cache copies of the same synthetic
+   fixtures (`__pycache__`, `.mypy_cache`, `.ruff_cache`), which is
+   exactly why the gate runs git mode.  Five named pins freeze the
+   mechanism: config shape (non-vacuous; every entry path-AND-shape
+   scoped with a description — a blanket suppression fails), the frozen
+   30-entry allowlist path inventory (adding/changing a suppression is a
+   deliberate two-file edit, the same discipline as the S603/S607
+   inventory), per-path honesty (every live entry resolves to a file in
+   the checkout; the renamed/deleted-file and gitignored-runtime entries
+   stay in a frozen historical set the history scan still needs, and a
+   "historical" file reappearing in the tree fails the pin), the
+   secret-scan job wiring (pinned version + sha256, `fetch-depth: 0`,
+   git mode never `--no-git`, `--redact`, `--exit-code 1`, timeout), and
+   the README/AGENTS.md mentions.  AGENTS.md now carries the scoping
+   rule: adding a synthetic secret to tests is a two-file edit (scoped
+   config entry + inventory pin, same commit).  The pin file holds 28
+   pins total.  Declared residual: the scan covers history reachable
+   from the checked-out ref only; secrets committed to other branches
+   and never merged are out of scope, and a finding that forces a
+   history rewrite is a rotation task, not a gate task.
+
+Gate: focused 28 passed (`test_quality_gate_pins.py`, five new item-9
+pins) in 1.5 s; `test_module_sizes.py` 2 passed; gitleaks v8.30.1
+full-history scan with the config: 685 commits, **zero leaks** (exit 0);
+a `--no-git` tree scan of the dirty working directory surfaced 30
+findings, all bytecode/cache copies of the same synthetic fixtures
+(`__pycache__`, `.mypy_cache`, `.ruff_cache`) — recorded as the git-mode
+rationale; the release artifact sha256 and tarball structure were
+verified against the official v8.30.1 release before pinning; repo-wide
+ruff E,F,W and isolated F821 clean.  Full offline gate (five offline
+suites, CI unit-job marker filter — including the `basalt` exclusion —
+`--timeout=60`): **5663 passed / 68 skipped / 55 deselected / 3 subtests
+passed, zero failures in 776.54 s**.  The delta vs the slice-3 recorded
+5670/43 is fully accounted: +5 new pins; +12 deselected / −12 passed =
+the 12 `basalt` class-marked live tests (`TestBasaltLiveProvider` and
+`TestBasaltComplexTasks`, six each) that this run's filter excludes but
+the slice-3 recorded filter ran.  No `src/`/`tui/` change this slice.
+
 **DP-13h local evidence:** `tests/e2e/test_tui_layout_journeys.py` checks
 control bounds/hit-tests at 80×24/110×32/160×50 in light and dark themes
 (no overlap, correct hit targets, jump-to-latest scrolls and dismisses,
@@ -1863,7 +1948,7 @@ python -m pytest tests/e2e/test_tui*.py tests/unit/test_tui*.py \
 | DP-7a / P1, after DP-6 | In `orch/rollback_manager.py` associate supported preimages with expected post-edit revisions. Via bridge services and `ui/_app_slash_commands_mixin.py:_slash_revert`, preview then revalidate before restore. Extend `tests/unit/test_rollback_manager.py` and Pilot coverage: a changed target must survive untouched; unchanged targets restore off-loop. Identify non-revertible effects explicitly. | **First slice done** `2fbacab`: snapshot metadata stores expected post-edit revision/step + non-revertible-effects note; post-mutation fingerprints recorded on dispatch/preflight capture; `preview_rollback()` refuses conflicts when current target fingerprint diverges from post-mutation state; `/revert` previews and blocks changed targets unless `--force`. `tests/unit/test_dp7a_rollback_revision.py` (4) + existing rollback/pilot revert tests pass (39 total in focused DP-6a/7a run; pilot revert 1 passed). Residuals closed: patch/rename/delete mutation journaling review (preview-confirmation accept tests), post-commit undo/conflict semantics (git boundary documented + `test_git_commit_creates_no_rollback_preimage`), full Pilot conflict-preview journey (`test_tui_pilot_slash_revert_conflict_preview_journey`). |
 | DP-8a / P2 | In `orch/graph/nodes/repo_context.py` exercise changed, removed and renamed files against index/LSP results. Require fresh reads before edits. In `scripts/measure_context_overhead.py` separate errors from successful cold/warm samples. Report sample size, recall, test selection and P95 on mixed-language fixtures. | **First slice done (working tree):** `measure_context_overhead.py` now samples a deterministic mixed-language temp fixture (cold index build + symbol lookup + references + test selection), excludes error samples from latency, and exits non-zero on zero successes or recall < 1.0. Windows hard-link detection (`repo_indexer._entry_st_nlink`) and LSP URI decoding (`url2pathname`) fixed; `rename_file` refresh/index pruning and "find_symbol/find_references do not satisfy read-before-write" regressions covered. **Slice complete 2026-12-17:** residual closed — `tests/unit/test_dp8_lsp_freshness.py` (7 tests) covers external-edit re-sync on pull, external-delete document close + cache purge, restart state clearing, revision-hash change detection, external rename/delete reaching repo context, and cross-directory rename index pruning; `_compute_workspace_revision` single-stats deterministically; real-workspace proof in [measurement](measurements/2026-12-17-context-overhead-real-workspace-dp8.md) (recall 1.0, p95 comparable to DP-8a). |
 | DP-9a / P2 | Record mount time, RSS, chunk handling and long-chat cost before extracting one approval or settings controller. Keep decorated dispatch on the app. Repeat Pilot approval identity/denial, restricted always, save failure/retry, focus and resize tests, then measure the same fixture again. |
-| DP-14 / P2, after slice 3 | Slice 1 (quick wins) done: gate constants pinned, skip budget enforced, coverage floor set, CI pytest steps time-bounded. Slice 2 done: mypy strict island (typed core under strict flags) + exit-code repo-wide gate (no `--no-error-summary`, no error-count ratchet); scoped `ruff check src tui --select=B,ASYNC,S` gate with per-site cheap-S disposition and frozen deferred inventory (S110/S112 glob, S603/S607 enumerated). Slice 3 done: flake quarantine with expiry gate — registered `quarantine` marker, mandatory `expires=`/`reason=` validated fail-closed on every pytest run (including runs that deselect the marker), 120-day window cap, explicit CI/doc exclusion, six named pins. Next items in analysis priority order: pre-commit config; CI secret scanning; single `scripts/gates.*` entry point that AGENTS.md and ci.yml both call. Each item needs its own named pin test before closure; never raise a budget in the same breath as loosening a mechanism. |
+| DP-14 / P2, after slice 4 | Slice 1 (quick wins) done: gate constants pinned, skip budget enforced, coverage floor set, CI pytest steps time-bounded. Slice 2 done: mypy strict island (typed core under strict flags) + exit-code repo-wide gate (no `--no-error-summary`, no error-count ratchet); scoped `ruff check src tui --select=B,ASYNC,S` gate with per-site cheap-S disposition and frozen deferred inventory (S110/S112 glob, S603/S607 enumerated). Slice 3 done: flake quarantine with expiry gate — registered `quarantine` marker, mandatory `expires=`/`reason=` validated fail-closed on every pytest run (including runs that deselect the marker), 120-day window cap, explicit CI/doc exclusion, six named pins. Slice 4 done: CI secret scanning — `secret-scan` job runs gitleaks v8.30.1 (version-pinned, sha256-verified artifact) in git mode over full history (`fetch-depth: 0`, `--redact`, `--exit-code 1`); `.gitleaks.toml` extends defaults with 30 path-AND-shape-scoped allowlist entries triaged from full-history + clean-tree scans (zero-leak history scan verified); five named pins (config shape, frozen inventory, per-path honesty, job wiring, doc mentions). Next items in analysis priority order: pre-commit config; single `scripts/gates.*` entry point that AGENTS.md and ci.yml both call. Each item needs its own named pin test before closure; never raise a budget in the same breath as loosening a mechanism. |
 | DP-11 / blocked | Obtain actual target hosts and policy decision first. Record OS, backend, filesystem/network denial and process-tree cleanup separately. Unavailable capability remains blocked. |
 | DP-12 / blocked | After stable DP-5 diagnostics and explicit authorization, freeze fixtures, model/settings and equal context. Record each provider/transport outcome and residual disk state separately; retain peer and five-user studies as distinct deliverables. |
 
@@ -1960,8 +2045,9 @@ python -m mypy src/core/messaging src/core/orchestration/pipeline src/core/secur
 On top of these local commands, the CI unit-tests job enforces the coverage
 floor (`fail_under = 75`), the xfail/skip budgets
 (`scripts/check_test_budget.py`) and a per-test `--timeout=120` on every
-pytest step; the gates' own constants and shapes are pinned by
-`tests/unit/test_quality_gate_pins.py` (DP-14 slices 1–2). Known drift,
+pytest step, and the `secret-scan` job runs the version-pinned gitleaks
+full-history scan (DP-14 slices 1–4); the gates' own constants and shapes
+are pinned by `tests/unit/test_quality_gate_pins.py`. Known drift,
 open as DP-14 item 10: the pytest command above includes `tests/benchmarks`
 and omits the `strata` and `basalt` marker exclusions that ci.yml carries;
 AGENTS.md carries `strata` but not `basalt` (its live tests pass only while

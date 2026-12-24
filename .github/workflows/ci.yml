@@ -101,6 +101,32 @@ jobs:
           python -m pytest tests/unit/test_module_sizes.py tests/unit/test_quality_gate_pins.py -q -p no:logging --timeout=120
           python -m src.main context-report --tier compact-flat --json > /dev/null
 
+  secret-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history: the scan covers every commit reachable from HEAD,
+          # not just the pushed diff (DP-14 item 9).
+          fetch-depth: 0
+      - name: Scan repository history for secrets (gitleaks, DP-14)
+        # gitleaks is a version-pinned release artifact verified by pinned
+        # sha256 before extraction.  The config (.gitleaks.toml) extends the
+        # default ruleset and allowlists only path-AND-shape-scoped triaged
+        # false positives (synthetic fixtures, detection code, indexer
+        # digests).  Git mode scans tracked files/history only; --redact
+        # keeps any future finding out of the CI log.  Shape and wiring are
+        # pinned by tests/unit/test_quality_gate_pins.py.
+        run: |
+          set -euo pipefail
+          GITLEAKS_VERSION=8.30.1
+          GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          curl -sSLo gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          ./gitleaks detect --source . --config .gitleaks.toml --redact --no-banner --exit-code 1
+
   unit-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 20
