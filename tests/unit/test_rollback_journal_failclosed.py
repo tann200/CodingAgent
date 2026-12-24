@@ -133,3 +133,91 @@ class TestStartupTmpSweep:
         priv.mkdir()
         mgr = RollbackManager(str(priv), private=True)
         assert not mgr.snapshot_dir.exists()
+
+
+class TestSelectiveRollbackPruneReceipt:
+    """DE26-2: the selective-rollback journal prune must honor its persistence receipt."""
+
+    @staticmethod
+    def _capture_warnings():
+        # Cannot use pytest's caplog fixture because the gate runs with
+        # -p no:logging; use a manual logging.Handler instead (repo pattern).
+        import logging
+
+        captured: list = []
+
+        class _Capture(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                captured.append(record)
+
+        handler = _Capture(level=logging.WARNING)
+        target_logger = logging.getLogger("src.core.orchestration.rollback_manager")
+        target_logger.addHandler(handler)
+        return captured, handler, target_logger
+
+    def test_prune_persist_failure_reverts_journal_and_warns(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        mgr = _manager(tmp_path, "a.txt", "b.txt")
+        snap_id = mgr.snapshot_files(["a.txt", "b.txt"])
+        before = list(mgr.snapshots[snap_id])
+        # Mutate the file to be restored so the rollback has work to do.
+        (tmp_path / "a.txt").write_text("mutated", encoding="utf-8")
+
+        captured, handler, target_logger = self._capture_warnings()
+        monkeypatch.setattr(mgr, "_persist_snapshot_disk", lambda *a, **k: False)
+        try:
+            result = mgr.rollback(snapshot_id=snap_id, paths=["a.txt"])
+        finally:
+            target_logger.removeHandler(handler)
+
+        # The restore itself must succeed...
+        assert result["ok"] is True
+        assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "original a.txt"
+        # ...and the failed prune must leave memory and disk agreeing on the
+        # FULL journal instead of diverging silently.
+        assert mgr.snapshots[snap_id] == before
+        assert any("DE26-2" in r.getMessage() for r in captured)
+
+    def test_prune_success_trims_journal_in_memory_and_on_disk(self, tmp_path: Path):
+        import json
+
+        mgr = _manager(tmp_path, "a.txt", "b.txt")
+        snap_id = mgr.snapshot_files(["a.txt", "b.txt"])
+        (tmp_path / "a.txt").write_text("mutated", encoding="utf-8")
+
+        result = mgr.rollback(snapshot_id=snap_id, paths=["a.txt"])
+
+        assert result["ok"] is True
+        kept = [s.path for s in mgr.snapshots[snap_id]]
+        assert len(kept) == 1
+        assert kept[0].endswith("b.txt")
+        journal = mgr.snapshot_dir / f"{snap_id}.json"
+        data = json.loads(journal.read_text(encoding="utf-8"))
+        assert len(data["files"]) == 1
+        assert data["files"][0]["path"].endswith("b.txt")
+
+    def test_unlink_failure_restores_popped_journal(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        mgr = _manager(tmp_path, "a.txt")
+        snap_id = mgr.snapshot_files(["a.txt"])
+        before = list(mgr.snapshots[snap_id])
+        (tmp_path / "a.txt").write_text("mutated", encoding="utf-8")
+
+        captured, handler, target_logger = self._capture_warnings()
+
+        def _deny_unlink(self, *a, **k):
+            raise OSError("denied")
+
+        monkeypatch.setattr(Path, "unlink", _deny_unlink)
+        try:
+            result = mgr.rollback(snapshot_id=snap_id, paths=["a.txt"])
+        finally:
+            target_logger.removeHandler(handler)
+
+        assert result["ok"] is True
+        # Every file rolled back -> empty remaining -> journal popped; the
+        # unlink failure must restore it so memory and disk agree.
+        assert mgr.snapshots.get(snap_id) == before
+        assert any("DE26-2" in r.getMessage() for r in captured)

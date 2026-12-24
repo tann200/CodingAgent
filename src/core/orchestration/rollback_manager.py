@@ -670,16 +670,39 @@ class RollbackManager:
         if paths is not None and snapshot_id in self.snapshots:
             remaining = [s for s in all_snapshots if s.path not in restored_files]
             if remaining:
+                previous = self.snapshots[snapshot_id]
                 self.snapshots[snapshot_id] = remaining
-                self._persist_snapshot_disk(snapshot_id, remaining, metadata=meta)
+                if self._persist_snapshot_disk(snapshot_id, remaining, metadata=meta) is not True:
+                    # DE26-2: honor the persistence receipt.  The prune is an
+                    # optimization: on failure revert memory to the full journal
+                    # so memory and disk agree (a stale journal after restart is
+                    # guarded by the DP-7a conflict check), and warn loudly --
+                    # every other FU23-H6 path fails closed on a False receipt.
+                    self.snapshots[snapshot_id] = previous
+                    logger.warning(
+                        "rollback: selective-rollback journal prune failed to "
+                        "persist for snapshot %s; in-memory journal reverted "
+                        "to the full set (DE26-2)",
+                        snapshot_id,
+                    )
             else:
-                self.snapshots.pop(snapshot_id, None)
+                # The enclosing guard guarantees the key exists.
+                previous = self.snapshots.pop(snapshot_id)
                 snapshot_file = self.snapshot_dir / f"{snapshot_id}.json"
                 if snapshot_file.exists():
                     try:
                         snapshot_file.unlink()
                     except Exception:
-                        pass
+                        # DE26-2: same divergence class as a failed prune --
+                        # disk kept the journal while memory dropped it.
+                        # Restore the popped entry so memory and disk agree.
+                        self.snapshots[snapshot_id] = previous
+                        logger.warning(
+                            "rollback: could not delete journal %s after a "
+                            "full selective rollback; in-memory journal "
+                            "restored (DE26-2)",
+                            snapshot_id,
+                        )
 
         logger.info(
             f"Rolled back {len(restored_files)} files from snapshot {snapshot_id}"
