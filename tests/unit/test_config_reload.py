@@ -197,4 +197,3 @@ def test_orchestrator_config_reload_preserves_overrides_and_reloads_providers(tm
             assert orch.tool_registry.get("bash") is None
             # Verified: pm.reload was triggered
             mock_pm_reload.assert_called_once()
-

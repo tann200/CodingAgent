@@ -34,6 +34,13 @@ exact value so it cannot drift silently:
    CI job downloads a version-pinned, sha256-verified gitleaks and scans git
    mode (tracked files/history, ``--redact``, explicit ``--exit-code 1``),
    and README/AGENTS.md document the scan.
+ 9. Pre-commit config (DP-14 item 8): ``.pre-commit-config.yaml`` pins the
+   hook repos and revs (the ruff-pre-commit rev must equal the installed
+   ruff version) and the ordered hook contracts (the three ruff hooks
+   mirror the CI quality-job gates; the hygiene hooks keep diffs clean
+   while preserving intentional Markdown hard line breaks);
+   ``pre-commit`` ships in the ``[dev]`` extra and README/AGENTS.md carry
+   the setup/run lines.
 
 Changing a budget is a deliberate two-file edit: mechanism + this pin, in the
 same commit that justifies it.
@@ -797,3 +804,124 @@ def test_secret_scan_docs_mention_gitleaks():
         "AGENTS.md must carry the .gitleaks.toml allowlist-scoping rule "
         "(DP-14 item 9)"
     )
+
+
+# ---------------------------------------------------------------------------
+# DP-14 item 8: pre-commit configuration pins (slice 5).
+# ---------------------------------------------------------------------------
+
+_PRECOMMIT_CONFIG_PATH = _REPO_ROOT / ".pre-commit-config.yaml"
+
+# Frozen hook-repository revisions.  The ruff rev must equal the installed
+# ruff version (dev dependency ``ruff==0.12.0``): a dev-dependency bump is
+# a deliberate multi-place edit (pyproject + config rev + this pin).
+_PINNED_PRECOMMIT_REPOS = {
+    "https://github.com/astral-sh/ruff-pre-commit": "v0.12.0",
+    "https://github.com/pre-commit/pre-commit-hooks": "v6.0.0",
+}
+
+# Frozen ordered hook contracts: (repo, id, args, files).  The three ruff
+# hooks mirror the CI quality-job gate commands; the hygiene hooks keep
+# diffs clean without touching intentional Markdown hard line breaks.
+# Note: every args list must be YAML-quoted per element — an unquoted
+# flow sequence splits on commas (``[--select=E,F,W]`` becomes three args
+# and the bare tokens become phantom file paths, ruff E902).
+_PINNED_PRECOMMIT_HOOK_CONTRACTS = [
+    (
+        "https://github.com/astral-sh/ruff-pre-commit", "ruff",
+        ("--select=E,F,W", "--ignore=E501"), "^(src|tests|tui)/",
+    ),
+    (
+        "https://github.com/astral-sh/ruff-pre-commit", "ruff",
+        ("--isolated", "--select=F821"), "^(src|tests|tui)/",
+    ),
+    (
+        "https://github.com/astral-sh/ruff-pre-commit", "ruff",
+        ("--select=B,ASYNC,S",), "^(src|tui)/",
+    ),
+    (
+        "https://github.com/pre-commit/pre-commit-hooks", "trailing-whitespace",
+        ("--markdown-linebreak-ext=md",), None,
+    ),
+    (
+        "https://github.com/pre-commit/pre-commit-hooks", "end-of-file-fixer",
+        (), None,
+    ),
+    (
+        "https://github.com/pre-commit/pre-commit-hooks", "check-yaml",
+        (), None,
+    ),
+    (
+        "https://github.com/pre-commit/pre-commit-hooks", "check-toml",
+        (), None,
+    ),
+]
+
+
+def test_precommit_config_pinned():
+    """Repos, revs and hook contracts stay exactly as frozen.
+
+    The ruff hook rev must equal the installed ruff version so hook
+    verdicts equal gate verdicts on the contributor machine; any added,
+    removed or re-scoped hook fails here until the pin is updated in the
+    same deliberate edit.
+    """
+    config = yaml.safe_load(_PRECOMMIT_CONFIG_PATH.read_text(encoding="utf-8"))
+    assert isinstance(config, dict)
+    repos = config.get("repos") or []
+    assert isinstance(repos, list) and repos
+    revs = {
+        str(entry.get("repo")): str(entry.get("rev"))
+        for entry in repos
+        if isinstance(entry, dict)
+    }
+    assert revs == _PINNED_PRECOMMIT_REPOS, (
+        f"pre-commit repos/revs drifted: {revs}"
+    )
+    version = subprocess.run(
+        [sys.executable, "-m", "ruff", "--version"],
+        capture_output=True, text=True, timeout=60,
+    ).stdout.split()
+    assert version, "could not read the installed ruff version"
+    assert (
+        revs["https://github.com/astral-sh/ruff-pre-commit"]
+        == f"v{version[-1]}"
+    ), "ruff-pre-commit rev must equal the installed ruff version"
+    actual = [
+        (
+            str(entry.get("repo")),
+            str(hook.get("id")),
+            tuple(str(a) for a in hook.get("args") or []),
+            hook.get("files"),
+        )
+        for entry in repos
+        if isinstance(entry, dict)
+        for hook in entry.get("hooks") or []
+    ]
+    assert actual == _PINNED_PRECOMMIT_HOOK_CONTRACTS, (
+        "pre-commit hook contracts drifted: "
+        f"{sorted(set(map(str, actual)) ^ set(map(str, _PINNED_PRECOMMIT_HOOK_CONTRACTS)))}"
+    )
+
+
+def test_precommit_dev_dependency_and_docs_pinned():
+    """pre-commit ships in [dev] and the docs carry the setup/run lines."""
+    data = tomllib.loads(_PYPROJECT_PATH.read_text(encoding="utf-8"))
+    dev = (
+        data.get("project", {})
+        .get("optional-dependencies", {})
+        .get("dev", [])
+    )
+    assert any(str(dep).startswith("pre-commit") for dep in dev), (
+        "pre-commit must be a dev dependency so `pip install -e '.[dev]'` "
+        "provides the local gates (DP-14 item 8)"
+    )
+    for path, token in (
+        (_README_PATH, "pre-commit"),
+        (_AGENTS_PATH, "pre-commit install"),
+    ):
+        text = path.read_text(encoding="utf-8")
+        assert token in text, (
+            f"{path.name} is missing the pre-commit '{token}' guidance "
+            "(DP-14 item 8)"
+        )

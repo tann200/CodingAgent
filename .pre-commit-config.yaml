@@ -1,0 +1,44 @@
+# .pre-commit-config.yaml — local fast gates (DP-14 item 8).
+#
+# CI (.github/workflows/ci.yml) remains the authoritative gate; these hooks
+# give contributors the same lint verdicts before push, plus file hygiene
+# that keeps diffs clean.  Every rev is pinned and frozen by
+# tests/unit/test_quality_gate_pins.py; the ruff rev matches the
+# ruff==0.12.0 dev dependency (the pin asserts equality with the installed
+# ruff, so a dev-dependency bump forces a deliberate hook-rev bump).
+#
+# Secret scanning is deliberately NOT a hook here: the authoritative scan
+# is the CI secret-scan job (full history, version-pinned gitleaks,
+# .gitleaks.toml).  The upstream gitleaks hooks need a Go toolchain or a
+# manually installed binary; both are worse failure modes than the CI gate
+# for a Python-venv contributor base.
+#
+# Setup (one time per clone):  pip install -e '.[dev]' && pre-commit install
+# Manual full run:             pre-commit run --all-files
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.12.0
+    hooks:
+      - id: ruff
+        name: ruff (repo-wide E,F,W — matches CI quality job)
+        args: ["--select=E,F,W", "--ignore=E501"]
+        files: ^(src|tests|tui)/
+      - id: ruff
+        name: ruff (isolated F821 — matches CI quality job)
+        args: ["--isolated", "--select=F821"]
+        files: ^(src|tests|tui)/
+      - id: ruff
+        name: ruff (scoped B,ASYNC,S — matches CI quality job)
+        args: ["--select=B,ASYNC,S"]
+        files: ^(src|tui)/
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        # The audit/spec docs use intentional Markdown hard line breaks
+        # (trailing two spaces); keep them in .md files, trim everywhere
+        # else.  CRLF endings are preserved by the hook itself.
+        args: ["--markdown-linebreak-ext=md"]
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml

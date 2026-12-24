@@ -319,5 +319,3 @@ def test_cli_parallel_worktree_squash_merge_happy_path(tmp_path: Path, monkeypat
     assert "codingagent-parallel-" not in wt_list.stdout
     payload = json.loads(captured.out.strip().splitlines()[-1])
     assert payload.get("status") == "completed"
-
-

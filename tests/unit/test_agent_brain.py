@@ -222,4 +222,3 @@ def test_merge_workspace_skill_overrides_prefers_workspace_content(tmp_path):
     assert merged["debug"] == "workspace debug"
     assert merged["review"] == "builtin review"
     assert merged["extra"] == "extra skill"
-

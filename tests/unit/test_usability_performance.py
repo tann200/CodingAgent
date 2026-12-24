@@ -376,6 +376,3 @@ def test_save_provider_credentials_writes_to_user_prefs(tmp_path: Path, monkeypa
     creds = load_provider_credentials("mock_provider")
     assert creds["api_key"] == "secret_key_xyz"
     assert creds["base_url"] == "http://api.mock.com"
-
-
-

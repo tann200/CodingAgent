@@ -531,4 +531,3 @@ def run_headless(
         else:
             print(f"Error: {safe_exc}", file=_sys.stderr)
         return 1
-

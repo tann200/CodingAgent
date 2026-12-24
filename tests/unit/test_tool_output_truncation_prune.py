@@ -220,4 +220,3 @@ def test_execute_tool_impl_applies_tier_adaptive_truncation(tmp_path):
     assert 'read_tool_output(handle="out_1"' in inner_data
     assert inner_data.startswith("line of data\n")
     assert len(inner_data) <= 6_050
-

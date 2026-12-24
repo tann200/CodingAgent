@@ -104,5 +104,3 @@ def register_mcp_tool(
         except TypeError:
             registry.register(legacy, fn, description=description)
     return canonical
-
-

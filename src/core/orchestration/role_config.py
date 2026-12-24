@@ -189,5 +189,3 @@ def map_role_strict(role: str) -> Optional[str]:
     if r in CANONICAL_ROLES:
         return r
     return ROLE_ALIASES.get(r)
-
-

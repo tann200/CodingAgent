@@ -356,4 +356,3 @@ def test_validate_provider_connection_returns_false_on_probe_error_or_missing_ad
 
     assert asyncio.run(validate_provider_connection(adapter=_BrokenProbeAdapter())) is False
     assert asyncio.run(validate_provider_connection(adapter=None)) is False
-

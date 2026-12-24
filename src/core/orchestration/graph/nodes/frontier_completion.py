@@ -466,4 +466,3 @@ def compute_replan_trigger(*, result: Mapping[str, Any]) -> dict[str, Any]:
             "next_action": None,
         }
     return {}
-

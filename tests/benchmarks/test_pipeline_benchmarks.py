@@ -181,4 +181,3 @@ class TestTokenEfficiencyAndParallelWavesBenchmark:
         assert ret == 0
         captured = capsys.readouterr()
         assert "scenarios" in captured.out
-

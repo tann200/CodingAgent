@@ -227,5 +227,3 @@ class WorkspaceGuard:
             return "Container configuration"
 
         return "Protected file pattern"
-
-

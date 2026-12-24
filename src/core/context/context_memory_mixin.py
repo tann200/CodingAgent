@@ -209,4 +209,3 @@ class _ContextMemoryMixin:
                 + ["</prior_context>"]
             )
         )
-

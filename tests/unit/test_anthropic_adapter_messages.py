@@ -428,4 +428,3 @@ async def test_ollama_adapter_streaming_assembly():
     assert res["prompt_tokens"] == 10
     assert res["completion_tokens"] == 20
     assert res["total_tokens"] == 30
-

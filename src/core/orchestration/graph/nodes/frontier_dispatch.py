@@ -568,5 +568,3 @@ def append_tool_result_to_history(
         history.extend(
             build_tool_history_messages(result=tool_result, truncate_tool_output=truncate_fn)
         )
-
-

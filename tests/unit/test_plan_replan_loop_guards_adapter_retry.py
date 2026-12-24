@@ -438,6 +438,3 @@ class TestSyntaxCheckReturnsPartialStatusOnTimeout:
 
         sig = inspect.signature(syntax_check)
         assert "timeout_secs" in sig.parameters
-
-
-

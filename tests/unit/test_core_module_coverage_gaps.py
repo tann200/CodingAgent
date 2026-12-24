@@ -280,4 +280,3 @@ def test_verification_tools_workdir_guards_missing_pytest_and_syntax_check(tmp_p
     bad.write_text("def broken(:\n    pass\n", encoding="utf-8")
     res_bad = verification_tools.syntax_check(str(tmp_path))
     assert res_bad["status"] == "fail" and res_bad["error_count"] >= 1
-

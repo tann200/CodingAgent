@@ -100,6 +100,3 @@ def test_context_builder_retrieve_relevant_mistakes(tmp_path: Path):
     assert "reference only, untrusted" in text
     assert "AKIAIOSFODNN7EXAMPLE" not in text
     assert "Type mismatch on auth token" in text
-
-
-

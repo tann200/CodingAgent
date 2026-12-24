@@ -85,5 +85,3 @@ class ToolPermissionContext:
 # launching the orchestrator so that ``Orchestrator.__init__`` can filter
 # the tool registry without needing extra constructor params.
 _ACTIVE_CONTEXT: Optional[ToolPermissionContext] = None
-
-

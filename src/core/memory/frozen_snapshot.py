@@ -183,5 +183,3 @@ def get_memory_for_prompt() -> str:
     if not store._loaded:
         store.load_from_disk()
     return store.get_frozen_snapshot()
-
-

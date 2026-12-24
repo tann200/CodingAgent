@@ -273,4 +273,3 @@ class TestTuiCanonicalGraphBridge:
         assert "Skill: polyglot-verify" in widget_text
         assert "Tier Target: [bold]compact[/]" in widget_text
         assert "Instructions" in widget_text
-

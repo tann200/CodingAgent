@@ -366,4 +366,3 @@ async def test_verification_node_runs_js_tests_for_code_edits(tmp_path):
         result = await verification_node(state, {})
         mock_tools.run_js_tests.assert_called_once()
         assert result.get("verification_passed") is True
-

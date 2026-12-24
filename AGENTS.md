@@ -43,6 +43,8 @@ widened silently. These commands are pinned by
 
 Run focused tests for every changed module. Do not require a live provider for ordinary tests. Mark or isolate network and provider-dependent tests.
 
+Local pre-commit hooks (`.pre-commit-config.yaml`, pinned revisions) mirror the three ruff gate verdicts — the ruff hook rev must equal the dev-dependency ruff version — plus file hygiene; run `pre-commit install` once per clone and `pre-commit run --all-files` before pushing. CI remains the authoritative gate; secret scanning stays a CI job (full-history gitleaks).
+
 ## Architecture Rules
 
 - Keep `src/main.py` as the dispatch boundary. Keep Textual UI code under `tui/` and do not import UI modules into core orchestration; TUI presentation modules must talk to backend/CLI services only through `AgentBridge` / `BridgeUiServicesMixin`.

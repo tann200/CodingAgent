@@ -168,4 +168,3 @@ def resolve_workflow_config(
         hardware_name=str(hw or "auto"),
         context_window=context_window,
     )
-

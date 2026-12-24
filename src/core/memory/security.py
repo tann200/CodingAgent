@@ -117,5 +117,3 @@ def strip_invisible_chars(content: str) -> str:
         Content with invisible characters removed
     """
     return _INVISIBLE_PATTERN.sub("", content)
-
-

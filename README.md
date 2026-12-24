@@ -228,6 +228,13 @@ python -m mypy src/core/messaging src/core/orchestration/pipeline src/core/secur
   --warn-return-any --no-implicit-reexport --warn-unused-ignores
 ```
 
+Local fast-gate hooks ship with the repo (`.pre-commit-config.yaml`, every
+revision pinned): after `pip install -e '.[dev]'`, run `pre-commit install`
+once per clone; `pre-commit run --all-files` mirrors the CI lint verdicts —
+the three ruff gates at the dev-dependency ruff revision — plus file hygiene
+(trailing whitespace with Markdown hard breaks preserved, end-of-file
+newlines, YAML/TOML validity). CI remains the authoritative gate.
+
 Shared Python, Node/JavaScript, TypeScript and Go exercises use identical tasks
 and executable grading for CLI and TUI:
 [exercise instructions](tests/exercises/README.md). Live Google runs require an

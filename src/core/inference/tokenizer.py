@@ -182,5 +182,3 @@ def fits_in_budget(
 ) -> bool:
     """Return True if the messages fit within *budget* tokens."""
     return count_messages_tokens(messages, model_hint) <= budget
-
-

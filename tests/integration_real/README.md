@@ -11,10 +11,10 @@ This directory contains **real integration tests** that verify multiple componen
 def test_tool_chain_integration(tmp_path):
     """Test search → read → edit chain with REAL tools."""
     orch = Orchestrator(working_dir=str(tmp_path))
-    
+
     # Create test file
     (tmp_path / "app.py").write_text("def old_name(): pass")
-    
+
     # Use DeterministicAdapter for predictable LLM responses
     adapter = DeterministicAdapter([
         {"role": "assistant", "tool_calls": [
@@ -31,9 +31,9 @@ def test_tool_chain_integration(tmp_path):
             }}
         ]}
     ])
-    
+
     result = orch.run_with_adapter(adapter)
-    
+
     # Verify REAL file modification
     assert "new_name" in (tmp_path / "app.py").read_text()
 ```
@@ -51,18 +51,18 @@ def test_tool_chain_integration(tmp_path):
 ```python
 def test_pipeline_mock(tmp_path):
     """Test pipeline with mocked tools."""
-    
+
     # Mock ALL the tools
     def edit_file_mock(**kwargs):
         return {"status": "ok", "edited": True}
-    
+
     def run_tests_mock(**kwargs):
         return {"status": "ok", "output": "Tests passed"}
-    
+
     orch = Orchestrator(working_dir=str(tmp_path))
     orch.tool_registry.register("edit_file", edit_file_mock, ...)
     orch.tool_registry.register("run_tests", run_tests_mock, ...)
-    
+
     # This only tests graph routing, not real integration
 ```
 

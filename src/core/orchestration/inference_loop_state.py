@@ -240,5 +240,3 @@ def resolve_max_turns(
     except Exception:
         pass
     return max_turns
-
-

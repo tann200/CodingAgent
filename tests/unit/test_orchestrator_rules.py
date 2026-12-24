@@ -361,4 +361,3 @@ class TestOrchestratorResponseAssembly:
         history = [{"role": "tool", "content": envelope}]
         results = self._extract_tool_results(history)
         assert results == [{"content": "file body"}]
-

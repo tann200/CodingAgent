@@ -158,4 +158,3 @@ def get_models_for_provider_key(
     except Exception:
         pass
     return []
-

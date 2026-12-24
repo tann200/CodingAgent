@@ -602,6 +602,3 @@ class TestContextBuilderCacheMutationUnderLock:
         assert all(r is not None for r in results), (
             "SCAN2-6: all threads must get a non-None result"
         )
-
-
-

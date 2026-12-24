@@ -708,4 +708,3 @@ class TestStep6TierKvCacheAndCompaction:
             text = (skills_dir / fname).read_text(encoding="utf-8")
             assert text.startswith("---\nname:"), f"{fname} missing YAML frontmatter"
             assert "\ndescription:" in text, f"{fname} missing description"
-

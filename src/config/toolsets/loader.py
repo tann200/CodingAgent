@@ -287,5 +287,3 @@ def load_toolset_for_model(name: str, model: Optional[str]) -> Optional[Dict]:
         except Exception:
             continue
     return None
-
-

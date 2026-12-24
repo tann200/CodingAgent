@@ -252,4 +252,3 @@ def run_system_prompt(workdir: Optional[str], role: str) -> int:
     except Exception as exc:
         print(f"Error resolving system prompt: {exc}", file=sys.stderr)
         return 1
-

@@ -201,4 +201,3 @@ def test_sandbox_enforces_fs_and_network_truthful_on_windows_wsl_vs_job_object(
         assert sandbox.sandbox_enforces_fs_and_network() is False
         with pytest.raises(RuntimeError, match="CODINGAGENT_WINDOWS_WSL_SANDBOX=1"):
             sandbox.run_sandboxed(["echo", "1"], cwd=tmp_path, sandbox_level="workspace")
-

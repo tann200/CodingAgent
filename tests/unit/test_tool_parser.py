@@ -137,4 +137,3 @@ def test_parse_qwen3_xml_with_parameters_tag():
     assert res is not None
     assert res["name"] == "find_files"
     assert res["arguments"] == {"pattern": "*.py"}
-

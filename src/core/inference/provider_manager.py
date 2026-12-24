@@ -792,4 +792,3 @@ class ProviderManager(ProviderManagerProtocol):
 
     async def validate_provider(self, name: str) -> bool:
         return await _validate_provider_connection(adapter=self.get_provider(name))
-

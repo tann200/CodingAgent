@@ -443,4 +443,3 @@ class _ContextPromptSectionsMixin:
             task_prompt_content=prompt_content,
             use_native_tools=use_native_tools,
         )
-

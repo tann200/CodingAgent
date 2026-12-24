@@ -245,6 +245,3 @@ def test_e2e_workspace_guard_allows_with_user_approved(tmp_path: Path) -> None:
     assert result.get("status") in ("ok", "no_change"), (
         f"Expected write to succeed with user_approved=True, got: {result}"
     )
-
-
-
