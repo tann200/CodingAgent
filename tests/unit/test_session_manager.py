@@ -140,11 +140,17 @@ class TestLogToolCall:
             success=True,
         )
 
-    def test_sm4_uses_unknown_when_no_task_id(self, tmp_path):
+    def test_sm4_uses_process_fallback_when_no_task_id(self, tmp_path):
         sm, session_store, *_ = _make_sm(tmp_path)
         sm._task_id = None
         sm.log_tool_call("bash", {}, "ok")
-        assert session_store.add_tool_call.call_args[1]["session_id"] == "unknown"
+        # FU23-H3: id-less paths resolve to the per-process fallback id,
+        # never the shared "unknown" bucket.
+        from src.core.memory.session_ids import resolve_session_id
+
+        sid = session_store.add_tool_call.call_args[1]["session_id"]
+        assert sid == resolve_session_id(None, context="session-manager")
+        assert sid != "unknown" and sid.startswith("session-")
 
     def test_sm4_silent_on_store_error(self, tmp_path):
         sm, session_store, *_ = _make_sm(tmp_path)
@@ -340,7 +346,7 @@ class TestSyncAgentSessionState:
             sm.sync_agent_session_state(adapter=bad, task="error case")
             fake_asm.update_session_state.assert_called_once()
 
-    def test_sm10_uses_default_session_id_when_none(self, tmp_path):
+    def test_sm10_uses_process_fallback_session_id_when_none(self, tmp_path):
         sm, *_ = _make_sm(tmp_path)
         sm._task_id = None
         fake_asm = MagicMock()
@@ -351,7 +357,13 @@ class TestSyncAgentSessionState:
             sm.sync_agent_session_state(adapter=None, task="no task id")
             fake_asm.update_session_state.assert_called_once()
             kwargs = fake_asm.update_session_state.call_args[1]
-            assert kwargs["session_id"] == "default"
+            # FU23-H3: per-process fallback id, not the shared "default" label.
+            from src.core.memory.session_ids import resolve_session_id
+
+            assert kwargs["session_id"] == resolve_session_id(
+                None, context="session-manager"
+            )
+            assert kwargs["session_id"] != "default"
 
 
 # ---------------------------------------------------------------------------

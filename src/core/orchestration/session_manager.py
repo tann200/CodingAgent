@@ -31,6 +31,7 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, List, Optional, Set
 
+from src.core.memory.session_ids import resolve_session_id
 from src.core.messaging.event_types import SessionFilesChanged
 from src.core.utils.strings import valid_str as _valid_str, extract_str as _extract_str
 
@@ -180,7 +181,7 @@ class SessionManager:
         try:
             import threading as _thr
 
-            _sid = self._task_id or "unknown"
+            _sid = resolve_session_id(self._task_id, context="session-manager")
             _thread_name = getattr(_thr.current_thread(), "name", "unknown")
             guilogger.debug(
                 "session_store: write (session=%r, thread=%s, site=%s)",
@@ -203,7 +204,7 @@ class SessionManager:
         try:
             import threading as _thr
 
-            _sid = self._task_id or "unknown"
+            _sid = resolve_session_id(self._task_id, context="session-manager")
             _thread_name = getattr(_thr.current_thread(), "name", "unknown")
             guilogger.debug(
                 "session_store: write (session=%r, thread=%s, site=%s)",
@@ -402,7 +403,7 @@ class SessionManager:
 
             session_mgr = get_agent_session_manager()
             session_mgr.update_session_state(
-                session_id=self._task_id or "default",
+                session_id=resolve_session_id(self._task_id, context="session-manager"),
                 task=task,
                 message_history=(
                     list(self.msg_mgr.messages)

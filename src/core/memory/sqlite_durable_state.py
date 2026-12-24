@@ -17,6 +17,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Sequence
 
+from src.core.memory.session_ids import resolve_session_id
 from src.core.security.redaction import redact_data, redact_secrets
 
 logger = logging.getLogger(__name__)
@@ -103,7 +104,7 @@ class DurableStateManager:
     ) -> None:
         if status not in VALID_STEP_STATUSES:
             raise ValueError(f"Unsupported step disposition status: {status!r}")
-        sid = _clean_str(session_id or "unknown", 200)
+        sid = _clean_str(resolve_session_id(session_id, context="sqlite-durable-state"), 200)
         stid = _clean_str(step_id, 200)
         snap = _clean_str(snapshot_id, 200)
         if not stid:
@@ -186,7 +187,7 @@ class DurableStateManager:
         *,
         statuses: Optional[Sequence[str]] = None,
     ) -> List[Dict[str, Any]]:
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-durable-state")
         conn = self._reader()
         try:
             if statuses:
@@ -233,7 +234,7 @@ class DurableStateManager:
         target_paths: Optional[Sequence[str]] = None,
         workspace_fingerprint: str = "",
     ) -> int:
-        sid = _clean_str(session_id or "unknown", 200)
+        sid = _clean_str(resolve_session_id(session_id, context="sqlite-durable-state"), 200)
         stid = _clean_str(step_id, 200) if step_id else None
         rev = max(0, int(revision))
         act = _clean_str(action_type, 80)
@@ -257,7 +258,7 @@ class DurableStateManager:
             return int(cur.lastrowid or 0)
 
     def get_latest_revision(self, session_id: str) -> int:
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-durable-state")
         conn = self._reader()
         try:
             row = conn.execute(
@@ -277,7 +278,7 @@ class DurableStateManager:
     def list_action_revisions(
         self, session_id: str, *, step_id: Optional[str] = None
     ) -> List[Dict[str, Any]]:
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-durable-state")
         conn = self._reader()
         try:
             if step_id is not None:
@@ -331,7 +332,7 @@ class DurableStateManager:
         authority: str = "unconfirmed",
         receipt: Optional[Dict[str, Any]] = None,
     ) -> int:
-        sid = _clean_str(session_id or "unknown", 200)
+        sid = _clean_str(resolve_session_id(session_id, context="sqlite-durable-state"), 200)
         stid = _clean_str(step_id, 200) if step_id else None
         rev = max(0, int(revision))
         fp = _clean_str(workspace_fingerprint, 128)
@@ -398,7 +399,7 @@ class DurableStateManager:
         """Return confirmed, sandbox-enforced passing evidence valid for the exact revision+fingerprint."""
         if not isinstance(current_fingerprint, str) or not current_fingerprint.strip():
             return []
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-durable-state")
         latest_rev = self.get_latest_revision(sid)
         if int(current_revision) < latest_rev:
             return []
@@ -444,7 +445,7 @@ class DurableStateManager:
         current_fingerprint: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         """Return the latest terminal receipt if valid for the requested revision/fingerprint."""
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-durable-state")
         conn = self._reader()
         try:
             row = conn.execute(
@@ -505,7 +506,7 @@ class InMemoryDurableState:
                 res = _clean_paths(residual_files) or (existing["residual_files"] if existing else [])
             self._dispositions[step_id] = {
                 "step_id": _clean_str(step_id, 200),
-                "session_id": _clean_str(session_id or "unknown", 200),
+                "session_id": _clean_str(resolve_session_id(session_id, context="sqlite-durable-state"), 200),
                 "snapshot_id": _clean_str(snapshot_id, 200),
                 "status": status,
                 "workspace_revision": max(
@@ -526,7 +527,7 @@ class InMemoryDurableState:
     def list_step_dispositions(
         self, session_id: str, *, statuses: Optional[Sequence[str]] = None
     ) -> List[Dict[str, Any]]:
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-durable-state")
         allowed = set(statuses) if statuses else None
         with self._lock:
             return [
@@ -556,7 +557,7 @@ class InMemoryDurableState:
             self._revisions.append(
                 {
                     "id": row_id,
-                    "session_id": _clean_str(session_id or "unknown", 200),
+                    "session_id": _clean_str(resolve_session_id(session_id, context="sqlite-durable-state"), 200),
                     "step_id": _clean_str(step_id, 200) if step_id else None,
                     "revision": max(0, int(revision)),
                     "action_type": _clean_str(action_type, 80),
@@ -569,7 +570,7 @@ class InMemoryDurableState:
             return row_id
 
     def get_latest_revision(self, session_id: str) -> int:
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-durable-state")
         with self._lock:
             act_max = max((r["revision"] for r in self._revisions if r["session_id"] == sid), default=0)
             step_max = max(
@@ -581,7 +582,7 @@ class InMemoryDurableState:
     def list_action_revisions(
         self, session_id: str, *, step_id: Optional[str] = None
     ) -> List[Dict[str, Any]]:
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-durable-state")
         with self._lock:
             return [
                 dict(r)
@@ -608,7 +609,7 @@ class InMemoryDurableState:
             self._evidence.append(
                 {
                     "id": row_id,
-                    "session_id": _clean_str(session_id or "unknown", 200),
+                    "session_id": _clean_str(resolve_session_id(session_id, context="sqlite-durable-state"), 200),
                     "step_id": _clean_str(step_id, 200) if step_id else None,
                     "revision": max(0, int(revision)),
                     "workspace_fingerprint": _clean_str(workspace_fingerprint, 128),
@@ -633,7 +634,7 @@ class InMemoryDurableState:
     ) -> List[Dict[str, Any]]:
         if not isinstance(current_fingerprint, str) or not current_fingerprint.strip():
             return []
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-durable-state")
         if int(current_revision) < self.get_latest_revision(sid):
             return []
         with self._lock:
@@ -660,7 +661,7 @@ class InMemoryDurableState:
         current_revision: Optional[int] = None,
         current_fingerprint: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-durable-state")
         with self._lock:
             matches = [
                 e for e in self._evidence if e["session_id"] == sid and e["check_name"] == "terminal_receipt"

@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
+from src.core.memory.session_ids import resolve_session_id
 from src.core.messaging.event_types import (
     FileDeleted, FileModified,
     TokenBudget, TokenBudgetUpdate, ToolExecuteError, ToolExecuteFinish, ToolInvoked,
@@ -346,7 +347,9 @@ def _run_post_execution(
 
     try:
         if hasattr(orch, "token_monitor"):
-            sid = getattr(orch, "_current_task_id", "default")
+            sid = resolve_session_id(
+                getattr(orch, "_current_task_id", None), context="tool-post-hooks"
+            )
             budget = orch.token_monitor.get_budget(session_id=sid)
             orch.event_bus.publish_typed(
                 TokenBudgetUpdate(
@@ -365,7 +368,9 @@ def _run_post_execution(
     try:
         safe_args = {k: str(v) if isinstance(v, Path) else v for k, v in args.items()}
         orch.session_store.add_tool_call(
-            session_id=getattr(orch, "_current_task_id", None),
+            session_id=resolve_session_id(
+                getattr(orch, "_current_task_id", None), context="tool-post-hooks"
+            ),
             tool_name=name, args=redact_data(safe_args), result=redact_data(res), success=not rejected,
         )
     except Exception:

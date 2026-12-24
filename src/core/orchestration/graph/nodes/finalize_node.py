@@ -15,6 +15,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List
 
+from src.core.memory.session_ids import resolve_session_id
 from src.core.orchestration.graph.nodes.node_utils import _resolve_orchestrator
 from src.core.orchestration.graph.state import RunnerConfig, StateLike, replace_state_list
 from src.core.orchestration.orchestrator_helpers import list_step_transaction_files_impl
@@ -57,7 +58,9 @@ def _finalize_memory_sync(state: StateLike) -> Dict[str, Any]:
         _monitor = get_token_budget_monitor()
         if _monitor.check_budget(state) == "compact":
             _budget_forced_compact = True
-            _monitor.check_and_prepare_compaction(session_id or "default")
+            _monitor.check_and_prepare_compaction(
+                resolve_session_id(session_id, context="graph-finalize")
+            )
             logger.info("finalize_node: token budget threshold reached — forcing compact")
     except Exception as _budget_err:
         logger.debug("finalize_node: token budget check skipped: %s", _budget_err)
@@ -199,11 +202,11 @@ def _record_settlement_failure(
     store = getattr(orchestrator, "session_store", None)
     if store is None or not hasattr(store, "add_error"):
         return
-    session_id = (
+    session_id = resolve_session_id(
         state.get("session_id")
         or getattr(orchestrator, "session_id", None)
-        or getattr(orchestrator, "_current_task_id", None)
-        or "unknown"
+        or getattr(orchestrator, "_current_task_id", None),
+        context="graph-finalize",
     )
     context = {
         "snapshot_id": redact_secrets(str(snapshot_id))[:200],

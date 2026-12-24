@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from src.core.memory.jsonl_io import export_session_jsonl, import_session_jsonl
+from src.core.memory.session_ids import resolve_session_id
 from src.core.memory.sqlite_durable_state import InMemoryDurableState
 from src.core.memory.sqlite_session_store import SqliteSessionStore
 
@@ -46,8 +47,9 @@ def get_session_store(
     """Return the canonical SQLite-backed session store (or ``NullSessionStore`` when *private* is True).
 
     When *backend* is passed explicitly, returns the raw ``SqliteSessionStore``.
-    Otherwise returns a ``SessionStore`` wrapper that normalises falsy/None
-    ``session_id`` arguments to ``"unknown"`` for backward compatibility.
+    Otherwise returns a ``SessionStore`` wrapper that resolves falsy/None
+    ``session_id`` arguments through the FU23-H3 resolver (a per-process
+    fallback id, never a shared ``"unknown"`` bucket).
     """
     if private:
         return NullSessionStore(workdir)
@@ -139,8 +141,10 @@ class NullSessionStore:
 class SessionStore:
     """Thin compatibility facade over ``SqliteSessionStore``.
 
-    Normalises falsy/None ``session_id`` arguments to ``"unknown"`` and exposes
-    portable JSONL import/export helpers (``export_jsonl``, ``import_jsonl``).
+    Resolves falsy/None ``session_id`` arguments through the FU23-H3
+    resolver (per-process fallback id; id-less callers no longer share one
+    ``"unknown"`` bucket) and exposes portable JSONL import/export helpers
+    (``export_jsonl``, ``import_jsonl``).
     """
 
     _SCHEMA_VERSION = SqliteSessionStore._SCHEMA_VERSION
@@ -164,7 +168,8 @@ class SessionStore:
 
     def export_jsonl(self, session_id: str, dest: Path) -> int:
         """Export *session_id* to a portable redacted JSONL file at *dest*."""
-        return export_session_jsonl(self._store, session_id or "unknown", dest)
+        sid = resolve_session_id(session_id, context="session-store-export")
+        return export_session_jsonl(self._store, sid, dest)
 
     def import_jsonl(
         self, src: Path, *, session_id: Optional[str] = None
@@ -181,12 +186,18 @@ class SessionStore:
             return attr
 
         def _wrapped(*args: Any, **kwargs: Any) -> Any:
+            # FU23-H3: falsy ids resolve to the per-process fallback identity
+            # instead of the shared "unknown" bucket.
             if "session_id" in kwargs and not kwargs.get("session_id"):
-                kwargs["session_id"] = "unknown"
+                kwargs["session_id"] = resolve_session_id(
+                    None, context="session-store-facade"
+                )
             try:
                 params = list(inspect.signature(attr).parameters.keys())
                 if params and params[0] == "session_id" and args and not args[0]:
-                    args = ("unknown",) + args[1:]
+                    args = (
+                        resolve_session_id(None, context="session-store-facade"),
+                    ) + args[1:]
             except Exception:
                 pass
             return attr(*args, **kwargs)

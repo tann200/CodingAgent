@@ -11,6 +11,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from src.core.security.redaction import redact_data, redact_secrets
 
+from src.core.memory.session_ids import resolve_session_id
 from src.core.memory.sqlite_store_queries import (
     base_summary,
     build_fts_mistake_query,
@@ -212,7 +213,7 @@ class SqliteSessionStore:
         task: Optional[str] = None,
     ) -> None:
         """Persist resumable subagent/session state dict in SQLite (secret-redacted)."""
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-session-store")
         payload = {
             "state": redact_data(state),
             "role": role,
@@ -240,7 +241,7 @@ class SqliteSessionStore:
 
     def load_session_state(self, session_id: str) -> Optional[Dict[str, Any]]:
         """Load persisted resumable session state dict, or None if absent."""
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-session-store")
         conn = self._get_connection()
         try:
             row = conn.execute(
@@ -293,7 +294,7 @@ class SqliteSessionStore:
             raise
 
     def add_message(self, session_id: str, role: str, content: str) -> None:
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-session-store")
         safe_content = redact_secrets(content)
         self._execute_write(
             "INSERT INTO messages (session_id, role, content) VALUES (?, ?, ?)",
@@ -304,7 +305,7 @@ class SqliteSessionStore:
         conn = self._get_connection()
         rows = conn.execute(
             "SELECT role, content FROM messages WHERE session_id=? ORDER BY created_at, id",
-            (session_id or "unknown",),
+            (resolve_session_id(session_id, context="sqlite-session-store"),),
         ).fetchall()
         return [{"role": r["role"], "content": r["content"]} for r in rows]
 
@@ -321,7 +322,7 @@ class SqliteSessionStore:
         rows = conn.execute(
             "SELECT session_id, role, content, created_at "
             "FROM messages WHERE session_id=? ORDER BY created_at, id",
-            (session_id or "unknown",),
+            (resolve_session_id(session_id, context="sqlite-session-store"),),
         )
         for row in rows:
             yield {
@@ -351,7 +352,7 @@ class SqliteSessionStore:
             "SELECT session_id, role, content, created_at "
             "FROM messages WHERE session_id=? ORDER BY created_at, id "
             "LIMIT ? OFFSET ?",
-            (session_id or "unknown", page_size + 1, offset),
+            (resolve_session_id(session_id, context="sqlite-session-store"), page_size + 1, offset),
         ).fetchall()
         page = [
             {
@@ -428,7 +429,7 @@ class SqliteSessionStore:
         result: Any,
         success: bool = True,
     ) -> None:
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-session-store")
         safe_args = redact_data(args)
         safe_result = redact_data(result)
         try:
@@ -448,14 +449,14 @@ class SqliteSessionStore:
         conn = self._get_connection()
         rows = conn.execute(
             "SELECT tool_name, args, result, success FROM tool_calls WHERE session_id=? ORDER BY created_at, id",
-            (session_id or "unknown",),
+            (resolve_session_id(session_id, context="sqlite-session-store"),),
         ).fetchall()
         return map_tool_call_rows(rows)
 
     def add_plan(self, session_id: str, plan: Any, status: str = "active") -> None:
         from src.core.security.redaction import redact_secrets
 
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-session-store")
         plan_text = (
             plan if isinstance(plan, str) else json.dumps(plan, ensure_ascii=False)
         )
@@ -468,7 +469,7 @@ class SqliteSessionStore:
         conn = self._get_connection()
         rows = conn.execute(
             "SELECT plan, status FROM plans WHERE session_id=? ORDER BY created_at, id",
-            (session_id or "unknown",),
+            (resolve_session_id(session_id, context="sqlite-session-store"),),
         ).fetchall()
         return [{"plan": r["plan"], "status": r["status"]} for r in rows]
 
@@ -483,7 +484,7 @@ class SqliteSessionStore:
                (session_id, plan_json, task, current_step, saved_at)
                VALUES (?, ?, ?, ?, ?)""",
             (
-                session_id or "unknown",
+                resolve_session_id(session_id, context="sqlite-session-store"),
                 redact_secrets(json.dumps(plan, ensure_ascii=False)),
                 redact_secrets(task or ""),
                 step,
@@ -499,7 +500,7 @@ class SqliteSessionStore:
         conn = self._get_connection()
         row = conn.execute(
             "SELECT plan_json, task, current_step FROM session_plans WHERE session_id = ?",
-            (session_id or "unknown",),
+            (resolve_session_id(session_id, context="sqlite-session-store"),),
         ).fetchone()
         if row:
             try:
@@ -526,7 +527,7 @@ class SqliteSessionStore:
     ) -> None:
         from src.core.security.redaction import redact_secrets
 
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-session-store")
         try:
             ctx = (
                 json.dumps(context, ensure_ascii=False) if context is not None else None
@@ -556,7 +557,7 @@ class SqliteSessionStore:
         conn = self._get_connection()
         rows = conn.execute(
             "SELECT error_type, error_message, context FROM errors WHERE session_id=? ORDER BY created_at, id",
-            (session_id or "unknown",),
+            (resolve_session_id(session_id, context="sqlite-session-store"),),
         ).fetchall()
         return map_error_rows(rows)
 
@@ -565,7 +566,7 @@ class SqliteSessionStore:
     ) -> None:
         from src.core.security.redaction import redact_secrets
 
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-session-store")
         clean_decision = redact_secrets(str(decision))
         clean_rationale = redact_secrets(str(rationale)) if rationale else None
         self._execute_write(
@@ -587,7 +588,7 @@ class SqliteSessionStore:
         conn = self._get_connection()
         rows = conn.execute(
             "SELECT decision, rationale, created_at FROM decisions WHERE session_id=? ORDER BY created_at, id",
-            (session_id or "unknown",),
+            (resolve_session_id(session_id, context="sqlite-session-store"),),
         ).fetchall()
         return [
             {
@@ -628,7 +629,7 @@ class SqliteSessionStore:
         clean_context = redact_secrets(str(context)) if context else ""
         self._execute_write(
             "INSERT INTO mistakes (session_id, summary, context, tool) VALUES (?, ?, ?, ?)",
-            (session_id or "unknown", clean_summary, clean_context, tool or ""),
+            (resolve_session_id(session_id, context="sqlite-session-store"), clean_summary, clean_context, tool or ""),
         )
 
     def search_mistakes(self, query: str, limit: int = 5) -> List[Dict[str, Any]]:
@@ -705,7 +706,7 @@ class SqliteSessionStore:
         """Delete rows in all tables for *session_id* and return total deleted rows."""
         from src.core.memory._sqlite_session_ops import delete_session_rows
 
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-session-store")
         with self._lock:
             conn = self._get_writer_connection()
             total = delete_session_rows(conn, sid)
@@ -721,7 +722,7 @@ class SqliteSessionStore:
         """Create an independent copy of *session_id* with a new session id."""
         from src.core.memory._sqlite_session_ops import fork_session_rows
 
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-session-store")
         if sid not in self.list_sessions():
             raise ValueError(
                 f"fork_session: source session '{session_id}' does not exist"
@@ -734,7 +735,7 @@ class SqliteSessionStore:
         return new_id
 
     def get_session_summary(self, session_id: str) -> Dict[str, Any]:
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-session-store")
         conn = self._get_connection()
         summary = base_summary(sid)
         for table_name, primary_key, secondary_key in count_summary_fields():
@@ -779,11 +780,11 @@ class SqliteSessionStore:
         try:
             first_user = conn.execute(
                 "SELECT content FROM messages WHERE session_id=? AND role='user' ORDER BY created_at ASC, id ASC LIMIT 1",
-                (session_id or "unknown",),
+                (resolve_session_id(session_id, context="sqlite-session-store"),),
             ).fetchone()
             last_assistant = conn.execute(
                 "SELECT content FROM messages WHERE session_id=? AND role='assistant' ORDER BY created_at DESC, id DESC LIMIT 1",
-                (session_id or "unknown",),
+                (resolve_session_id(session_id, context="sqlite-session-store"),),
             ).fetchone()
             parts = []
             if first_user:

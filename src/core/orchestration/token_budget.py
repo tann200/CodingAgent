@@ -8,6 +8,8 @@ import threading
 from dataclasses import dataclass
 from typing import Optional
 
+from src.core.memory.session_ids import resolve_session_id
+
 logger = logging.getLogger(__name__)
 
 
@@ -133,7 +135,7 @@ class TokenBudgetMonitor:
 
         total_raw = sum(self._estimate_tokens(m) for m in history)
 
-        session_id = state.get("session_id", "default")
+        session_id = resolve_session_id(state.get("session_id"), context="token-budget")
 
         # CF-6 fix: do NOT grow max_tokens to match current usage — that makes
         # usage_ratio always ≈ 1.0 and triggers compaction on every turn.

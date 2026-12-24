@@ -334,7 +334,7 @@ class Orchestrator:
         self._adapter = value
         self._publish_active_config()
 
-    def get_budget_status(self, session_id: str = "default") -> Dict[str, Any]:
+    def get_budget_status(self, session_id: Optional[str] = None) -> Dict[str, Any]:
         """Get current token budget status for UI display."""
         from src.core.orchestration.orchestrator_helpers import get_budget_status_impl
 

@@ -204,8 +204,14 @@ class TestBuilderIntegration:
         assert captured["config"]["configurable"]["orchestrator"] is orch
 
 
-def test_thread_key_default() -> None:
+def test_thread_key_process_fallback() -> None:
     class BareOrch:
         pass
 
-    assert cs.thread_key(BareOrch()) == "default"
+    # FU23-H3: an id-less orchestrator resolves to the per-process fallback
+    # id, never the shared "default" thread.
+    from src.core.memory.session_ids import resolve_session_id
+
+    key = cs.thread_key(BareOrch())
+    assert key == resolve_session_id(None, context="checkpoint-thread-key")
+    assert key != "default"

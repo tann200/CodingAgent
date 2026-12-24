@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from src.core.logger import logger as guilogger
+from src.core.memory.session_ids import resolve_session_id
 from src.core.orchestration.durable_step_state import persist_step_open, persist_step_settlement
 from src.core.utils.strings import valid_str as _valid_str, extract_str as _extract_str
 
@@ -803,9 +804,9 @@ def _publish_git_status_impl(orch: Any) -> None:
 # ---------------------------------------------------------------------------
 
 
-def get_budget_status_impl(orch: Any, session_id: str = "default") -> Dict[str, Any]:
+def get_budget_status_impl(orch: Any, session_id: Optional[str] = None) -> Dict[str, Any]:
     """Get current token budget status for UI display (from TokenBudgetMonitor)."""
-    budget = orch.token_monitor.get_budget(session_id)
+    budget = orch.token_monitor.get_budget(resolve_session_id(session_id, context="budget-status"))
     token_budget = {
         "used_tokens": budget.used_tokens,
         "max_tokens": budget.max_tokens,

@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from src.core.logger import logger as guilogger
+from src.core.memory.session_ids import resolve_session_id
 
 _SAFE_THREAD_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
@@ -107,8 +108,15 @@ def _checkpoints_dir_for(orch: Any) -> Optional[Path]:
 
 
 def thread_key(orch: Any) -> str:
-    """Stable checkpoint thread id for an orchestrator (= its task id)."""
-    return str(getattr(orch, "_current_task_id", None) or "default")
+    """Stable checkpoint thread id for an orchestrator (= its task id).
+
+    FU23-H3: id-less orchestrators resolve to the per-process fallback id
+    instead of the shared ``"default"`` thread (two concurrent id-less
+    processes would otherwise collide on one checkpoint file).
+    """
+    return resolve_session_id(
+        getattr(orch, "_current_task_id", None), context="checkpoint-thread-key"
+    )
 
 
 # ---------------------------------------------------------------------------

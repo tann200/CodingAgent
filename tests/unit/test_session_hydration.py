@@ -51,12 +51,17 @@ class TestAgentSessionManagerHydration:
     """Tests for AgentSessionManager hydration functionality."""
 
     def test_get_session_state_default(self):
-        """Test get_session_state returns default state."""
+        """Test get_session_state returns default state with a per-process id."""
         # Use a fresh instance for testing
         manager = AgentSessionManager()
         state = manager.get_session_state()
 
-        assert state.session_id == "default"
+        # FU23-H3: the placeholder identity is the per-process fallback,
+        # never the shared "default" label.
+        from src.core.memory.session_ids import resolve_session_id
+
+        assert state.session_id == resolve_session_id(None, context="agent-session-state")
+        assert state.session_id != "default"
         assert state.task == ""
 
     def test_update_session_state(self):

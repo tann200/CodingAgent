@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.core.logger import logger as guilogger
+from src.core.memory.session_ids import resolve_session_id
 from src.core.orchestration.approval_gate import resolve_bash_gate, resolve_tool_gate
 
 
@@ -129,7 +130,10 @@ def _register_session_hydration_subscription(orch: Any) -> None:
             inst.event_bus.publish(
                 "session.hydrated",
                 {
-                    "session_id": session_id or getattr(inst, "_current_task_id", "default"),
+                    "session_id": resolve_session_id(
+                        session_id or getattr(inst, "_current_task_id", None),
+                        context="event-subscriptions",
+                    ),
                     "messageHistory": history,
                     "currentTask": getattr(inst, "_current_task", ""),
                     "workingDir": str(inst.working_dir),

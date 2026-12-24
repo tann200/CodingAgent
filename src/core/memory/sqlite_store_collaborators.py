@@ -22,6 +22,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from src.core.memory.session_ids import resolve_session_id
+
 logger = logging.getLogger(__name__)
 
 
@@ -97,7 +99,7 @@ class ConnectionManager:
     # ------------------------------------------------------------------
 
     def get_session_lock(self, session_id: str) -> threading.Lock:
-        key = session_id or "unknown"
+        key = resolve_session_id(session_id, context="sqlite-collaborators")
         with self._session_locks_lock:
             lock = self._session_locks.get(key)
             if lock is None:
@@ -431,7 +433,7 @@ class SnapshotManager:
         from src.core.memory.sqlite_store_schema import serialise_snapshot_rows
 
         snap_id = uuid.uuid4().hex
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-collaborators")
 
         with self._lock:
             wconn = self._cm.get_writer_connection()
@@ -522,7 +524,7 @@ class SnapshotManager:
         conn = self._cm.get_connection()
         row = conn.execute(
             "SELECT state_json FROM session_snapshots WHERE session_id=? AND snapshot_id=?",
-            (session_id or "unknown", snapshot_id),
+            (resolve_session_id(session_id, context="sqlite-collaborators"), snapshot_id),
         ).fetchone()
         if not row:
             return None
@@ -550,7 +552,7 @@ class SnapshotManager:
             restore_snapshot_rows,
         )
 
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-collaborators")
         try:
             conn = self._cm.get_connection()
             row = conn.execute(
@@ -644,7 +646,7 @@ class SnapshotManager:
     ) -> Dict[str, Any]:
         from src.core.memory.sqlite_store_session_ops import keep_messages_delete_specs
 
-        sid = session_id or "unknown"
+        sid = resolve_session_id(session_id, context="sqlite-collaborators")
         deleted: Dict[str, int] = {
             "messages": 0,
             "tool_calls": 0,

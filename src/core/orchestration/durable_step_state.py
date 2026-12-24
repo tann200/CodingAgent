@@ -14,6 +14,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 
+from src.core.memory.session_ids import resolve_session_id
 from src.core.security.redaction import redact_data, redact_secrets
 
 logger = logging.getLogger(__name__)
@@ -50,7 +51,8 @@ def _resolve_session_id(orch: Any, state: Optional[Mapping[str, Any]] = None) ->
         val = getattr(orch, attr, None) if orch is not None else None
         if isinstance(val, str) and val:
             return val
-    return "unknown"
+    # FU23-H3: fail-safe per-process identity instead of the shared "unknown" bucket.
+    return resolve_session_id(None, context="durable-step-state")
 
 
 def _resolve_store(orch: Any) -> Any:

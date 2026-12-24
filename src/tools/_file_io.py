@@ -22,6 +22,7 @@ import tempfile
 from pathlib import Path
 from typing import Dict, Any
 
+from src.core.memory.session_ids import resolve_session_id
 from src.tools._glob_and_list import (  # noqa: F401
     _GLOB_PRUNED_DIRS,
     _GLOB_RESULT_LIMIT,
@@ -453,7 +454,9 @@ def _resolve_read_guard_limits() -> tuple[int | None, int | None]:
     try:
         tm = getattr(orch, "token_monitor", None)
         if tm is not None and hasattr(tm, "get_budget"):
-            sid = getattr(orch, "_current_task_id", "default")
+            sid = resolve_session_id(
+                getattr(orch, "_current_task_id", None), context="file-io-read-guard"
+            )
             budget = tm.get_budget(session_id=sid)
             max_tok = int(getattr(budget, "max_tokens", 0) or 0)
             used_tok = int(getattr(budget, "used_tokens", 0) or 0)

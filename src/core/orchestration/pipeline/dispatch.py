@@ -14,6 +14,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Coroutine, Dict, Optional, cast
 
+from src.core.memory.session_ids import resolve_session_id
 from src.core.messaging.event_types import ToolExecuteError
 from src.core.orchestration.approval_gate import current_shutdown_event
 
@@ -379,7 +380,7 @@ def _handle_tool_execution_error(
         store = getattr(orch, "session_store", None)
         if store is not None and hasattr(store, "add_mistake"):
             store.add_mistake(
-                session_id=getattr(orch, "_current_task_id", None) or "unknown",
+                session_id=resolve_session_id(getattr(orch, "_current_task_id", None), context="dispatch-mistake"),
                 summary=f"tool {name} raised {type(exc).__name__}: {safe_err[:100]}",
                 context=safe_err[:400],
                 tool=name,

@@ -14,6 +14,8 @@ from typing import Dict, Set, Callable, Any, List, Optional
 from dataclasses import dataclass, field
 from enum import Enum
 
+from src.core.memory.session_ids import resolve_session_id
+
 logger = logging.getLogger(__name__)
 
 
@@ -182,7 +184,10 @@ class AgentSessionManager:
         with self._session_state_lock:
             if self._current_session_state is None:
                 self._current_session_state = SessionState()
-                self._current_session_state.session_id = "default"
+                # FU23-H3: per-process identity instead of the shared "default" label.
+                self._current_session_state.session_id = resolve_session_id(
+                    None, context="agent-session-state"
+                )
 
             # Snapshot active agents under the same lock for consistency
             state = self._current_session_state

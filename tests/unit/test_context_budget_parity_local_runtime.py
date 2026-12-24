@@ -124,7 +124,12 @@ def test_runtime_policy_and_token_budget_use_live_window():
     monitor.check_budget(
         {"history": [{"role": "user", "content": "hello"}], "provider": "ollama"}
     )
-    assert monitor.get_budget("default").max_tokens == 8192
+    # FU23-H3: state without a session_id keys the budget under the
+    # resolver's per-process fallback, not the shared "default" bucket.
+    from src.core.memory.session_ids import resolve_session_id
+
+    fallback = resolve_session_id(None, context="token-budget")
+    assert monitor.get_budget(fallback).max_tokens == 8192
 
     stale = resolve_runtime_policy(provider="lm_studio", model="gemma-4-e4b-it")
     assert stale.context_window != 8192
