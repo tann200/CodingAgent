@@ -34,7 +34,7 @@
         "thinkingBudgetTokens": 4096,
         "temperatureStructured": 0.0,
         "temperatureCreative": 0.4,
-        "active": false
+        "active": true
       },
       "models": {
         "qwen4-35b-a3b": {}
@@ -53,7 +53,7 @@
         "thinkingBudgetTokens": 4096,
         "temperatureStructured": 0.0,
         "temperatureCreative": 0.4,
-        "active": true
+        "active": false
       },
       "models": {
         "qwen/qwen3.5-9b": {},
