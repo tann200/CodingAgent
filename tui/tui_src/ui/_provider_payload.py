@@ -11,7 +11,6 @@ in-memory published list, never providers.json.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -46,11 +45,13 @@ def collect_providers_payload() -> List[Dict[str, Any]]:
     cfg_path = _find_providers_config()
     if cfg_path is None:
         return []
-    from src.core.inference.provider_schema import normalize_providers_payload
+    # FU23-M11: route through the canonical boundary -- load_providers_file
+    # returns [] for read errors, empty files, invalid JSON, and legacy
+    # shapes, honoring the documented "empty list when unavailable"
+    # contract (the raw json.loads(read_text(...)) raised instead).
+    from src.core.inference.provider_schema import load_providers_file
 
-    entries = normalize_providers_payload(
-        json.loads(cfg_path.read_text(encoding="utf-8"))
-    )
+    entries = load_providers_file(cfg_path)
     try:
         from src.core.inference.provider_config import (
             apply_user_prefs_to_providers,

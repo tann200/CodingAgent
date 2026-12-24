@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from src.core.inference.provider_loading import (
     attach_provider_metadata,
     cache_static_provider_models,
@@ -185,3 +187,63 @@ def test_load_registered_providers_records_missing_adapter_as_none():
 
     assert providers_map == {"missing": None}
     assert logger.errors == ["boom"]
+
+
+# ---------------------------------------------------------------------------
+# FU23-M12: the bundled "openai" provider type must resolve to an adapter
+# ---------------------------------------------------------------------------
+
+
+def test_resolve_adapter_class_resolves_openai_type():
+    """FU23-M12: providers.json declares "type": "openai" with a full model
+    catalog, but no openai_adapter module existed -- resolve_adapter_class
+    could never import it and the provider silently provided nothing.  The
+    alias module (openrouter pattern) must now resolve under both probed
+    names."""
+    from src.core.inference.provider_manager import _camelize
+
+    adapter_cls, err = resolve_adapter_class(
+        provider_type="openai", camelize=_camelize
+    )
+    assert err is None
+    assert adapter_cls is not None
+    # Alias of the shared OpenAI-compatible adapter (OpenAI's public API is
+    # the canonical OpenAI-compatible API).
+    from src.core.inference.adapters.openai_compat_adapter import (
+        OpenAICompatibleAdapter,
+    )
+
+    assert adapter_cls is OpenAICompatibleAdapter
+
+
+def test_bundled_openai_entry_instantiates_end_to_end():
+    """FU23-M12: the bundled openai entry must flow through the real load
+    path (resolve -> instantiate) to a live adapter, not a silent None."""
+    from src.core.inference.provider_manager import _camelize
+    from src.core.inference.provider_schema import load_providers_file
+
+    cfg = (
+        Path(__file__).resolve().parents[2] / "src" / "config" / "providers.json"
+    )
+    entries = load_providers_file(cfg)
+    openai_entries = [e for e in entries if e.get("type") == "openai"]
+    assert len(openai_entries) == 1
+    entry = openai_entries[0]
+
+    adapter_cls, err = resolve_adapter_class(
+        provider_type="openai", camelize=_camelize
+    )
+    assert err is None
+    assert adapter_cls is not None
+
+    adapter, inst_err = instantiate_adapter(
+        adapter_cls=adapter_cls,
+        provider=entry,
+        providers_config_path=None,
+        normalize_models_for_provider=lambda p: list(p.get("models") or []),
+    )
+    assert inst_err is None
+    assert adapter is not None
+    # baseURL/api_key from the entry flow through instantiate_adapter.
+    assert adapter.base_url == entry.get("base_url")
+    assert adapter.name == entry.get("name")
