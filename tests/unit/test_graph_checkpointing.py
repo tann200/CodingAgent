@@ -6,6 +6,7 @@ drive crash recovery, checkpointing toggles, and the tier-graph wiring.
 
 from __future__ import annotations
 
+import json
 import threading
 import typing
 from pathlib import Path
@@ -215,3 +216,91 @@ def test_thread_key_process_fallback() -> None:
     key = cs.thread_key(BareOrch())
     assert key == resolve_session_id(None, context="checkpoint-thread-key")
     assert key != "default"
+
+
+# ---------------------------------------------------------------------------
+# DE26-3: atomic checkpoint writes + loud corrupt-checkpoint diagnostics
+# ---------------------------------------------------------------------------
+
+
+class _WarnRecorder:
+    """Minimal guilogger stand-in: captures warning/error messages only."""
+
+    def __init__(self) -> None:
+        self.warnings: list = []
+
+    def warning(self, message, *args) -> None:
+        self.warnings.append(message % args if args else message)
+
+    def error(self, message, *args) -> None:
+        self.warnings.append(message % args if args else message)
+
+    def info(self, message, *args) -> None:
+        pass
+
+    def debug(self, message, *args) -> None:
+        pass
+
+
+class TestCheckpointWriteAtomicity:
+    def test_save_routes_through_atomic_writer(self, orch: _Orch, monkeypatch) -> None:
+        real = cs.atomic_write_text
+        calls: list = []
+
+        def _spy(target, content, logger=None, **kw):
+            calls.append((target, content))
+            return real(target, content, logger=logger, **kw)
+
+        monkeypatch.setattr(cs, "atomic_write_text", _spy)
+        cs.save_thread_state(orch, {"turn_count": 3})
+
+        assert len(calls) == 1
+        target, content = calls[0]
+        snap = cs._snapshot_path(orch)
+        assert snap is not None
+        assert target == snap
+        # Single-line payload format preserved.
+        assert content.count("\n") == 1 and content.endswith("\n")
+        # mkstemp leaves no fixed-name (or any) .tmp artifact behind.
+        assert list(snap.parent.glob("*.tmp")) == []
+        # Round trip still works through the new write path.
+        assert cs.load_thread_state(orch) == {"turn_count": 3}
+
+    def test_save_receipt_failure_warns(self, orch: _Orch, monkeypatch) -> None:
+        monkeypatch.setattr(cs, "atomic_write_text", lambda *a, **k: False)
+        rec = _WarnRecorder()
+        monkeypatch.setattr(cs, "guilogger", rec)
+        cs.save_thread_state(orch, {"turn_count": 1})
+        assert any("DE26-3" in w for w in rec.warnings)
+
+    def test_corrupt_checkpoint_warns_and_returns_none(
+        self, orch: _Orch, monkeypatch
+    ) -> None:
+        cs.save_thread_state(orch, {"turn_count": 1})
+        snap = cs._snapshot_path(orch)
+        assert snap is not None
+        snap.write_text("{not json at all", encoding="utf-8")
+
+        rec = _WarnRecorder()
+        monkeypatch.setattr(cs, "guilogger", rec)
+        assert cs.load_thread_state(orch) is None
+        assert any("DE26-3" in w for w in rec.warnings)
+
+    def test_stateless_checkpoint_warns_and_returns_none(
+        self, orch: _Orch, monkeypatch
+    ) -> None:
+        cs.save_thread_state(orch, {"turn_count": 1})
+        snap = cs._snapshot_path(orch)
+        assert snap is not None
+        snap.write_text(json.dumps({"kind": "state", "ts": 0.0}), encoding="utf-8")
+
+        rec = _WarnRecorder()
+        monkeypatch.setattr(cs, "guilogger", rec)
+        assert cs.load_thread_state(orch) is None
+        assert any("DE26-3" in w for w in rec.warnings)
+
+    def test_missing_checkpoint_is_silent(self, orch: _Orch, monkeypatch) -> None:
+        rec = _WarnRecorder()
+        monkeypatch.setattr(cs, "guilogger", rec)
+        assert cs.load_thread_state(orch) is None
+        assert rec.warnings == []

@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from src.core.io_utils import atomic_write_text
 from src.core.logger import logger as guilogger
 from src.core.memory.session_ids import resolve_session_id
 
@@ -188,10 +189,19 @@ def save_thread_state(orch: Any, state: Dict[str, Any]) -> None:
             ensure_ascii=False,
         )
         with _LOCK:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(".jsonl.tmp")
-            tmp.write_text(line + "\n", encoding="utf-8")
-            Path(tmp).replace(path)
+            # DE26-3: shared atomic writer (mkstemp + fsync + bounded-retry
+            # replace).  The previous FIXED ".jsonl.tmp" name could collide
+            # between concurrent writers on one thread id, and the
+            # unsynchronized write had no fsync -- a crash between write and
+            # replace could promote a torn file as the crash-recovery
+            # checkpoint.  The single-line payload format is preserved; the
+            # best-effort contract is unchanged (a False receipt only warns).
+            if not atomic_write_text(path, line + "\n", logger=guilogger):
+                guilogger.warning(
+                    "checkpoint: state snapshot failed to persist for %s "
+                    "(DE26-3)",
+                    path,
+                )
     except Exception as _snap_err:
         guilogger.debug("checkpoint: state snapshot failed (non-fatal): %s", _snap_err)
 
@@ -202,10 +212,35 @@ def load_thread_state(orch: Any) -> Optional[Dict[str, Any]]:
         path = _snapshot_path(orch)
         if path is None or not path.exists():
             return None
-        with _LOCK:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        state = data.get("state")
-        return state if isinstance(state, dict) else None
+        try:
+            with _LOCK:
+                raw = path.read_text(encoding="utf-8")
+        except Exception:
+            # DE26-3: unreadable-path races (purge between exists() and
+            # read, permissions) stay silent -- best-effort contract.
+            return None
+        try:
+            data = json.loads(raw)
+        except Exception as parse_err:
+            # DE26-3: an existing-but-corrupt checkpoint must not be
+            # indistinguishable from "no checkpoint": crash recovery would
+            # silently redo completed rounds after --continue.
+            guilogger.warning(
+                "checkpoint: snapshot %s failed to parse; crash recovery "
+                "disabled for this thread (DE26-3): %s",
+                path,
+                parse_err,
+            )
+            return None
+        state = data.get("state") if isinstance(data, dict) else None
+        if not isinstance(state, dict):
+            guilogger.warning(
+                "checkpoint: snapshot %s carries no usable state payload; "
+                "crash recovery disabled for this thread (DE26-3)",
+                path,
+            )
+            return None
+        return state
     except Exception:
         return None
 
