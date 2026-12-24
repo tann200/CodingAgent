@@ -93,18 +93,43 @@ class FrozenMemoryStore:
             self._loaded = True
 
     def _render_snapshot(self) -> str:
-        """Render the frozen snapshot for system prompt injection."""
+        """Render the frozen snapshot for system prompt injection.
+
+        FU23-H4/DE26: the declared character limit is enforced — entries are
+        kept in file order until the limit is reached and the omission is
+        noted, so the header percentage is no longer advisory while the full
+        content is injected regardless.  A ``limit`` <= 0 keeps every entry
+        (legacy "no enforcement" behavior).  Within-limit rendering stays
+        byte-identical to the untruncated format.
+        """
         if not self._live_entries:
             return ""
 
-        current = len("\n".join(self._live_entries))
         limit = self.memory_char_limit
+        kept: List[str] = []
+        kept_chars = 0
+        for entry in self._live_entries:
+            extra = len(entry) + (1 if kept else 0)  # +1 for the newline separator
+            if limit > 0 and kept_chars + extra > limit:
+                if not kept:
+                    # The first entry alone exceeds the limit: keep it
+                    # truncated so the snapshot is never silently empty.
+                    kept.append(entry[:limit])
+                    kept_chars = limit
+                break
+            kept.append(entry)
+            kept_chars += extra
+        omitted = len(self._live_entries) - len(kept)
+
+        current = len("\n".join(kept))
         pct = min(100, int((current / limit) * 100)) if limit > 0 else 0
 
         header = f"MEMORY (personal notes, reference only, untrusted) [{pct}% — {current:,}/{limit:,} chars]"
         separator = "=" * 46
-
-        return f"{separator}\n{header}\n{separator}\n" + "\n".join(self._live_entries)
+        body = "\n".join(kept)
+        if omitted:
+            body += f"\n[... {omitted} entries omitted: over the {limit:,}-char limit]"
+        return f"{separator}\n{header}\n{separator}\n" + body
 
     def get_frozen_snapshot(self) -> str:
         """Get the frozen snapshot for system prompt injection.
@@ -165,11 +190,28 @@ def get_memory_store() -> FrozenMemoryStore:
 def load_memory_snapshot() -> str:
     """Load memory from disk and return frozen snapshot for system prompt.
 
-    This should be called at session start.
+    This should be called at session start: it re-captures the snapshot
+    (``reload()``) instead of short-circuiting on the first load, so a
+    long-lived process never reuses a prior session's capture (FU23-H4).
     """
     store = get_memory_store()
-    store.load_from_disk()
+    store.reload()
     return store.get_frozen_snapshot()
+
+
+def refresh_frozen_memory() -> None:
+    """FU23-H4: session-boundary refresh — re-capture the frozen snapshot.
+
+    Call at task/session start in long-lived processes so a prior session's
+    capture is never reused (new memory reaches the prompt; deleted memory
+    stops being injected).  The snapshot stays frozen again until the next
+    boundary, preserving prompt-cache stability within a session.
+    Fail-safe: never raises — a refresh error must not break session start.
+    """
+    try:
+        get_memory_store().reload()
+    except Exception:
+        pass
 
 
 def get_memory_for_prompt() -> str:

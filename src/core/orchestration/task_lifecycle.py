@@ -37,6 +37,17 @@ def start_new_task_impl(orch) -> str:
     import uuid
 
     orch._current_task_id = str(uuid.uuid4())[:8]
+    # FU23-H4: session boundary — re-capture the frozen memory snapshot so a
+    # long-lived process never reuses a prior session's capture (new memory
+    # reaches the prompt; deleted memory stops being injected).  The TUI
+    # resume path also routes through here.  Fail-safe: a refresh error never
+    # breaks task start.
+    try:
+        from src.core.memory.frozen_snapshot import refresh_frozen_memory
+
+        refresh_frozen_memory()
+    except Exception:
+        pass
     try:
         orch.msg_mgr.messages = []
     except Exception:

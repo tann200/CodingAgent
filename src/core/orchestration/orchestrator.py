@@ -542,6 +542,15 @@ class Orchestrator:
             # Allocate an actual task identity before any permission requests.
             if not self._current_task_id and not getattr(self, "session_id", None):
                 self._current_task_id = uuid.uuid4().hex
+                # FU23-H4: new embedded session identity — this is the session
+                # boundary for embedded callers; re-capture the frozen memory
+                # snapshot (fail-safe, never breaks the run).
+                try:
+                    from src.core.memory.frozen_snapshot import refresh_frozen_memory
+
+                    refresh_frozen_memory()
+                except Exception:
+                    pass
             if cancel_event is None:
                 cancel_event = threading.Event()
             self.cancel_event = cancel_event
