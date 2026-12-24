@@ -41,6 +41,12 @@ exact value so it cannot drift silently:
    while preserving intentional Markdown hard line breaks);
    ``pre-commit`` ships in the ``[dev]`` extra and README/AGENTS.md carry
    the setup/run lines.
+ 10. Single gate entry point (DP-14 item 10): ``scripts/gates.py`` owns the
+   canonical command table (frozen here: table, groups, repo-root
+   normalization); the CI quality job calls it for its lint/type steps and
+   duplicates no raw ruff/mypy command; AGENTS.md/README/TASKLIST point at
+   it; the canonical pytest filter carries every live-provider and
+   quarantine exclusion.
 
 Changing a budget is a deliberate two-file edit: mechanism + this pin, in the
 same commit that justifies it.
@@ -260,6 +266,57 @@ _ISLAND_PATHS = (
     "src/core/security/redaction.py",
 )
 
+# --- DP-14 item 10: single gate entry point pins (slice 6) ---
+
+_GATES_SCRIPT = _REPO_ROOT / "scripts" / "gates.py"
+
+# Frozen canonical command table: gate name -> argv[1:] (argv[0] is
+# sys.executable at run time).  Key order is the ``all`` execution order.
+_PINNED_GATES_TABLE: dict[str, list[str]] = {
+    "ruff": [
+        "-m", "ruff", "check", "src", "tests", "tui",
+        "--select=E,F,W", "--ignore=E501",
+    ],
+    "ruff-f821": [
+        "-m", "ruff", "check", "src", "tests", "tui",
+        "--isolated", "--select=F821", "--no-cache",
+    ],
+    "ruff-scoped": [
+        "-m", "ruff", "check", "src", "tui", "--select=B,ASYNC,S",
+    ],
+    "mypy": [
+        "-m", "mypy", "src", "tui/tui_src", "--ignore-missing-imports",
+        "--follow-imports=silent", "--disable-error-code=import-untyped",
+    ],
+    "mypy-island": [
+        "-m", "mypy", "src/core/messaging",
+        "src/core/orchestration/pipeline", "src/core/security/redaction.py",
+        "--ignore-missing-imports", "--follow-imports=silent",
+        "--disallow-untyped-defs", "--strict-equality", "--warn-return-any",
+        "--no-implicit-reexport", "--warn-unused-ignores",
+    ],
+    "pytest": [
+        "-m", "pytest", "tests/unit", "tests/integration",
+        "tests/integration_real", "tests/acceptance", "tests/e2e",
+        "-p", "no:logging", "-m",
+        "not real_llm and not lmstudio and not ollama "
+        "and not strata and not basalt and not quarantine",
+        "--timeout=60", "-o", "addopts=", "-q", "--tb=short",
+    ],
+}
+_PINNED_GATES_GROUPS: dict[str, tuple[str, ...]] = {
+    "lint": ("ruff", "ruff-f821", "ruff-scoped"),
+    "types": ("mypy", "mypy-island"),
+    "all": (
+        "ruff", "ruff-f821", "ruff-scoped",
+        "mypy", "mypy-island", "pytest",
+    ),
+}
+
+
+def _load_gates():
+    return _load_module(_GATES_SCRIPT, "gates_pin_target")
+
 
 def test_mypy_repo_wide_gate_keeps_error_summary():
     """The repo-wide mypy gate must NOT pass --no-error-summary.
@@ -272,6 +329,7 @@ def test_mypy_repo_wide_gate_keeps_error_summary():
         (_CI_PATH, "ci.yml"),
         (_README_PATH, "README.md"),
         (_REPO_ROOT / "AGENTS.md", "AGENTS.md"),
+        (_GATES_SCRIPT, "gates.py"),
     ):
         text = path.read_text(encoding="utf-8")
         assert "--no-error-summary" not in text, (
@@ -280,27 +338,26 @@ def test_mypy_repo_wide_gate_keeps_error_summary():
 
 
 def test_mypy_island_gate_flags_pinned():
-    """Every strict flag of the island gate stays in CI, README, and AGENTS.md."""
-    for path, label in (
-        (_CI_PATH, "ci.yml"),
-        (_README_PATH, "README.md"),
-        (_REPO_ROOT / "AGENTS.md", "AGENTS.md"),
-    ):
-        text = path.read_text(encoding="utf-8")
-        for flag in _ISLAND_FLAGS:
-            assert flag in text, f"island gate lost {flag} in {label}"
+    """Every strict flag of the island gate stays in the canonical table."""
+    island_cmd = " ".join(_load_gates().GATES["mypy-island"])
+    for flag in _ISLAND_FLAGS:
+        assert flag in island_cmd, (
+            f"island gate lost {flag} in scripts/gates.py"
+        )
 
 
 def test_mypy_island_gate_covers_island_paths():
     """The island gate must check exactly the typed-core paths, not a subset."""
-    text = _CI_PATH.read_text(encoding="utf-8")
+    island_args = " ".join(_load_gates().GATES["mypy-island"])
     for path in _ISLAND_PATHS:
-        assert path in text, f"island gate does not cover {path}"
+        assert path in island_args, f"island gate does not cover {path}"
 
 
 # --- Item 6: scoped ruff B/ASYNC/S gate pins (DP-14 slice 2) ---
 
-# The scoped gate command line; must stay in CI, README, and AGENTS.md.
+# The scoped gate command line; lives in exactly one place — the canonical
+# scripts/gates.py table (the docs point at the entry point instead of
+# repeating commands, DP-14 item 10).
 _SCOPED_RUFF_CMDLINE = "ruff check src tui --select=B,ASYNC,S"
 _SCOPED_RUFF_ARGS = ("src", "tui", "--select=B,ASYNC,S")
 
@@ -342,14 +399,16 @@ _PINNED_S603_S607_FILE_IGNORES: dict[str, set[str]] = {
 
 
 def test_scoped_ruff_gate_command_pinned():
-    """The scoped B/ASYNC/S ruff gate stays in CI, README, and AGENTS.md."""
-    for path, label in (
-        (_CI_PATH, "ci.yml"),
-        (_README_PATH, "README.md"),
-        (_REPO_ROOT / "AGENTS.md", "AGENTS.md"),
-    ):
-        text = path.read_text(encoding="utf-8")
-        assert _SCOPED_RUFF_CMDLINE in text, f"scoped ruff gate missing in {label}"
+    """The scoped B/ASYNC/S ruff gate stays in the canonical table.
+
+    The docs point at scripts/gates.py as the single entry point (pinned
+    by test_gate_docs_point_at_gates_entry_point); the command itself
+    lives in exactly one place: the frozen table.
+    """
+    scoped_cmd = " ".join(_load_gates().GATES["ruff-scoped"][1:])
+    assert _SCOPED_RUFF_CMDLINE in scoped_cmd, (
+        "scoped ruff gate missing in scripts/gates.py"
+    )
 
 
 def test_scoped_ruff_gate_runs_clean():
@@ -579,11 +638,20 @@ def test_ci_marker_filtered_pytest_steps_exclude_quarantine():
 
 
 def test_gate_docs_carry_quarantine_exclusion():
-    """AGENTS.md, README, and TASKLIST gate commands exclude quarantine."""
-    for path in (_AGENTS_PATH, _README_PATH, _TASKLIST_PATH):
-        text = path.read_text(encoding="utf-8")
-        assert "and not quarantine" in text, (
-            f"{path.name} gate command is missing 'and not quarantine' "
+    """The canonical pytest gate filter excludes quarantine and every
+    live-provider marker (DP-14 items 7 and 10).
+
+    The docs point at scripts/gates.py instead of repeating the command
+    (test_gate_docs_point_at_gates_entry_point), so the filter itself is
+    checked where it lives: the frozen table.
+    """
+    pytest_argv = " ".join(_load_gates().GATES["pytest"])
+    for exclusion in (
+        "not real_llm", "not lmstudio", "not ollama",
+        "not strata", "not basalt", "not quarantine",
+    ):
+        assert exclusion in pytest_argv, (
+            f"canonical pytest gate filter is missing '{exclusion}' "
             "(DP-14 item 7)"
         )
 
@@ -924,4 +992,61 @@ def test_precommit_dev_dependency_and_docs_pinned():
         assert token in text, (
             f"{path.name} is missing the pre-commit '{token}' guidance "
             "(DP-14 item 8)"
+        )
+
+
+# ---------------------------------------------------------------------------
+# DP-14 item 10: single gate entry point pins (slice 6).
+# ---------------------------------------------------------------------------
+
+
+def test_gates_command_table_pinned():
+    """The canonical gate table, groups and repo-root normalization stay frozen."""
+    mod = _load_gates()
+    assert Path(mod.REPO_ROOT) == _REPO_ROOT
+    table = {name: argv[1:] for name, argv in mod.GATES.items()}
+    assert table == _PINNED_GATES_TABLE, (
+        "scripts/gates.py command table drifted from the pin"
+    )
+    assert all(argv[0] == sys.executable for argv in mod.GATES.values())
+    assert mod.GROUPS == _PINNED_GATES_GROUPS, (
+        "scripts/gates.py gate groups drifted from the pin"
+    )
+
+
+def test_ci_quality_job_calls_gates_entry_point():
+    """The CI quality job calls the shared entry point, no duplicated commands."""
+    ci = yaml.safe_load(_CI_PATH.read_text(encoding="utf-8"))
+    assert isinstance(ci, dict)
+    job = (ci.get("jobs") or {}).get("quality")
+    assert isinstance(job, dict), "ci.yml quality job missing"
+    scripts = [
+        step.get("run")
+        for step in job.get("steps") or []
+        if isinstance(step, dict) and isinstance(step.get("run"), str)
+    ]
+    joined = "\n".join(scripts)
+    assert "scripts/gates.py lint" in joined, (
+        "quality job must run the lint gates through scripts/gates.py"
+    )
+    assert "scripts/gates.py types" in joined, (
+        "quality job must run the type gates through scripts/gates.py"
+    )
+    for script in scripts:
+        assert (
+            "python -m ruff" not in script
+            and "python -m mypy" not in script
+        ), (
+            "quality job still duplicates a raw ruff/mypy gate command; "
+            "scripts/gates.py is the single entry point (DP-14 item 10)"
+        )
+
+
+def test_gate_docs_point_at_gates_entry_point():
+    """AGENTS.md, README and TASKLIST point at the single entry point."""
+    for path in (_AGENTS_PATH, _README_PATH, _TASKLIST_PATH):
+        text = path.read_text(encoding="utf-8")
+        assert "scripts/gates.py" in text, (
+            f"{path.name} must point at scripts/gates.py (DP-14 item 10 "
+            "single gate entry point)"
         )

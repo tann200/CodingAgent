@@ -20,16 +20,21 @@
 ## Development Commands
 
 ```bash
-python -m pytest tests/unit tests/integration tests/integration_real tests/acceptance tests/e2e \
-  -p no:logging -m "not real_llm and not lmstudio and not ollama and not strata and not quarantine" --timeout=60 -o addopts='' -q --tb=short
-python -m ruff check src tests tui --select=E,F,W --ignore=E501
-python -m ruff check src tests tui --isolated --select=F821 --no-cache
-python -m ruff check src tui --select=B,ASYNC,S
-python -m mypy src tui/tui_src --ignore-missing-imports --follow-imports=silent --disable-error-code=import-untyped
-python -m mypy src/core/messaging src/core/orchestration/pipeline src/core/security/redaction.py \
-  --ignore-missing-imports --follow-imports=silent --disallow-untyped-defs --strict-equality \
-  --warn-return-any --no-implicit-reexport --warn-unused-ignores
+python scripts/gates.py          # full offline gate: 3 ruff + 2 mypy + pytest
+python scripts/gates.py lint     # the three ruff gates only
+python scripts/gates.py types    # the two mypy gates only
+python scripts/gates.py pytest   # the full offline pytest suite only
+python scripts/gates.py --list   # inspect the frozen command table
 ```
+
+`scripts/gates.py` is the single gate entry point (DP-14 item 10): it owns
+the canonical command table — frozen by `tests/unit/test_quality_gate_pins.py`,
+so changing a gate is a deliberate two-file edit (table + pin) — and the CI
+quality job calls the same table for its lint and type steps, so local and CI
+verdicts cannot drift. The pytest gate covers the five offline suites (unit,
+integration, integration_real, acceptance, e2e) with the CI unit-job marker
+filter (excludes `real_llm`, `lmstudio`, `ollama`, `strata`, `basalt`,
+`quarantine`); `tests/benchmarks` stays a CI-only scope.
 
 The repo-wide mypy gate and the strict-island mypy gate are both exit-code
 gates: the island (typed core: messaging, pipeline, redaction) additionally
@@ -38,8 +43,8 @@ fails on untyped defs, `Any` returns, implicit re-exports, and stale
 The scoped `B,ASYNC,S` ruff gate (bugbear + asyncio + bandit-style security
 over `src/` and `tui/`) is likewise an exit-code gate; its legacy deferrals
 live in `pyproject.toml` `[tool.ruff.lint.per-file-ignores]` and must not be
-widened silently. These commands are pinned by
-`tests/unit/test_quality_gate_pins.py`.
+widened silently. Focused work may still call `python -m ruff`/`-m mypy`
+directly; the gates.py table is the canonical full-gate definition.
 
 Run focused tests for every changed module. Do not require a live provider for ordinary tests. Mark or isolate network and provider-dependent tests.
 

@@ -214,19 +214,18 @@ See `codingagent --help` and `docs/SPEC.md` before changing safety settings.
 ## Tests and evidence
 
 ```bash
-python -m pytest tests/unit tests/integration tests/integration_real \
-  tests/acceptance tests/e2e tests/benchmarks \
-  -p no:logging -m 'not real_llm and not lmstudio and not ollama and not quarantine' \
-  --timeout=60 -o addopts='' -q --tb=short
-python -m ruff check src tests tui --select=E,F,W --ignore=E501
-python -m ruff check src tests tui --isolated --select=F821 --no-cache
-python -m ruff check src tui --select=B,ASYNC,S
-python -m mypy src tui/tui_src --ignore-missing-imports --follow-imports=silent \
-  --disable-error-code=import-untyped
-python -m mypy src/core/messaging src/core/orchestration/pipeline src/core/security/redaction.py \
-  --ignore-missing-imports --follow-imports=silent --disallow-untyped-defs --strict-equality \
-  --warn-return-any --no-implicit-reexport --warn-unused-ignores
+python scripts/gates.py          # full offline gate: lint + types + pytest
+python scripts/gates.py lint     # the three ruff gates only
+python scripts/gates.py types    # the two mypy gates only
+python scripts/gates.py pytest   # the offline pytest suites only
+python scripts/gates.py --list   # inspect the frozen command table
 ```
+
+The canonical gate command table lives in `scripts/gates.py` (DP-14 item 10,
+frozen by `tests/unit/test_quality_gate_pins.py`; the CI quality job calls
+the same table for its lint and type steps). The pytest gate covers the five
+offline suites with the CI unit-job marker filter; `tests/benchmarks` stays a
+CI-only scope.
 
 Local fast-gate hooks ship with the repo (`.pre-commit-config.yaml`, every
 revision pinned): after `pip install -e '.[dev]'`, run `pre-commit install`

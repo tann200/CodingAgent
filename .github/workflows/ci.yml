@@ -71,31 +71,23 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e .[dev]
-      - name: Lint (ruff)
+      - name: Lint gates (ruff — DP-14 item 10)
+        # Single entry point: scripts/gates.py owns the canonical gate
+        # command table (frozen by tests/unit/test_quality_gate_pins.py),
+        # so local and CI lint verdicts cannot drift.  Exit code is the
+        # gate — no error-count budget.  The scoped B,ASYNC,S gate's legacy
+        # deferrals live in pyproject.toml
+        # [tool.ruff.lint.per-file-ignores] and are frozen by the pin file.
         run: |
-          python -m ruff check src tests tui --select=E,F,W --ignore=E501
-          python -m ruff check src tests tui --isolated --select=F821 --no-cache
-      - name: Lint (ruff B/ASYNC/S scoped — DP-14)
-        # Bugbear (B), asyncio (ASYNC), and bandit-style security (S) rules
-        # over src/ and tui/ as an exit-code gate — no error-count budget.
-        # Legacy deferrals live in pyproject.toml
-        # [tool.ruff.lint.per-file-ignores] and are frozen by
-        # tests/unit/test_quality_gate_pins.py — change all three together.
+          python scripts/gates.py lint
+      - name: Type gates (mypy — DP-14 item 10)
+        # Repo-wide gate keeps the error summary; the strict-island gate
+        # (typed core: messaging, pipeline, redaction) additionally fails on
+        # untyped defs, Any returns, implicit re-exports and stale ignores.
+        # Exit code is the gate — no error-count budget.  The command table
+        # is frozen by tests/unit/test_quality_gate_pins.py.
         run: |
-          python -m ruff check src tui --select=B,ASYNC,S
-      - name: Type check (mypy)
-        run: |
-          python -m mypy src tui/tui_src \
-            --ignore-missing-imports --follow-imports=silent --disable-error-code=import-untyped
-      - name: Type check (mypy strict island — DP-14)
-        # Typed-core island (messaging, pipeline, redaction) under strict flags:
-        # untyped defs, Any returns, implicit re-exports, and stale ignores are
-        # errors.  Exit code is the gate — no error-count budget.  Pinned by
-        # tests/unit/test_quality_gate_pins.py.
-        run: |
-          python -m mypy src/core/messaging src/core/orchestration/pipeline src/core/security/redaction.py \
-            --ignore-missing-imports --follow-imports=silent --disallow-untyped-defs --strict-equality \
-            --warn-return-any --no-implicit-reexport --warn-unused-ignores
+          python scripts/gates.py types
       - name: Check module size ceilings & context-report CLI
         run: |
           python -m pytest tests/unit/test_module_sizes.py tests/unit/test_quality_gate_pins.py -q -p no:logging --timeout=120
