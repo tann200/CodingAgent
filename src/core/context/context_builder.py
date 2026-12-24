@@ -143,6 +143,13 @@ _SYSTEM_OVERHEAD_TOKENS: int = (
     2100  # reserved for system prompt overhead in token budget
 )
 
+# FU23-H5: minimum conversation quota reserved regardless of system-prompt
+# size.  Without the floor, an oversized system prompt silently zeroes the
+# conversation budget and truncate_conversation_to_quota drops the ENTIRE
+# history with no warning.  The system message is trimmed first (via the
+# shared token-truncation helper) to honor this reservation.
+_MIN_CONVERSATION_QUOTA_TOKENS: int = 1024
+
 
 def _get_ctx_name() -> str:
     """Return the configured context-dir name, defaulting to '.codingAgent'."""
@@ -681,7 +688,39 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
             system_tokens = int(self.token_estimator(full_system) or 0)
         except Exception:
             system_tokens = _SYSTEM_OVERHEAD_TOKENS
+
+        # FU23-H5: reserve a minimum conversation quota.  Trim the system
+        # message first (shared token-truncation helper, [TRUNCATED] marker)
+        # so an oversized system prompt can never silently zero the
+        # conversation budget.  When max_tokens itself is too small to honor
+        # the floor, leave the system message intact and warn instead.
+        if max_tokens - system_tokens < _MIN_CONVERSATION_QUOTA_TOKENS:
+            system_budget = max_tokens - _MIN_CONVERSATION_QUOTA_TOKENS
+            if system_budget > 0:
+                trimmed = self._truncate_text(full_system, system_budget)
+                if len(trimmed) < len(full_system):
+                    logger.warning(
+                        "context_builder: system prompt trimmed (%d -> %d tokens) "
+                        "to reserve the %d-token minimum conversation quota "
+                        "(FU23-H5)",
+                        system_tokens,
+                        system_budget,
+                        _MIN_CONVERSATION_QUOTA_TOKENS,
+                    )
+                    full_system = trimmed
+                    try:
+                        system_tokens = int(self.token_estimator(full_system) or 0)
+                    except Exception:
+                        system_tokens = _SYSTEM_OVERHEAD_TOKENS
+
         conversation_quota = max(0, max_tokens - system_tokens)
+        if conversation_quota <= 0:
+            logger.warning(
+                "context_builder: conversation quota exhausted (max_tokens=%d, "
+                "system_tokens=%d); conversation history will be dropped (FU23-H5)",
+                max_tokens,
+                system_tokens,
+            )
 
         built_messages.append({"role": "system", "content": full_system})
 

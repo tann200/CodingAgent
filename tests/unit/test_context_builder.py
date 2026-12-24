@@ -426,3 +426,100 @@ def test_build_prompt_appends_lsp_context_after_prior_context(monkeypatch):
     assert system.index("<prior_context>Earlier memory</prior_context>") < system.index(
         "<lsp_context>LSP block</lsp_context>"
     )
+
+
+def _capture_warnings(logger_name: str):
+    """Attach a manual WARNING handler (repo pattern: -p no:logging)."""
+    import logging
+
+    captured: list = []
+
+    class _Capture(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            captured.append(record)
+
+    handler = _Capture(level=logging.WARNING)
+    logging.getLogger(logger_name).addHandler(handler)
+    return captured, handler
+
+
+def test_build_prompt_trims_system_to_reserve_conversation_floor(monkeypatch):
+    """FU23-H5: an oversized system prompt must not silently zero the
+    conversation budget.  The system message is trimmed to reserve the
+    minimum quota and the history survives."""
+    ContextBuilder.clear_cache()
+    builder = ContextBuilder(token_estimator=lambda text: max(1, len(text) // 4))
+    # Deterministic oversize source: the prior-context block is injected
+    # verbatim (instance-level replacement), so the assembled system prompt
+    # is far over budget regardless of the static prefix size.
+    monkeypatch.setattr(
+        builder,
+        "inject_prior_session_memories",
+        lambda task, limit=3: "y" * 60_000,
+    )
+
+    captured, handler = _capture_warnings("src.core.context.context_builder")
+    try:
+        conversation = [
+            {"role": "user", "content": "Start by reading main.py"},
+            {"role": "assistant", "content": "Okay, I will read main.py"},
+        ]
+        messages = builder.build_prompt(
+            role_name="operational",
+            active_skills=[],
+            task_description="Fix the bug.",
+            tools=[],
+            conversation=conversation,
+            max_tokens=1500,  # floor 1024 -> system budget 476 tokens
+        )
+    finally:
+        import logging
+
+        logging.getLogger("src.core.context.context_builder").removeHandler(handler)
+
+    system_content = messages[0]["content"]
+    # The oversized system prompt was trimmed to honor the reservation...
+    assert "[TRUNCATED]" in system_content
+    assert builder.token_estimator(system_content) <= 476 + 64
+    # ...the trim was logged...
+    assert any("FU23-H5" in r.getMessage() for r in captured)
+    # ...and the conversation history survived instead of being dropped.
+    joined = "\n".join(str(m.get("content", "")) for m in messages[1:])
+    assert "Start by reading main.py" in joined
+
+
+def test_build_prompt_warns_when_conversation_quota_unreachable(monkeypatch):
+    """FU23-H5: when max_tokens cannot honor the floor, the system prompt
+    is left intact, the exhausted quota is warned, and the history drop
+    is no longer silent."""
+    ContextBuilder.clear_cache()
+    builder = ContextBuilder(token_estimator=lambda text: max(1, len(text) // 4))
+    monkeypatch.setattr(
+        builder,
+        "inject_prior_session_memories",
+        lambda task, limit=3: "y" * 60_000,
+    )
+
+    captured, handler = _capture_warnings("src.core.context.context_builder")
+    try:
+        messages = builder.build_prompt(
+            role_name="operational",
+            active_skills=[],
+            task_description="Fix the bug.",
+            tools=[],
+            conversation=[{"role": "user", "content": "Start by reading main.py"}],
+            max_tokens=100,  # below the 1024-token floor: unreachable
+        )
+    finally:
+        import logging
+
+        logging.getLogger("src.core.context.context_builder").removeHandler(handler)
+
+    system_content = messages[0]["content"]
+    # System left intact (trimming to a negative budget is worse than not).
+    assert "[TRUNCATED]" not in system_content
+    # The exhausted quota is warned...
+    assert any("FU23-H5" in r.getMessage() for r in captured)
+    # ...and the history was dropped (the old silent behavior, now loud).
+    joined = "\n".join(str(m.get("content", "")) for m in messages[1:])
+    assert "Start by reading main.py" not in joined

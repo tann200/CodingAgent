@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any, Callable, Dict, List, Mapping, Sequence
+
+logger = logging.getLogger(__name__)
 
 
 def sanitize_conversation_messages(
@@ -118,6 +121,16 @@ def truncate_conversation_to_quota(
 ) -> List[Dict[str, Any]]:
     truncated: List[Dict[str, Any]] = []
     if conversation_quota <= 0 or not conversation:
+        if conversation_quota <= 0 and conversation:
+            # FU23-H5: the drop used to be fully silent.  ContextBuilder
+            # reserves a minimum quota and trims the system prompt first;
+            # reaching here means even that could not honor the floor.
+            logger.warning(
+                "message_assembly: conversation quota is %d with %d message(s) "
+                "pending; entire history dropped (FU23-H5)",
+                conversation_quota,
+                len(conversation),
+            )
         return truncated
 
     groups = _group_for_quota_truncation(conversation)
