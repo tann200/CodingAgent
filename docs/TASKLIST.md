@@ -1975,7 +1975,11 @@ mypy 362 files + island 12 files clean.  Full offline gate (five
 offline suites, CI unit-job marker filter, `--timeout=60`): **5668
 passed / 68 skipped / 55 deselected / 3 subtests passed, zero
 failures in 779.68 s** — the delta vs the slice-5 recorded 5665/68/55/3
-is exactly the +3 new pins.
+is exactly the +3 new pins.  Slice-6 CI verification (2026-12-24):
+hosted run for `15d5e07` — 12 jobs green (`live-provider-checks`
+skipped by design), including the `quality` job's first
+`scripts/gates.py lint`/`types` invocation and `secret-scan`.  DP-14
+closure evidence complete.
 
 **DP-13h local evidence:** `tests/e2e/test_tui_layout_journeys.py` checks
 control bounds/hit-tests at 80×24/110×32/160×50 in light and dark themes
