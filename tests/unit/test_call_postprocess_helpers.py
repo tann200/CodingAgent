@@ -1,8 +1,11 @@
 import asyncio
+from types import SimpleNamespace
 
 from src.core.inference.call_postprocess import (
     attempt_model_fallback,
     is_error_result,
+    is_permanent_config_error,
+    is_permanent_error_exception,
     publish_llm_response_hook,
     record_token_usage,
     update_circuit_breaker_for_result,
@@ -135,3 +138,149 @@ def test_publish_llm_response_hook_sends_expected_payload():
             },
         )
     ]
+
+
+# ---------------------------------------------------------------------------
+# FU23-M5: provider error taxonomy at the breaker/fallback boundary
+# ---------------------------------------------------------------------------
+
+
+def test_is_permanent_config_error_status_code_shapes():
+    """Permanent status codes classify across every shape adapters produce."""
+    # Top-level status_code.
+    assert is_permanent_config_error({"ok": False, "status_code": 401}) is True
+    # meta.status_code.
+    assert (
+        is_permanent_config_error(
+            {"meta": {"error": "http_error", "status_code": 400}}
+        )
+        is True
+    )
+    # raw.meta.status_code -- openai_compat's http_error normalization path.
+    assert (
+        is_permanent_config_error(
+            {
+                "ok": False,
+                "error": "unauthorized",
+                "raw": {
+                    "meta": {"error": "http_error", "status_code": 403}
+                },
+            }
+        )
+        is True
+    )
+    # Transient codes stay transient.
+    assert (
+        is_permanent_config_error(
+            {"meta": {"error": "http_error", "status_code": 429}}
+        )
+        is False
+    )
+    assert (
+        is_permanent_config_error(
+            {"meta": {"error": "http_error", "status_code": 503}}
+        )
+        is False
+    )
+    # 404 is deliberately transient (ambiguous: wrong endpoint vs. missing
+    # model -- same-provider model fallback may fix it).
+    assert (
+        is_permanent_config_error(
+            {"meta": {"error": "http_error", "status_code": 404}}
+        )
+        is False
+    )
+    # No status anywhere -> falls through to the error-key vocabulary.
+    assert is_permanent_config_error({"ok": False, "error": "boom"}) is False
+
+
+def test_is_permanent_config_error_vocabulary():
+    """Config-shaped error keys classify without any status code."""
+    assert is_permanent_config_error({"error": "no_model_configured"}) is True
+    assert is_permanent_config_error({"error": "request_exception"}) is False
+    # http_error carries its verdict in the status code, not the key.
+    assert is_permanent_config_error({"error": "http_error"}) is False
+
+
+def test_is_permanent_error_exception():
+    """Raised exceptions classify by status code; statusless stays transient."""
+
+    class _HTTPError(Exception):
+        def __init__(self, code):
+            self.status_code = code
+
+    class _RespHTTPError(Exception):
+        def __init__(self, code):
+            self.response = SimpleNamespace(status_code=code)
+
+    assert is_permanent_error_exception(_HTTPError(401)) is True
+    assert is_permanent_error_exception(_RespHTTPError(403)) is True
+    assert is_permanent_error_exception(_HTTPError(429)) is False
+    # No status (connection/timeout/unknown) stays transient -- the
+    # conservative default that keeps counting toward the breaker.
+    assert is_permanent_error_exception(ConnectionError("refused")) is False
+    assert is_permanent_error_exception(RuntimeError("boom")) is False
+
+
+def test_update_circuit_breaker_permanent_error_leaves_breaker_untouched():
+    """FU23-M5: a permanent config error must not open the breaker; a
+    transient one still counts (the existing generic-error pin above)."""
+    breaker = _Breaker()
+
+    update_circuit_breaker_for_result(
+        provider_key="openai",
+        result={"ok": False, "meta": {"error": "http_error", "status_code": 401}},
+        get_circuit_breaker=lambda _provider: breaker,
+    )
+    assert breaker.failures == 0
+    assert breaker.successes == 0
+
+    update_circuit_breaker_for_result(
+        provider_key="openai",
+        result={"ok": False, "meta": {"error": "http_error", "status_code": 503}},
+        get_circuit_breaker=lambda _provider: breaker,
+    )
+    assert breaker.failures == 1
+
+
+def test_attempt_model_fallback_aborts_on_permanent_error():
+    """FU23-M5: same-provider model fallback cannot fix a permanent error
+    (same credentials, same payload shape) -- do not burn attempts."""
+
+    async def _run():
+        calls = []
+
+        async def _get_available_models(_base_url, _api_key, _provider):
+            calls.append("models")
+            return ["backup"]
+
+        async def _call_model_internal(
+            messages, provider, model, stream, format_json, tools, **kwargs
+        ):
+            calls.append(model)
+            return {"ok": True, "text": "fallback ok"}
+
+        permanent = {
+            "ok": False,
+            "meta": {"error": "http_error", "status_code": 401},
+        }
+        result, cb_handled = await attempt_model_fallback(
+            enabled=True,
+            current_result=permanent,
+            current_model="primary",
+            provider="openai",
+            messages=[{"role": "user", "content": "hi"}],
+            stream=False,
+            format_json=False,
+            tools=None,
+            kwargs={},
+            max_fallbacks=2,
+            get_available_models=_get_available_models,
+            call_model_internal=_call_model_internal,
+        )
+
+        assert result is permanent  # unchanged
+        assert cb_handled is False
+        assert calls == []  # no model listing, no fallback attempts
+
+    asyncio.run(_run())

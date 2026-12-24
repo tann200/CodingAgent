@@ -62,7 +62,12 @@ import logging
 import os
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
-from .call_postprocess import fallback_allowed_by_privacy, is_error_result
+from .call_postprocess import (
+    fallback_allowed_by_privacy,
+    is_error_result,
+    is_permanent_config_error,
+    is_permanent_error_exception,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -278,7 +283,17 @@ class ProviderFallbackChain:
                     _redact(str(exc)),
                 )
                 try:
-                    get_circuit_breaker(candidate_key).record_failure()
+                    if is_permanent_error_exception(exc):
+                        # FU23-M5: permanent config/auth error -- not a
+                        # provider-health signal; leave the breaker alone.
+                        logger.warning(
+                            "ProviderFallbackChain: provider %r raised a "
+                            "permanent configuration error; breaker left "
+                            "untouched (FU23-M5)",
+                            candidate_key,
+                        )
+                    else:
+                        get_circuit_breaker(candidate_key).record_failure()
                 except Exception:
                     pass
                 continue
@@ -312,10 +327,20 @@ class ProviderFallbackChain:
                     candidate_key,
                     _redact(str(result.get("error", "?") if isinstance(result, dict) else result)),
                 )
-                try:
-                    get_circuit_breaker(candidate_key).record_failure()
-                except Exception:
-                    pass
+                if is_permanent_config_error(result):
+                    # FU23-M5: permanent config/auth/billing error -- not a
+                    # provider-health signal; leave the breaker alone.
+                    logger.warning(
+                        "ProviderFallbackChain: provider %r returned a "
+                        "permanent configuration error; breaker left "
+                        "untouched (FU23-M5)",
+                        candidate_key,
+                    )
+                else:
+                    try:
+                        get_circuit_breaker(candidate_key).record_failure()
+                    except Exception:
+                        pass
 
         logger.warning(
             "ProviderFallbackChain: all %d fallback(s) exhausted for primary %r",

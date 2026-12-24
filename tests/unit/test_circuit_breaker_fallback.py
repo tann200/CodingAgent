@@ -160,3 +160,140 @@ def test_circuit_breaker_half_open_single_probe_admission():
     cb.record_success()
     assert cb.state == CircuitBreaker.CLOSED
     assert cb.allow_request() is True
+
+
+# ---------------------------------------------------------------------------
+# FU23-M5: the fallback chain must not let permanent candidate errors poison
+# the candidate's circuit breaker
+# ---------------------------------------------------------------------------
+
+
+def _m5_chain_env(monkeypatch, cand_key: str):
+    """Enable cross-provider fallback; return (manager, breakers, get_cb)."""
+    monkeypatch.setenv("LLM_PROVIDER_FALLBACK_ENABLED", "1")
+
+    class _Mgr:
+        def list_providers(self):
+            return [cand_key]
+
+        def get_provider(self, key):
+            return MagicMock(models=["m1"], default_model="m1")
+
+    breakers = {}
+
+    def _get_cb(key):
+        if key not in breakers:
+            breakers[key] = CircuitBreaker()
+        return breakers[key]
+
+    return _Mgr(), breakers, _get_cb
+
+
+@pytest.mark.asyncio
+async def test_fallback_chain_permanent_candidate_error_does_not_poison_breaker(
+    monkeypatch,
+):
+    """FU23-M5: a candidate permanent (401) error result must not count
+    toward its breaker; a transient (503) one still does."""
+    mgr, breakers, get_cb = _m5_chain_env(monkeypatch, "_m5_cand_p")
+
+    async def _call_permanent(
+        messages, provider, model, stream, format_json, tools, **kwargs
+    ):
+        return {"ok": False, "meta": {"error": "http_error", "status_code": 401}}
+
+    result, used = await ProviderFallbackChain().call(
+        primary_result={"ok": False, "meta": {"error": "http_error", "status_code": 500}},
+        primary_provider="_m5_primary_p",
+        messages=[],
+        model="m-primary",
+        stream=False,
+        format_json=False,
+        tools=None,
+        kwargs={},
+        call_model_internal=_call_permanent,
+        get_provider_manager=lambda: mgr,
+        get_circuit_breaker=get_cb,
+    )
+    assert result["ok"] is False  # chain exhausted -> primary result unchanged
+    assert used == "_m5_primary_p"
+    assert breakers["_m5_cand_p"]._failure_count == 0
+
+    # Transient scenario: 503 still counts.
+    mgr2, breakers2, get_cb2 = _m5_chain_env(monkeypatch, "_m5_cand_t")
+
+    async def _call_transient(
+        messages, provider, model, stream, format_json, tools, **kwargs
+    ):
+        return {"ok": False, "meta": {"error": "http_error", "status_code": 503}}
+
+    result2, _used2 = await ProviderFallbackChain().call(
+        primary_result={"ok": False, "meta": {"error": "http_error", "status_code": 500}},
+        primary_provider="_m5_primary_t",
+        messages=[],
+        model="m-primary",
+        stream=False,
+        format_json=False,
+        tools=None,
+        kwargs={},
+        call_model_internal=_call_transient,
+        get_provider_manager=lambda: mgr2,
+        get_circuit_breaker=get_cb2,
+    )
+    assert result2["ok"] is False
+    assert breakers2["_m5_cand_t"]._failure_count == 1
+
+
+@pytest.mark.asyncio
+async def test_fallback_chain_permanent_candidate_exception_does_not_poison_breaker(
+    monkeypatch,
+):
+    """FU23-M5 exception path: a 401-shaped exception must not count;
+    a ConnectionError (transient) still does."""
+
+    class _HTTPError(Exception):
+        status_code = 401
+
+    mgr, breakers, get_cb = _m5_chain_env(monkeypatch, "_m5_exc_p")
+
+    async def _raise_401(
+        messages, provider, model, stream, format_json, tools, **kwargs
+    ):
+        raise _HTTPError("unauthorized")
+
+    await ProviderFallbackChain().call(
+        primary_result={"ok": False, "error": "boom"},
+        primary_provider="_m5_exc_primary",
+        messages=[],
+        model="m",
+        stream=False,
+        format_json=False,
+        tools=None,
+        kwargs={},
+        call_model_internal=_raise_401,
+        get_provider_manager=lambda: mgr,
+        get_circuit_breaker=get_cb,
+    )
+    assert breakers["_m5_exc_p"]._failure_count == 0
+
+    mgr2, breakers2, get_cb2 = _m5_chain_env(monkeypatch, "_m5_exc_t")
+
+    async def _raise_conn(
+        messages, provider, model, stream, format_json, tools, **kwargs
+    ):
+        raise ConnectionError("refused")
+
+    await ProviderFallbackChain().call(
+        primary_result={"ok": False, "error": "boom"},
+        primary_provider="_m5_exc_primary2",
+        messages=[],
+        model="m",
+        stream=False,
+        format_json=False,
+        tools=None,
+        kwargs={},
+        call_model_internal=_raise_conn,
+        get_provider_manager=lambda: mgr2,
+        get_circuit_breaker=get_cb2,
+    )
+    assert breakers2["_m5_exc_t"]._failure_count == 1

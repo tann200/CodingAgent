@@ -39,6 +39,77 @@ def is_error_result(result: Any) -> bool:
     return bool(isinstance(meta, dict) and meta.get("error"))
 
 
+# FU23-M5: permanent (config/auth/billing) provider failures.  These are not
+# provider-health signals: counting them toward the circuit breaker masks a
+# configuration error as provider unavailability and spends the recovery
+# window on probes that cannot succeed until the config changes.
+#
+# Deliberate boundaries: 404 stays TRANSIENT (ambiguous -- wrong endpoint vs.
+# missing model; same-provider model fallback may fix it), and all 429s stay
+# transient (rate limiting is the canonical transient signal; the hard-quota
+# refinement is the adapter's fail-fast job).
+_PERMANENT_CONFIG_STATUS_CODES = frozenset({400, 401, 402, 403, 422})
+_PERMANENT_CONFIG_ERROR_KEYS = frozenset({"no_model_configured"})
+
+
+def _error_status_code(result: Any) -> Optional[int]:
+    """Extract an HTTP status code from an error result, if one is present.
+
+    Adapters surface it in different shapes depending on the call path:
+    top-level ``status_code``, ``meta.status_code``, or nested under the raw
+    adapter payload (``raw.meta.status_code`` -- openai_compat's http_error
+    path).  Check all of them.
+    """
+    if not isinstance(result, dict):
+        return None
+    containers: List[Any] = [result, result.get("meta"), result.get("raw")]
+    raw = result.get("raw")
+    if isinstance(raw, dict):
+        containers.append(raw.get("meta"))
+    for container in containers:
+        if isinstance(container, dict):
+            code = container.get("status_code")
+            if isinstance(code, int) and not isinstance(code, bool):
+                return code
+    return None
+
+
+def is_permanent_config_error(result: Any) -> bool:
+    """True when *result* is a permanent config/auth/billing failure (FU23-M5).
+
+    Permanent means retrying -- on this provider, with another model, or on
+    another candidate -- cannot fix it without an operator config change.
+    Everything else (timeouts, connection errors, 429 rate limits, 5xx,
+    unknown shapes) counts as transient and keeps the existing
+    breaker/fallback behavior.
+    """
+    if not isinstance(result, dict):
+        return False
+    code = _error_status_code(result)
+    if code is not None:
+        return code in _PERMANENT_CONFIG_STATUS_CODES
+    err = result.get("error")
+    return isinstance(err, str) and err in _PERMANENT_CONFIG_ERROR_KEYS
+
+
+def is_permanent_error_exception(exc: BaseException) -> bool:
+    """FU23-M5: :func:`is_permanent_config_error` for raised exceptions.
+
+    An HTTP-status-carrying exception (``exc.status_code`` or
+    ``exc.response.status_code``) is permanent when its code is in
+    ``_PERMANENT_CONFIG_STATUS_CODES``.  Anything without a status code
+    (connection errors, timeouts, unknown shapes) stays transient -- the
+    conservative default that keeps counting toward the breaker.
+    """
+    code: Any = getattr(exc, "status_code", None)
+    if not (isinstance(code, int) and not isinstance(code, bool)):
+        response = getattr(exc, "response", None)
+        code = getattr(response, "status_code", None) if response is not None else None
+    if not (isinstance(code, int) and not isinstance(code, bool)):
+        return False
+    return code in _PERMANENT_CONFIG_STATUS_CODES
+
+
 async def attempt_model_fallback(
     *,
     enabled: bool,
@@ -61,6 +132,12 @@ async def attempt_model_fallback(
     to prevent double-counting (G-01/G-02).
     """
     if not enabled or not is_error_result(current_result):
+        return current_result, False
+
+    if is_permanent_config_error(current_result):
+        # FU23-M5: same-provider model fallback cannot fix a permanent
+        # config/auth/billing error (same credentials, same payload shape)
+        # -- return it unchanged instead of burning fallback attempts.
         return current_result, False
 
     try:
@@ -115,6 +192,16 @@ def update_circuit_breaker_for_result(
         return
     breaker = get_circuit_breaker(provider_key)
     if is_error_result(result):
+        if is_permanent_config_error(result):
+            # FU23-M5: a permanent config/auth/billing error is not a
+            # provider-health signal -- leave the breaker untouched and make
+            # the misconfiguration visible instead of masking it as downtime.
+            logging.getLogger(__name__).warning(
+                "Provider %r returned a permanent configuration error; "
+                "circuit breaker left untouched (FU23-M5)",
+                provider_key,
+            )
+            return
         breaker.record_failure()
     else:
         breaker.record_success()
