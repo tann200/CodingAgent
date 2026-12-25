@@ -1,0 +1,145 @@
+"""Focused offline tests for scripts/bench_real_issues.py.
+
+No network, no agents, no pytest subprocesses: pack validation, pure
+helpers (URL pinning, prompt, scoring math, outcome parsing), CA command
+shape, and the data-file schema.  Vendor fetch / workspace build / live
+cells are bench-run territory (documented limitations in the module
+docstring).
+"""
+
+import re
+from pathlib import Path
+
+import scripts.bench_real_issues as bri
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+PACK = REPO_ROOT / "scripts" / "bench_real_issues_instances.json"
+
+_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+_NODEID_RE = re.compile(r"^\S+::\S+")
+
+
+def test_pack_loads_and_validates():
+    instances = bri.load_instance_pack(PACK)
+    assert len(instances) == 4
+    ids = {inst["id"] for inst in instances}
+    assert ids == {
+        "pytest-4497-runxfail-crash",
+        "pytest-15471-pytester-env",
+        "click-3362-hyphen-wrap",
+        "pytest-440-fixture-finalizer-capture",
+    }
+    for inst in instances:
+        assert _SHA_RE.match(inst["base_sha"]), inst["id"]
+        assert _SHA_RE.match(inst["merge_sha"]), inst["id"]
+        assert inst["test_paths"], inst["id"]
+        assert inst["issue_title"] and inst["issue_body"], inst["id"]
+
+
+def test_vendor_urls_are_pinned():
+    inst = {
+        "id": "x", "repo": "o/r", "issue": 1, "pr": 2,
+        "base_sha": "a" * 40, "merge_sha": "b" * 40,
+        "test_paths": ["tests/t_one.py", "testing/t_two.py"],
+        "issue_title": "t", "issue_body": "b",
+    }
+    urls = bri.vendor_urls(inst)
+    assert urls["tarball"] == "https://github.com/o/r/archive/" + "a" * 40 + ".tar.gz"
+    assert urls["pr_diff"] == (
+        "https://patch-diff.githubusercontent.com/raw/o/r/pull/2.diff"
+    )
+    assert urls["test_files"] == [
+        "https://raw.githubusercontent.com/o/r/" + "b" * 40 + "/tests/t_one.py",
+        "https://raw.githubusercontent.com/o/r/" + "b" * 40 + "/testing/t_two.py",
+    ]
+
+
+def test_prompt_steers_to_workspace_venv():
+    inst = bri.load_instance_pack(PACK)[0]
+    prompt = bri.build_prompt(inst)
+    assert inst["issue_title"] in prompt
+    assert inst["repo"] in prompt
+    # The venv-steering is load-bearing: bare `python` resolves to the
+    # harness-side interpreter (CA: 8a1544e venv pin), which lacks the
+    # instance repo's editable install.
+    assert ".venv/Scripts/python.exe -m pytest" in prompt
+    assert "bare `python`" in prompt
+    assert "pristine versions" in prompt  # hidden-test contract disclosure
+
+
+def test_ca_cmd_is_permissive_and_scoped():
+    cmd = bri.build_ca_cmd(Path("C:/ws"), "prompt text", "basalt", "gemma-4-12b")
+    assert "--autonomous-permissive" in cmd
+    assert "--autonomous" in cmd
+    assert cmd[cmd.index("--workdir") + 1] == str(Path("C:/ws"))
+    assert cmd[cmd.index("--provider") + 1] == "basalt"
+    assert cmd[cmd.index("--model") + 1] == "gemma-4-12b"
+    assert cmd[cmd.index("--output-format") + 1] == "json"
+    # Permissive policy: no per-command bash allowlist entries are needed.
+    assert "--autonomous-approve-bash" not in cmd
+    approved = [cmd[i + 1] for i, t in enumerate(cmd) if t == "--autonomous-approve"]
+    assert "bash" in approved
+
+
+def test_parse_pytest_outcomes_verbose_lines_only():
+    text = (
+        "testing/test_x.py::test_a PASSED       [ 10%]\n"
+        "testing/test_x.py::test_b FAILED       [ 20%]\n"
+        "testing/test_x.py::TestC::test_d XFAIL [ 30%]\n"
+        "FAILED testing/test_x.py::test_e - assert 0\n"  # summary: must NOT match
+        "============ 1 failed, 2 passed, 1 xfailed ============\n"
+    )
+    assert bri.parse_pytest_outcomes(text) == {
+        "testing/test_x.py::test_a": "PASSED",
+        "testing/test_x.py::test_b": "FAILED",
+        "testing/test_x.py::TestC::test_d": "XFAIL",
+    }
+
+
+def test_score_math():
+    f2p = ["t::a", "t::b"]
+    p2p = ["t::c", "t::d"]
+    full = {"t::a": "PASSED", "t::b": "PASSED", "t::c": "PASSED", "t::d": "PASSED"}
+
+    r = bri._score_from_outcomes(full, f2p, p2p)
+    assert r["score"] == 1.0 and r["resolved"]
+    assert r["checks"] == {"f2p_all": True, "p2p_all": True, "resolved": True}
+
+    # Partial f2p: fractional score, never resolved.
+    partial = dict(full, **{"t::b": "FAILED"})
+    r = bri._score_from_outcomes(partial, f2p, p2p)
+    assert r["score"] == 0.5 and not r["resolved"] and not r["checks"]["f2p_all"]
+
+    # f2p complete but a p2p regressed: score 1.0, resolved False.
+    regressed = dict(full, **{"t::d": "FAILED"})
+    r = bri._score_from_outcomes(regressed, f2p, p2p)
+    assert r["score"] == 1.0 and not r["resolved"] and not r["checks"]["p2p_all"]
+
+    # Collection error (no outcomes parsed): zero, never resolved.
+    r = bri._score_from_outcomes({}, f2p, p2p)
+    assert r["score"] == 0.0 and not r["resolved"]
+
+    # Unverified instance (no f2p list): never resolved even if all pass.
+    r = bri._score_from_outcomes({"t::c": "PASSED"}, [], ["t::c"])
+    assert r["score"] == 0.0 and not r["resolved"]
+
+
+def test_verified_section_schema():
+    for inst in bri.load_instance_pack(PACK):
+        v = inst.get("verified") or {}
+        status = v.get("status")
+        assert status in ("verified", "pending_phase2", "no_f2p"), inst["id"]
+        if status == "verified":
+            assert v.get("f2p"), inst["id"]
+            for t in list(v["f2p"]) + list(v.get("p2p", [])):
+                assert _NODEID_RE.match(t), (inst["id"], t)
+
+
+def test_fs_error_regex_matches_observed_variants():
+    # Pinned to the exact error shapes in the 2026-12-25 faceoff artifacts
+    # (OC FileSystem flakiness bug report).
+    assert bri._FS_ERROR_RE.findall(
+        "Error: Unknown: FileSystem.makeDirectory (C:/x)") == ["makeDirectory"]
+    assert bri._FS_ERROR_RE.findall(
+        "Error: Unknown: FileSystem.writeFile (/y.toml)") == ["writeFile"]
+    assert bri._FS_ERROR_RE.findall("Wrote file successfully.") == []

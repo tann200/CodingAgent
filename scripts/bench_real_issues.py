@@ -1,0 +1,655 @@
+"""Real-issues bench: CodingAgent vs OpenCode on SWE-bench-style real GitHub issues.
+
+Pack: ``scripts/bench_real_issues_instances.json`` (instance metadata vendored
+from real issues on 2026-12-25; phase-2-verified f2p/p2p lists embedded).
+Per instance the script vendors the base-commit tarball, the PR diff, and the
+PR's test files at the merge SHA (all SHA/PR-pinned URLs -> deterministic),
+then per run:
+
+  workspace = fresh tarball extraction (flattened to the ws root) + uv venv
+              + editable install (~5 s measured 2026-12-25)
+  agent     = fixes the issue in the workspace (CA permissive / OC --auto)
+  grading   = overlay the merge-SHA test files (discarding any agent test
+              edits), run them with the workspace venv, and score against
+              the verified lists:
+                score    = f2p pass rate (primary, the graded contract)
+                resolved = all f2p pass AND all p2p pass (SWE-bench convention)
+
+Harness parity notes:
+  - CA cells run with ``--autonomous-permissive`` (the operator-sanctioned
+    unattended policy): OC runs with ``--auto`` (approves everything), so a
+    strict exact-match bash allowlist on the CA side would measure allowlist
+    friction rather than bug-fixing capability.  All command-safety layers
+    (Gate 1/2 analysis, denylist, sandbox, workspace confinement) and audit
+    recording remain in force under the permissive policy.
+  - Prompts steer agents to the workspace venv interpreter
+    (``.venv/Scripts/python.exe -m pytest ...``): bare ``python`` resolves to
+    the harness-side interpreter (CA: the 8a1544e venv pin; OC: system PATH),
+    which does NOT carry the instance repo's editable install.
+  - Test files are hidden from the agent (SWE-bench convention).
+
+Schema-4 machinery (tree-aware timeouts, per-cell artifacts, atomic
+incremental results, OC fake-home isolation) is imported from
+``scripts/bench_agent_faceoff.py``.  The OC FileSystem flakiness preflight
+(--preflight-probes N) implements the recommendation in
+``docs/analysis/2026-12-25-opencode-file-tool-flakiness-bug-report.md``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+try:
+    import bench_agent_faceoff as faceoff
+except ImportError:  # imported as scripts.bench_real_issues (e.g. from tests)
+    import scripts.bench_agent_faceoff as faceoff
+
+PACK_PATH = Path(__file__).resolve().parent / "bench_real_issues_instances.json"
+SCHEMA_VERSION = 1
+
+# Verbose pytest per-test outcome lines (same parse as verify_instances.py).
+_RESULT_RE = re.compile(r"^(.*?::\S+)\s+(PASSED|FAILED|ERROR|XFAIL|XPASS)\b")
+
+# OC FileSystem flakiness markers (see the bug-report doc above).
+_FS_ERROR_RE = re.compile(r"FileSystem\.(makeDirectory|writeFile)")
+
+_PREFLIGHT_PROMPT = (
+    "Create a new directory named probe_dir in the workspace root, then write "
+    "a file probe_dir/ok.txt whose entire content is the two characters OK. "
+    "Use your file write tools (do not use bash). Then read the file back to "
+    "confirm its content."
+)
+
+
+# ---------------------------------------------------------------------------
+# Instance pack
+# ---------------------------------------------------------------------------
+
+_REQUIRED_FIELDS = {
+    "id", "repo", "issue", "pr", "base_sha", "merge_sha",
+    "test_paths", "issue_title", "issue_body",
+}
+
+
+def load_instance_pack(path: Path = PACK_PATH) -> List[Dict[str, Any]]:
+    """Load and validate the committed instance pack."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    instances = data.get("instances", [])
+    if not instances:
+        raise ValueError(f"instance pack {path} contains no instances")
+    for inst in instances:
+        missing = _REQUIRED_FIELDS - inst.keys()
+        if missing:
+            raise ValueError(
+                f"instance {inst.get('id', '?')}: missing fields {sorted(missing)}"
+            )
+    return instances
+
+
+def vendor_urls(inst: Dict[str, Any]) -> Dict[str, Any]:
+    """SHA/PR-pinned vendor URLs for one instance (pure; regression-pinnable)."""
+    repo = inst["repo"]
+    return {
+        "tarball": f"https://github.com/{repo}/archive/{inst['base_sha']}.tar.gz",
+        "pr_diff": (
+            f"https://patch-diff.githubusercontent.com/raw/{repo}"
+            f"/pull/{inst['pr']}.diff"
+        ),
+        "test_files": [
+            f"https://raw.githubusercontent.com/{repo}/{inst['merge_sha']}/{rel}"
+            for rel in inst["test_paths"]
+        ],
+    }
+
+
+def fetch_url(url: str, dest: Path, timeout: int = 300) -> None:
+    """Fetch *url* to *dest* once (cache-hit short-circuit)."""
+    if dest.exists() and dest.stat().st_size > 0:
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    req = urllib.request.Request(  # nosec B310 - SHA/PR-pinned GitHub fetch
+        url, headers={"User-Agent": "bench-real-issues"}
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310
+        dest.write_bytes(resp.read())
+
+
+def vendor_instance(inst: Dict[str, Any], cache_dir: Path) -> Path:
+    """Fetch the pinned artifacts into the per-instance cache dir; return it."""
+    d = cache_dir / inst["id"]
+    urls = vendor_urls(inst)
+    fetch_url(urls["tarball"], d / "base.tar.gz")
+    fetch_url(urls["pr_diff"], d / "pr.diff")
+    for url, rel in zip(urls["test_files"], inst["test_paths"]):
+        fetch_url(url, d / "test_files" / rel)
+    return d
+
+
+# ---------------------------------------------------------------------------
+# Workspace build (fresh per run; ~5 s measured with a warm uv cache)
+# ---------------------------------------------------------------------------
+
+
+def build_workspace(inst: Dict[str, Any], cache: Path, ws: Path,
+                    *, timeout: int = 600) -> None:
+    """Fresh workspace: tarball extraction (flattened to ws root) + uv venv
+    + editable install (+ any instance extra packages).  Fail-closed."""
+    if ws.exists():
+        shutil.rmtree(ws)
+    ws.mkdir(parents=True)
+    with tarfile.open(cache / "base.tar.gz", "r:gz") as tf:
+        top = tf.getnames()[0].split("/")[0]
+        tf.extractall(ws, filter="data")
+    staged = ws / top
+    if not staged.is_dir():
+        raise RuntimeError(f"tarball extraction produced no {top!r} directory")
+    for child in staged.iterdir():
+        shutil.move(str(child), str(ws / child.name))
+    staged.rmdir()
+
+    venv_py = ws / ".venv" / "Scripts" / "python.exe"
+    p = subprocess.run(["uv", "venv", str(ws / ".venv")],
+                       capture_output=True, text=True, timeout=180)
+    if p.returncode != 0:
+        raise RuntimeError(f"uv venv failed: {((p.stdout or '') + (p.stderr or ''))[-300:]}")
+    p = subprocess.run(
+        ["uv", "pip", "install", "--python", str(venv_py), "-e", "."],
+        cwd=str(ws), capture_output=True, text=True, timeout=timeout,
+    )
+    if p.returncode != 0:
+        raise RuntimeError(
+            f"editable install failed: {((p.stdout or '') + (p.stderr or ''))[-300:]}"
+        )
+    extras = inst.get("venv_extra_pkgs") or []
+    if extras:
+        p = subprocess.run(
+            ["uv", "pip", "install", "--python", str(venv_py), *extras],
+            capture_output=True, text=True, timeout=300,
+        )
+        if p.returncode != 0:
+            raise RuntimeError(
+                f"extra pkgs failed: {((p.stdout or '') + (p.stderr or ''))[-300:]}"
+            )
+
+
+# ---------------------------------------------------------------------------
+# Prompt + CA cell (port-local: permissive policy, faceoff-style envelope)
+# ---------------------------------------------------------------------------
+
+
+def build_prompt(inst: Dict[str, Any]) -> str:
+    return (
+        f"You are working on the {inst['repo']} repository, checked out in the "
+        f"current workspace (base commit {inst['base_sha'][:12]}).\n\n"
+        f"Issue #{inst['issue']}: {inst['issue_title']}\n\n"
+        f"{inst['issue_body']}\n\n"
+        "Task: fix the issue described above in the repository source code.\n\n"
+        "Environment notes:\n"
+        "- The repository is installed in editable mode into the .venv "
+        "directory in the workspace root.\n"
+        "- Run tests with:  .venv/Scripts/python.exe -m pytest <path>  (Windows).\n"
+        "- Do NOT use bare `python`/`python3` for tests: it resolves to a "
+        "different interpreter without this repository's editable install.\n"
+        "- Do not modify test files unless the issue explicitly requires it; "
+        "grading replaces test files with their pristine versions.\n"
+    )
+
+
+def build_ca_cmd(ws: Path, prompt: str, provider: str, model: str) -> List[str]:
+    """CA cell command.  ``--autonomous-permissive``: see module docstring
+    (parity with OC's ``--auto``; safety layers remain in force)."""
+    cmd = [
+        sys.executable, "-m", "src.main",
+        "--task", prompt,
+        "--workdir", str(ws),
+        "--provider", provider,
+        "--model", model,
+        "--autonomous",
+        "--autonomous-permissive",
+        "--output-format", "json",
+        "--private",
+    ]
+    for tool in faceoff.APPROVED_TOOLS:
+        cmd += ["--autonomous-approve", tool]
+    return cmd
+
+
+def run_ca_cell(ws: Path, prompt: str, *, provider: str, model: str,
+                timeout: int,
+                artifacts_dir: Optional[Path] = None) -> Dict[str, Any]:
+    """One CA cell: mirrors faceoff.run_codingagent with the permissive cmd."""
+    cmd = build_ca_cmd(ws, prompt, provider, model)
+    t0 = time.monotonic()
+    if artifacts_dir is None:
+        artifacts_dir = Path(tempfile.mkdtemp(prefix="ca_realissue_cell_"))
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    out_path = artifacts_dir / "stdout.log"
+    err_path = artifacts_dir / "stderr.log"
+    env = {
+        **os.environ,
+        # Same child-env hardening as the faceoff runner (UTF-8 JSON output;
+        # no model fallback; sandbox opt-out passthrough).
+        "PYTHONIOENCODING": "utf-8",
+        "PYTHONUTF8": "1",
+        "CODINGAGENT_SANDBOX_ALLOW_UNENFORCED": os.environ.get(
+            "CODINGAGENT_SANDBOX_ALLOW_UNENFORCED", "0"
+        ),
+        "LLM_MANAGER_ENABLE_MODEL_FALLBACK": "0",
+        "LLM_PROVIDER_FALLBACK_ENABLED": "0",
+    }
+    rc, timed_out = faceoff._run_process_tree(
+        cmd, cwd=faceoff.REPO_ROOT, env=env, timeout=timeout,
+        stdout_path=out_path, stderr_path=err_path,
+    )
+    elapsed = float(timeout) if timed_out else round(time.monotonic() - t0, 2)
+    stdout = out_path.read_text(encoding="utf-8", errors="replace")
+    result: Dict[str, Any] = {
+        "exit_code": -2 if timed_out else rc,
+        "elapsed_s": elapsed,
+        "stdout_tail": stdout[-600:],
+        "stderr_tail": (err_path.read_text(encoding="utf-8", errors="replace"))[-600:],
+        "artifacts": {"stdout": str(out_path), "stderr": str(err_path)},
+        "ca_policy": "autonomous-permissive",
+    }
+    if timed_out:
+        result["error"] = "timeout"
+    result.update(faceoff._parse_ca_result_envelope(stdout))
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Grading: hidden-test overlay + workspace-venv pytest + f2p/p2p scoring
+# ---------------------------------------------------------------------------
+
+
+def parse_pytest_outcomes(text: str) -> Dict[str, str]:
+    """Per-test outcomes from verbose pytest output (nodeid -> status)."""
+    outcomes: Dict[str, str] = {}
+    for line in text.splitlines():
+        m = _RESULT_RE.match(line.strip())
+        if m:
+            outcomes[m.group(1)] = m.group(2)
+    return outcomes
+
+
+def _score_from_outcomes(outcomes: Dict[str, str], f2p: List[str],
+                         p2p: List[str]) -> Dict[str, Any]:
+    """Pure scoring math (regression-pinnable without pytest/ws fixtures)."""
+    f2p_passed = sum(1 for t in f2p if outcomes.get(t) == "PASSED")
+    p2p_passed = sum(1 for t in p2p if outcomes.get(t) == "PASSED")
+    score = round(f2p_passed / len(f2p), 3) if f2p else 0.0
+    f2p_all = f2p_passed == len(f2p)
+    p2p_all = p2p_passed == len(p2p)
+    resolved = bool(f2p) and f2p_all and p2p_all
+    return {
+        "score": score,
+        "resolved": resolved,
+        "checks": {"f2p_all": f2p_all, "p2p_all": p2p_all, "resolved": resolved},
+        "f2p_passed": f2p_passed,
+        "p2p_passed": p2p_passed,
+    }
+
+
+def grade_instance(ws: Path, inst: Dict[str, Any], cache: Path, *,
+                   artifacts_dir: Optional[Path] = None,
+                   timeout: int = 300) -> Dict[str, Any]:
+    """Overlay the merge-SHA test files, run them with the workspace venv,
+    score against the phase-2-verified f2p/p2p lists."""
+    verified = inst.get("verified") or {}
+    f2p: List[str] = verified.get("f2p") or []
+    p2p: List[str] = verified.get("p2p") or []
+    grading: Dict[str, Any] = {
+        "f2p_total": len(f2p), "p2p_total": len(p2p),
+        "f2p_passed": 0, "p2p_passed": 0, "outcomes_total": 0,
+        "grade_error": None,
+    }
+
+    def _finish(score_data: Dict[str, Any]) -> Dict[str, Any]:
+        grading.update({
+            "f2p_passed": score_data["f2p_passed"],
+            "p2p_passed": score_data["p2p_passed"],
+        })
+        return {
+            "score": score_data["score"],
+            "resolved": score_data["resolved"],
+            "checks": score_data["checks"],
+            "grading": grading,
+        }
+
+    if not f2p:
+        grading["grade_error"] = "no verified f2p tests for this instance"
+        return _finish(_score_from_outcomes({}, f2p, p2p))
+
+    # 1. Overlay the pristine merge-SHA test files (discards agent test edits).
+    for rel in inst["test_paths"]:
+        src = cache / "test_files" / rel
+        dst = ws / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(src.read_bytes())
+
+    # 2. Run the full test files with the workspace venv interpreter.
+    #    pytester-style tests spawn subprocesses -> tree-aware timeout.
+    venv_py = ws / ".venv" / "Scripts" / "python.exe"
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+    args = [str(venv_py), "-m", "pytest", *inst["test_paths"],
+            "-v", "--tb=no", "-p", "no:cacheprovider"]
+    if artifacts_dir is not None:
+        out_path = artifacts_dir / "grading_stdout.log"
+        err_path = artifacts_dir / "grading_stderr.log"
+        rc, timed_out = faceoff._run_process_tree(
+            args, cwd=ws, env=env, timeout=timeout,
+            stdout_path=out_path, stderr_path=err_path,
+        )
+        text = out_path.read_text(encoding="utf-8", errors="replace")
+        if timed_out:
+            grading["grade_error"] = f"grading pytest timed out (>{timeout}s)"
+    else:
+        try:
+            p = subprocess.run(args, cwd=str(ws), env=env,
+                               capture_output=True, text=True, timeout=timeout)
+            text = p.stdout or ""
+            if p.returncode not in (0, 1):
+                grading["grade_error"] = f"grading pytest rc={p.returncode}"
+        except subprocess.TimeoutExpired:
+            text = ""
+            grading["grade_error"] = f"grading pytest timed out (>{timeout}s)"
+
+    outcomes = parse_pytest_outcomes(text)
+    grading["outcomes_total"] = len(outcomes)
+    if not outcomes and not grading["grade_error"]:
+        grading["grade_error"] = "no test outcomes parsed (collection error?)"
+    return _finish(_score_from_outcomes(outcomes, f2p, p2p))
+
+
+# ---------------------------------------------------------------------------
+# Per-cell execution
+# ---------------------------------------------------------------------------
+
+
+def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
+              args: argparse.Namespace, oc_home: Optional[Path] = None,
+              artifacts_root: Optional[Path] = None) -> Dict[str, Any]:
+    """Run one (instance, harness) cell `repeats` times, each in a fresh ws."""
+    rid = inst["id"]
+    per_run: List[Dict[str, Any]] = []
+
+    for run_idx in range(1, args.repeats + 1):
+        ws = ws_base / f"{rid}_{harness}_run{run_idx}"
+        art_dir = None
+        if artifacts_root is not None:
+            art_dir = artifacts_root / f"{rid}_{harness}_run{run_idx}"
+            art_dir.mkdir(parents=True, exist_ok=True)
+        run_rec: Dict[str, Any] = {"run": run_idx, "workspace": str(ws)}
+
+        try:
+            build_workspace(inst, cache, ws)
+        except Exception as exc:  # noqa: BLE001 - recorded, never sinks the suite
+            run_rec.update({
+                "score": 0.0, "resolved": False, "checks": {},
+                "build_error": f"{type(exc).__name__}: {exc}",
+            })
+            per_run.append(run_rec)
+            print(f"  [{rid}/{harness} run {run_idx}] BUILD ERROR: {exc}", flush=True)
+            continue
+
+        files_before = faceoff._list_workspace_files(ws)
+        prompt = build_prompt(inst)
+        if harness == "codingagent":
+            result = run_ca_cell(
+                ws, prompt, provider=args.ca_provider, model=args.ca_model,
+                timeout=args.timeout, artifacts_dir=art_dir,
+            )
+        else:
+            result = faceoff.run_opencode(
+                ws, prompt, model=args.opencode_model, timeout=args.timeout,
+                bench_home=oc_home, artifacts_dir=art_dir,
+            )
+        files_after = faceoff._list_workspace_files(ws)
+        grading = grade_instance(ws, inst, cache, artifacts_dir=art_dir,
+                                 timeout=args.grade_timeout)
+
+        run_rec.update({
+            "score": grading["score"],
+            "resolved": grading["resolved"],
+            "checks": grading["checks"],
+            "grading": grading["grading"],
+            "harness": result,
+            "workspace_files": files_after,
+            "fixture_files": files_before,
+        })
+        per_run.append(run_rec)
+        print(f"  [{rid}/{harness} run {run_idx}/{args.repeats}] "
+              f"score={grading['score']:.2f} resolved={grading['resolved']} "
+              f"exit={result.get('exit_code')} "
+              f"elapsed={result.get('elapsed_s')}s", flush=True)
+
+    scores = [r["score"] for r in per_run]
+    return {
+        "instance": rid,
+        "repo": inst["repo"],
+        "issue": inst["issue"],
+        "harness": harness,
+        "runs": per_run,
+        "mean_score": round(sum(scores) / len(scores), 3) if scores else 0.0,
+        "min_score": min(scores) if scores else 0.0,
+        "max_score": max(scores) if scores else 0.0,
+        "flaky": len(set(scores)) > 1,
+    }
+
+
+# ---------------------------------------------------------------------------
+# OC FileSystem flakiness preflight (bug-report recommendation #1)
+# ---------------------------------------------------------------------------
+
+
+def run_oc_preflight(*, n: int, model: str, server_url: str, base_dir: Path,
+                     timeout: int = 120) -> Dict[str, Any]:
+    """Run n tiny OC cells (write-into-new-dir) and count FileSystem errors.
+
+    The 2026-12-25 faceoff measured intermittent ``FileSystem.makeDirectory``
+    / ``FileSystem.writeFile`` failures on new paths (see the bug-report doc).
+    This probe estimates the rate under the bench isolation BEFORE real cells
+    could be confounded by it.  Best-effort: never raises.
+    """
+    home = faceoff._oc_bench_home(base_dir, model, server_url)
+    results: List[Dict[str, Any]] = []
+    for i in range(1, n + 1):
+        ws = base_dir / "preflight_ws" / f"probe_{i}"
+        ws.mkdir(parents=True, exist_ok=True)
+        art = base_dir / "preflight_artifacts" / f"probe_{i}"
+        res = faceoff.run_opencode(ws, _PREFLIGHT_PROMPT, model=model,
+                                   timeout=timeout, bench_home=home,
+                                   artifacts_dir=art)
+        err = ""
+        art_paths = res.get("artifacts") or {}
+        if art_paths.get("stderr"):
+            err = Path(art_paths["stderr"]).read_text(encoding="utf-8", errors="replace")
+        fs_errors = _FS_ERROR_RE.findall(err)
+        ok_file = ws / "probe_dir" / "ok.txt"
+        file_ok = (
+            ok_file.exists()
+            and ok_file.read_text(encoding="utf-8", errors="replace").strip() == "OK"
+        )
+        results.append({"probe": i, "fs_errors": fs_errors,
+                        "file_ok": file_ok, "exit_code": res.get("exit_code")})
+        print(f"  [preflight probe {i}/{n}] fs_errors={fs_errors or 'none'} "
+              f"file_ok={file_ok}", flush=True)
+    flaky = sum(1 for r in results if r["fs_errors"])
+    return {"probes": results, "flaky_rate": f"{flaky}/{n}"}
+
+
+# ---------------------------------------------------------------------------
+# Reporting + main
+# ---------------------------------------------------------------------------
+
+
+def _print_summary(cells: List[Dict[str, Any]]) -> None:
+    print()
+    header = f"{'instance':<40}{'harness':<14}{'mean':>6}  runs"
+    print(header)
+    print("-" * len(header))
+    for cell in cells:
+        runs = " ".join(f"{r['score']:.2f}" for r in cell["runs"])
+        flag = "  FLAKY" if cell["flaky"] else ""
+        print(f"{cell['instance']:<40}{cell['harness']:<14}"
+              f"{cell['mean_score']:>6.2f}  {runs}{flag}")
+    print()
+    by_instance: Dict[str, Dict[str, float]] = {}
+    for cell in cells:
+        by_instance.setdefault(cell["instance"], {})[cell["harness"]] = cell["mean_score"]
+    for inst_id, scores in by_instance.items():
+        if len(scores) < 2:
+            continue
+        (h1, s1), (h2, s2) = scores.items()
+        winner = h1 if s1 >= s2 else h2
+        print(f"{inst_id}: {winner} wins ({max(s1, s2):.2f} vs {min(s1, s2):.2f})")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--instances", default="all",
+                        help="comma list of instance ids, or 'all'")
+    parser.add_argument("--harnesses", default="codingagent,opencode",
+                        help="comma list: codingagent,opencode")
+    parser.add_argument("--timeout", type=int, default=600,
+                        help="agent-cell timeout seconds (default: 600)")
+    parser.add_argument("--grade-timeout", type=int, default=300,
+                        help="grading pytest timeout seconds (default: 300)")
+    parser.add_argument("--repeats", type=int, default=1)
+    parser.add_argument("--output", default=None,
+                        help="write results JSON to this path")
+    parser.add_argument("--workdir-base", default=None)
+    parser.add_argument("--cache-dir", default=None,
+                        help="vendor artifact cache (default: %TEMP%/opencode/"
+                             "bench_real_issues_cache)")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="print resolved harness commands without executing")
+    parser.add_argument("--preflight-probes", type=int, default=0,
+                        help="run N OC FileSystem flakiness probes before benching")
+    parser.add_argument("--server-url", default=faceoff.DEFAULT_SERVER_URL)
+    parser.add_argument("--ca-provider", default=faceoff.DEFAULT_CA_PROVIDER)
+    parser.add_argument("--ca-model", default=faceoff.DEFAULT_CA_MODEL)
+    parser.add_argument("--opencode-model", default=faceoff.DEFAULT_OPENCODE_MODEL)
+    args = parser.parse_args()
+
+    pack = load_instance_pack()
+    by_id = {inst["id"]: inst for inst in pack}
+    ids = (list(by_id) if args.instances == "all"
+           else [i.strip() for i in args.instances.split(",") if i.strip()])
+    unknown = [i for i in ids if i not in by_id]
+    if unknown:
+        parser.error(f"unknown instance(s): {', '.join(unknown)} "
+                     f"(available: {', '.join(by_id)})")
+    selected = [by_id[i] for i in ids]
+    unverified = [inst["id"] for inst in selected
+                  if (inst.get("verified") or {}).get("status") != "verified"]
+    if unverified:
+        parser.error(f"instance(s) lack phase-2 verified f2p/p2p lists: "
+                     f"{', '.join(unverified)}")
+    harness_list = [h.strip() for h in args.harnesses.split(",") if h.strip()]
+    bad = [h for h in harness_list if h not in faceoff.HARNESSES]
+    if bad:
+        parser.error(f"unknown harness(es): {', '.join(bad)} "
+                     f"(available: {', '.join(faceoff.HARNESSES)})")
+
+    if args.dry_run:
+        probe_ws = Path(tempfile.gettempdir()) / "_bench_realissues_dryrun_ws"
+        probe_ws.mkdir(parents=True, exist_ok=True)
+        for inst in selected:
+            prompt = build_prompt(inst)
+            for harness in harness_list:
+                cmd = (build_ca_cmd(probe_ws, prompt, args.ca_provider, args.ca_model)
+                       if harness == "codingagent"
+                       else faceoff.build_opencode_cmd(probe_ws, prompt,
+                                                       args.opencode_model))
+                print(f"\n# {inst['id']} / {harness}")
+                print(" ".join(shlex.quote(c) for c in cmd) if cmd else "<unavailable>")
+        return 0
+
+    temp_base = Path(os.environ.get("TEMP", tempfile.gettempdir())) / "opencode"
+    ws_base = (Path(args.workdir_base) if args.workdir_base
+               else temp_base / "real_issues_workspaces")
+    ws_base.mkdir(parents=True, exist_ok=True)
+    cache_dir = (Path(args.cache_dir) if args.cache_dir
+                 else temp_base / "bench_real_issues_cache")
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
+    # One bench-owned OC fake home for all cells (mirrors the faceoff bench).
+    oc_home = faceoff._oc_bench_home(ws_base.parent, args.opencode_model,
+                                     args.server_url)
+    artifacts_root = ws_base.parent / "real_issues_cell_artifacts"
+    artifacts_root.mkdir(parents=True, exist_ok=True)
+
+    opencode_bin = shutil.which("opencode")
+    meta: Dict[str, Any] = {
+        "schema": SCHEMA_VERSION,
+        "started_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "platform": sys.platform,
+        "python": sys.version.split()[0],
+        "git_revision": faceoff._capture_cmd(
+            ["git", "rev-parse", "--short", "HEAD"], cwd=faceoff.REPO_ROOT),
+        "opencode_version": (
+            faceoff._capture_cmd([opencode_bin, "--version"])
+            if opencode_bin else "<not on PATH>"
+        ),
+        "models": {
+            "codingagent": f"{args.ca_provider}/{args.ca_model}",
+            "opencode": args.opencode_model,
+        },
+        "server_url": args.server_url,
+        "repeats": args.repeats,
+        "timeout_s_per_run": args.timeout,
+        "instances": ids,
+        "ca_policy": "autonomous-permissive",
+        "harnesses_requested": harness_list,
+    }
+    meta["server_health"] = faceoff._probe_server(args.server_url)
+    print(json.dumps({"metadata": meta}, indent=2))
+    if meta["server_health"]["status"] != "ok":
+        print(f"WARNING: model server health probe failed: {meta['server_health']}",
+              file=sys.stderr)
+
+    if args.preflight_probes > 0:
+        print(f"=== OC FileSystem preflight probes ({args.preflight_probes}) ===",
+              flush=True)
+        meta["preflight"] = run_oc_preflight(
+            n=args.preflight_probes, model=args.opencode_model,
+            server_url=args.server_url, base_dir=ws_base.parent,
+        )
+        print(f"preflight: {meta['preflight']['flaky_rate']} probes hit "
+              "FileSystem errors", flush=True)
+        # Fresh home for the real cells: the probes' DB/state must not carry.
+        oc_home = faceoff._oc_bench_home(ws_base.parent, args.opencode_model,
+                                         args.server_url)
+
+    results: Dict[str, Any] = {"metadata": meta, "cells": []}
+    out_path = Path(args.output) if args.output else None
+    for inst in selected:
+        cache = vendor_instance(inst, cache_dir)  # network on first run only
+        for harness in harness_list:
+            cell = _run_cell(inst, harness, ws_base, cache, args,
+                             oc_home=oc_home, artifacts_root=artifacts_root)
+            results["cells"].append(cell)
+            if out_path is not None:
+                # Schema-4 durability: atomic dump after every cell.
+                faceoff._dump_results(out_path, results)
+
+    _print_summary(results["cells"])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
