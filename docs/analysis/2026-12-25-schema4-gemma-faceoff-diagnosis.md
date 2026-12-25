@@ -125,13 +125,16 @@ rather than nuke.
 - bugfix **1.00** (48.0s, 16 calls): the genuine OC win of the suite.
 - creation re-sample post-fix (78.4s, 7 calls, 0.00): OC's file tools
   failed on NEW paths in the empty workspace — `FileSystem.makeDirectory`
-  errors (×2 on `wordfreq/__init__.py`) and a `FileSystem.writeFile`
-  error on `pyproject.toml`, after `mkdir wordfreq` via bash succeeded;
-  the model then claimed success in its final message despite the failed
-  writes (hallucinated completion). The bugfix cell (existing fixture
-  files) had no such failures (1.00) — flakiness clusters around creating
-  new dirs/files on Windows. OC-side reliability observation (harness
-  measurement, not a CA defect).
+  errors ×3 (×2 on `wordfreq/__init__.py`, a dir bash `mkdir` had just
+  created; ×1 on the workspace root for `pyproject.toml`), while bash
+  mkdir/touch/heredoc on the same paths all succeeded. The first-run
+  sample showed the sibling variant `FileSystem.writeFile` on
+  `pyproject.toml`. In both samples the model claimed success despite the
+  failed writes. The bugfix cell (existing fixture files) had no such
+  failures (1.00) — flakiness clusters around creating new dirs/files on
+  Windows. Saved as a potential upstream bug report:
+  `2026-12-25-opencode-file-tool-flakiness-bug-report.md` (OC-side
+  reliability observation, harness measurement, not a CA defect).
 
 ## 4. Fairness notes (post-fix)
 
