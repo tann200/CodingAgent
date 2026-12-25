@@ -34,10 +34,10 @@ def test_conflicting_user_workspace_and_invocation_settings_agree(
     monkeypatch.setenv("CODINGAGENT_PREFS", str(prefs_path))
     UserPrefs(
         {
-            "selected_model_provider": "ollama",
+            "selected_model_provider": "llama_server",
             "selected_model_name": "qwen3.5:9b",
             "providers": {
-                "ollama": {"base_url": "http://127.0.0.1:11434"},
+                "llama_server": {"base_url": "http://127.0.0.1:8080"},
             },
         },
         path=prefs_path,
@@ -59,11 +59,11 @@ def test_conflicting_user_workspace_and_invocation_settings_agree(
 
     # 1. Default (saved user prefs win over untrusted workspace overrides)
     route = build_effective_route(tmp_path, trusted=False)
-    assert route.provider.value == "ollama"
+    assert route.provider.value == "llama_server"
     assert route.provider.source == "user_preferences"
     assert route.model.value == "qwen3.5:9b"
     assert route.model.source == "user_preferences"
-    assert route.endpoint.value == "http://127.0.0.1:11434"
+    assert route.endpoint.value == "http://127.0.0.1:8080"
     assert route.endpoint.source == "user_preferences"
     assert route.destination.value == "local"
     assert route.permission_mode.value == "workspace_write"
@@ -78,7 +78,7 @@ def test_conflicting_user_workspace_and_invocation_settings_agree(
     rc = run_status(SimpleNamespace(workdir=str(tmp_path), trusted=False, json=True))
     assert rc == 0
     status_out = json.loads(capsys.readouterr().out)
-    assert status_out["provider"] == "ollama"
+    assert status_out["provider"] == "llama_server"
     assert status_out["model"] == "qwen3.5:9b"
     assert status_out["route"]["destination"]["value"] == "local"
     assert status_out["route"]["permission_mode"]["value"] == "workspace_write"
@@ -95,15 +95,15 @@ def test_conflicting_user_workspace_and_invocation_settings_agree(
                 validate_tools=False,
             )
         )
-    assert diag["effective_route"]["provider"]["value"] == "ollama"
+    assert diag["effective_route"]["provider"]["value"] == "llama_server"
     assert diag["effective_route"]["model"]["value"] == "qwen3.5:9b"
-    assert diag["effective_route"]["endpoint"]["value"] == "http://127.0.0.1:11434"
+    assert diag["effective_route"]["endpoint"]["value"] == "http://127.0.0.1:8080"
 
     # 2. Trusted workspace applies permissionMode while still ignoring workspace route keys
     trusted_route = build_effective_route(tmp_path, trusted=True)
     assert trusted_route.permission_mode.value == "danger"
     assert trusted_route.permission_mode.source == "workspace_settings"
-    assert trusted_route.provider.value == "ollama"
+    assert trusted_route.provider.value == "llama_server"
     trusted_ignored = {item.key: item for item in trusted_route.ignored}
     assert "default_provider" in trusted_ignored
     assert "base_url" in trusted_ignored
@@ -113,10 +113,10 @@ def test_conflicting_user_workspace_and_invocation_settings_agree(
     inv_route = build_effective_route(
         tmp_path,
         trusted=False,
-        provider="lm_studio",
+        provider="strata",
         model="gemma-4-e4b-it",
     )
-    assert inv_route.provider.value == "lm_studio"
+    assert inv_route.provider.value == "strata"
     assert inv_route.provider.source == "invocation"
     assert inv_route.model.value == "gemma-4-e4b-it"
     assert inv_route.model.source == "invocation"
@@ -134,7 +134,7 @@ def test_one_run_override_routes_current_run_without_changing_next_run(
     monkeypatch.setenv("CODINGAGENT_PREFS", str(prefs_path))
     UserPrefs(
         {
-            "selected_model_provider": "lm_studio",
+            "selected_model_provider": "strata",
             "selected_model_name": "qwen/qwen3.5-9b",
         },
         path=prefs_path,
@@ -145,36 +145,36 @@ def test_one_run_override_routes_current_run_without_changing_next_run(
     bus = EventBus()
     pm.set_event_bus(bus)
 
-    lm_adapter = SimpleNamespace(name="lm_studio", default_model="qwen/qwen3.5-9b")
-    ollama_adapter = SimpleNamespace(name="ollama", default_model="qwen3.5:9b")
-    pm._providers["lm_studio"] = lm_adapter
-    pm._providers["ollama"] = ollama_adapter
+    strata_adapter = SimpleNamespace(name="strata", default_model="qwen/qwen3.5-9b")
+    llama_adapter = SimpleNamespace(name="llama_server", default_model="qwen3.5:9b")
+    pm._providers["strata"] = strata_adapter
+    pm._providers["llama_server"] = llama_adapter
     pm._initialized = True
 
-    # Before override: active adapter is saved lm_studio
-    assert pm.get_active_provider_name() == "lm_studio"
-    assert pm.get_active_adapter() is lm_adapter
+    # Before override: active adapter is saved strata
+    assert pm.get_active_provider_name() == "strata"
+    assert pm.get_active_adapter() is strata_adapter
 
     # Publish one-run override (persist=False)
     bus.publish_typed(
         ModelRouting(
-            provider="ollama",
+            provider="llama_server",
             selected="qwen3.5:14b",
             available_models=[],
             persist=False,
         )
     )
-    assert pm.get_active_provider_name() == "ollama"
-    assert pm.get_active_adapter() is ollama_adapter
-    assert ollama_adapter.default_model == "qwen3.5:14b"
+    assert pm.get_active_provider_name() == "llama_server"
+    assert pm.get_active_adapter() is llama_adapter
+    assert llama_adapter.default_model == "qwen3.5:14b"
     # Saved preferences on disk MUST be completely untouched
     assert prefs_path.read_bytes() == prefs_before
 
-    # Simulate next run (fresh ProviderManager reading disk) -> still lm_studio!
+    # Simulate next run (fresh ProviderManager reading disk) -> still strata!
     pm_next = ProviderManager()
-    assert pm_next.get_active_provider_name() == "lm_studio"
+    assert pm_next.get_active_provider_name() == "strata"
     next_route = build_effective_route(tmp_path)
-    assert next_route.provider.value == "lm_studio"
+    assert next_route.provider.value == "strata"
     assert next_route.model.value == "qwen/qwen3.5-9b"
 
 
@@ -188,7 +188,7 @@ def test_headless_runner_one_run_override_restores_in_process_state(
     monkeypatch.setenv("CODINGAGENT_PREFS", str(prefs_path))
     UserPrefs(
         {
-            "selected_model_provider": "lm_studio",
+            "selected_model_provider": "strata",
             "selected_model_name": "qwen/qwen3.5-9b",
         },
         path=prefs_path,
@@ -196,10 +196,10 @@ def test_headless_runner_one_run_override_restores_in_process_state(
     prefs_before = prefs_path.read_bytes()
 
     pm = ProviderManager()
-    lm_adapter = SimpleNamespace(name="lm_studio", default_model="qwen/qwen3.5-9b")
-    ollama_adapter = SimpleNamespace(name="ollama", default_model="qwen3.5:9b")
-    pm._providers["lm_studio"] = lm_adapter
-    pm._providers["ollama"] = ollama_adapter
+    strata_adapter = SimpleNamespace(name="strata", default_model="qwen/qwen3.5-9b")
+    llama_adapter = SimpleNamespace(name="llama_server", default_model="qwen3.5:9b")
+    pm._providers["strata"] = strata_adapter
+    pm._providers["llama_server"] = llama_adapter
     pm._initialized = True
     monkeypatch.setattr(llm_manager, "get_provider_manager", lambda: pm)
 
@@ -209,7 +209,7 @@ def test_headless_runner_one_run_override_restores_in_process_state(
         def __init__(self, **_kwargs):
             self.event_bus = EventBus()
             pm.set_event_bus(self.event_bus)
-            self.adapter = lm_adapter
+            self.adapter = strata_adapter
             self._current_task_id = "t1"
             self.session_id = "s1"
 
@@ -227,18 +227,18 @@ def test_headless_runner_one_run_override_restores_in_process_state(
             task="say hi",
             output_format="raw",
             workdir=str(tmp_path),
-            provider="ollama",
+            provider="llama_server",
             model="qwen3.5:14b",
         )
 
     assert rc == 0
-    assert seen_during_run["active_provider"] == "ollama"
-    assert seen_during_run["adapter"] is ollama_adapter
+    assert seen_during_run["active_provider"] == "llama_server"
+    assert seen_during_run["adapter"] is llama_adapter
     assert seen_during_run["adapter_model"] == "qwen3.5:14b"
     # After run finishes: both disk prefs AND in-process ProviderManager are restored
     assert prefs_path.read_bytes() == prefs_before
-    assert pm.get_active_provider_name() == "lm_studio"
-    assert ollama_adapter.default_model == "qwen3.5:9b"
+    assert pm.get_active_provider_name() == "strata"
+    assert llama_adapter.default_model == "qwen3.5:9b"
 
 
 def test_corrupt_configs_report_error_without_destroying_originals(
@@ -302,14 +302,14 @@ def test_credentials_never_leak_and_destination_reflects_endpoint_host(
     # Local provider type pointed at a remote host -> destination must be remote!
     UserPrefs(
         {
-            "selected_model_provider": "ollama",
-            "providers": {"ollama": {"base_url": "https://gpu.remote.example:11434"}},
+            "selected_model_provider": "llama_server",
+            "providers": {"llama_server": {"base_url": "https://gpu.remote.example:8080"}},
         },
         path=prefs_path,
     ).save()
-    remote_ollama = build_effective_route(tmp_path)
-    assert remote_ollama.destination.value == "remote"
-    assert remote_ollama.destination.detail == "gpu.remote.example"
+    remote_strata_route = build_effective_route(tmp_path)
+    assert remote_strata_route.destination.value == "remote"
+    assert remote_strata_route.destination.detail == "gpu.remote.example"
 
     # Strata local provider -> destination stays local on loopback endpoint
     UserPrefs(
@@ -337,10 +337,10 @@ async def test_cli_and_tui_restart_parity_and_settings_active_route(
     monkeypatch.setenv("CODINGAGENT_PREFS", str(prefs_path))
     UserPrefs(
         {
-            "selected_model_provider": "ollama",
+            "selected_model_provider": "llama_server",
             "selected_model_name": "qwen3.5:14b",
             "providers": {
-                "ollama": {"base_url": "http://127.0.0.1:11439"},
+                "llama_server": {"base_url": "http://127.0.0.1:8081"},
                 "gemini": {"api_key": secret_key},
             },
         },
@@ -357,7 +357,7 @@ async def test_cli_and_tui_restart_parity_and_settings_active_route(
     rc = run_status(SimpleNamespace(workdir=str(tmp_path), trusted=False, json=True))
     assert rc == 0
     cli_out = json.loads(capsys.readouterr().out)
-    assert cli_out["provider"] == "ollama"
+    assert cli_out["provider"] == "llama_server"
     assert cli_out["model"] == "qwen3.5:14b"
 
     # TUI startup banner events & SettingsScreen active route summary (no network probes)
@@ -372,10 +372,10 @@ async def test_cli_and_tui_restart_parity_and_settings_active_route(
     status_events = [e for e in posted if isinstance(e, ProviderStatusChangeEvent)]
     routing_events = [e for e in posted if isinstance(e, ModelRoutingEvent)]
     assert len(status_events) == 1
-    assert status_events[0].provider == "ollama"
+    assert status_events[0].provider == "llama_server"
     assert status_events[0].new_status == "checking"
     assert len(routing_events) == 1
-    assert routing_events[0].provider == "ollama"
+    assert routing_events[0].provider == "llama_server"
     assert routing_events[0].model == "qwen3.5:14b"
 
     async with app.run_test(size=(100, 30)) as pilot:
@@ -383,32 +383,33 @@ async def test_cli_and_tui_restart_parity_and_settings_active_route(
         await app.push_screen(modal)
         await pilot.pause()
         summary = str(modal.query_one("#active_route_summary", Static).render())
-        assert "ollama" in summary
+        assert "llama_server" in summary
         assert "qwen3.5:14b" in summary
-        assert "http://127.0.0.1:11439" in summary
+        assert "http://127.0.0.1:8081" in summary
         assert "local" in summary
         assert "permissionMode" in summary
         assert secret_key not in summary
 
 
-def test_ollama_adapter_and_metadata_propagate_default_model():
-    """OllamaAdapter exposes name/default_model and attach_provider_metadata applies UserPrefs model."""
-    from src.core.inference.adapters.ollama_adapter import OllamaAdapter
+def test_adapter_and_metadata_propagate_default_model():
+    """The generic adapter exposes name/default_model and attach_provider_metadata applies UserPrefs model."""
+    from src.core.inference.adapters.openai_compat_adapter import OpenAICompatibleAdapter
     from src.core.inference.provider_loading import attach_provider_metadata
 
-    adapter = OllamaAdapter(
-        name="ollama",
-        base_url="http://127.0.0.1:11434",
+    adapter = OpenAICompatibleAdapter(
+        name="llama_server",
+        base_url="http://127.0.0.1:8080/v1",
+        default_model="qwen3.5:latest",
         models=["qwen3.5:latest", "qwen3.5:9b"],
     )
-    assert adapter.name == "ollama"
+    assert adapter.name == "llama_server"
     assert adapter.default_model == "qwen3.5:latest"
 
     attach_provider_metadata(
         adapter,
         {
-            "name": "ollama",
-            "type": "ollama",
+            "name": "llama_server",
+            "type": "openai_compat",
             "default_model": "qwen3.5:9b",
             "active": True,
         },

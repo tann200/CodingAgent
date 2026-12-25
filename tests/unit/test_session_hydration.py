@@ -17,7 +17,7 @@ class TestSessionState:
         state.task = "Test task"
         state.current_plan = [{"description": "Step 1", "completed": False}]
         state.current_step = 0
-        state.provider = "lm_studio"
+        state.provider = "strata"
         state.model = "llama-3"
         state.files_modified = ["/path/to/file.py"]
         state.files_read = ["/path/to/read.py"]
@@ -30,7 +30,7 @@ class TestSessionState:
             {"description": "Step 1", "completed": False}
         ]
         assert result["currentPlan"]["currentStep"] == 0
-        assert result["provider"]["name"] == "lm_studio"
+        assert result["provider"]["name"] == "strata"
         assert result["provider"]["model"] == "llama-3"
         assert result["workspace"]["filesModified"] == ["/path/to/file.py"]
         assert result["workspace"]["filesRead"] == ["/path/to/read.py"]
@@ -72,7 +72,7 @@ class TestAgentSessionManagerHydration:
             task="Updated task",
             current_plan=[{"description": "New step", "completed": True}],
             current_step=1,
-            provider="ollama",
+            provider="llama_server",
             model="codellama",
         )
 
@@ -81,7 +81,7 @@ class TestAgentSessionManagerHydration:
         assert state.task == "Updated task"
         assert len(state.current_plan) == 1
         assert state.current_step == 1
-        assert state.provider == "ollama"
+        assert state.provider == "llama_server"
         assert state.model == "codellama"
 
     def test_update_session_state_partial(self):

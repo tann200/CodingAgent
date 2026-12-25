@@ -9,8 +9,8 @@ set / backoff formula; this module centralizes:
 - capped, jittered exponential backoff (via :func:`jittered_backoff`).
 
 Adapters that need retry use :func:`async_retry` (async) or call the
-classifiers directly.  This replaces the hand-rolled loops in
-``openai_compat_adapter`` and ``ollama_adapter`` with one policy.
+classifiers directly.  This replaces the hand-rolled per-adapter loops
+with one shared policy.
 
 Usage::
 
@@ -62,8 +62,8 @@ class ResiliencePolicy:
 # Default resilience policy shared across adapters.
 DEFAULT_RESILIENCE_POLICY = ResiliencePolicy()
 
-# Central retryable HTTP status set (was duplicated as `_RETRYABLE_STATUS` in
-# openai_compat_adapter.py and `status_code >= 500` in ollama_adapter.py).
+# Central retryable HTTP status set (was duplicated per adapter before the
+# shared retry policy landed).
 RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 
 

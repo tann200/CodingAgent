@@ -3,7 +3,7 @@
     "strata": {
       "options": {
         "name": "strata",
-        "type": "strata",
+        "type": "openai_compat",
         "baseURL": "http://127.0.0.1:8080/v1",
         "defaultModel": "qwen4-35b-a3b",
         "smallModel": "qwen3.5-9b",
@@ -24,7 +24,7 @@
     "basalt": {
       "options": {
         "name": "basalt",
-        "type": "basalt",
+        "type": "openai_compat",
         "baseURL": "http://127.0.0.1:8080/v1",
         "defaultModel": "qwen4-35b-a3b",
         "supportsNativeTools": true,
@@ -38,50 +38,6 @@
       },
       "models": {
         "qwen4-35b-a3b": {}
-      }
-    },
-    "lm_studio": {
-      "options": {
-        "name": "lm_studio",
-        "type": "lm_studio",
-        "baseURL": "http://127.0.0.1:1234/v1",
-        "defaultModel": "qwen/qwen3.5-9b",
-        "supportsNativeTools": true,
-        "skipFunctionsCompat": true,
-        "providerSupportsParallelTools": false,
-        "disableThinking": false,
-        "thinkingBudgetTokens": 4096,
-        "temperatureStructured": 0.0,
-        "temperatureCreative": 0.4,
-        "active": false
-      },
-      "models": {
-        "qwen/qwen3.5-9b": {},
-        "qwen4-35b-a3b": {},
-        "gemma-4-26b-a4b-it": {},
-        "gemma-4-e4b-it": {},
-        "Jackrong/Qwen3.5-27B-Claude-4.6-Opus-Reasoning-Distilled": {},
-        "llama-4-scout": {}
-      }
-    },
-    "ollama": {
-      "options": {
-        "name": "ollama",
-        "type": "ollama",
-        "baseURL": "http://127.0.0.1:11434",
-        "defaultModel": "qwen3.5:9b",
-        "contextLength": 32768,
-        "supportsNativeTools": true,
-        "providerSupportsParallelTools": false,
-        "disableThinking": false,
-        "active": false
-      },
-      "models": {
-        "qwen3.5:9b": {},
-        "qwen3.5:14b": {},
-        "llama-4-scout": {},
-        "deepseek-r1:14b": {},
-        "gemma-4:e4b": {}
       }
     },
     "github_copilot": {
@@ -159,7 +115,7 @@
     "litellm": {
       "options": {
         "name": "LiteLLM",
-        "type": "litellm",
+        "type": "openai_compat",
         "baseURL": "http://127.0.0.1:4000",
         "supportsNativeTools": true,
         "providerSupportsParallelTools": true,
@@ -171,7 +127,7 @@
     "mlx": {
       "options": {
         "name": "mlx_lm",
-        "type": "mlx",
+        "type": "openai_compat",
         "baseURL": "http://127.0.0.1:8080/v1",
         "supportsNativeTools": true,
         "providerSupportsParallelTools": false,
@@ -183,7 +139,7 @@
     "llama_server": {
       "options": {
         "name": "llama_server",
-        "type": "llama_server",
+        "type": "openai_compat",
         "baseURL": "http://127.0.0.1:8080/v1",
         "supportsNativeTools": true,
         "providerSupportsParallelTools": false,

@@ -1,4 +1,3 @@
-import importlib
 import time
 
 from src.core.orchestration.event_bus import EventBus
@@ -11,11 +10,11 @@ def test_orchestrator_emits_startup_and_model_events(monkeypatch, tmp_path):
     # Fake provider config in tmp_path
     providers = {
         "providers": {
-            "lm_studio": {
+            "llama_server": {
                 "options": {
-                    "name": "lm_studio",
-                    "type": "lm_studio",
-                    "baseURL": "http://localhost:1234/v1",
+                    "name": "llama_server",
+                    "type": "openai_compat",
+                    "baseURL": "http://localhost:8080/v1",
                 },
                 "models": {"qwen/qwen3.5-9b": {}},
             }
@@ -26,9 +25,14 @@ def test_orchestrator_emits_startup_and_model_events(monkeypatch, tmp_path):
 
     cfg.write_text(json.dumps(providers))
 
-    # Monkeypatch LMStudioAdapter.get_models_from_api to simulate models list
-    importlib.reload(importlib.import_module("src.core.inference.adapters.lm_studio_adapter"))
-    from src.core.inference.adapters.lm_studio_adapter import LmStudioAdapter as _LM
+    # Monkeypatch OpenAICompatibleAdapter.get_models_from_api to simulate models
+    # list.  Do NOT importlib.reload the shared adapter module here: reload
+    # creates fresh class objects and orphans the re-exported aliases in
+    # openai_adapter.py (the openrouter pattern), breaking class-identity
+    # comparisons in later tests within the same process.  The plain import
+    # hits the sys.modules cache the load path uses, so monkeypatch.setattr
+    # below patches exactly the class the resolver instantiates.
+    from src.core.inference.adapters.openai_compat_adapter import OpenAICompatibleAdapter as _LM
 
     def fake_get_models(self):
         calls.append(("get_models_called", True))

@@ -9,6 +9,9 @@ Configurable via environment variables:
 
 Mark ``basalt`` so the offline-probe isolation fixture does not disable
 loopback probing for these tests.
+
+The bundled ``basalt`` entry is typed ``openai_compat`` (the consolidated
+local-engine adapter), so these tests drive ``OpenAICompatibleAdapter``.
 """
 
 from __future__ import annotations
@@ -18,11 +21,9 @@ import os
 import pytest
 import requests
 
-from src.core.inference.adapters.basalt_adapter import (
-    DEFAULT_BASALT_BASE_URL,
-    BasaltAdapter,
-    discover_basalt_server,
-)
+from src.core.inference.adapters.openai_compat_adapter import OpenAICompatibleAdapter
+
+DEFAULT_BASALT_BASE_URL = "http://127.0.0.1:8080/v1"
 
 
 def _basalt_url() -> str:
@@ -33,14 +34,30 @@ def _basalt_model() -> str | None:
     return os.getenv("BASALT_MODEL")
 
 
+def _basalt_adapter(**kwargs) -> OpenAICompatibleAdapter:
+    return OpenAICompatibleAdapter(base_url=_basalt_url(), name="basalt", **kwargs)
+
+
+def _discover_model_ids() -> list[str]:
+    resp = _basalt_adapter().get_models_from_api()
+    ids: list[str] = []
+    for item in resp.get("models") or []:
+        if isinstance(item, dict):
+            mid = item.get("id") or item.get("name")
+            if mid:
+                ids.append(str(mid))
+        elif isinstance(item, str) and item:
+            ids.append(item)
+    return ids
+
+
 def _discover_model() -> str:
     model = _basalt_model()
     if model:
         return model
-    info = discover_basalt_server(_basalt_url(), timeout=3.0)
-    models = info.get("models") or []
-    if models:
-        return models[0]
+    ids = _discover_model_ids()
+    if ids:
+        return ids[0]
     return "qwen4-35b-a3b"
 
 
@@ -49,31 +66,31 @@ class TestBasaltLiveProvider:
     """Smoke-level live checks against the running Basalt server."""
 
     def test_discovery_reports_available_and_models(self):
-        info = discover_basalt_server(_basalt_url(), timeout=5.0)
-        assert info["available"] is True
-        assert info["base_url"] == _basalt_url()
-        assert isinstance(info["models"], list)
-        assert len(info["models"]) >= 1
+        adapter = _basalt_adapter()
+        assert adapter.validate_connection() is True
+        assert adapter.base_url == _basalt_url()
+        models = _discover_model_ids()
+        assert isinstance(models, list)
+        assert len(models) >= 1
 
     def test_adapter_defaults_from_env(self):
-        adapter = BasaltAdapter()
+        adapter = _basalt_adapter()
         assert adapter.base_url == _basalt_url()
         assert adapter.name == "basalt"
 
     def test_adapter_explicit_model(self):
         model = _discover_model()
-        adapter = BasaltAdapter(models=[model])
+        adapter = _basalt_adapter(models=[model])
         assert model in adapter.models
 
     def test_validate_connection(self, monkeypatch):
         monkeypatch.delenv("CODINGAGENT_DISABLE_BACKGROUND_PROBES", raising=False)
-        adapter = BasaltAdapter()
-        assert adapter.validate_connection() is True
+        assert _basalt_adapter().validate_connection() is True
 
     def test_generate_non_streaming(self, monkeypatch):
         monkeypatch.delenv("CODINGAGENT_DISABLE_BACKGROUND_PROBES", raising=False)
         model = _discover_model()
-        adapter = BasaltAdapter(models=[model])
+        adapter = _basalt_adapter(models=[model])
         out = adapter.generate(
             [{"role": "user", "content": "Say exactly: OK"}],
             model=model,
@@ -104,7 +121,7 @@ class TestBasaltComplexTasks:
     def test_multi_turn_conversation_preserves_history(self, monkeypatch):
         monkeypatch.delenv("CODINGAGENT_DISABLE_BACKGROUND_PROBES", raising=False)
         model = _discover_model()
-        adapter = BasaltAdapter(models=[model])
+        adapter = _basalt_adapter(models=[model])
 
         messages = [
             {"role": "system", "content": "You are a terse assistant. Reply in one word."},
@@ -129,7 +146,7 @@ class TestBasaltComplexTasks:
     def test_native_tool_calling(self, monkeypatch):
         monkeypatch.delenv("CODINGAGENT_DISABLE_BACKGROUND_PROBES", raising=False)
         model = _discover_model()
-        adapter = BasaltAdapter(models=[model])
+        adapter = _basalt_adapter(models=[model])
 
         tools = [
             {
@@ -164,7 +181,7 @@ class TestBasaltComplexTasks:
     def test_structured_json_output(self, monkeypatch):
         monkeypatch.delenv("CODINGAGENT_DISABLE_BACKGROUND_PROBES", raising=False)
         model = _discover_model()
-        adapter = BasaltAdapter(models=[model])
+        adapter = _basalt_adapter(models=[model])
 
         out = adapter.generate(
             [
@@ -187,7 +204,7 @@ class TestBasaltComplexTasks:
     def test_system_prompt_and_parameters(self, monkeypatch):
         monkeypatch.delenv("CODINGAGENT_DISABLE_BACKGROUND_PROBES", raising=False)
         model = _discover_model()
-        adapter = BasaltAdapter(models=[model])
+        adapter = _basalt_adapter(models=[model])
 
         out = adapter.generate(
             [
@@ -208,7 +225,7 @@ class TestBasaltComplexTasks:
     def test_streaming_yields_chunks(self, monkeypatch):
         monkeypatch.delenv("CODINGAGENT_DISABLE_BACKGROUND_PROBES", raising=False)
         model = _discover_model()
-        adapter = BasaltAdapter(models=[model])
+        adapter = _basalt_adapter(models=[model])
 
         out = adapter.generate(
             [{"role": "user", "content": "Count to three: one, two, three."}],
@@ -225,7 +242,7 @@ class TestBasaltComplexTasks:
     def test_longer_reasoning_task(self, monkeypatch):
         monkeypatch.delenv("CODINGAGENT_DISABLE_BACKGROUND_PROBES", raising=False)
         model = _discover_model()
-        adapter = BasaltAdapter(models=[model])
+        adapter = _basalt_adapter(models=[model])
 
         out = adapter.generate(
             [

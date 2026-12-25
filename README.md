@@ -36,9 +36,11 @@ OS launchers bootstrap a project `.venv` and forward CLI arguments:
 `scripts/start_windows.ps1` / `scripts/start_windows.bat`.
 
 Configure a provider through Settings, `codingagent setup`, user preferences,
-or supported environment variables. Provider adapters include local Ollama,
-LM Studio, llama-server and MLX, plus Gemini, Anthropic, NVIDIA NIM, Groq,
-Copilot and OpenAI-compatible endpoints. A bundled preset or saved credential
+or supported environment variables. Provider adapters serve local inference
+engines through the generic OpenAI-compatible adapter (llama-server, MLX, and
+the bundled Strata, Basalt and LiteLLM presets), plus Gemini, Anthropic,
+NVIDIA NIM, Groq, Copilot and other OpenAI-compatible endpoints. A bundled
+preset or saved credential
 is **configuration**, not proof of connectivity, model availability or task
 completion. Use an explicit provider/model for reproducible runs; one-run
 CLI overrides do not change saved defaults.

@@ -11,8 +11,6 @@ from src.core.context import context_builder as context_builder_module
 from src.core.context.context_builder import ContextBuilder
 from src.core.inference import local_runtime_autotune
 from src.core.inference import provider_context
-from src.core.inference.adapters.llama_server_adapter import LlamaServerAdapter
-from src.core.inference.adapters.ollama_adapter import OllamaAdapter
 from src.core.inference.adapters.openai_compat_adapter import OpenAICompatibleAdapter
 from src.core.orchestration.graph.runtime_policy import resolve_runtime_policy
 from src.core.orchestration.token_budget import TokenBudgetMonitor
@@ -37,92 +35,52 @@ def test_resolve_effective_context_window_precedence():
         adapter=adapter, model="local-model", fallback=2048
     ) == (8192, "adapter")
 
-    provider_context.set_active_context_length(16384, provider_id="ollama")
+    provider_context.set_active_context_length(16384, provider_id="llama_server")
     assert provider_context.resolve_effective_context_window(
-        provider_id="ollama", fallback=2048
+        provider_id="llama_server", fallback=2048
     ) == (16384, "live")
     assert provider_context.resolve_effective_context_window(
-        provider_id="lm_studio", fallback=2048
+        provider_id="mlx", fallback=2048
     ) == (2048, "fallback")
-    assert provider_context.get_live_context_window("lm_studio") == 0
+    assert provider_context.get_live_context_window("mlx") == 0
 
 
-def test_llama_server_adapter_exposes_live_n_ctx():
-    adapter = LlamaServerAdapter(base_url="http://127.0.0.1:8080/v1")
-    adapter.get_server_props = lambda: {"n_ctx": 24576}  # type: ignore[method-assign]
-    assert adapter.get_loaded_context_length() == 24576
-
-    adapter.get_server_props = lambda: (_ for _ in ()).throw(RuntimeError("offline"))  # type: ignore[method-assign]
-    assert adapter.get_loaded_context_length() == 0
-
-
-def test_ollama_adapter_reads_loaded_context_from_ps():
-    adapter = object.__new__(OllamaAdapter)
-    adapter.base_url = "http://127.0.0.1:11434"
-    adapter.default_model = "qwen3.5:9b"
-    adapter.provider = {}
-
-    class _Response:
-        status_code = 200
-
-        @staticmethod
-        def json():
-            return {
-                "models": [
-                    {
-                        "name": "qwen3.5:9b",
-                        "context_length": 32768,
-                    }
-                ]
-            }
-
-    adapter._call_requests = lambda method, url, **kwargs: _Response()  # type: ignore[method-assign]
-    assert adapter.get_loaded_context_length() == 32768
-
-    adapter._call_requests = lambda method, url, **kwargs: (_ for _ in ()).throw(  # type: ignore[method-assign]
-        RuntimeError("offline")
-    )
-    assert adapter.get_loaded_context_length() == 0
-
-
-def test_autotune_captures_lm_studio_live_context(monkeypatch):
+def test_autotune_captures_llama_server_live_context(monkeypatch):
     class _Response:
         status_code = 200
         content = b"{}"
 
         @staticmethod
         def json():
-            return {
-                "data": [
-                    {
-                        "id": "gemma-4-e4b-it",
-                        "loaded_context_length": 16384,
-                    }
-                ]
-            }
+            return {"default_generation_settings": {"n_ctx": 24576}}
 
-    monkeypatch.setattr(
-        local_runtime_autotune.requests,
-        "get",
-        lambda url, timeout: _Response(),
-    )
+    def _fake_get(url, timeout):
+        if url.endswith("/props"):
+            return _Response()
+        return SimpleNamespace(
+            status_code=200,
+            content=b"{}",
+            json=lambda: {"data": [{"id": "gemma-4-e4b-it"}]},
+        )
+
+    monkeypatch.setattr(local_runtime_autotune.requests, "get", _fake_get)
     ok, models, live_n_ctx, _latency = local_runtime_autotune._default_probe_endpoint(
-        "lm_studio", "http://127.0.0.1:1234/v1"
+        "llama_server", "http://127.0.0.1:8080/v1"
     )
     assert ok is True
     assert models == ["gemma-4-e4b-it"]
-    assert live_n_ctx == 16384
+    assert live_n_ctx == 24576
 
 
 def test_runtime_policy_and_token_budget_use_live_window():
-    provider_context.set_active_context_length(8192, provider_id="ollama")
+    provider_context.set_active_context_length(8192, provider_id="llama_server")
 
-    policy = resolve_runtime_policy(provider="ollama", model="qwen3.5:9b")
+    policy = resolve_runtime_policy(provider="llama_server", model="qwen3.5:9b")
     assert policy.context_window == 8192
 
     monitor = TokenBudgetMonitor()
     monitor.check_budget(
-        {"history": [{"role": "user", "content": "hello"}], "provider": "ollama"}
+        {"history": [{"role": "user", "content": "hello"}], "provider": "llama_server"}
     )
     # FU23-H3: state without a session_id keys the budget under the
     # resolver's per-process fallback, not the shared "default" bucket.
@@ -131,12 +89,12 @@ def test_runtime_policy_and_token_budget_use_live_window():
     fallback = resolve_session_id(None, context="token-budget")
     assert monitor.get_budget(fallback).max_tokens == 8192
 
-    stale = resolve_runtime_policy(provider="lm_studio", model="gemma-4-e4b-it")
+    stale = resolve_runtime_policy(provider="mlx", model="gemma-4-e4b-it")
     assert stale.context_window != 8192
 
 
 def test_token_budget_ignores_live_window_for_unknown_provider():
-    provider_context.set_active_context_length(8192, provider_id="ollama")
+    provider_context.set_active_context_length(8192, provider_id="llama_server")
     monitor = TokenBudgetMonitor()
     monitor.update("cached-session", used_tokens=10, max_tokens=4096)
 

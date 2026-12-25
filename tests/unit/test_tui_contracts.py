@@ -22,12 +22,12 @@ def test_agent_bridge_publish_typed_reaches_event_bus_and_legacy_subscribers():
     bridge._bus = bus
     bridge._typed_bus = bus._typed
     try:
-        bridge.publish_typed(ModelRouting(provider="ollama", selected="qwen3:14b", available_models=[]))
+        bridge.publish_typed(ModelRouting(provider="llama_server", selected="qwen3:14b", available_models=[]))
     finally:
         bus._typed.shutdown(timeout=1.0)
 
     assert len(received_legacy) == 1
-    assert received_legacy[0]["provider"] == "ollama"
+    assert received_legacy[0]["provider"] == "llama_server"
     assert received_legacy[0]["selected"] == "qwen3:14b"
 
 

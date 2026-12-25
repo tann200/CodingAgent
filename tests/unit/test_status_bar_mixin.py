@@ -285,11 +285,11 @@ class TestUpdateProviderStatusWidgets:
         assert "configured" in self.app._widgets["sb_provider"]._content
 
     def test_status_label_reachable(self):
-        self.app._update_provider_status_widgets("ollama", "reachable")
+        self.app._update_provider_status_widgets("llama_server", "reachable")
         assert "reachable" in self.app._widgets["sb_provider"]._content
 
     def test_status_label_model_ready(self):
-        self.app._update_provider_status_widgets("ollama", "model_ready")
+        self.app._update_provider_status_widgets("llama_server", "model_ready")
         assert "model ready" in self.app._widgets["sb_provider"]._content
 
     def test_model_updates_sb_model_info(self):

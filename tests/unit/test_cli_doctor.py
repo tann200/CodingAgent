@@ -32,19 +32,19 @@ class TestDoctorArgParser:
             [
                 "doctor",
                 "--provider",
-                "ollama",
+                "llama_server",
                 "--model",
                 "qwen3.5:9b",
                 "--endpoint",
-                "http://localhost:11434",
+                "http://localhost:8080",
                 "--validate-tools",
                 "--json",
             ]
         )
         assert args.subcommand == "doctor"
-        assert args.provider == "ollama"
+        assert args.provider == "llama_server"
         assert args.model == "qwen3.5:9b"
-        assert args.endpoint == "http://localhost:11434"
+        assert args.endpoint == "http://localhost:8080"
         assert args.validate_tools is True
         assert args.json is True
 
@@ -67,7 +67,7 @@ class TestEndpointReachability:
         mock_resp.status_code = 200
         mock_get.return_value = mock_resp
 
-        online, latency, err = doctor_cmd.check_endpoint_reachability("http://localhost:11434")
+        online, latency, err = doctor_cmd.check_endpoint_reachability("http://localhost:8080")
         assert online is True
         assert isinstance(latency, float)
         assert err is None
@@ -76,7 +76,7 @@ class TestEndpointReachability:
     def test_endpoint_connection_refused(self, mock_get):
         mock_get.side_effect = requests.exceptions.ConnectionError("Connection refused")
 
-        online, latency, err = doctor_cmd.check_endpoint_reachability("http://localhost:11434")
+        online, latency, err = doctor_cmd.check_endpoint_reachability("http://localhost:8080")
         assert online is False
         assert latency is None
         assert "Connection refused" in str(err)
@@ -85,7 +85,7 @@ class TestEndpointReachability:
     def test_endpoint_timeout(self, mock_get):
         mock_get.side_effect = requests.exceptions.Timeout("Timed out")
 
-        online, latency, err = doctor_cmd.check_endpoint_reachability("http://localhost:11434", timeout=0.5)
+        online, latency, err = doctor_cmd.check_endpoint_reachability("http://localhost:8080", timeout=0.5)
         assert online is False
         assert latency is None
         assert "timed out" in str(err).lower()
@@ -131,22 +131,22 @@ class TestToolSchemaValidation:
 
 class TestNativeToolAcceptance:
     @patch("requests.post")
-    def test_ollama_acceptance_success(self, mock_post):
+    def test_local_acceptance_success(self, mock_post):
         mock_resp = MagicMock()
         mock_resp.status_code = 200
         mock_post.return_value = mock_resp
 
         schemas = doctor_cmd.get_tool_schemas_for_tier("compact-flat")[:2]
         ok, err = doctor_cmd.test_server_native_tool_acceptance(
-            url="http://localhost:11434",
-            provider_type="ollama",
+            url="http://localhost:8080",
+            provider_type="llama_server",
             model="qwen3.5:9b",
             schemas=schemas,
         )
         assert ok is True
         assert err is None
         mock_post.assert_called_once()
-        assert mock_post.call_args[0][0] == "http://localhost:11434/api/chat"
+        assert mock_post.call_args[0][0] == "http://localhost:8080/v1/chat/completions"
 
     @patch("requests.post")
     def test_openai_compat_acceptance_rejected(self, mock_post):
@@ -157,8 +157,8 @@ class TestNativeToolAcceptance:
 
         schemas = doctor_cmd.get_tool_schemas_for_tier("compact-flat")[:2]
         ok, err = doctor_cmd.test_server_native_tool_acceptance(
-            url="http://localhost:1234/v1",
-            provider_type="lm_studio",
+            url="http://localhost:8080/v1",
+            provider_type="llama_server",
             model="qwen/qwen3.5-9b",
             schemas=schemas,
         )
@@ -172,37 +172,17 @@ class TestNativeToolAcceptance:
 
 
 class TestProviderDiagnosis:
-    def test_ollama_offline_diagnosis(self):
+    def test_openai_compat_offline_diagnosis(self):
         with patch.object(doctor_cmd, "check_endpoint_reachability", return_value=(False, None, "Connection refused")):
-            diag = doctor_cmd.diagnose_ollama_provider(
-                provider_cfg={"name": "ollama", "base_url": "http://localhost:11434"}
+            diag = doctor_cmd.diagnose_openai_compat_provider(
+                provider_name="llama_server",
+                provider_cfg={"name": "llama_server", "base_url": "http://localhost:8080/v1"},
             )
             assert diag["status"] == "offline"
             assert diag["online"] is False
-            assert any("ollama serve" in r for r in diag["recommendations"])
+            assert any("not reachable" in r for r in diag["recommendations"])
 
-    def test_ollama_online_compact_model_resolved(self):
-        with patch.object(doctor_cmd, "check_endpoint_reachability", return_value=(True, 12.5, None)), \
-             patch("requests.get") as mock_get:
-            mock_tags_resp = MagicMock()
-            mock_tags_resp.status_code = 200
-            mock_tags_resp.json.return_value = {"models": [{"name": "qwen3.5:9b"}]}
-            mock_get.return_value = mock_tags_resp
-
-            diag = doctor_cmd.diagnose_ollama_provider(
-                provider_cfg={"name": "ollama", "base_url": "http://localhost:11434"},
-                target_model="qwen3.5:9b",
-            )
-            assert diag["status"] in ("healthy", "warning")
-            assert diag["online"] is True
-            assert diag["latency_ms"] == 12.5
-            assert diag["target_model"] == "qwen3.5:9b"
-            assert diag["policy"]["tier"] == "compact"
-            assert diag["policy"]["toolset"] == "compact-flat"
-            assert diag["policy"]["tool_limit"] == 10
-            assert diag["tool_validation"]["schemas_valid"] is True
-
-    def test_lm_studio_online_diagnosis(self):
+    def test_openai_compat_online_diagnosis(self):
         from src.core.inference import provider_context as _pc
 
         with patch.object(_pc, "_live_context_length", 0), \
@@ -215,8 +195,8 @@ class TestProviderDiagnosis:
             mock_get.return_value = mock_models_resp
 
             diag = doctor_cmd.diagnose_openai_compat_provider(
-                provider_name="lm_studio",
-                provider_cfg={"name": "lm_studio", "base_url": "http://localhost:1234/v1"},
+                provider_name="llama_server",
+                provider_cfg={"name": "llama_server", "base_url": "http://localhost:8080/v1"},
                 target_model="qwen/qwen3.5-9b",
             )
             assert diag["status"] == "healthy"
@@ -225,6 +205,7 @@ class TestProviderDiagnosis:
             assert diag["policy"]["tier"] == "compact"
             assert diag["policy"]["toolset"] == "compact-flat"
             assert diag["policy"]["tool_limit"] == 10
+            assert diag["tool_validation"]["schemas_valid"] is True
 
 
 # --------------------------------------------------------------------------
@@ -236,7 +217,7 @@ class TestDoctorExecution:
     @pytest.fixture(autouse=True)
     def offline_catalog(self, monkeypatch):
         monkeypatch.setattr(doctor_cmd, "load_providers_config", lambda: [
-            {"name": "ollama", "type": "ollama", "base_url": "http://127.0.0.1:11434"}
+            {"name": "llama_server", "type": "openai_compat", "base_url": "http://127.0.0.1:8080/v1"}
         ])
         monkeypatch.setattr(
             doctor_cmd,

@@ -36,7 +36,7 @@ from src.core.errors import (
         ("exceeds the available context", ErrorCode.LLM_CONTEXT_OVERFLOW),
         ("prompt is too long for this model", ErrorCode.LLM_CONTEXT_OVERFLOW),
         # Connection failures
-        ("Connection refused to localhost:11434", ErrorCode.LLM_CONNECTION_FAILED),
+        ("Connection refused to localhost:8080", ErrorCode.LLM_CONNECTION_FAILED),
         ("ConnectionResetError: [Errno 104]", ErrorCode.LLM_CONNECTION_FAILED),
         # Permission denied
         ("Permission denied: /etc/passwd", ErrorCode.TOOL_PERMISSION_DENIED),
@@ -171,13 +171,13 @@ def test_to_dict_includes_error_code() -> None:
         ErrorCode.LLM_RATE_LIMITED,
         "429",
         retryable=True,
-        context={"provider": "lmstudio"},
+        context={"provider": "llama_server"},
     )
     d = err.to_dict()
     assert d["error_code"] == "llm.rate_limited"
     assert d["message"] == "429"
     assert d["retryable"] is True
-    assert d["provider"] == "lmstudio"
+    assert d["provider"] == "llama_server"
 
 
 def test_from_dict_round_trip() -> None:

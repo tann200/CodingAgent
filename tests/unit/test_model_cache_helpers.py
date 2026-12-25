@@ -6,11 +6,11 @@ from src.core.inference.model_cache import (
 
 
 def test_get_cached_models_if_fresh_returns_value_inside_ttl():
-    cache = {"lm_studio": ["a"]}
-    cache_time = {"lm_studio": 100.0}
+    cache = {"llama_server": ["a"]}
+    cache_time = {"llama_server": 100.0}
 
     result = get_cached_models_if_fresh(
-        provider_key="lm_studio",
+        provider_key="llama_server",
         cache=cache,
         cache_time=cache_time,
         ttl=300,
@@ -25,15 +25,15 @@ def test_store_cached_models_updates_cache_and_time():
     cache_time = {}
 
     store_cached_models(
-        provider_key="lm_studio",
+        provider_key="llama_server",
         models=["x"],
         cache=cache,
         cache_time=cache_time,
         now=123.0,
     )
 
-    assert cache["lm_studio"] == ["x"]
-    assert cache_time["lm_studio"] == 123.0
+    assert cache["llama_server"] == ["x"]
+    assert cache_time["llama_server"] == 123.0
 
 
 def test_extract_models_from_api_response_reads_ids_and_strings():

@@ -56,8 +56,7 @@ _PYTEST_SCOPE = (
     "tests/e2e",
 )
 _PYTEST_MARKER_FILTER = (
-    "not real_llm and not lmstudio and not ollama "
-    "and not strata and not basalt and not quarantine"
+    "not real_llm and not strata and not basalt and not quarantine"
 )
 
 # Frozen command table.  Key order is the execution order of ``all``.

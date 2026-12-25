@@ -17,10 +17,10 @@ def _isolated_providers_json(tmp_path, monkeypatch):
 
     _on_model_routing's cross-provider branch persists the active flag via
     resolve_config_path(); unpatched, these tests wrote to the COMMITTED
-    src/config/providers.json (flipping lmstudio true->false, ollama
-    false->true — and, with an unknown provider key, all flags false) while
-    the suite stayed green. The copy keeps read/persist behaviour identical
-    without corrupting repo state.
+    src/config/providers.json (flipping one bundled provider true->false and
+    another false->true — and, with an unknown provider key, all flags
+    false) while the suite stayed green. The copy keeps read/persist
+    behaviour identical without corrupting repo state.
     """
     real = Path(__file__).resolve().parent.parent.parent / "src" / "config" / "providers.json"
     sandbox = tmp_path / "providers.json"
@@ -106,7 +106,7 @@ class TestOnModelRouting:
         pm = ProviderManager()
         adapter = MagicMock(spec=[])  # no attributes
         pm.get_active_adapter = lambda: adapter
-        pm._on_model_routing({"selected": "llama3.2", "provider": "ollama"})
+        pm._on_model_routing({"selected": "llama3.2", "provider": "llama_server"})
         # Should complete without error
 
     def test_handles_no_active_adapter(self):
@@ -188,18 +188,18 @@ class TestPersistActiveProviderAtomic:
             json.dumps(
                 {
                     "providers": {
-                        "lm-studio": {
+                        "strata": {
                             "options": {
-                                "name": "lm-studio",
-                                "type": "openai",
+                                "name": "strata",
+                                "type": "openai_compat",
                                 "active": True,
                             },
                             "models": {},
                         },
-                        "ollama": {
+                        "llama_server": {
                             "options": {
-                                "name": "ollama",
-                                "type": "ollama",
+                                "name": "llama_server",
+                                "type": "openai_compat",
                                 "active": False,
                             },
                             "models": {},
@@ -211,15 +211,15 @@ class TestPersistActiveProviderAtomic:
         )
         pm = ProviderManager(providers_config_path=str(cfg))
 
-        assert pm._persist_active_provider("ollama") is True
+        assert pm._persist_active_provider("llama_server") is True
 
         entries = json.loads(cfg.read_text(encoding="utf-8"))
         assert {
             key: entry["options"]["active"]
             for key, entry in entries["providers"].items()
         } == {
-            "lm-studio": False,
-            "ollama": True,
+            "strata": False,
+            "llama_server": True,
         }
         # Atomic swap leaves no temp residue behind.
         assert list(tmp_path.glob("*.tmp")) == []
@@ -232,10 +232,10 @@ class TestPersistActiveProviderAtomic:
             json.dumps(
                 {
                     "providers": {
-                        "ollama": {
+                        "llama_server": {
                             "options": {
-                                "name": "ollama",
-                                "type": "ollama",
+                                "name": "llama_server",
+                                "type": "openai_compat",
                                 "active": True,
                             },
                             "models": {},
@@ -249,5 +249,5 @@ class TestPersistActiveProviderAtomic:
 
         assert pm._persist_active_provider("no_such_provider") is True
         entries = json.loads(cfg.read_text(encoding="utf-8"))
-        assert entries["providers"]["ollama"]["options"]["active"] is False
+        assert entries["providers"]["llama_server"]["options"]["active"] is False
         assert list(tmp_path.glob("*.tmp")) == []

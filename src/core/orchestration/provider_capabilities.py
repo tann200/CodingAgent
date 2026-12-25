@@ -24,12 +24,11 @@ _PROVIDER_FAMILY_MAP: Dict[str, str] = {
     "github_copilot": "openai",
     "copilot": "openai",
     # Local / self-hosted
-    "ollama": "local",
-    "lm_studio": "local",
-    "lmstudio": "local",
     "llama_server": "local",
     "mlx": "local",
     "mlx_lm": "local",
+    "strata": "local",
+    "basalt": "local",
     "local": "local",
     # Test mock
     "mock": "mock",
@@ -40,7 +39,7 @@ def _map_provider_family_impl(raw_name: str) -> str:
     """Map a provider name/type string to a canonical family string.
 
     Matching is case-insensitive and checks for substring containment so
-    that variant spellings (e.g. "lm-studio", "LMStudio") are captured.
+    that variant spellings (e.g. "anthropic-vertex") are captured.
     Returns ``"default"`` when no known family matches.
     """
     normalised = raw_name.lower().replace("-", "_").replace(" ", "_")
@@ -151,11 +150,11 @@ def get_provider_capabilities_impl(orch: Any) -> Dict[str, Any]:
             raw_name = _extract_str(getattr(orch._adapter, "name", None))
 
         # ── 2. Resolve provider_family ─────────────────────────────────
-        lookup_str = raw_type or raw_name or ""
+        # Name-first: the consolidated local engines all share the
+        # "openai_compat" transport type, so the provider name carries the
+        # family signal; type is only consulted when no name is present.
+        lookup_str = raw_name or raw_type or ""
         family = _map_provider_family_impl(lookup_str) if lookup_str else "default"
-        # If type didn't resolve, try name as well
-        if family == "default" and raw_type and raw_name:
-            family = _map_provider_family_impl(raw_name)
 
         capabilities["provider_family"] = family
         capabilities["provider_name"] = explicit_provider or raw_name or raw_type or ""

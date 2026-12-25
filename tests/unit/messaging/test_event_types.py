@@ -561,13 +561,13 @@ class TestProviderModel:
 
     def test_uc_pr_03_models_cached_no_list(self):
         """UC-PR-03: Cached event may carry no model list (probe shortcut)."""
-        e = ProviderModelsCached(provider="lm_studio")
+        e = ProviderModelsCached(provider="llama_server")
         assert e.models is None
 
     def test_uc_pr_04_models_empty(self):
         """UC-PR-04: 'No models available' warning shown."""
-        e = ProviderModelsEmpty(provider="ollama")
-        assert e.provider == "ollama"
+        e = ProviderModelsEmpty(provider="llama_server")
+        assert e.provider == "llama_server"
 
     def test_uc_pr_05_models_updated(self):
         """UC-PR-05: Model selector refreshed after settings fetch."""
@@ -934,7 +934,7 @@ class TestSerialisation:
         SessionRequestState(session_id="s1"),
         ProviderStatusChanged(provider="anthropic", status="connected"),
         ProviderModelsList(provider="anthropic", models=["m1"]),
-        ProviderModelsEmpty(provider="ollama"),
+        ProviderModelsEmpty(provider="llama_server"),
         ProviderUnavailable(reason="No key"),
         ProviderConfigMissing(path="/tmp/config.json"),
         ProviderLimit(error="429"),

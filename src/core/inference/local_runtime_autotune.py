@@ -1,7 +1,7 @@
 """Zero-config local runtime detection and auto-tuning (TASK-27).
 
-Probes common local inference runtimes (``llama-server``, ``mlx``, ``ollama``,
-``lm_studio``), inspects hardware RAM/VRAM headroom via
+Probes common local inference runtimes (``llama-server``, ``mlx``), inspects
+hardware RAM/VRAM headroom via
 ``detect_hardware()``, and computes safe ``n_ctx``, ``kv_cache_quant``,
 ``ModelRuntimePolicy`` tier, and flat toolset recommendations without requiring
 manual JSON edits.
@@ -23,8 +23,6 @@ from src.core.orchestration.graph.runtime_policy import resolve_runtime_policy
 LOCAL_RUNTIME_ENDPOINTS: Tuple[Tuple[str, str, str], ...] = (
     ("llama_server", "http://127.0.0.1:8080", "/v1/models"),
     ("mlx", "http://127.0.0.1:8081", "/v1/models"),
-    ("ollama", "http://127.0.0.1:11434", "/api/tags"),
-    ("lm_studio", "http://127.0.0.1:1234", "/v1/models"),
 )
 
 ProbeFn = Callable[[str, str, float], Tuple[bool, List[str], Optional[int], Optional[float]]]
@@ -35,7 +33,7 @@ def _default_probe_endpoint(
 ) -> Tuple[bool, List[str], Optional[int], Optional[float]]:
     """Probe *base_url* for reachability, loaded model IDs, and live ``n_ctx``."""
     clean = base_url.rstrip("/")
-    path = "/api/tags" if provider == "ollama" else "/v1/models"
+    path = "/v1/models"
     t0 = time.perf_counter()
     try:
         resp = requests.get(f"{clean}{path}", timeout=timeout)
@@ -47,11 +45,7 @@ def _default_probe_endpoint(
         return False, [], None, None
 
     models: List[str] = []
-    if provider == "ollama" and isinstance(data, dict):
-        for item in data.get("models") or []:
-            if isinstance(item, dict) and item.get("name"):
-                models.append(str(item["name"]))
-    elif isinstance(data, dict):
+    if isinstance(data, dict):
         for item in data.get("data") or []:
             if isinstance(item, dict) and item.get("id"):
                 models.append(str(item["id"]))
@@ -66,50 +60,6 @@ def _default_probe_endpoint(
                     gen = props.get("default_generation_settings") or {}
                     if isinstance(gen, dict) and gen.get("n_ctx"):
                         live_n_ctx = int(gen["n_ctx"])
-        except Exception:
-            pass
-    elif provider == "lm_studio":
-        api_root = clean[:-3] if clean.endswith("/v1") else clean
-        try:
-            models_resp = requests.get(
-                f"{api_root}/api/v0/models", timeout=timeout
-            )
-            if models_resp.status_code == 200:
-                payload = models_resp.json()
-                entries = (
-                    payload.get("data") or payload.get("models") or []
-                    if isinstance(payload, dict)
-                    else payload
-                    if isinstance(payload, list)
-                    else []
-                )
-                for item in entries:
-                    if not isinstance(item, dict):
-                        continue
-                    ctx = item.get("loaded_context_length") or item.get(
-                        "max_context_length"
-                    )
-                    if ctx and int(ctx) > (live_n_ctx or 0):
-                        live_n_ctx = int(ctx)
-        except Exception:
-            pass
-    elif provider == "ollama":
-        try:
-            ps_resp = requests.get(f"{clean}/api/ps", timeout=timeout)
-            if ps_resp.status_code == 200:
-                payload = ps_resp.json()
-                for item in (
-                    payload.get("models") or [] if isinstance(payload, dict) else []
-                ):
-                    if not isinstance(item, dict):
-                        continue
-                    ctx = (
-                        item.get("context_length")
-                        or item.get("num_ctx")
-                        or item.get("n_ctx")
-                    )
-                    if ctx and int(ctx) > (live_n_ctx or 0):
-                        live_n_ctx = int(ctx)
         except Exception:
             pass
 

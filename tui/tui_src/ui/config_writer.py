@@ -8,7 +8,7 @@ providers.json format
 The file is a **top-level list** of provider dicts, e.g.::
 
     [
-      {"name": "lm_studio", "type": "lm_studio", "base_url": "...", ...},
+      {"name": "llama_server", "type": "openai_compat", "base_url": "...", ...},
       {"name": "GitHub Copilot", "type": "github_copilot", ...}
     ]
 

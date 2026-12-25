@@ -33,7 +33,7 @@ so changing a gate is a deliberate two-file edit (table + pin) — and the CI
 quality job calls the same table for its lint and type steps, so local and CI
 verdicts cannot drift. The pytest gate covers the five offline suites (unit,
 integration, integration_real, acceptance, e2e) with the CI unit-job marker
-filter (excludes `real_llm`, `lmstudio`, `ollama`, `strata`, `basalt`,
+filter (excludes `real_llm`, `strata`, `basalt`,
 `quarantine`); `tests/benchmarks` stays a CI-only scope.
 
 The repo-wide mypy gate and the strict-island mypy gate are both exit-code

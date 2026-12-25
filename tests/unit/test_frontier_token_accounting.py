@@ -20,7 +20,7 @@ async def test_frontier_turn_passes_session_id_and_records_token_totals(tmp_path
         captured.update(kwargs)
         return {
             "ok": True,
-            "provider": "ollama",
+            "provider": "llama_server",
             "model": "qwen3.5:9b",
             "prompt_tokens": 120,
             "completion_tokens": 24,
@@ -41,7 +41,7 @@ async def test_frontier_turn_passes_session_id_and_records_token_totals(tmp_path
 
     response, content_text, tool_calls = await call_llm_for_turn_impl(
         messages=[{"role": "user", "content": "Reply with exactly: LIVEOK"}],
-        provider_name="ollama",
+        provider_name="llama_server",
         model_name="qwen3.5:9b",
         orchestrator=orch,
         turns_taken=0,
@@ -79,7 +79,7 @@ async def test_frontier_turn_ignores_missing_token_counts(tmp_path):
 
     await call_llm_for_turn_impl(
         messages=[{"role": "user", "content": "Reply with exactly: LIVEOK"}],
-        provider_name="ollama",
+        provider_name="llama_server",
         model_name="qwen3.5:9b",
         orchestrator=orch,
         turns_taken=0,

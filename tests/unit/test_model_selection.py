@@ -1,7 +1,6 @@
 from src.core.inference.model_selection import (
     canonical_provider,
     load_provider,
-    lmstudio_full_id,
     normalize_models_for_provider,
     resolve_requested_model,
     resolve_config_path,
@@ -34,32 +33,25 @@ def test_select_model_name_returns_none_when_requested_missing_or_empty():
     assert select_model_name(["provider/model-a"], "missing") is None
 
 
-def test_lmstudio_full_id_normalizes_colon_models_and_preserves_full_ids():
-    assert lmstudio_full_id("qwen3.5:9b") == "qwen/qwen3.5-9b"
-    assert lmstudio_full_id("vendor/model-name") == "vendor/model-name"
-    assert lmstudio_full_id("plain-model") == "plain-model"
-
-
 def test_canonical_provider_delegates_to_provider_config_normalizer():
     assert canonical_provider(
-        "LM Studio",
-        canonical_provider_name_fn=lambda name: "lm_studio" if name else "",
-    ) == "lm_studio"
+        "Llama Server",
+        canonical_provider_name_fn=lambda name: "llama_server" if name else "",
+    ) == "llama_server"
 
 
 def test_normalize_models_for_provider_delegates_shared_normalizer():
     calls = []
 
     result = normalize_models_for_provider(
-        {"name": "lm studio", "models": [{"name": "qwen3.5:9b"}]},
-        normalize_provider_models_fn=lambda provider, **kwargs: calls.append((provider, kwargs)) or ["qwen/qwen3.5-9b"],
+        {"name": "llama server", "models": [{"name": "qwen3.5:9b"}]},
+        normalize_provider_models_fn=lambda provider, **kwargs: calls.append((provider, kwargs)) or ["qwen3.5-9b"],
         valid_str_fn=lambda value: bool(value),
-        canonical_provider_fn=lambda name: "lm_studio",
-        lmstudio_full_id_fn=lmstudio_full_id,
+        canonical_provider_fn=lambda name: "llama_server",
     )
 
-    assert result == ["qwen/qwen3.5-9b"]
-    assert calls and calls[0][0]["name"] == "lm studio"
+    assert result == ["qwen3.5-9b"]
+    assert calls and calls[0][0]["name"] == "llama server"
 
 
 def test_resolve_config_path_delegates_to_provider_config_resolver(tmp_path):
@@ -78,16 +70,16 @@ def test_set_provider_active_delegates_with_injected_collaborators():
     calls = []
 
     set_provider_active(
-        provider_type="lm_studio",
+        provider_type="llama_server",
         active=True,
         set_provider_active_flag_fn=lambda **kwargs: calls.append(kwargs),
         resolve_config_path_fn=lambda path=None: __import__("pathlib").Path("/tmp/providers.json"),
-        canonical_provider_fn=lambda name: "lm_studio",
+        canonical_provider_fn=lambda name: "llama_server",
         lock=object(),
         logger=object(),
     )
 
-    assert calls and calls[0]["provider_type"] == "lm_studio"
+    assert calls and calls[0]["provider_type"] == "llama_server"
     assert calls[0]["active"] is True
 
 
@@ -122,7 +114,7 @@ def test_save_provider_writes_new_config_file(tmp_path):
     config_path = tmp_path / "providers.json"
 
     assert save_provider(
-        {"name": "test", "type": "ollama"},
+        {"name": "test", "type": "openai_compat"},
         path=None,
         initial_path=None,
         resolve_config_path_fn=lambda path=None: config_path,
@@ -134,7 +126,7 @@ def test_save_provider_writes_new_config_file(tmp_path):
     assert json.loads(config_path.read_text(encoding="utf-8")) == {
         "providers": {
             "test": {
-                "options": {"name": "test", "type": "ollama"},
+                "options": {"name": "test", "type": "openai_compat"},
                 "models": {},
             }
         }
@@ -150,7 +142,7 @@ def test_save_provider_updates_existing_provider_in_nested_format(tmp_path):
                     "existing": {
                         "options": {
                             "name": "existing",
-                            "type": "ollama",
+                            "type": "openai_compat",
                             "baseURL": "http://old",
                         },
                         "models": {},
@@ -166,7 +158,7 @@ def test_save_provider_updates_existing_provider_in_nested_format(tmp_path):
     )
 
     assert save_provider(
-        {"name": "existing", "type": "ollama", "base_url": "http://new"},
+        {"name": "existing", "type": "openai_compat", "base_url": "http://new"},
         path=None,
         initial_path=None,
         resolve_config_path_fn=lambda path=None: config_path,
@@ -179,7 +171,7 @@ def test_save_provider_updates_existing_provider_in_nested_format(tmp_path):
             "existing": {
                 "options": {
                     "name": "existing",
-                    "type": "ollama",
+                    "type": "openai_compat",
                     "baseURL": "http://new",
                 },
                 "models": {},

@@ -56,9 +56,9 @@ def _seed_session(session_dir: Path, session_id: str, task_name: str, messages) 
 class TestParser:
     def test_provider_model_flags(self):
         args = _parse_args(
-            ["--task", "hi", "--provider", "ollama", "--model", "llama3", "--output-format", "raw"]
+            ["--task", "hi", "--provider", "llama_server", "--model", "llama3", "--output-format", "raw"]
         )
-        assert args.provider == "ollama"
+        assert args.provider == "llama_server"
         assert args.model == "llama3"
         assert args.continue_task is False
 
@@ -212,25 +212,25 @@ class TestStatusSubcommand:
         monkeypatch.setattr(
             status_cmd,
             "_active_provider",
-            lambda: {"provider": "lm_studio", "model": "qwen/qwen3.5-9b"},
+            lambda: {"provider": "strata", "model": "qwen/qwen3.5-9b"},
         )
         assert status_cmd.run_status(_parse_args(["status", "--workdir", "."])) == 0
         out = capsys.readouterr().out
-        assert "lm_studio" in out
+        assert "strata" in out
         assert "qwen/qwen3.5-9b" in out
 
     def test_status_json(self, monkeypatch, capsys):
         monkeypatch.setattr(
             status_cmd,
             "_active_provider",
-            lambda: {"provider": "ollama", "model": "llama3.1"},
+            lambda: {"provider": "llama_server", "model": "llama3.1"},
         )
         assert (
             status_cmd.run_status(_parse_args(["status", "--json", "--workdir", "."]))
             == 0
         )
         payload = json.loads(capsys.readouterr().out)
-        assert payload["provider"] == "ollama"
+        assert payload["provider"] == "llama_server"
         assert payload["model"] == "llama3.1"
         assert payload["git_branch"] != ""
 
@@ -240,19 +240,19 @@ class TestStatusSubcommand:
             json.dumps(
                 {
                     "providers": {
-                        "ollama": {
+                        "strata": {
                             "options": {
-                                "name": "ollama",
-                                "type": "ollama",
+                                "name": "strata",
+                                "type": "openai_compat",
                                 "active": False,
                                 "defaultModel": "x",
                             },
                             "models": {},
                         },
-                        "lm_studio": {
+                        "llama_server": {
                             "options": {
-                                "name": "lm_studio",
-                                "type": "lm_studio",
+                                "name": "llama_server",
+                                "type": "openai_compat",
                                 "active": True,
                                 "defaultModel": "qwen/qwen3.5-9b",
                             },
@@ -266,7 +266,7 @@ class TestStatusSubcommand:
 
         monkeypatch.setattr(_pc, "resolve_providers_config_path", lambda *a, **k: cfg)
         assert status_cmd._active_provider() == {
-            "provider": "lm_studio",
+            "provider": "llama_server",
             "model": "qwen/qwen3.5-9b",
         }
 
@@ -453,11 +453,11 @@ class TestHeadlessRouting:
         import src.main as main_mod
 
         rc = main_mod._run_headless(
-            "hi", "raw", str(tmp_path), provider="ollama", model="llama3"
+            "hi", "raw", str(tmp_path), provider="llama_server", model="llama3"
         )
         assert rc == 0
         assert len(published) == 1
         assert isinstance(published[0], ModelRouting)
-        assert published[0].provider == "ollama"
+        assert published[0].provider == "llama_server"
         assert published[0].selected == "llama3"
         assert "ok" in capsys.readouterr().out

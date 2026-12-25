@@ -111,42 +111,27 @@ def test_consume_sse_stream_flushes_trailing_tag_buffer():
     assert str(result) == "hello <thi"
 
 
-def test_consume_generator_stream_and_ollama_error(monkeypatch):
+def test_consume_generator_stream_and_provider_error():
     from src.core.inference.streaming import consume_generator_stream
-    from src.core.inference.adapters.ollama_adapter import OllamaAdapter
 
     def _gen():
         yield {"message": {"thinking": "plan ", "content": ""}}
         yield {"message": {"content": "answer"}}
         yield {"error": "model overloaded"}
 
-    res = consume_generator_stream(_gen(), model="qwen3", provider="ollama")
-    assert res["provider"] == "ollama"
+    res = consume_generator_stream(_gen(), model="qwen3", provider="llama_server")
+    assert res["provider"] == "llama_server"
     assert res["ok"] is False
     assert "model overloaded" in res.get("error", "")
 
     def _gen_ok():
         yield {"message": {"thinking": "step1 ", "content": "ok"}, "done": True}
 
-    res_ok = consume_generator_stream(_gen_ok(), model="qwen3", provider="lm_studio")
+    res_ok = consume_generator_stream(_gen_ok(), model="qwen3", provider="strata")
     assert res_ok["ok"] is True
-    assert res_ok["provider"] == "lm_studio"
+    assert res_ok["provider"] == "strata"
     assert res_ok["choices"][0]["message"]["reasoning_content"] == "step1 "
     assert res_ok["choices"][0]["message"]["content"] == "ok"
-
-    adapter = OllamaAdapter(models=["qwen3"])
-    fake_resp = MagicMock()
-    fake_resp.status_code = 200
-    fake_resp.json.return_value = {"error": "oom"}
-    fake_resp.text = '{"error": "oom"}'
-    monkeypatch.setattr(
-        adapter,
-        "_post_generation_with_retry",
-        lambda *a, **kw: fake_resp,
-    )
-    out = adapter.generate([{"role": "user", "content": "hi"}], stream=False)
-    assert out["ok"] is False
-    assert "oom" in out.get("error", "")
 
 
 def test_anthropic_adapter_custom_base_url_and_tool_id():

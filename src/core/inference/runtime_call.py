@@ -38,7 +38,7 @@ def instantiate_runtime_adapter(
     if not provider_config:
         return None
 
-    provider_type = str(provider_config.get("type") or "").strip().lower().replace("-", "_") or "ollama"
+    provider_type = str(provider_config.get("type") or "").strip().lower().replace("-", "_") or "openai_compat"
     adapter_cls, _error = resolve_adapter_class(
         provider_type=provider_type,
         camelize=camelize,

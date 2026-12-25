@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import os
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from src.core.inference._protocols import LockProtocol
@@ -133,6 +134,42 @@ def cache_static_provider_models(
         pass
 
 
+def apply_local_env_overrides(
+    provider: dict,
+    canonical_provider: Callable[[Optional[str]], str],
+) -> dict:
+    """Fill absent base_url/api_key/default_model from env keyed on the name.
+
+    Consolidates the per-engine env loading (``BASALT_*``, ``STRATA_*``,
+    ``MLX_LM_*``, ``LLAMA_SERVER_*``, ``LITELLM_*``) that lived in the deleted
+    per-engine adapters.  Semantics match the old adapters: the entry field
+    wins when present and the env var is only a fallback.  Only
+    ``openai_compat``-typed entries (the consolidated local engines) are
+    affected; the prefix is the canonical provider name upper-cased.
+    """
+    ptype = str(provider.get("type") or "").strip().lower().replace("-", "_")
+    if ptype != "openai_compat":
+        return provider
+    name = canonical_provider(str(provider.get("name") or provider.get("type") or ""))
+    if not name:
+        return provider
+    prefix = name.upper().replace("-", "_")
+    out = dict(provider)
+    if not (out.get("base_url") or out.get("url")):
+        env_url = os.getenv(f"{prefix}_BASE_URL") or os.getenv(f"{prefix}_URL")
+        if env_url:
+            out["base_url"] = env_url
+    if not out.get("api_key"):
+        env_key = os.getenv(f"{prefix}_API_KEY")
+        if env_key:
+            out["api_key"] = env_key
+    if not out.get("default_model"):
+        env_model = os.getenv(f"{prefix}_MODEL")
+        if env_model:
+            out["default_model"] = env_model
+    return out
+
+
 def load_registered_providers(
     *,
     providers: Sequence[dict],
@@ -154,10 +191,11 @@ def load_registered_providers(
     logger: Any,
 ) -> None:
     for provider in providers:
+        provider = apply_local_env_overrides(provider, canonical_provider)
         key = canonical_provider(provider.get("name") or provider.get("type") or "")
 
         provider_type = (
-            str(provider.get("type") or "ollama").strip().lower().replace("-", "_")
+            str(provider.get("type") or "openai_compat").strip().lower().replace("-", "_")
         )
         adapter_cls, class_error = resolve_adapter_class_fn(
             provider_type=provider_type,

@@ -10,9 +10,7 @@ Orchestrator, tools, approval gates, rollback, or SQLite persistence:
                 -> real ApprovalGate / PermissionPolicy / RollbackManager
                 -> real SqliteSessionStore
 
-Only the outbound LLM call is scripted for the deterministic CI tests; a marked
-live-Ollama test (``@pytest.mark.ollama`` + ``@pytest.mark.real_llm``) runs the
-exact same TUI stack against a real loaded local model.
+Only the outbound LLM call is scripted for the deterministic CI tests.
 """
 
 from __future__ import annotations
@@ -23,7 +21,6 @@ import subprocess
 import sys
 import threading
 import time
-import urllib.request
 from pathlib import Path
 from typing import Any, Callable, List
 
@@ -386,7 +383,7 @@ async def test_tui_e2e_slash_commands_diff_status_doctor_share_redaction_and_new
             "system": {"version": "e2e", "python": "3.11", "os": "test", "workdir": str(ws), "git_branch": "main"},
             "hardware": {"ram_gb": 16, "vram_gb": 0, "cpu_cores": 8, "cpu_threads": 8, "machine": "arm64", "recommended_context": {"compact_9b_14b": 32768, "standard_15b_70b": 32768}},
             "sandbox": {"level": "workspace", "available": True, "enforced": True},
-            "providers": [{"provider": "ollama", "status": "healthy", "endpoint": "http://127.0.0.1:11434"}],
+            "providers": [{"provider": "llama_server", "status": "healthy", "endpoint": "http://127.0.0.1:8080/v1"}],
             "recommendations": [],
         },
     )
@@ -615,7 +612,7 @@ async def test_tui_e2e_real_settings_and_setup_screens_and_theme_persist(
         edited_pid: str | None = None
         for inp in app.screen.query(_Input):
             if (inp.id or "").startswith("baseurl_"):
-                inp.value = "http://127.0.0.1:11435"
+                inp.value = "http://127.0.0.1:8081"
                 edited_pid = (inp.id or "")[len("baseurl_") :]
                 break
         await pilot.click("#save_btn")
@@ -627,7 +624,7 @@ async def test_tui_e2e_real_settings_and_setup_screens_and_theme_persist(
             saved_ok = await _wait_until(
                 pilot,
                 lambda: (data_dir / "prefs.json").exists()
-                and "11435" in (data_dir / "prefs.json").read_text(encoding="utf-8"),
+                and "8081" in (data_dir / "prefs.json").read_text(encoding="utf-8"),
                 timeout=5.0,
             )
             assert saved_ok, f"Expected SettingsScreen Save to persist {edited_pid} base_url to prefs.json"
@@ -1032,84 +1029,3 @@ async def test_tui_e2e_oauth_device_flow_modal_renders_and_cancels_cleanly(
         await pilot.press("escape")
         await pilot.pause(0.1)
         assert not isinstance(app.screen, OAuthDeviceFlowScreen)
-
-
-def _ollama_loaded_model(preferred: str = "qwen3.5:9b") -> str | None:
-    try:
-        with urllib.request.urlopen("http://127.0.0.1:11434/api/ps", timeout=2) as resp:
-            data = json.loads(resp.read().decode("utf-8", errors="replace"))
-        models = [
-            str(m.get("name") or m.get("model") or "")
-            for m in (data.get("models") or [])
-            if isinstance(m, dict)
-        ]
-        for m in models:
-            if preferred in m:
-                return m
-        return models[0] if models else None
-    except Exception:
-        return None
-
-
-@pytest.mark.real_llm
-@pytest.mark.ollama
-@pytest.mark.asyncio
-async def test_tui_e2e_live_ollama_full_stack_edit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Live full-stack TUI E2E against a loaded local Ollama model (opt-in marker)."""
-    model = _ollama_loaded_model("qwen3.5:9b")
-    if not model:
-        pytest.skip("No loaded Ollama model found at http://127.0.0.1:11434/api/ps")
-
-    data_dir = _isolate_tui_env(monkeypatch, tmp_path)
-    # Force /share down the file-export path (never mutate the host clipboard in tests)
-    monkeypatch.setitem(sys.modules, "pyperclip", None)
-    ws = tmp_path / "repo"
-    ws.mkdir()
-    (ws / "greeter.py").write_text(
-        'def greet(name: str) -> str:\n    return f"Goodbye, {name}!"\n',
-        encoding="utf-8",
-    )
-    (ws / "test_greeter.py").write_text(
-        'from greeter import greet\n\ndef test_greet():\n    assert greet("World") == "Hello, World!"\n',
-        encoding="utf-8",
-    )
-    _init_git_repo(ws)
-
-    app = AgentApp(working_dir=ws, trusted=True)
-    app.active_role = "full_stack_engineer"
-    app._bridge.set_active_role("full_stack_engineer")
-
-    from src.core.inference.adapters.ollama_adapter import OllamaAdapter
-
-    orch = app._bridge._orchestrator
-    assert orch is not None
-    adapter = OllamaAdapter()
-    adapter.default_model = model
-    orch.adapter = adapter
-    orch._provider_name = "ollama"
-
-    async with app.run_test(size=(120, 40)) as pilot:
-        await pilot.pause(0.1)
-        _submit_chat(
-            app,
-            'In greeter.py, change "Goodbye" to "Hello" so greet("World") returns "Hello, World!".',
-        )
-
-        finished = await _wait_until(
-            pilot,
-            lambda: (not app.agent_running) and len(app._bridge.history) >= 2,
-            timeout=150.0,
-            interval=0.2,
-        )
-        assert finished, "Live Ollama TUI turn did not finish within 150s"
-        assert 'Hello, {name}!' in (ws / "greeter.py").read_text(encoding="utf-8")
-        proc = subprocess.run(
-            [sys.executable, "-m", "pytest", "-q"],
-            cwd=ws,
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        assert proc.returncode == 0, proc.stdout + proc.stderr

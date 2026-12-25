@@ -131,7 +131,7 @@ def test_explicit_model_and_provider_override_manager_values(monkeypatch):
         "supports_native_tools": True,
         "provider_family": "openai",
         "model": "provider-default",
-        "provider_name": "lm_studio",
+        "provider_name": "llama_server",
     }
     fake_mgr = FakeManager(fake_caps)
 
@@ -142,10 +142,10 @@ def test_explicit_model_and_provider_override_manager_values(monkeypatch):
     orch = SimpleNamespace(
         _adapter=None,
         model="google/gemma-4-26B-A4B",
-        _provider_name="lm_studio",
+        _provider_name="llama_server",
     )
     caps = get_provider_capabilities_impl(orch)
 
     assert caps["model"] == "google/gemma-4-26B-A4B"
-    assert caps["provider_name"] == "lm_studio"
+    assert caps["provider_name"] == "llama_server"
     assert caps["provider_family"] == "local"

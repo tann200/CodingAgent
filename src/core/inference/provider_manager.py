@@ -20,7 +20,6 @@ from src.core.inference.model_cache import (
 )
 from src.core.inference.model_selection import (
     canonical_provider as _select_canonical_provider,
-    lmstudio_full_id as _normalize_lmstudio_full_id,
     normalize_models_for_provider as _normalize_models_for_provider_helper,
     resolve_config_path as _resolve_config_path_helper,
 )
@@ -90,10 +89,6 @@ def canonical_provider(name: Optional[str]) -> str:
     )
 
 
-def _lmstudio_full_id(entry: Any) -> str:
-    return _normalize_lmstudio_full_id(entry)
-
-
 def _lm_attr(name: str, default: Any) -> Any:
     """Resolve *name* from ``llm_manager`` when loaded so monkeypatches apply."""
     lm = sys.modules.get("src.core.inference.llm_manager")
@@ -108,7 +103,6 @@ def normalize_models_for_provider(provider: Dict[str, Any]) -> List[str]:
         normalize_provider_models_fn=_normalize_provider_models,
         valid_str_fn=_valid_str,
         canonical_provider_fn=canonical_provider,
-        lmstudio_full_id_fn=_lmstudio_full_id,
     )
 
 
@@ -373,7 +367,7 @@ class ProviderManager(ProviderManagerProtocol):
                 pkey = canonical_provider(p.get("name") or p.get("type") or "")
                 if pkey != target_key:
                     continue
-                provider_type = str(p.get("type") or "ollama").strip().lower().replace("-", "_")
+                provider_type = str(p.get("type") or "openai_compat").strip().lower().replace("-", "_")
                 adapter_cls, err = _resolve_adapter_class(
                     provider_type=provider_type,
                     camelize=_camelize,
@@ -470,8 +464,11 @@ class ProviderManager(ProviderManagerProtocol):
             if not _valid_str(raw_type):
                 raw_type = ""
 
-            # Map provider family (simple, local mapping — intentionally small)
-            lookup = (raw_type or raw_name).lower().replace("-", "_").replace(" ", "_")
+            # Map provider family (simple, local mapping — intentionally small).
+            # Name-first: the consolidated local engines all share the
+            # "openai_compat" transport type, so the provider name carries the
+            # family signal; type is only a fallback when no name is present.
+            lookup = (raw_name or raw_type).lower().replace("-", "_").replace(" ", "_")
             _MAP: Dict[str, str] = {
                 "anthropic": "anthropic",
                 "gemini": "gemini",
@@ -482,9 +479,6 @@ class ProviderManager(ProviderManagerProtocol):
                 "nvidia": "openai",
                 "github_copilot": "openai",
                 "copilot": "openai",
-                "ollama": "local",
-                "lm_studio": "local",
-                "lmstudio": "local",
                 "llama_server": "local",
                 "mlx": "local",
                 "mlx_lm": "local",
@@ -762,9 +756,6 @@ class ProviderManager(ProviderManagerProtocol):
                     response,
                     valid_str=_valid_str,
                 ),
-                normalize_lmstudio_models=lambda items: [
-                    _lmstudio_full_id(x) for x in items
-                ],
                 **kwargs,
             ),
             cache_probed_models_fn=_cache_probed_models,

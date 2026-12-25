@@ -13,9 +13,6 @@ import asyncio
 
 import pytest
 
-from src.core.inference.adapters.ollama_adapter import (
-    OllamaAdapter as _RealOllamaAdapter,
-)
 from src.core.inference.adapters.openai_compat_adapter import (
     OpenAICompatibleAdapter as _RealOpenAICompatAdapter,
 )
@@ -209,7 +206,7 @@ class TestAsyncRetryScenarios:
 
 
 class TestAdapterAdoption:
-    """OpenAI-compat and Ollama adapters now use the shared classifier."""
+    """OpenAI-compat adapters now use the shared classifier."""
 
     def test_openai_compat_retry_uses_shared_classifier(self, monkeypatch):
         from src.core.inference.adapters import openai_compat_adapter as mod
@@ -258,24 +255,3 @@ class TestAdapterAdoption:
         result = adapter._execute_with_retry("ep", {}, stream=False)
         assert result.status_code == 400
         assert calls["n"] == 1  # no retry on non-retryable status
-
-    def test_ollama_retries_429_as_retryable(self, monkeypatch):
-        from src.core.inference.adapters import ollama_adapter as mod
-
-        import requests
-
-        adapter = _RealOllamaAdapter.__new__(_RealOllamaAdapter)
-        calls = {"n": 0}
-
-        def fake_request(url, timeout, **kwargs):
-            calls["n"] += 1
-            resp = requests.Response()
-            resp.status_code = 429 if calls["n"] == 1 else 200
-            return resp
-
-        monkeypatch.setattr(mod.requests, "get", fake_request)
-        monkeypatch.setattr(mod.time, "sleep", lambda s: None)
-
-        result = adapter._request_with_retry("get", "http://x")
-        assert result.status_code == 200
-        assert calls["n"] == 2

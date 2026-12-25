@@ -387,7 +387,7 @@ class BridgeProviderMixin(AgentBridgeProtocol):
 
     def _on_provider_context_window(self, payload: dict) -> None:
         """Update the TUI's context_window reactive when the provider reports
-        the actual loaded context length (e.g. LM Studio /api/v0/models)."""
+        the actual loaded context length (e.g. llama-server /props)."""
         ctx = payload.get("context_window", 0)
         if ctx and ctx > 0:
             provider_id = payload.get("provider", "")

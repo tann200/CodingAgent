@@ -38,7 +38,7 @@ def test_status_cmd_reads_workspace_settings_and_sqlite_sessions(
     monkeypatch.setenv("CODINGAGENT_PREFS", str(prefs_path))
     prefs = UserPrefs(
         {
-            "selected_model_provider": "ollama",
+            "selected_model_provider": "llama_server",
             "selected_model_name": "qwen3.5:9b",
         },
         path=prefs_path,
@@ -60,7 +60,7 @@ def test_status_cmd_reads_workspace_settings_and_sqlite_sessions(
     rc = run_status(SimpleNamespace(workdir=str(tmp_path), json=True))
     assert rc == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["provider"] == "ollama"
+    assert out["provider"] == "llama_server"
     assert out["model"] == "qwen3.5:9b"
     assert out["sessions_available"] == 1
     ignored_keys = {item["key"] for item in out["route"]["ignored"]}

@@ -19,9 +19,9 @@ from src.core.orchestration.event_bus import EventBus
 def test_provider_manager_initialize_and_list(tmp_path):
     # create a providers_sample.json in tmp_path
     sample = {
-        "name": "ollama",
-        "base_url": "http://localhost:11434/api",
-        "type": "ollama",
+        "name": "llama_server",
+        "base_url": "http://localhost:8080/v1",
+        "type": "openai_compat",
         "models": [{"name": "qwen3.5:9b"}],
     }
     pfile = tmp_path / "providers_sample.json"
@@ -32,7 +32,7 @@ def test_provider_manager_initialize_and_list(tmp_path):
     asyncio.run(pm.initialize())
     lst = pm.list_providers()
     assert isinstance(lst, list)
-    assert "ollama" in lst
+    assert "llama_server" in lst
 
 
 from unittest.mock import patch, MagicMock  # noqa: E402
@@ -44,9 +44,9 @@ def test_provider_manager_validate_provider_uses_extracted_probe_helper():
             return True
 
     pm = ProviderManager()
-    pm._providers["ollama"] = _AsyncProvider()
+    pm._providers["llama_server"] = _AsyncProvider()
 
-    assert asyncio.run(pm.validate_provider("ollama")) is True
+    assert asyncio.run(pm.validate_provider("llama_server")) is True
 
 
 def test_provider_manager_initialize_serializes_concurrent_callers(
@@ -180,24 +180,25 @@ class TestCircuitBreaker:
         assert cb.is_open() is False
 
     def test_get_circuit_breaker_same_instance(self):
-        cb1 = get_circuit_breaker("ollama")
-        cb2 = get_circuit_breaker("ollama")
+        cb1 = get_circuit_breaker("llama_server")
+        cb2 = get_circuit_breaker("llama_server")
         assert cb1 is cb2
 
     def test_get_circuit_breaker_different_providers(self):
-        cb_ollama = get_circuit_breaker("ollama")
-        cb_lm = get_circuit_breaker("lm_studio")
-        assert cb_ollama is not cb_lm
+        cb_llama = get_circuit_breaker("llama_server")
+        cb_strata = get_circuit_breaker("strata")
+        assert cb_llama is not cb_strata
 
     def test_call_model_fast_fails_when_open(self, monkeypatch):
         """call_model must return an error dict immediately when CB is open."""
         import asyncio
         from src.core.inference.llm_manager import call_model
 
-        # Disable cross-provider fallback so a live local daemon (e.g. LM Studio) cannot
-        # satisfy the call after the primary 'ollama' circuit breaker fast-fails.
+        # Disable cross-provider fallback so a live local daemon (e.g. llama-server)
+        # cannot satisfy the call after the primary 'llama_server' circuit breaker
+        # fast-fails.
         monkeypatch.setenv("CODINGAGENT_PRIVATE", "1")
-        cb = get_circuit_breaker("ollama")
+        cb = get_circuit_breaker("llama_server")
         try:
             for _ in range(3):
                 cb.record_failure()
@@ -206,7 +207,7 @@ class TestCircuitBreaker:
             async def _run():
                 return await call_model(
                     [{"role": "user", "content": "hi"}],
-                    provider="ollama",
+                    provider="llama_server",
                     model="llama3:8b",
                 )
 

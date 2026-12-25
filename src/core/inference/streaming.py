@@ -510,9 +510,9 @@ def finalize_stream(*, bus: Any, accumulated: List[str]) -> str:
 def consume_generator_stream(
     gen: Any,
     model: Optional[str] = None,
-    provider: str = "ollama",
+    provider: str = "",
 ) -> dict[str, Any]:
-    """Iterate a generator of chunks (e.g. from OllamaAdapter), publish events, and return result."""
+    """Iterate a generator of chunks, publish events, and return result."""
     accumulated_content: List[str] = []
     accumulated_reasoning: List[str] = []
     p_tokens = 0
@@ -527,9 +527,6 @@ def consume_generator_stream(
         bus = get_event_bus()
     except Exception:
         bus = None
-
-    native = str(provider or "").strip().lower() == "ollama"
-    saw_done = False
 
     def interrupted(error: str) -> dict[str, Any]:
         return {
@@ -549,8 +546,6 @@ def consume_generator_stream(
         if isinstance(chunk, dict):
             if "error" in chunk:
                 return interrupted(redact_secrets(str(chunk["error"]))[:500] or "Provider stream error")
-            if native and ("raw" in chunk or "raw_bytes" in chunk):
-                return interrupted("Malformed Ollama stream frame")
             msg = chunk.get("message") or {}
             think_delta = msg.get("thinking") or chunk.get("thinking") or ""
             if think_delta:
@@ -570,16 +565,11 @@ def consume_generator_stream(
                 c_tokens = int(chunk["eval_count"])
             if chunk.get("done_reason"):
                 finish_reason = str(chunk["done_reason"])
-            if native and chunk.get("done") is True:
-                saw_done = True
-                break
         elif isinstance(chunk, str):
             if chunk:
                 accumulated_content.append(chunk)
                 publish_stream_chunk(bus=bus, chunk=chunk, is_reasoning=False)
 
-    if native and not saw_done:
-        return interrupted("Ollama stream ended before done:true")
     full_text = finalize_stream(bus=bus, accumulated=accumulated_content)
 
     normalized_tool_calls: List[dict[str, Any]] = []
@@ -621,7 +611,7 @@ def consume_generator_stream(
 
     return {
         "ok": True,
-        "provider": provider or "ollama",
+        "provider": provider,
         "model": model or "unknown",
         "latency": 0.0,
         "prompt_tokens": p_tokens,

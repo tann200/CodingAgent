@@ -33,8 +33,6 @@ from src.core.inference.provider_config import (
 
 LOCAL_PROVIDER_TYPES = frozenset(
     {
-        "lm_studio",
-        "ollama",
         "openai_compat",
         "local",
         "mlx",

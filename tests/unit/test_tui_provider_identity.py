@@ -17,8 +17,8 @@ def test_settings_store_normalizes_provider_ids_and_matches_type_aliases() -> No
                 "models": ["gpt-5"],
             },
             {
-                "name": "Local LM Studio",
-                "type": "lm_studio",
+                "name": "Local Llama Server",
+                "type": "llama_server",
                 "models": ["qwen2.5-coder"],
             },
         ],
@@ -28,7 +28,7 @@ def test_settings_store_normalizes_provider_ids_and_matches_type_aliases() -> No
     assert copilot is not None
     assert copilot["id"] == "github_copilot"
     assert store.get_provider_by_id("GitHub Copilot") == copilot
-    assert store.get_models_for_provider("lm_studio") == ["qwen2.5-coder"]
+    assert store.get_models_for_provider("llama_server") == ["qwen2.5-coder"]
 
 
 def test_settings_store_flat_models_include_provider_id() -> None:
@@ -52,6 +52,42 @@ def test_settings_store_flat_models_include_provider_id() -> None:
             "model": "gpt-5",
         }
     ]
+
+
+def test_settings_store_provider_id_is_name_first_for_consolidated_engines() -> None:
+    """Regression pin: the local-engine consolidation retypes strata/basalt/
+    litellm/mlx/llama_server to the shared ``openai_compat`` transport type.
+    Provider identity must therefore key on NAME (matching the backend's
+    ``canonical_provider(name or type)``), not type — otherwise all five
+    collapse onto the single id ``openai_compat`` and base-URL edits / role
+    routing collide."""
+    from tui.tui_src.ui.settings import SettingsStore
+
+    store = SettingsStore.__new__(SettingsStore)
+    store._data = {}
+    store._available_providers = []
+
+    store.apply_system_settings(
+        settings_dict={},
+        providers=[
+            {"name": "strata", "type": "openai_compat", "models": ["a"]},
+            {"name": "basalt", "type": "openai_compat", "models": ["b"]},
+            {"name": "llama_server", "type": "openai_compat", "models": []},
+            {"name": "mlx_lm", "type": "openai_compat", "models": []},
+            {"name": "LiteLLM", "type": "openai_compat", "models": []},
+        ],
+    )
+
+    ids = [p["id"] for p in store._available_providers]
+    # Name-first: each engine keeps its own backend provider key, and the
+    # shared transport type is never used as an identity.
+    assert ids == ["strata", "basalt", "llama_server", "mlx_lm", "litellm"]
+    assert "openai_compat" not in ids
+    assert store.get_provider_by_id("strata")["id"] == "strata"
+    assert store.get_provider_by_id("basalt")["id"] == "basalt"
+    assert store.get_provider_by_id("llama_server")["id"] == "llama_server"
+    assert store.get_provider_by_id("mlx_lm")["id"] == "mlx_lm"
+    assert store.get_provider_by_id("litellm")["id"] == "litellm"
 
 
 def test_palette_provider_uses_normalized_provider_id() -> None:

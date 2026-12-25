@@ -41,7 +41,7 @@ def test_provider_edit_preserves_unreadable_preferences(tmp_path, monkeypatch):
     monkeypatch.setenv("CODINGAGENT_PREFS", str(p))
     with pytest.raises(OSError, match="^preferences_read_failed$"):
         BridgeUiServicesMixin.save_provider_credentials(
-            "ollama", "", "http://localhost:11434"
+            "llama_server", "", "http://localhost:8080/v1"
         )
     assert p.read_text() == "{truncated"
 
@@ -70,7 +70,7 @@ async def test_connect_dialog_keeps_draft_until_saved(
         candidate = Mock() if adapter_available else None
         lookup = Mock(return_value=candidate)
         monkeypatch.setattr(llm_manager.get_provider_manager(), "get_provider", lookup)
-        modal = ProviderConfigScreen("ollama", "Ollama", url)
+        modal = ProviderConfigScreen("llama_server", "Llama Server", url)
         await app.push_screen(modal)
         save = modal.query_one("#save_btn", Button)
         with monkeypatch.context() as m:
@@ -96,9 +96,9 @@ async def test_connect_dialog_keeps_draft_until_saved(
         await pilot.pause()
         assert app.screen is not modal
         stored = json.loads(dest.read_bytes())
-        assert stored["providers"]["ollama"]["base_url"] == url
+        assert stored["providers"]["llama_server"]["base_url"] == url
         assert stored["selected_model_provider"] == (
-            "ollama" if adapter_available else "previous"
+            "llama_server" if adapter_available else "previous"
         )
         assert app._bridge._orchestrator.adapter is (
             candidate if adapter_available else original_adapter
@@ -115,10 +115,10 @@ async def test_connect_dialog_keeps_draft_until_saved(
 def test_configured_endpoint_is_not_reported_connected():
     from tui.tui_src.ui._bridge_provider import startup_provider_status
 
-    local = {"ollama", "lm_studio"}
+    local = {"llama_server", "strata"}
     assert (
         startup_provider_status(
-            provider_type="ollama",
+            provider_type="llama_server",
             has_credential=False,
             local_types=local,
             has_base_url=True,
@@ -170,7 +170,7 @@ def test_saved_credentials_refresh_loaded_adapter_and_schedule_probe(monkeypatch
     bridge = _Bridge()
     assert (
         bridge.apply_provider_runtime_settings(
-            [("ollama", "secret", "http://127.0.0.1:12345")]
+            [("llama_server", "secret", "http://127.0.0.1:12345")]
         )
         is True
     )

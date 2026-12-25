@@ -10,7 +10,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from src.core.inference.adapters.ollama_adapter import OllamaAdapter
 from src.core.inference.adapters.openai_compat_adapter import OpenAICompatibleAdapter
 from src.core.inference.model_tiers import (
     ModelTier,
@@ -100,7 +99,7 @@ class TestModelTiersAndRuntimePolicy2026:
 
     def test_four_profile_runtime_policy_resolution(self):
         nano = resolve_runtime_policy(
-            model="qwen3-4b", provider="ollama", context_window=16384
+            model="qwen3-4b", provider="llama_server", context_window=16384
         )
         assert nano.policy_tier == "nano"
         assert nano.toolset_name == "compact-flat"
@@ -109,7 +108,7 @@ class TestModelTiersAndRuntimePolicy2026:
         assert nano.use_verification is False
 
         compact = resolve_runtime_policy(
-            model="qwen3.5-9b", provider="ollama", context_window=32768
+            model="qwen3.5-9b", provider="llama_server", context_window=32768
         )
         assert compact.policy_tier == "compact"
         assert compact.toolset_name == "compact-flat"
@@ -119,7 +118,7 @@ class TestModelTiersAndRuntimePolicy2026:
         assert compact.verification_mode == "targeted"
 
         standard = resolve_runtime_policy(
-            model="gemma-4-26B-A4B", provider="lm_studio", context_window=65536
+            model="gemma-4-26B-A4B", provider="llama_server", context_window=65536
         )
         assert standard.policy_tier == "standard"
         assert standard.toolset_name == "standard-flat"
@@ -152,7 +151,7 @@ class TestModelTiersAndRuntimePolicy2026:
         pol = resolve_runtime_policy(
             orch,
             model="qwen3:14b",
-            provider="ollama",
+            provider="llama_server",
             context_window=32768,
         )
         assert pol.turn_limit == 11
@@ -179,10 +178,10 @@ class TestFlatToolsetsAndRoleFiltering:
         orch = SimpleNamespace(tool_registry=reg, explore_mode=False)
 
         p_compact = resolve_runtime_policy(
-            model="qwen3.5-9b", provider="ollama", context_window=32768
+            model="qwen3.5-9b", provider="llama_server", context_window=32768
         )
         p_standard = resolve_runtime_policy(
-            model="gemma-4-26B-A4B", provider="ollama", context_window=65536
+            model="gemma-4-26B-A4B", provider="llama_server", context_window=65536
         )
         p_frontier = resolve_runtime_policy(
             model="gpt-5", provider="openai", context_window=200000
@@ -274,7 +273,7 @@ class TestStreamingAndAdapterStructuredMessages:
         assert tbs[0]["thinking"] == "Step 1"
         assert tbs[0]["signature"] == "sig_abc"
 
-    def test_ollama_and_openai_compat_structured_tool_projections(self):
+    def test_openai_compat_structured_tool_projections(self):
         history = [
             {"role": "user", "content": "check a.py"},
             {
@@ -300,13 +299,6 @@ class TestStreamingAndAdapterStructuredMessages:
             },
         ]
 
-        # Ollama requires dict arguments and tool_name on role="tool"
-        ollama_msgs = OllamaAdapter._format_outbound_messages(history)
-        assert isinstance(
-            ollama_msgs[1]["tool_calls"][0]["function"]["arguments"], dict
-        )
-        assert ollama_msgs[2]["tool_name"] == "read_file"
-
         # OpenAI-compat strips reasoning_content by default (400-safe) and preserves it when requested
         oai_default = OpenAICompatibleAdapter._preprocess_messages(history)
         assert "reasoning_content" not in oai_default[1]
@@ -326,16 +318,16 @@ class TestKVCacheAndNativeFrontierLoop:
         orch = SimpleNamespace(
             working_dir=str(tmp_path),
             tool_registry=build_registry(),
-            _provider_name="ollama",
+            _provider_name="llama_server",
             deterministic=False,
         )
         pol = resolve_runtime_policy(
-            model="qwen3.5-9b", provider="ollama", context_window=32768
+            model="qwen3.5-9b", provider="llama_server", context_window=32768
         )
         with patch(
             "src.core.inference.provider_utils.resolve_provider_capabilities",
             return_value={
-                "provider_name": "ollama",
+                "provider_name": "llama_server",
                 "model": "qwen3.5-9b",
                 "supports_native_tools": True,
             },

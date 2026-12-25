@@ -218,13 +218,13 @@ def parse_args(argv: list) -> argparse.Namespace:
     # Phase 3.8: `doctor` subcommand — diagnose local model providers & validate tool schemas
     doctor_parser = subparsers.add_parser(
         "doctor",
-        help="Diagnose local model providers (Ollama, LM Studio, vLLM), inspect hardware limits, and validate native tool schemas.",
+        help="Diagnose local model providers (llama.cpp, MLX, vLLM), inspect hardware limits, and validate native tool schemas.",
     )
     doctor_parser.add_argument(
         "--provider",
         metavar="NAME",
         default=None,
-        help="Specific provider to diagnose (e.g. ollama, lm_studio, vllm, or all).",
+        help="Specific provider to diagnose (e.g. llama_server, mlx_lm, vllm, or all).",
     )
     doctor_parser.add_argument(
         "--model",
@@ -236,7 +236,7 @@ def parse_args(argv: list) -> argparse.Namespace:
         "--endpoint",
         metavar="URL",
         default=None,
-        help="Custom server URL override to probe (e.g. http://localhost:11434).",
+        help="Custom server URL override to probe (e.g. http://localhost:8080).",
     )
     doctor_parser.add_argument(
         "--validate-tools",

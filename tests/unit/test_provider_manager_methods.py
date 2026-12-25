@@ -217,9 +217,9 @@ def test_get_provider_unknown_key_returns_none():
 
 def test_get_provider_normalises_key():
     obj = object()
-    pm = _pm_with_providers(lm_studio=obj)
+    pm = _pm_with_providers(llama_server=obj)
     # spaces → underscores, lowercased
-    assert pm.get_provider("LM Studio") is obj
+    assert pm.get_provider("Llama Server") is obj
 
 
 # ---------------------------------------------------------------------------
@@ -249,8 +249,8 @@ def test_get_cached_models_returns_copy():
 
 def test_get_cached_models_normalises_key():
     pm = _pm()
-    pm._models_cache["lm_studio"] = ["llama3"]
-    assert pm.get_cached_models("LM Studio") == ["llama3"]
+    pm._models_cache["llama_server"] = ["llama3"]
+    assert pm.get_cached_models("Llama Server") == ["llama3"]
 
 
 # ---------------------------------------------------------------------------
@@ -388,7 +388,7 @@ def test_on_model_routing_ignores_missing_selected():
     pm = _pm()
     adapter = SimpleNamespace(default_model="original")
     with patch.object(pm, "get_active_adapter", return_value=adapter):
-        pm._on_model_routing({"provider": "ollama"})
+        pm._on_model_routing({"provider": "llama_server"})
     assert adapter.default_model == "original"
 
 
@@ -412,7 +412,7 @@ def test_on_model_routing_cross_provider_calls_persist(tmp_path):
 
     new_adapter = SimpleNamespace(default_model=None)
     with (
-        patch.object(pm, "get_active_provider_name", return_value="ollama"),
+        patch.object(pm, "get_active_provider_name", return_value="llama_server"),
         patch.object(pm, "_persist_active_provider", return_value=True) as mock_persist,
         patch.object(pm, "_build_adapter_for_provider", return_value=new_adapter) as mock_build,
         patch.object(pm, "get_active_adapter", return_value=None),
@@ -444,10 +444,10 @@ def test_on_model_routing_publishes_routing_complete():
 
     adapter = SimpleNamespace(default_model=None)
     with (
-        patch.object(pm, "get_active_provider_name", return_value="ollama"),
+        patch.object(pm, "get_active_provider_name", return_value="llama_server"),
         patch.object(pm, "get_active_adapter", return_value=adapter),
     ):
-        pm._on_model_routing({"selected": "llama3:8b", "provider": "ollama"})
+        pm._on_model_routing({"selected": "llama3:8b", "provider": "llama_server"})
 
     assert any(evt == "model.routing.complete" for evt, _ in published)
     payload = next(p for e, p in published if e == "model.routing.complete")
@@ -460,4 +460,4 @@ def test_on_model_routing_no_event_bus_does_not_raise():
     pm._event_bus = None
     adapter = SimpleNamespace(default_model=None)
     with patch.object(pm, "get_active_adapter", return_value=adapter):
-        pm._on_model_routing({"selected": "llama3", "provider": "ollama"})
+        pm._on_model_routing({"selected": "llama3", "provider": "llama_server"})

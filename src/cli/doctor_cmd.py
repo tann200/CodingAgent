@@ -1,7 +1,7 @@
 """``codingagent doctor`` — diagnose local model providers and validate tool schemas.
 
-Provides a comprehensive pre-flight health check for modern local models (Ollama,
-LM Studio, vLLM, llama.cpp) and frontier providers:
+Provides a comprehensive pre-flight health check for modern local models
+(vLLM, llama.cpp, MLX, OpenAI-compatible servers) and frontier providers:
 - Endpoint reachability, protocol version, and network latency.
 - Hardware capability profiling (RAM, VRAM, GPU acceleration, and context token capacity).
 - Model architecture classification & ModelRuntimePolicy tier resolution (nano, compact, standard, frontier).
@@ -175,36 +175,12 @@ def test_server_native_tool_acceptance(
     model: str,
     schemas: List[Dict[str, Any]],
     timeout: float = 30.0,
-    num_ctx: Optional[int] = None,
 ) -> Tuple[bool, Optional[str]]:
     """Send a minimal test payload with tool schemas to verify native tool compatibility."""
     clean_url = (url or "").rstrip("/")
-    p_type = (provider_type or "").lower().replace("-", "_")
 
     try:
-        if p_type == "ollama":
-            endpoint = f"{clean_url}/api/chat" if not clean_url.endswith("/api") else f"{clean_url}/chat"
-            ollama_options: Dict[str, Any] = {"num_predict": 8}
-            if isinstance(num_ctx, int) and num_ctx > 0:
-                ollama_options["num_ctx"] = num_ctx
-            payload: Dict[str, Any] = {
-                "model": model,
-                "messages": [{"role": "user", "content": "Respond with 'READY'"}],
-                "tools": schemas,
-                "stream": False,
-                "options": ollama_options,
-            }
-            resp = requests.post(endpoint, json=payload, timeout=timeout)
-            if resp.status_code == 200:
-                return True, None
-            try:
-                err_data = resp.json()
-                err_msg = err_data.get("error") or resp.text
-            except Exception:
-                err_msg = resp.text
-            return False, f"HTTP {resp.status_code}: {err_msg[:200]}"
-
-        # OpenAI compatible (LM Studio, vLLM, LocalAI)
+        # OpenAI compatible (vLLM, LocalAI, local OpenAI-compatible servers)
         endpoint = clean_url if clean_url.endswith("/chat/completions") else f"{clean_url}/chat/completions"
         if not clean_url.endswith("/v1") and "/v1" not in clean_url and not clean_url.endswith("/chat/completions"):
             endpoint = f"{clean_url}/v1/chat/completions"
@@ -287,184 +263,6 @@ def diagnose_sandbox_status() -> Dict[str, Any]:
     }
 
 
-def diagnose_ollama_provider(
-    provider_cfg: Dict[str, Any],
-    target_model: Optional[str] = None,
-    validate_tools: bool = False,
-    endpoint_override: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Diagnose an Ollama endpoint."""
-    base_url = endpoint_override or provider_cfg.get("base_url") or "http://127.0.0.1:11434"
-    clean_url = base_url.rstrip("/")
-
-    diag: Dict[str, Any] = {
-        "provider": "ollama",
-        "type": "ollama",
-        "endpoint": clean_url,
-        "online": False,
-        "latency_ms": None,
-        "models_discovered": [],
-        "target_model": None,
-        "model_architecture": None,
-        "policy": None,
-        "tool_validation": None,
-        "context_audit": None,
-        "status": "offline",
-        "recommendations": [],
-    }
-
-    # Connectivity test
-    online, latency_ms, err = check_endpoint_reachability(f"{clean_url}/api/tags")
-    if not online:
-        # Fallback to root
-        online, latency_ms, err = check_endpoint_reachability(clean_url)
-
-    if not online:
-        diag["status"] = "offline"
-        diag["error"] = err
-        diag["recommendations"].append(
-            "Ollama server is not running. Start it with: `ollama serve`"
-        )
-        diag["recommendations"].append(
-            "To pull a recommended 2026 compact model: `ollama pull qwen3.5:9b` or `ollama pull devstral`"
-        )
-        return diag
-
-    diag["online"] = True
-    diag["latency_ms"] = latency_ms
-
-    # Query tags / available models
-    models_found: List[str] = []
-    try:
-        resp = requests.get(f"{clean_url}/api/tags", timeout=3.0)
-        if resp.status_code == 200:
-            data = resp.json()
-            for m in data.get("models", []):
-                name = m.get("name") or m.get("model")
-                if name:
-                    models_found.append(name)
-    except Exception as exc:
-        logger.debug("Failed to query Ollama tags: %s", exc)
-
-    diag["models_discovered"] = models_found
-
-    # Resolve target model
-    cfg_models = provider_cfg.get("models") or []
-    default_cfg_model = cfg_models[0] if cfg_models else None
-    if isinstance(default_cfg_model, dict):
-        default_cfg_model = default_cfg_model.get("id") or default_cfg_model.get("name")
-
-    if target_model:
-        chosen_model = target_model
-    elif default_cfg_model and (not models_found or default_cfg_model in models_found):
-        chosen_model = default_cfg_model
-    elif models_found:
-        chosen_model = models_found[0]
-    else:
-        chosen_model = "qwen3.5:9b"
-    diag["target_model"] = chosen_model
-
-    # Check model architecture via /api/show
-    if chosen_model in models_found or target_model:
-        try:
-            show_resp = requests.post(f"{clean_url}/api/show", json={"name": chosen_model}, timeout=3.0)
-            if show_resp.status_code == 200:
-                show_data = show_resp.json()
-                details = show_data.get("details", {})
-                param_size = details.get("parameter_size") or ""
-                family = details.get("family") or ""
-                quant = details.get("quantization_level") or ""
-                diag["model_architecture"] = {
-                    "parameter_size": param_size,
-                    "family": family,
-                    "quantization": quant,
-                    "format": details.get("format", "gguf"),
-                }
-        except Exception:
-            pass
-
-    # Resolve ModelRuntimePolicy
-    policy: ModelRuntimePolicy = resolve_runtime_policy(model=chosen_model, provider="ollama")
-    diag["policy"] = {
-        "tier": policy.policy_tier,
-        "toolset": policy.toolset_name,
-        "tool_limit": policy.tool_limit,
-        "turn_limit": policy.turn_limit,
-        "recovery_limit": policy.recovery_limit,
-        "verification_mode": policy.verification_mode,
-        "parallel_reads": policy.max_parallel_reads,
-        "context_window": policy.context_window,
-        "thinking_enabled": policy.thinking_enabled,
-    }
-
-    # Validate tool schemas
-    schemas = get_tool_schemas_for_tier(policy.toolset_name)
-    schemas_valid, schema_errors = validate_tool_schemas(schemas)
-    diag["tool_validation"] = {
-        "schemas_count": len(schemas),
-        "schemas_valid": schemas_valid,
-        "schema_errors": schema_errors,
-        "server_acceptance_tested": False,
-        "server_acceptance_ok": None,
-        "budget": validate_tool_budget(policy, schemas),
-    }
-    if not diag["tool_validation"]["budget"]["within_budget"]:
-        diag["recommendations"].append(
-            "Tool schema budget exceeded: "
-            + "; ".join(diag["tool_validation"]["budget"]["violations"])
-        )
-
-    if validate_tools and schemas_valid:
-        acc_ok, acc_err = test_server_native_tool_acceptance(
-            url=clean_url,
-            provider_type="ollama",
-            model=chosen_model,
-            schemas=schemas,
-        )
-        diag["tool_validation"]["server_acceptance_tested"] = True
-        diag["tool_validation"]["server_acceptance_ok"] = acc_ok
-        diag["tool_validation"]["server_acceptance_error"] = acc_err
-        if not acc_ok:
-            diag["recommendations"].append(
-                f"Ollama rejected native tools for '{chosen_model}'. Ensure Ollama >= 0.3.0 is installed."
-            )
-
-    # Context window audit
-    ctx = policy.context_window
-    if ctx >= 32768:
-        ctx_verdict = "healthy"
-    elif ctx >= 16384:
-        ctx_verdict = "adequate"
-    else:
-        ctx_verdict = "warning"
-        diag["recommendations"].append(
-            f"Context window ({ctx} tokens) is constrained for complex edits. Increase OLLAMA_NUM_CTX or set in Modelfile."
-        )
-
-    diag["context_audit"] = {
-        "context_tokens": ctx,
-        "verdict": ctx_verdict,
-    }
-
-    # Final status determination
-    if (
-        not schemas_valid
-        or not diag["tool_validation"]["budget"]["within_budget"]
-        or (diag["tool_validation"]["server_acceptance_ok"] is False)
-    ):
-        diag["status"] = "error"
-    elif ctx_verdict == "warning" or not models_found:
-        diag["status"] = "warning"
-        if not models_found:
-            diag["recommendations"].append(
-                f"No models discovered on Ollama. Run: `ollama pull {chosen_model}`"
-            )
-    else:
-        diag["status"] = "healthy"
-
-    return diag
-
-
 def diagnose_openai_compat_provider(
     provider_name: str,
     provider_cfg: Dict[str, Any],
@@ -472,7 +270,7 @@ def diagnose_openai_compat_provider(
     validate_tools: bool = False,
     endpoint_override: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Diagnose an OpenAI-compatible endpoint (LM Studio, vLLM, LocalAI)."""
+    """Diagnose an OpenAI-compatible endpoint (vLLM, LocalAI, local servers)."""
     base_url = endpoint_override or provider_cfg.get("base_url") or "http://127.0.0.1:1234/v1"
     clean_url = base_url.rstrip("/")
 
@@ -502,14 +300,7 @@ def diagnose_openai_compat_provider(
     if not online:
         diag["status"] = "offline"
         diag["error"] = err
-        if provider_name == "lm_studio":
-            diag["recommendations"].append(
-                "LM Studio local server is offline. Open LM Studio -> Developer Tab -> Start Server on port 1234."
-            )
-            diag["recommendations"].append(
-                "Ensure a 9B–14B model (e.g. Qwen 3.5 9B, Devstral) is loaded in LM Studio with 32K context."
-            )
-        elif "vllm" in provider_name.lower():
+        if "vllm" in provider_name.lower():
             diag["recommendations"].append(
                 "vLLM server is offline. Start with: `vllm serve <model> --port 8000 --enable-auto-tool-choice`"
             )
@@ -603,7 +394,7 @@ def diagnose_openai_compat_provider(
     else:
         ctx_verdict = "warning"
         diag["recommendations"].append(
-            f"Context window ({ctx} tokens) is constrained. For LM Studio, set 'Context Overflow' to at least 32768."
+            f"Context window ({ctx} tokens) is constrained. Increase the server context to at least 32768."
         )
 
     diag["context_audit"] = {
@@ -797,16 +588,8 @@ def build_doctor_diagnosis(args: Any = None) -> Dict[str, Any]:
         name = str(p_cfg.get("name") or p_cfg.get("type") or "unknown").lower()
         p_type = str(p_cfg.get("type") or name).lower()
 
-        if p_type == "ollama" or "ollama" in name:
-            res = diagnose_ollama_provider(
-                provider_cfg=p_cfg,
-                target_model=model_filter,
-                validate_tools=validate_tools,
-                endpoint_override=endpoint_override,
-            )
-        elif (
-            p_type in ("lm_studio", "openai_compat", "vllm", "local", "litellm", "mlx", "llama_server")
-            or any(k in name for k in ("lm_studio", "litellm", "mlx", "llama_server"))
+        if p_type in ("openai_compat", "vllm", "local", "litellm", "mlx", "llama_server") or any(
+            k in name for k in ("litellm", "mlx", "llama_server")
         ):
             res = diagnose_openai_compat_provider(
                 provider_name=name,

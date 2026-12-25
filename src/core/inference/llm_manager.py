@@ -137,7 +137,6 @@ from src.core.inference.model_cache import (  # noqa: E402
 from src.core.inference.model_selection import (  # noqa: E402
     canonical_provider as _select_canonical_provider,
     load_provider as _load_provider_helper,
-    lmstudio_full_id as _normalize_lmstudio_full_id,
     normalize_models_for_provider as _normalize_models_for_provider_helper,
     resolve_config_path as _resolve_config_path_helper,
     save_provider as _save_provider_helper,
@@ -224,8 +223,9 @@ from src.core.inference.sse_stream_consumer import (  # noqa: E402
 def canonical_provider(name: Optional[str]) -> str:
     """Return a strict canonical provider key.
 
-    Only well-known LM Studio variants map to 'lm_studio'. Avoid substring matches
-    so other provider names containing 'lm' are not misclassified.
+    Maps well-known provider aliases to their canonical names via exact
+    matching. Avoid substring matches so other provider names are not
+    misclassified.
     """
     return _select_canonical_provider(
         name,
@@ -275,7 +275,6 @@ def _get_models_for_provider_key(provider_key: str) -> List[str]:
         get_models_from_provider_adapter_fn=_get_models_from_provider_adapter,
         get_models_from_provider_config_fn=_get_models_from_provider_config,
         extract_models_from_api_response=lambda r: _extract_models_from_api_response(r, valid_str=_valid_str),  # type: ignore[arg-type]
-        normalize_lmstudio_models=lambda items: [_lmstudio_full_id(x) for x in items],
         load_provider=load_provider,
         normalize_models_for_provider=normalize_models_for_provider,
         valid_str=_valid_str,
@@ -285,15 +284,13 @@ def _get_models_for_provider_key(provider_key: str) -> List[str]:
 def normalize_models_for_provider(provider: Dict[str, Any]) -> List[str]:
     """Return a normalized list of model identifiers for a provider dict.
 
-    Ensures LM Studio model ids are converted to full ids and returns a list of
-    strings suitable for caching and selection.
+    Returns a list of strings suitable for caching and selection.
     """
     return _normalize_models_for_provider_helper(
         provider,
         normalize_provider_models_fn=_normalize_provider_models,
         valid_str_fn=_valid_str,
         canonical_provider_fn=canonical_provider,
-        lmstudio_full_id_fn=_lmstudio_full_id,
     )
 
 
@@ -308,11 +305,6 @@ def resolve_config_path(path: Optional[str] = None) -> Path:
 
 def select_model_name(models: List[Any], requested: Optional[str]) -> Optional[str]:
     return _select_model_name(models, requested)
-
-
-def _lmstudio_full_id(raw: str) -> str:
-    """Compatibility wrapper for LM Studio full-id normalization."""
-    return _normalize_lmstudio_full_id(raw)
 
 
 # Compatibility shims expected by adapters/tests

@@ -158,15 +158,19 @@ class SettingsStore:
 
     @staticmethod
     def _normalize_provider_id(value: str | Dict[str, Any]) -> str:
+        # Name-first, matching the backend provider key derivation
+        # (canonical_provider(name or type) in provider_loading/provider_config).
+        # Consolidated engines share type "openai_compat", so type would no
+        # longer be a unique provider identity (strata/basalt/llama_server/…).
         if isinstance(value, dict):
-            value = str(value.get("type") or value.get("name") or "")
+            value = str(value.get("name") or value.get("type") or "")
         return value.lower().strip().replace("-", "_").replace(" ", "_")
 
     @classmethod
     def _normalize_provider_entry(cls, provider: Dict[str, Any]) -> Dict[str, Any]:
         entry = dict(provider)
         entry["id"] = cls._normalize_provider_id(
-            str(entry.get("type") or entry.get("name") or "")
+            str(entry.get("name") or entry.get("type") or "")
         )
         return entry
 

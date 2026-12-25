@@ -324,13 +324,14 @@ def configure_tools_config():
 def _isolate_offline_provider_probes(request, monkeypatch):
     """Prevent unsolicited host network/loopback provider probes during offline tests.
 
-    Tests marked ``real_llm``, ``ollama``, or ``lmstudio`` keep live probing enabled.
+    Tests marked ``real_llm`` or a live local-provider marker (``strata``,
+    ``basalt``) keep live probing enabled.
     Tests that explicitly call ``ProviderManager.probe_providers()`` directly also
     continue to run normally.
     """
     if any(
         request.node.get_closest_marker(m) is not None
-        for m in ("real_llm", "ollama", "lmstudio", "strata", "basalt")
+        for m in ("real_llm", "strata", "basalt")
     ):
         yield
         return

@@ -63,7 +63,7 @@ class UpdateRoleModel(Message):
     def __init__(self, role: str, model_id: str, provider_id: str = "") -> None:
         self.role = role
         self.model_id = model_id
-        self.provider_id = provider_id  # canonical provider key, e.g. "lm_studio"
+        self.provider_id = provider_id  # canonical provider key, e.g. "llama_server"
         super().__init__()
 
 

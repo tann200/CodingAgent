@@ -23,8 +23,6 @@ def pytest_configure(config):
     config.addinivalue_line(
         "markers", "slow: marks tests as slow (deselect with '-m \"not slow\"')"
     )
-    config.addinivalue_line("markers", "ollama: marks tests requiring Ollama")
-    config.addinivalue_line("markers", "lmstudio: marks tests requiring LM Studio")
     config.addinivalue_line("markers", "scenario: marks scenario benchmark tests")
 
 

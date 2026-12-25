@@ -531,3 +531,73 @@ pins); skips/deselections constant (68/55/3).
   owner. DP-13j remains blocked pending live-provider authorization.
 
 <!-- DE26-END -->
+
+## Remediation addendum — local-engine consolidation (post-`a1a0380`, 2026-12-25)
+
+The findings and PASS/FAIL table above remain the frozen audit record at
+`85771be`. This addendum records the resolution of §14 Phase-3 doc items
+DE26-1 and FU23-L15, and the user-directed ollama/lm_studio removal with
+local-engine consolidation that landed them. The removal landed as ONE
+atomic commit: intermediate states fail the gates (adapter modules are
+deleted while tests still import them), and the two-file-edit filter pins
+must share the commit with `scripts/gates.py`. Full canonical gate green
+on the consolidated tree before push — pytest 5,660 passed / 68 skipped /
+44 deselected (baseline 5,728/68/55; the shift is the deleted
+ollama/lm_studio/local-engine test files and D-blocks minus the new
+consolidation pins); the first run caught two retarget corrections folded
+into the same commit (a destructive shared-module `importlib.reload` in
+`test_orchestrator_telemetry.py`, and the interruption generator case's
+trigger moved to an error chunk per the generic contract). CI verified per
+push via the GitHub API.
+
+- **DE26-1 — RESOLVED.** `docs/SPEC.md:189` now cites the canonical
+  filter (`not real_llm and not strata and not basalt and not
+  quarantine`), matching `scripts/gates.py`, all four CI `-m` steps,
+  AGENTS.md, README and the TASKLIST prescribed TUI command + canonical
+  gate description (updated in lockstep; historical ranges untouched).
+  The finding's "six-exclusion form" is now four exclusions because the
+  removal deleted the `lmstudio`/`ollama` markers themselves (pytest.ini
+  registrations, conftest filter tuple, gates.py filter, CI steps) — the
+  `fd38a62` "leave the sentence alone" rationale is reversed by that
+  deletion: the markers the old sentence enumerated no longer exist, and
+  an operator copying SPEC now gets the filter every live command uses.
+- **FU23-L15 — RESOLVED (worsened state ended).** The README adapter
+  list now describes the generic OpenAI-compatible local-engine surface
+  and names the bundled presets (Strata, Basalt, LiteLLM) — Basalt, the
+  active default, and strata are no longer omitted. ARCHITECTURE.md
+  needs no change: its provider section is engine-agnostic ("Provider
+  adapters live in `src/core/inference/adapters/`") and remains truthful
+  after the consolidation. The finding's optional README-type pin was
+  not landed; the consolidation pin file pins the bundled catalog shape
+  instead (no ollama/lm_studio entries; every local entry typed
+  `openai_compat`).
+- **DE26-11 residual note (Phase-2 fix superseded by the removal).** The
+  Phase-2 `_apply_provider_env` engine mapping and `pytest_sessionstart`
+  env mechanism retired completely with the engines they served (ollama/
+  LM Studio loopback endpoints). `tests/integration/conftest.py` is now
+  a function-scoped copy of the bundled nested catalog with per-test
+  ProviderManager state restore — the dead-logic surface the finding
+  described no longer exists. Pins retargeted to fixture shape:
+  `test_providers_config_fixture_is_not_session_scoped`,
+  `test_provider_env_mechanism_is_retired`,
+  `test_providers_config_copies_bundled_catalog`
+  (`tests/unit/test_integration_conftest_env.py`).
+- **Consolidation pins (DP-14).**
+  `tests/unit/test_local_engine_consolidation_pins.py` (6 groups):
+  bundled-catalog shape (removed engines absent; local entries retyped;
+  basalt active), retyped-entry resolution + instantiation through the
+  generic adapter (parametrized over all five engines), deleted adapter
+  modules stay deleted (parametrized over all nine), provider-family
+  preservation via both lookup paths (capabilities map + name-first
+  manager lookup), generic env absorption (`{NAME}_BASE_URL`/`_URL`/
+  `_API_KEY`/`_MODEL`; entry fields win; non-local entries untouched),
+  removed-alias canonical-name fall-through. Plus
+  `test_settings_store_provider_id_is_name_first_for_consolidated_engines`
+  (TUI provider identity keys on name, not the shared transport type)
+  and the lockstep filter pins (`test_quality_gate_pins.py` frozen
+  filter = gates.py table).
+- **Scope:** §14 Phase 3/4 items other than DE26-1 and FU23-L15 remain
+  open (DE26-8/12/13/14/15/16, FU23-M13/L16/L17/L4/L12/L14/LM2, and the
+  Phase-4 structural items). The macOS platform-smoke CI timeout fix
+  remains deferred by the owner. DP-13j remains blocked pending
+  live-provider authorization.

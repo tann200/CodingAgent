@@ -2,7 +2,6 @@ from __future__ import annotations
 
 
 from src.core.messaging.event_types import ProviderModelMissing
-import re
 from typing import Any, Callable, Dict, List, Optional
 from pathlib import Path
 import json
@@ -36,22 +35,6 @@ def select_model_name(models: List[Any], requested: Optional[str]) -> Optional[s
     return names[0] if names else None
 
 
-def lmstudio_full_id(raw: str) -> str:
-    """Return a canonical LM Studio full id for a model string."""
-    if not raw:
-        return raw
-
-    value = str(raw)
-    if "/" in value:
-        return value
-    if ":" in value:
-        left, right = value.split(":", 1)
-        match = re.match(r"^([a-zA-Z]+)", left)
-        vendor = match.group(1) if match else left
-        return f"{vendor}/{left}-{right}"
-    return value
-
-
 def canonical_provider(
     name: Optional[str],
     *,
@@ -66,13 +49,11 @@ def normalize_models_for_provider(
     normalize_provider_models_fn: Callable[..., List[str]],
     valid_str_fn: Callable[[Any], bool],
     canonical_provider_fn: Callable[[Optional[str]], str],
-    lmstudio_full_id_fn: Callable[[str], str],
 ) -> List[str]:
     return normalize_provider_models_fn(
         provider,
         valid_str=valid_str_fn,
         canonical_provider=canonical_provider_fn,
-        lmstudio_full_id=lmstudio_full_id_fn,
     )
 
 

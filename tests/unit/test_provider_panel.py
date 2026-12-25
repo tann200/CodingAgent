@@ -56,8 +56,8 @@ def _make_bridge():
 def test_provider_manager_list_returns_list():
     """_provider_manager.list_providers() returns a list (can be empty in test context)."""
     pm = _provider_manager
-    pm._providers = {"lm_studio": object()}
+    pm._providers = {"llama_server": object()}
     pm._initialized = True
     result = pm.list_providers()
     assert isinstance(result, list)
-    assert "lm_studio" in result
+    assert "llama_server" in result

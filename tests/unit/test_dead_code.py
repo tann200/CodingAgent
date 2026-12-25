@@ -37,7 +37,7 @@ _DYNAMIC_IMPORT_ROOTS = {
     # imports every module it finds, so the whole tools package is live.
     "src.tools",
     # Provider adapters are imported by name, e.g.
-    # importlib.import_module("src.core.inference.adapters.ollama_adapter").
+    # importlib.import_module("src.core.inference.adapters.openai_compat_adapter").
     "src.core.inference.adapters",
     "src.core.plugin",
     "src.core.messaging.event_bus",

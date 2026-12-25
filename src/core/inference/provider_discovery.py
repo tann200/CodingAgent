@@ -9,12 +9,11 @@ def get_models_from_provider_cache(
     *,
     manager: ProviderManagerProtocol,
     provider_key: str,
-    normalize_lmstudio_models: Callable[[List[str]], List[str]],
 ) -> Optional[List[str]]:
     try:
         cached = manager.get_cached_models(provider_key)
         if cached:
-            return normalize_lmstudio_models(cached) if provider_key == "lm_studio" else cached
+            return cached
     except Exception:
         pass
     return None
@@ -25,7 +24,6 @@ def get_models_from_provider_adapter(
     manager: ProviderManagerProtocol,
     provider_key: str,
     extract_models_from_api_response: Callable[[object], List[str]],
-    normalize_lmstudio_models: Callable[[List[str]], List[str]],
 ) -> Optional[List[str]]:
     try:
         adapter = manager.get_provider(provider_key)
@@ -36,7 +34,7 @@ def get_models_from_provider_adapter(
                 response = None
             models = extract_models_from_api_response(response)
             if models:
-                return normalize_lmstudio_models(models) if provider_key == "lm_studio" else models
+                return models
     except Exception:
         pass
     return None
@@ -105,7 +103,6 @@ def get_models_for_provider_key(
     get_models_from_provider_adapter_fn: Callable[..., Optional[List[str]]],
     get_models_from_provider_config_fn: Callable[..., Optional[List[str]]],
     extract_models_from_api_response: Callable[[object], List[str]],
-    normalize_lmstudio_models: Callable[[List[str]], List[str]],
     load_provider: Callable[[Optional[str]], Any],
     normalize_models_for_provider: Callable[[dict], List[str]],
     valid_str: Callable[[object], bool],
@@ -126,7 +123,6 @@ def get_models_for_provider_key(
         cached = get_models_from_provider_cache_fn(
             manager=manager,
             provider_key=provider_key,
-            normalize_lmstudio_models=normalize_lmstudio_models,
         )
         if cached:
             return cached
@@ -135,7 +131,6 @@ def get_models_for_provider_key(
             manager=manager,
             provider_key=provider_key,
             extract_models_from_api_response=extract_models_from_api_response,
-            normalize_lmstudio_models=normalize_lmstudio_models,
         )
         if models:
             with cache_lock:

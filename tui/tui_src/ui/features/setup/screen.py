@@ -56,12 +56,12 @@ class SetupScreen(ModalScreen):
 
                 yield Label("1. Discover Loopback Runtime", classes="section_title")
                 yield Label(
-                    "Optional loopback URL override (leave blank to scan Ollama, LM Studio, llama-server, MLX)",
+                    "Optional loopback URL override (leave blank to scan llama-server, MLX)",
                     classes="field_label",
                 )
                 yield Input(
                     value="",
-                    placeholder="http://127.0.0.1:11434",
+                    placeholder="http://127.0.0.1:8080",
                     id="setup_endpoint_input",
                 )
                 yield Button(
@@ -146,7 +146,7 @@ class SetupScreen(ModalScreen):
             self._set_status(
                 f"Step failed: model\n"
                 f"{rt.get('provider')} at {rt.get('endpoint')} has no installed models.\n"
-                f"Remedy: Download a model (for Ollama: `ollama pull qwen3.5:9b`), then retry."
+                f"Remedy: Download or load a model, then retry."
             )
             return
 

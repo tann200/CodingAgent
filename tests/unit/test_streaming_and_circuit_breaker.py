@@ -1,4 +1,4 @@
-"""Regression tests for REM-01: streaming payloads, Ollama errors, SSE UTF-8 & CircuitBreaker cancel."""
+"""Regression tests for REM-01: streaming payloads, SSE UTF-8 & CircuitBreaker cancel."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from src.core.inference.adapters.anthropic_adapter import AnthropicAdapter
-from src.core.inference.adapters.ollama_adapter import OllamaAdapter
 from src.core.inference.adapters.openai_compat_adapter import OpenAICompatibleAdapter
 from src.core.inference.circuit_breaker import CircuitBreaker
 from src.core.inference.streaming import decode_sse_line, extract_stream_deltas
@@ -103,22 +102,7 @@ class TestStreamingPayloads:
         assert adapter._models_endpoints() == ["https://proxy.example.internal/v1/models"]
 
 
-class TestOllamaStreamErrorAndSSE:
-    def test_ollama_stream_error_dict_returns_ok_false(self) -> None:
-        adapter = OllamaAdapter(base_url="http://localhost:11434", models=["qwen3:8b"])
-        with patch.object(
-            adapter,
-            "_chat_internal",
-            return_value={"meta": {"error": "http_error", "status_code": 500}},
-        ):
-            res = adapter.generate(
-                [{"role": "user", "content": "hi"}],
-                model="qwen3:8b",
-                stream=True,
-            )
-        assert res["ok"] is False
-        assert res["error"] == "http_error"
-
+class TestSSEDecodingAndStreamDeltas:
     def test_decode_sse_line_does_not_wedge_on_invalid_utf8(self) -> None:
         carry = bytearray()
         # Malformed UTF-8 byte in line 1 must not wedge line 2

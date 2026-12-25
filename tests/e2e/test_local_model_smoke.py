@@ -1,7 +1,7 @@
 """tests/e2e/test_local_model_smoke.py — End-to-end validation for local compact models.
 
 Validates the native AgentRunner pipeline for 9–14B compact models
-(Qwen3.5-9B, Qwen3-14B, Gemma 4 12B, Phi-4) and 2026 local runners (Ollama / LM Studio):
+(Qwen3.5-9B, Qwen3-14B, Gemma 4 12B, Phi-4) and 2026 local runners (llama-server / mlx):
 1. Multi-turn native structured tool execution (read_file -> edit_file_atomic -> completion).
 2. Zero-tool informational queries (plain-text completion without loop traps).
 3. Fault-tolerant JSON argument recovery (unescaped newlines & trailing commas).
@@ -50,7 +50,7 @@ class ScriptedLocalModelAdapter:
 
         return {
             "ok": True,
-            "provider": "lm_studio",
+            "provider": "llama_server",
             "model": self.model_id,
             "latency": 0.01,
             "prompt_tokens": 120,
@@ -140,7 +140,7 @@ class TestLocalModelSmokeE2E:
         orch = Orchestrator(working_dir=str(tmp_path))
         orch._session_title = "Smoke Test Session"
         orch._model = "qwen/qwen3.5-9b"
-        orch._provider = "lm_studio"
+        orch._provider = "llama_server"
 
         result = orch.run_agent_once(
             system_prompt_name=None,

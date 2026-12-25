@@ -29,15 +29,14 @@ def test_resolve_providers_config_path_uses_explicit_path(tmp_path):
     assert resolve_providers_config_path(str(target), __file__) == target
 
 
-def test_normalize_provider_models_expands_lmstudio_models():
+def test_normalize_provider_models_reads_ids_and_strings():
     models = normalize_provider_models(
-        {"type": "lm_studio", "models": ["qwen3.5-9b"]},
+        {"type": "openai_compat", "models": ["qwen3.5:9b", {"id": "vendor/model"}, {"name": "x"}, 42]},
         valid_str=lambda value: bool(value),
         canonical_provider=canonical_provider_name,
-        lmstudio_full_id=lambda model: f"full/{model}",
     )
 
-    assert models == ["full/qwen3.5-9b"]
+    assert models == ["qwen3.5:9b", "vendor/model", "x"]
 
 
 def test_set_provider_active_flag_updates_matching_provider(tmp_path):
@@ -91,10 +90,10 @@ def test_get_active_provider_name_returns_first_active_provider(tmp_path):
                         "options": {"type": "openai", "active": False},
                         "models": {},
                     },
-                    "lm_studio": {
+                    "llama_server": {
                         "options": {
-                            "name": "LM Studio",
-                            "type": "lm_studio",
+                            "name": "Llama Server",
+                            "type": "openai_compat",
                             "active": True,
                         },
                         "models": {},
@@ -119,7 +118,7 @@ def test_get_active_provider_name_returns_first_active_provider(tmp_path):
             canonical_provider=canonical_provider_name,
             lock=_Lock(),
         )
-        == "lm_studio"
+        == "llama_server"
     )
 
 

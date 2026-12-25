@@ -239,7 +239,7 @@ async def test_fake_stalled_provider_is_cancellable_promptly(
         _lifecycle_clock=clock,
         event_bus=None,
         _session_modified_files=set(),
-        get_provider_capabilities=lambda: {"provider_name": "ollama", "model": "qwen3.5:9b", "supports_native_tools": True},
+        get_provider_capabilities=lambda: {"provider_name": "llama_server", "model": "qwen3.5:9b", "supports_native_tools": True},
         tool_registry=SimpleNamespace(get_openai_functions=lambda **kw: []),
     )
 
@@ -300,7 +300,7 @@ async def test_satisfied_verified_contract_skips_summary_only_model_turn(
         event_bus=None,
         _session_modified_files=set(),
         get_provider_capabilities=lambda: {
-            "provider_name": "ollama",
+            "provider_name": "llama_server",
             "model": "qwen3.5:9b",
             "supports_native_tools": True,
         },

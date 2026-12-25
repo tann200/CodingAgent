@@ -18,7 +18,7 @@ from src.tools import sandbox as _sandbox
 from src.tools._bash_exec import bash
 
 
-def test_consume_ollama_stream_populates_usage_and_tokens() -> None:
+def test_consume_local_stream_populates_usage_and_tokens() -> None:
     chunks = [
         {"message": {"role": "assistant", "content": "Hello "}, "done": False},
         {
@@ -28,7 +28,7 @@ def test_consume_ollama_stream_populates_usage_and_tokens() -> None:
             "eval_count": 37,
         },
     ]
-    res = consume_generator_stream(chunks, provider="ollama", model="qwen3.8-9b-distill:latest")
+    res = consume_generator_stream(chunks, provider="llama_server", model="qwen3.8-9b-distill:latest")
     assert res["ok"] is True
     assert res["streamed"] is True
     assert res["prompt_tokens"] == 412

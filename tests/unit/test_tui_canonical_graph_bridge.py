@@ -100,7 +100,7 @@ class TestTuiCanonicalGraphBridge:
         bridge, _ = _make_test_bridge()
         orch = SimpleNamespace(
             get_current_task_id=lambda: "task_42",
-            _provider_name="ollama",
+            _provider_name="llama_server",
             _model="qwen2.5-coder:14b",
             _runtime_policy=COMPACT_RUNTIME_POLICY,
         )
@@ -108,7 +108,7 @@ class TestTuiCanonicalGraphBridge:
 
         st = bridge.get_status()
         assert st["task_id"] == "task_42"
-        assert st["provider"] == "ollama"
+        assert st["provider"] == "llama_server"
         assert st["model"] == "qwen2.5-coder:14b"
         assert st["policy"]["policy_tier"] == "compact"
         assert st["policy"]["toolset_name"] == "compact-flat"
@@ -132,7 +132,7 @@ class TestTuiCanonicalGraphBridge:
                     "task_id": "task_abc",
                     "working_dir": "/tmp/test",
                     "history_len": 5,
-                    "provider": "ollama",
+                    "provider": "llama_server",
                     "model": "qwen2.5-coder:14b",
                     "policy": COMPACT_RUNTIME_POLICY.to_policy_dict(),
                 }
@@ -158,7 +158,7 @@ class TestTuiCanonicalGraphBridge:
         assert "COMPACT" in widget_text
         assert "compact-flat" in widget_text
         assert "12,000 chars" in widget_text
-        assert "ollama" in widget_text
+        assert "llama_server" in widget_text
         assert "qwen2.5-coder:14b" in widget_text
 
     @pytest.mark.asyncio
@@ -190,7 +190,7 @@ class TestTuiCanonicalGraphBridge:
             "sandbox": {"level": "strict", "enforced": True, "available": True},
             "providers": [
                 {
-                    "provider": "ollama",
+                    "provider": "llama_server",
                     "status": "healthy",
                     "online": True,
                     "target_model": "qwen2.5-coder:14b",
@@ -210,7 +210,7 @@ class TestTuiCanonicalGraphBridge:
         widget_text = str(mounted_widgets[0].content)
         assert "CodingAgent Doctor — Diagnostic Health Audit" in widget_text
         assert "HEALTHY" in widget_text
-        assert "OLLAMA" in widget_text
+        assert "LLAMA_SERVER" in widget_text
         assert "compact-flat" in widget_text
         assert "32.0 GB" in widget_text
 

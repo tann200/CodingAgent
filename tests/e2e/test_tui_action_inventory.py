@@ -429,9 +429,9 @@ async def test_settings_fields_are_reachable(
         # three representative providers whose controls are inventoried.
         assert await _wait_until(pilot, lambda: bool(app._settings.available_providers), timeout=5)
         app._settings.apply_system_settings({}, [
-            {"type": "ollama", "name": "Local"},
-            {"type": "openai", "name": "Cloud"},
-            {"type": "github_copilot", "name": "Copilot"},
+            {"name": "strata", "type": "openai_compat"},
+            {"name": "OpenAI", "type": "openai"},
+            {"name": "GitHub Copilot", "type": "github_copilot"},
         ])
         await pilot.press("ctrl+s")
         inactive = "copilot_login_btn" if connected else "copilot_logout_btn"
@@ -448,7 +448,7 @@ async def test_provider_config_fields_are_reachable(
 
     app = AgentApp(working_dir=tmp_path, trusted=True)
     async with app.run_test(size=(120, 40)):
-        await app.push_screen(ProviderConfigScreen("lm_studio", "LM Studio"))
+        await app.push_screen(ProviderConfigScreen("strata", "Strata"))
         _check_controls(app.screen, "provider_config", ("api_key_input",))
         await app.pop_screen()
         await app.push_screen(ProviderConfigScreen("openai", "OpenAI"))

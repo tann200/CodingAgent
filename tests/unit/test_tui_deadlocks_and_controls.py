@@ -138,13 +138,13 @@ class TestSessionScreenFocusAndSort:
 
 class TestSettingsAndProviderSwitching:
     def test_failed_switch_does_not_change_previous_adapter(self) -> None:
-        adapter = SimpleNamespace(name="ollama", default_model="existing", models=["existing"])
+        adapter = SimpleNamespace(name="llama_server", default_model="existing", models=["existing"])
         bridge = SimpleNamespace(
             _orchestrator=SimpleNamespace(_adapter=adapter),
             activate_provider=MagicMock(return_value=False),
         )
-        update_role_model_impl(bridge, "other-model", provider_id="lm_studio")
-        bridge.activate_provider.assert_called_once_with("lm_studio")
+        update_role_model_impl(bridge, "other-model", provider_id="strata")
+        bridge.activate_provider.assert_called_once_with("strata")
         assert adapter.default_model == "existing"
         assert adapter.models == ["existing"]
 

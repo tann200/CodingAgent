@@ -149,7 +149,7 @@ async def call_llm_for_turn_impl(
         )
 
     _llm_timeout: int | None = 120
-    if (provider_name or "").lower() in ("", "ollama", "llama_server", "lm_studio", "mlx_lm"):
+    if (provider_name or "").lower() in ("", "llama_server", "mlx_lm"):
         _llm_timeout = int(float(os.getenv("CODINGAGENT_LOCAL_TIMEOUT", "600")))
     try:
         from src.core.orchestration.project_settings import get_active_settings as _gas_fl

@@ -17,7 +17,7 @@ from src.core.logger import logger as guilogger
 def _init_providers(orch: Any) -> None:
     """Select and activate the LLM provider adapter.
 
-    On connection failure (e.g. Ollama not running) sets
+    On connection failure (e.g. llama-server not running) sets
     ``orch._provider_degraded = True`` and publishes a
     ``provider.unavailable`` event so the TUI can display a banner
     instead of hard-crashing the process.
@@ -108,8 +108,6 @@ def _select_default_adapter(orch: Any, pm: Any) -> None:
 
         if auto_name and auto_name in providers:
             name = auto_name
-        elif "lm_studio" in providers:
-            name = "lm_studio"
         else:
             name = providers[0]
 

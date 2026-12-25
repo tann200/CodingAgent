@@ -11,11 +11,11 @@ def test_provider_manager_probes_models_once(monkeypatch, tmp_path):
     # Prepare a fake providers.json in tmp_path
     providers = {
         "providers": {
-            "lm_studio": {
+            "llama_server": {
                 "options": {
-                    "name": "lm_studio",
-                    "type": "lm_studio",
-                    "baseURL": "http://localhost:1234/v1",
+                    "name": "llama_server",
+                    "type": "openai_compat",
+                    "baseURL": "http://localhost:8080/v1",
                 },
                 "models": {"qwen/qwen3.5-9b": {}},
             }
@@ -24,7 +24,7 @@ def test_provider_manager_probes_models_once(monkeypatch, tmp_path):
     cfg = tmp_path / "providers.json"
     cfg.write_text(importlib.import_module("json").dumps(providers))
 
-    from src.core.inference.adapters.lm_studio_adapter import LmStudioAdapter as _LM
+    from src.core.inference.adapters.openai_compat_adapter import OpenAICompatibleAdapter as _LM
 
     calls = {"n": 0}
 
@@ -53,8 +53,8 @@ def test_provider_manager_probes_models_once(monkeypatch, tmp_path):
         assert calls["n"] <= 1
 
         # Calling get_available_models twice uses the cache and never probes more than once.
-        models_first = asyncio.run(lm.get_available_models("", "", "lm_studio"))
-        models_second = asyncio.run(lm.get_available_models("", "", "lm_studio"))
+        models_first = asyncio.run(lm.get_available_models("", "", "llama_server"))
+        models_second = asyncio.run(lm.get_available_models("", "", "llama_server"))
         assert models_first == models_second
         assert "qwen/qwen3.5-9b" in models_first
         assert calls["n"] <= 1
@@ -64,5 +64,5 @@ def test_provider_manager_probes_models_once(monkeypatch, tmp_path):
         lm._provider_manager.providers_config_path = _orig_config_path
         lm._provider_manager._models_cache = _orig_models_cache
         with lm._MODEL_CACHE_LOCK:
-            lm._MODEL_CACHE.pop("lm_studio", None)
-            lm._MODEL_CACHE_TIME.pop("lm_studio", None)
+            lm._MODEL_CACHE.pop("llama_server", None)
+            lm._MODEL_CACHE_TIME.pop("llama_server", None)

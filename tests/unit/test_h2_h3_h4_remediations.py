@@ -387,12 +387,17 @@ def test_clean_stream_has_no_error():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("protocol", ["sse", "ollama"])
+@pytest.mark.parametrize("protocol", ["sse", "generator"])
 async def test_interruption_at_runtime_preserves_only_display_text(protocol):
     if protocol == "sse":
         raw = _IterLinesResponse(iter([_VALID_CHUNK, _sse_line('{"error":{"message":"fixture"}}'), _sse_line("[DONE]")]))
     else:
-        raw = iter([{"message": {"content": "partial", "tool_calls": [{}]}, "done": False}])
+        # Generic interruption trigger: an error chunk.  The provider-specific
+        # done:true terminal died with the native-ollama branch; a cleanly
+        # exhausted generator is a success (pinned by
+        # test_generator_stream_without_done_flag_still_succeeds), so the
+        # interruption must be signalled, not inferred from exhaustion.
+        raw = iter([{"message": {"content": "partial", "tool_calls": [{}]}}, {"error": "fixture"}])
     async def run(_loop, _executor, fn):
         return fn()
     result = await call_adapter_with_fallbacks(
@@ -412,7 +417,7 @@ def test_generator_stream_exception_is_failure_with_redacted_error():
         yield {"response": "partial"}
         raise RuntimeError("token=SECRET_VALUE_123")
 
-    result = consume_generator_stream(_chunks(), model="test-model", provider="ollama")
+    result = consume_generator_stream(_chunks(), model="test-model", provider="llama_server")
 
     assert result["ok"] is False
     assert result["streamed"] is True
@@ -464,7 +469,7 @@ def test_stream_error_preserves_target_metadata():
     assert result["total_tokens"] == 5
 
 
-def test_generator_stream_non_ollama_generator_is_not_forced_done_true():
+def test_generator_stream_without_done_flag_still_succeeds():
     from src.core.inference.streaming import consume_generator_stream
 
     res = consume_generator_stream(iter([{"response": "ok"}]), model="m", provider="custom")

@@ -406,22 +406,6 @@ def apply_reasoning_to_payload(
                     payload["max_tokens"] = cap
         return payload
 
-    if kind == "ollama":
-        if effort == ReasoningEffort.OFF:
-            payload.setdefault("think", False)
-        else:
-            payload.setdefault("think", True)
-            if budget is not None:
-                opts = payload.get("options")
-                if not isinstance(opts, dict):
-                    opts = {}
-                    payload["options"] = opts
-                cap = budget + 1024
-                cur_pred = opts.get("num_predict")
-                if cur_pred is None or (isinstance(cur_pred, int) and cur_pred > cap):
-                    opts["num_predict"] = cap
-        return payload
-
     if kind in ("anthropic",):
         if effort != ReasoningEffort.OFF and budget is not None and budget > 0:
             payload.setdefault("thinking", {"type": "enabled", "budget_tokens": budget})

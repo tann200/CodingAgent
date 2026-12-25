@@ -83,13 +83,17 @@ def test_openai_compat_forwards_reasoning_effort_and_parses_cached_tokens(monkey
     assert res2["cache_read_input_tokens"] == 300
 
 
-def test_providers_json_includes_anthropic_openai_openrouter_and_llama_alias():
-    from src.core.inference.adapters.llama_server_adapter import (
+def test_providers_json_includes_anthropic_openai_openrouter_and_compat_alias():
+    from src.core.inference.adapters.openai_compat_adapter import (
         Adapter,
-        LlamaServerAdapter,
+        OpenAICompatibleAdapter,
+        OpenaiCompatAdapter,
     )
 
-    assert Adapter is LlamaServerAdapter
+    # The generic adapter module exposes resolver aliases so every
+    # openai_compat-typed entry resolves regardless of camelize output.
+    assert Adapter is OpenAICompatibleAdapter
+    assert OpenaiCompatAdapter is OpenAICompatibleAdapter
     from src.core.inference.provider_schema import load_providers_file
 
     cfg_path = Path(__file__).resolve().parents[2] / "src" / "config" / "providers.json"

@@ -28,8 +28,6 @@ def should_probe_provider(
     is_loopback = host in {"127.0.0.1", "localhost", "::1", "0.0.0.0"}  # noqa: S104 -- loopback detection membership check, not a bind
     ptype = canonical_provider(provider_config.get("type") or "")
     is_local = is_loopback or ptype in {
-        "lm_studio",
-        "ollama",
         "openai_compat",
         "local",
         "llama_server",
@@ -93,7 +91,6 @@ def probe_adapter_models(
     adapter: Any,
     provider_key: str,
     extract_models_from_api_response: Callable[[object], List[str]],
-    normalize_lmstudio_models: Callable[[List[str]], List[str]],
 ) -> List[str]:
     if not hasattr(adapter, "get_models_from_api"):
         return []
@@ -102,10 +99,7 @@ def probe_adapter_models(
     except Exception:
         response = None
 
-    models = extract_models_from_api_response(response)
-    if provider_key == "lm_studio":
-        return normalize_lmstudio_models(models)
-    return models
+    return extract_models_from_api_response(response)
 
 
 def cache_probed_models(
@@ -265,13 +259,6 @@ def run_provider_probe_cycle(
                             context_length = get_loaded_context_length_fn(
                                 adapter, active_model
                             )
-                            if hasattr(adapter, "_resolve_num_ctx"):
-                                try:
-                                    configured_ctx = int(adapter._resolve_num_ctx({}) or 0)
-                                    if configured_ctx > int(context_length or 0):
-                                        context_length = configured_ctx
-                                except Exception:
-                                    pass
                             if context_length and context_length > 0:
                                 if is_active_provider_fn(provider_key, provider_config):
                                     set_active_context_length_fn(context_length, provider_key)

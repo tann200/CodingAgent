@@ -15,7 +15,6 @@ from __future__ import annotations
 import inspect
 import sys
 from pathlib import Path
-from unittest.mock import patch
 
 
 # ── Ensure tui/tui_src is on sys.path so `ui.*` imports resolve ──────────────
@@ -654,75 +653,6 @@ class TestAppStructure:
         text = self._get_source()
         ext = self._get_mixin_source("_app_session_mixin")
         assert "_get_sessions_dir" in text or "_get_sessions_dir" in ext
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# scripts/lmstudio_diagnostic.py
-# ──────────────────────────────────────────────────────────────────────────────
-
-
-class TestLmStudioDiagnostic:
-    """lmstudio_diagnostic.py: psutil optional guard."""
-
-    def _get_source(self) -> str:
-        p = Path(__file__).parent.parent.parent / "scripts" / "lmstudio_diagnostic.py"
-        return p.read_text(encoding="utf-8")
-
-    def test_psutil_imported_as_alias(self):
-        text = self._get_source()
-        assert "import psutil as _psutil" in text
-
-    def test_psutil_none_fallback(self):
-        text = self._get_source()
-        assert "_psutil = None" in text
-
-    def test_sample_mem_guards_psutil(self):
-        text = self._get_source()
-        assert "_psutil is None" in text or "_HAS_PSUTIL" in text
-
-    def test_sample_mem_returns_empty_without_psutil(self):
-        """sample_mem() must return {} when psutil is unavailable."""
-        import importlib.util
-        import types
-
-        spec = importlib.util.spec_from_file_location(
-            "lmstudio_diagnostic",
-            Path(__file__).parent.parent.parent / "scripts" / "lmstudio_diagnostic.py",
-        )
-        mod = types.ModuleType("lmstudio_diagnostic")
-        # Force _HAS_PSUTIL = False before loading
-        with patch("builtins.__import__", side_effect=ImportError):
-            try:
-                loader = spec.loader  # type: ignore[union-attr]
-                loader.exec_module(mod)  # type: ignore[union-attr]
-            except Exception:
-                pass
-
-        # Reload properly but with _psutil patched to None
-        spec2 = importlib.util.spec_from_file_location(
-            "lmstudio_diag2",
-            Path(__file__).parent.parent.parent / "scripts" / "lmstudio_diagnostic.py",
-        )
-        mod2 = importlib.util.module_from_spec(spec2)  # type: ignore[arg-type]
-        spec2.loader.exec_module(mod2)  # type: ignore[union-attr]
-        # Simulate missing psutil
-        mod2._HAS_PSUTIL = False  # type: ignore[attr-defined]
-        mod2._psutil = None  # type: ignore[attr-defined]
-        result = mod2.sample_mem()
-        assert result == {}
-
-    def test_make_prompt(self):
-        import importlib.util
-
-        spec = importlib.util.spec_from_file_location(
-            "lmstudio_diag3",
-            Path(__file__).parent.parent.parent / "scripts" / "lmstudio_diagnostic.py",
-        )
-        mod = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
-        spec.loader.exec_module(mod)  # type: ignore[union-attr]
-        prompt = mod.make_prompt(5)
-        assert isinstance(prompt, str)
-        assert len(prompt) > 0
 
 
 # ──────────────────────────────────────────────────────────────────────────────

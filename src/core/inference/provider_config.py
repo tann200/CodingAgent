@@ -19,8 +19,6 @@ def canonical_provider_name(name: Optional[str]) -> str:
     if not name:
         return ""
     normalized = str(name).strip().lower().replace(" ", "_").replace("-", "_")
-    if normalized in {"lm", "lm_studio", "lmstudio"}:
-        return "lm_studio"
     if normalized in {
         "copilot",
         "github_copilot",
@@ -246,13 +244,11 @@ def normalize_provider_models(
     *,
     valid_str: Callable[[object], bool],
     canonical_provider: Callable[[Optional[str]], str],
-    lmstudio_full_id: Callable[[str], str],
 ) -> list[str]:
     out: list[str] = []
     if not provider or not isinstance(provider, dict):
         return out
 
-    provider_type = str(provider.get("type") or "").lower()
     models_field = provider.get("models") or []
     if not isinstance(models_field, list):
         return out
@@ -268,15 +264,7 @@ def normalize_provider_models(
         if not model_id or not valid_str(model_id):
             continue
 
-        model_str = str(model_id).strip()
-        if "lm" in provider_type or canonical_provider(str(provider.get("name") or "")) == "lm_studio":
-            try:
-                full = lmstudio_full_id(model_str)
-                out.append(full if valid_str(full) else model_str)
-            except Exception:
-                out.append(model_str)
-        else:
-            out.append(model_str)
+        out.append(str(model_id).strip())
     return out
 
 

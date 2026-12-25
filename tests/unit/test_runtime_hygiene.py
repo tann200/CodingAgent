@@ -36,12 +36,12 @@ class TestReadOnlyBundledProvidersJson:
         before_bytes = _BUNDLED_PROVIDERS_CONFIG.read_bytes()
 
         pm = ProviderManager()  # targets bundled src/config/providers.json
-        assert pm._persist_active_provider("ollama") is True
+        assert pm._persist_active_provider("llama_server") is True
         assert _BUNDLED_PROVIDERS_CONFIG.read_bytes() == before_bytes
-        assert pm.get_active_provider_name() == "ollama"
+        assert pm.get_active_provider_name() == "llama_server"
 
         loaded_prefs = UserPrefs.load()
-        assert loaded_prefs.selected_model_provider == "ollama"
+        assert loaded_prefs.selected_model_provider == "llama_server"
 
         _set_provider_active("github_copilot", True)
         assert _BUNDLED_PROVIDERS_CONFIG.read_bytes() == before_bytes
@@ -65,38 +65,38 @@ class TestReadOnlyBundledProvidersJson:
 
         pm = ProviderManager()
         dummy_adapter = SimpleNamespace(default_model="old-model")
-        pm._providers["ollama"] = dummy_adapter
+        pm._providers["llama_server"] = dummy_adapter
 
-        pm._on_model_routing({"provider": "ollama", "selected": "qwen3:14b"})
+        pm._on_model_routing({"provider": "llama_server", "selected": "qwen3:14b"})
 
         assert _BUNDLED_PROVIDERS_CONFIG.read_bytes() == before_bytes
         assert dummy_adapter.default_model == "qwen3:14b"
 
         prefs = UserPrefs.load()
-        assert prefs.selected_model_provider == "ollama"
+        assert prefs.selected_model_provider == "llama_server"
         assert prefs.selected_model_name == "qwen3:14b"
 
-        prefs.update_provider_config("ollama", base_url="http://127.0.0.1:11435")
+        prefs.update_provider_config("llama_server", base_url="http://127.0.0.1:8081")
         layered = apply_user_prefs_to_providers(
             [
-                {"name": "lm_studio", "type": "lm_studio", "active": True},
+                {"name": "strata", "type": "openai_compat", "active": True},
                 {
-                    "name": "ollama",
-                    "type": "ollama",
+                    "name": "llama_server",
+                    "type": "openai_compat",
                     "active": False,
-                    "base_url": "http://localhost:11434",
+                    "base_url": "http://localhost:8080/v1",
                 },
             ],
             canonical_provider_name,
         )
         by_name = {entry["name"]: entry for entry in layered}
-        assert by_name["lm_studio"]["active"] is False
-        assert by_name["ollama"]["active"] is True
-        assert by_name["ollama"]["default_model"] == "qwen3:14b"
-        assert by_name["ollama"]["base_url"] == "http://127.0.0.1:11435"
+        assert by_name["strata"]["active"] is False
+        assert by_name["llama_server"]["active"] is True
+        assert by_name["llama_server"]["default_model"] == "qwen3:14b"
+        assert by_name["llama_server"]["base_url"] == "http://127.0.0.1:8081"
 
         status = _active_provider()
-        assert canonical_provider_name(status["provider"]) == "ollama"
+        assert canonical_provider_name(status["provider"]) == "llama_server"
         assert status["model"] == "qwen3:14b"
 
 

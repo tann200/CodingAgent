@@ -253,7 +253,7 @@ async def test_frontier_loop_forwards_resolved_provider_and_model():
         tool_registry=SimpleNamespace(get_openai_functions=lambda: []),
         event_bus=None,
         adapter=SimpleNamespace(),
-        _provider_name="lm_studio",
+        _provider_name="llama_server",
         model="google/gemma-4-26B-A4B",
     )
     state = {
@@ -280,7 +280,7 @@ async def test_frontier_loop_forwards_resolved_provider_and_model():
     ):
         await frontier_loop_node(state, config={})
 
-    assert captured.get("provider") == "lm_studio"
+    assert captured.get("provider") == "llama_server"
     assert captured.get("model") == "google/gemma-4-26B-A4B"
 
 

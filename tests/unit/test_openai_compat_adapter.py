@@ -167,7 +167,7 @@ class TestGetModelsFromApi:
         assert len(result["models"]) == 1
         assert result["models"][0]["name"] == "llama-3"
 
-    def test_models_shape_lmstudio(self):
+    def test_models_shape_models_list(self):
         adapter = _make_adapter()
         resp = _mock_response({"models": [{"id": "llama-3", "display_name": "LLaMA 3"}]})
         with patch("requests.get", return_value=resp):

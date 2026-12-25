@@ -87,14 +87,14 @@ class TestNoFallbackNeeded:
         manager = MagicMock()
         transport = AsyncMock()
         result, provider = await self.chain.call(
-            primary_result=ERROR_RESULT, primary_provider="ollama",
+            primary_result=ERROR_RESULT, primary_provider="llama_server",
             messages=[{"role": "user", "content": "local fixture"}],
             model=None, stream=False, format_json=False, tools=None, kwargs={},
             call_model_internal=transport, get_provider_manager=manager,
             get_circuit_breaker=MagicMock(),
         )
         assert result is ERROR_RESULT
-        assert provider == "ollama"
+        assert provider == "llama_server"
         manager.assert_not_called()
         transport.assert_not_awaited()
 
@@ -409,12 +409,12 @@ def test_fallback_chain_skips_unauthenticated_api_key_and_copilot_candidates(mon
     adapters = {
         "groq_no_key": SimpleNamespace(REQUIRES_API_KEY=True, api_key=None, models=["openai/gpt-oss-20b"], default_model="openai/gpt-oss-20b"),
         "github_copilot": SimpleNamespace(REQUIRES_API_KEY=False, AUTH_FLOW="github_device", models=["gpt-5"], default_model="gpt-5"),
-        "ollama": SimpleNamespace(REQUIRES_API_KEY=False, models=["qwen3.5:9b"], default_model="qwen3.5:9b"),
+        "llama_server": SimpleNamespace(REQUIRES_API_KEY=False, models=["qwen3.5:9b"], default_model="qwen3.5:9b"),
     }
 
     class _FakeMgr:
         def list_providers(self):
-            return ["gemini", "groq_no_key", "github_copilot", "ollama"]
+            return ["gemini", "groq_no_key", "github_copilot", "llama_server"]
 
         def get_provider(self, key):
             return adapters.get(key)
@@ -447,8 +447,8 @@ def test_fallback_chain_skips_unauthenticated_api_key_and_copilot_candidates(mon
         )
     )
     assert res["ok"] is True
-    assert used == "ollama"
-    assert called_providers == [("ollama", "qwen3.5:9b")]
+    assert used == "llama_server"
+    assert called_providers == [("llama_server", "qwen3.5:9b")]
 
 
 def test_2026_model_pricing_and_adapter_defaults():

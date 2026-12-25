@@ -38,11 +38,11 @@ def test_needs_first_run_setup_is_optional_for_existing_and_skipping_users(
 
     # Existing user with a saved provider -> setup is optional (not prompted)
     prefs_existing = tmp_path / "existing.json"
-    UserPrefs({"selected_model_provider": "lm_studio"}, path=prefs_existing).save()
+    UserPrefs({"selected_model_provider": "strata"}, path=prefs_existing).save()
     assert needs_first_run_setup(prefs_existing) is False
 
 
-def test_fresh_home_ollama_setup_succeeds_and_creates_disposable_sample(
+def test_fresh_home_local_setup_succeeds_and_creates_disposable_sample(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     prefs_path = tmp_path / "prefs.json"
@@ -50,13 +50,13 @@ def test_fresh_home_ollama_setup_succeeds_and_creates_disposable_sample(
 
     def fake_probe(provider: str, url: str, timeout: float):
         assert is_loopback_url(url)
-        if provider == "ollama":
+        if provider == "llama_server":
             return True, ["qwen3.5:9b", "llama-4-scout"], 32768, 4.2
         return False, [], None, None
 
     def fake_exchange(url: str, ptype: str, model: str, schemas: list, timeout: float):
         assert is_loopback_url(url)
-        assert ptype == "ollama"
+        assert ptype == "llama_server"
         assert model == "qwen3.5:9b"
         assert len(schemas) == 1
         return True, None
@@ -72,9 +72,9 @@ def test_fresh_home_ollama_setup_succeeds_and_creates_disposable_sample(
 
     assert outcome["ok"] is True
     assert outcome["selected"] == {
-        "provider": "ollama",
+        "provider": "llama_server",
         "model": "qwen3.5:9b",
-        "endpoint": "http://127.0.0.1:11434",
+        "endpoint": "http://127.0.0.1:8080",
     }
     assert [s["step"] for s in outcome["steps"]] == [
         "discover",
@@ -82,16 +82,16 @@ def test_fresh_home_ollama_setup_succeeds_and_creates_disposable_sample(
         "capacity",
         "tool_exchange",
     ]
-    assert outcome["route"]["provider"]["value"] == "ollama"
+    assert outcome["route"]["provider"]["value"] == "llama_server"
     assert outcome["route"]["model"]["value"] == "qwen3.5:9b"
     assert outcome["route"]["destination"]["value"] == "local"
 
     # Saved prefs match and setup is no longer marked needed
     assert needs_first_run_setup(prefs_path) is False
     saved = json.loads(prefs_path.read_text(encoding="utf-8"))
-    assert saved["selected_model_provider"] == "ollama"
+    assert saved["selected_model_provider"] == "llama_server"
     assert saved["selected_model_name"] == "qwen3.5:9b"
-    assert saved["providers"]["ollama"]["base_url"] == "http://127.0.0.1:11434"
+    assert saved["providers"]["llama_server"]["base_url"] == "http://127.0.0.1:8080"
 
     # Disposable sample workspace exists outside user's repo with real files
     sample = outcome["sample"]
@@ -108,9 +108,9 @@ def test_wrong_port_and_too_small_context_fail_clearly_and_preserve_prior_route(
     monkeypatch.setenv("CODINGAGENT_PREFS", str(prefs_path))
     UserPrefs(
         {
-            "selected_model_provider": "lm_studio",
+            "selected_model_provider": "strata",
             "selected_model_name": "qwen/qwen3.5-9b",
-            "providers": {"lm_studio": {"base_url": "http://127.0.0.1:1234/v1"}},
+            "providers": {"strata": {"base_url": "http://127.0.0.1:8080/v1"}},
         },
         path=prefs_path,
     ).save()
@@ -118,7 +118,7 @@ def test_wrong_port_and_too_small_context_fail_clearly_and_preserve_prior_route(
 
     # Case 1: wrong port -> fails at discover with server_stopped remedy
     wrong_port = run_local_setup_pipeline(
-        provider="ollama",
+        provider="llama_server",
         endpoint="http://127.0.0.1:19999",
         probe_fn=lambda p, u, t: (False, [], None, None),
         prefs_path=prefs_path,
@@ -126,26 +126,26 @@ def test_wrong_port_and_too_small_context_fail_clearly_and_preserve_prior_route(
     assert wrong_port["ok"] is False
     assert wrong_port["failed_step"] == "discover"
     assert wrong_port["code"] == "server_stopped"
-    assert "ollama serve" in wrong_port["remedy"]
+    assert "llama-server" in wrong_port["remedy"]
     assert prefs_path.read_bytes() == prior_bytes
 
     # Case 2: reachable server with no installed models -> fails at model
     no_models = run_local_setup_pipeline(
-        provider="ollama",
-        endpoint="http://127.0.0.1:11434",
+        provider="llama_server",
+        endpoint="http://127.0.0.1:8080",
         probe_fn=lambda p, u, t: (True, [], None, 2.0),
         prefs_path=prefs_path,
     )
     assert no_models["ok"] is False
     assert no_models["failed_step"] == "model"
     assert no_models["code"] == "missing_model"
-    assert "ollama pull" in no_models["remedy"]
+    assert "Load or install a model" in no_models["remedy"]
     assert prefs_path.read_bytes() == prior_bytes
 
     # Case 3: too-small context (2048 < 8192) -> fails at capacity, preserves prior route
     tiny_ctx = run_local_setup_pipeline(
-        provider="ollama",
-        endpoint="http://127.0.0.1:11434",
+        provider="llama_server",
+        endpoint="http://127.0.0.1:8080",
         min_context=8192,
         probe_fn=lambda p, u, t: (True, ["qwen3.5:9b"], 2048, 2.5),
         prefs_path=prefs_path,
@@ -158,15 +158,15 @@ def test_wrong_port_and_too_small_context_fail_clearly_and_preserve_prior_route(
 
     # Case 4: retry with healthy context -> succeeds and updates prefs
     healthy = run_local_setup_pipeline(
-        provider="ollama",
-        endpoint="http://127.0.0.1:11434",
+        provider="llama_server",
+        endpoint="http://127.0.0.1:8080",
         min_context=8192,
         probe_fn=lambda p, u, t: (True, ["qwen3.5:9b"], 16384, 2.5),
         exchange_fn=lambda *a: (True, None),
         prefs_path=prefs_path,
     )
     assert healthy["ok"] is True
-    assert json.loads(prefs_path.read_text(encoding="utf-8"))["selected_model_provider"] == "ollama"
+    assert json.loads(prefs_path.read_text(encoding="utf-8"))["selected_model_provider"] == "llama_server"
 
 
 def test_local_only_path_makes_zero_external_requests(
@@ -196,7 +196,7 @@ def test_local_only_path_makes_zero_external_requests(
 
         # Passing an external URL to local discovery is blocked without calling requests
         _, blocked = discover_loopback_runtimes(
-            endpoints=[("ollama", "https://remote.example.com:11434")],
+            endpoints=[("llama_server", "https://remote.example.com:8080")],
             timeout=0.05,
         )
         assert blocked.ok is False
@@ -265,7 +265,7 @@ async def test_tui_setup_screen_keyboard_retry_and_start_sample(
 
     UserPrefs(
         {
-            "selected_model_provider": "lm_studio",
+            "selected_model_provider": "strata",
             "selected_model_name": "qwen/qwen3.5-9b",
         },
         path=prefs_path,
@@ -286,7 +286,7 @@ async def test_tui_setup_screen_keyboard_retry_and_start_sample(
                 return (
                     [
                         {
-                            "provider": "ollama",
+                            "provider": "llama_server",
                             "endpoint": endpoint,
                             "online": False,
                             "models": [],
@@ -298,33 +298,33 @@ async def test_tui_setup_screen_keyboard_retry_and_start_sample(
                         "ok": False,
                         "code": "server_stopped",
                         "detail": "No reachable local runtime found.",
-                        "remedy": "Start Ollama with `ollama serve`, then retry.",
+                        "remedy": "Start `llama-server` on your loopback port (e.g. 8080), then retry.",
                     },
                 )
-            if endpoint == "http://127.0.0.1:11435":
+            if endpoint == "http://127.0.0.1:8081":
                 return (
                     [
                         {
-                            "provider": "ollama",
+                            "provider": "llama_server",
                             "endpoint": endpoint,
                             "online": True,
                             "models": ["qwen3.5:9b"],
                             "served_context": 2048,
                         }
                     ],
-                    {"step": "discover", "ok": True, "detail": "Found ollama (tiny ctx)"},
+                    {"step": "discover", "ok": True, "detail": "Found llama_server (tiny ctx)"},
                 )
             return (
                 [
                     {
-                        "provider": "ollama",
-                        "endpoint": "http://127.0.0.1:11434",
+                        "provider": "llama_server",
+                        "endpoint": "http://127.0.0.1:8080",
                         "online": True,
                         "models": ["qwen3.5:9b"],
                         "served_context": 32768,
                     }
                 ],
-                {"step": "discover", "ok": True, "detail": "Found ollama (http://127.0.0.1:11434)"},
+                {"step": "discover", "ok": True, "detail": "Found llama_server (http://127.0.0.1:8080)"},
             )
 
         @staticmethod
@@ -375,12 +375,12 @@ async def test_tui_setup_screen_keyboard_retry_and_start_sample(
         await pilot.pause()
         status_text = str(modal.query_one("#setup_status", Static).render())
         assert "discover" in status_text
-        assert "ollama serve" in status_text
+        assert "llama-server" in status_text
         assert modal.query_one("#setup_save_btn", Button).disabled is True
         assert prefs_path.read_bytes() == prior_bytes
 
         # 2. Too-small context fails clearly at capacity and keeps prior route intact
-        modal.query_one("#setup_endpoint_input", Input).value = "http://127.0.0.1:11435"
+        modal.query_one("#setup_endpoint_input", Input).value = "http://127.0.0.1:8081"
         await pilot.pause()
         modal.query_one("#setup_discover_btn", Button).press()
         await pilot.pause()
@@ -392,7 +392,7 @@ async def test_tui_setup_screen_keyboard_retry_and_start_sample(
         assert modal.query_one("#setup_save_btn", Button).disabled is True
         assert prefs_path.read_bytes() == prior_bytes
 
-        # 3. Retry with healthy loopback Ollama -> verify -> Save & Start Sample
+        # 3. Retry with healthy loopback llama-server -> verify -> Save & Start Sample
         modal.query_one("#setup_endpoint_input", Input).value = ""
         await pilot.pause()
         modal.query_one("#setup_discover_btn", Button).press()
@@ -406,39 +406,7 @@ async def test_tui_setup_screen_keyboard_retry_and_start_sample(
 
         assert app.screen is not modal
         saved = json.loads(prefs_path.read_text(encoding="utf-8"))
-        assert saved["selected_model_provider"] == "ollama"
+        assert saved["selected_model_provider"] == "llama_server"
         assert saved["selected_model_name"] == "qwen3.5:9b"
         assert len(sample_started) == 1
         assert Path(sample_started[0]["workdir"]).is_dir()
-
-
-def test_ollama_tool_exchange_passes_num_ctx_to_avoid_4096_warm_load(monkeypatch):
-    """Setup's Ollama tool-exchange probe passes num_ctx so Ollama does not load at 4096."""
-    from src.cli import doctor_cmd
-    from src.core.inference import local_setup
-
-    captured: list[dict] = []
-
-    class _FakeResp:
-        status_code = 200
-        text = "{}"
-
-        def json(self):
-            return {"message": {"content": "READY"}}
-
-    def _fake_post(url, json=None, timeout=None, **kwargs):
-        captured.append({"url": url, "json": json, "timeout": timeout})
-        return _FakeResp()
-
-    monkeypatch.setattr(doctor_cmd.requests, "post", _fake_post)
-
-    res = local_setup.test_minimal_tool_exchange(
-        provider="ollama",
-        model="qwen3.5:9b",
-        endpoint="http://127.0.0.1:11434",
-        num_ctx=16384,
-    )
-    assert res.ok is True
-    assert len(captured) == 1
-    assert captured[0]["url"].endswith("/api/chat")
-    assert captured[0]["json"]["options"]["num_ctx"] == 16384

@@ -266,7 +266,7 @@ async def test_model_menu_empty_and_missing_provider(workspace, tmp_path, monkey
     async with app.run_test(size=(140, 50)) as pilot:
         assert await _wait_until(pilot, lambda: bool(app._settings.available_providers), timeout=5)
         original = app._bridge._orchestrator.adapter
-        app._settings.apply_system_settings({}, [{"name": "Local", "type": "ollama", "models": []}])
+        app._settings.apply_system_settings({}, [{"name": "Local", "type": "openai_compat", "models": []}])
         await pilot.click("#user_input")
         await pilot.press("ctrl+m")
         assert "Current model:" in visible_text(app)
@@ -330,9 +330,9 @@ async def test_role_models_survive_mount_and_unrelated_save(workspace, tmp_path)
     settings = data / "settings.json"
     prefs = data / "prefs.json"
     roles = {
-        "lead_architect": ("ollama", "qwen3.5:14b"),
-        "full_stack_engineer": ("lm_studio", "qwen4-35b-a3b"),
-        "qa_lead": ("ollama", "qwen3.5:9b"),
+        "lead_architect": ("strata", "qwen4-35b-a3b"),
+        "full_stack_engineer": ("basalt", "qwen4-35b-a3b"),
+        "qa_lead": ("strata", "qwen3.5-9b"),
     }
     original = {
         f"{role}_{field}": value
@@ -340,7 +340,7 @@ async def test_role_models_survive_mount_and_unrelated_save(workspace, tmp_path)
         for field, value in zip(("provider", "model"), pair)
     }
     settings.write_text(json.dumps(original))
-    prefs.write_text(json.dumps({"selected_model_provider": "lm_studio",
+    prefs.write_text(json.dumps({"selected_model_provider": "strata",
                                  "selected_model_name": "qwen4-35b-a3b"}))
     before = prefs.read_bytes()
     app = AgentApp(working_dir=workspace, trusted=True)
@@ -358,12 +358,12 @@ async def test_role_models_survive_mount_and_unrelated_save(workspace, tmp_path)
         assert original.items() <= json.loads(settings.read_text()).items()
         assert prefs.read_bytes() == before
         await pilot.press("ctrl+s")
-        await pick_select(pilot, "#field_qa_lead_provider", provider_option_index(app, "lm_studio"))
+        await pick_select(pilot, "#field_qa_lead_provider", provider_option_index(app, "llama_server"))
         assert app.screen.query_one("#field_qa_lead_model").value == "none"
         assert await pilot.click("#save_btn")
         saved = json.loads(settings.read_text())
         assert saved["qa_lead_model"] == "none"
-        assert saved["qa_lead_provider"] == "lm_studio"
+        assert saved["qa_lead_provider"] == "llama_server"
         assert prefs.read_bytes() == before
 
 
@@ -380,12 +380,12 @@ async def test_settings_route_used_by_next_request(workspace, tmp_path, chat_end
         # list is published asynchronously, so wait for it before opening.
         assert await _wait_until(pilot, lambda: bool(app._settings.available_providers), timeout=10)
         await pilot.press("ctrl+s")
-        await pick_select(pilot, "#field_lead_architect_provider", provider_option_index(app, "lm_studio"))
-        assert app.screen.query_one("#field_lead_architect_provider").value == "lm_studio"
-        await pick_select(pilot, "#field_lead_architect_model", 2)
+        await pick_select(pilot, "#field_lead_architect_provider", provider_option_index(app, "strata"))
+        assert app.screen.query_one("#field_lead_architect_provider").value == "strata"
+        await pick_select(pilot, "#field_lead_architect_model", 1)
         model = app.screen.query_one("#field_lead_architect_model").value
         assert model == "qwen4-35b-a3b"
-        await focus_input(app, pilot, "baseurl_lm_studio")
+        await focus_input(app, pilot, "baseurl_strata")
         await pilot.press("end", "ctrl+u", *endpoint)
         await focus_input(app, pilot, "apikey_openai")
         await pilot.press(*secret)
@@ -395,10 +395,10 @@ async def test_settings_route_used_by_next_request(workspace, tmp_path, chat_end
         assert adapter.base_url == endpoint
         assert adapter.default_model == model
         prefs = json.loads((tmp_path / "_tui_data" / "prefs.json").read_text())
-        assert prefs["selected_model_provider"] == "lm_studio"
+        assert prefs["selected_model_provider"] == "strata"
         assert prefs["selected_model_name"] == model
         await pilot.press("ctrl+s")
-        assert app.screen.query_one("#baseurl_lm_studio").value == endpoint
+        assert app.screen.query_one("#baseurl_strata").value == endpoint
         assert app.screen.query_one("#field_lead_architect_model").value == model
         await pilot.press("escape")
         assert await pilot.click("#user_input")
@@ -422,8 +422,8 @@ async def test_settings_provider_route_persists_restarts_and_redacts(workspace, 
     settings_path = data_dir / "settings.json"
     prefs_path = data_dir / "prefs.json"
     secret = "sk-synthetic-dp13b-secret"
-    local_url = "http://127.0.0.1:11435"
-    model = "qwen3.5:9b"
+    local_url = "http://127.0.0.1:8081"
+    model = "qwen3.5-9b"
 
     app = AgentApp(working_dir=workspace, trusted=True)
     async with app.run_test(size=(150, 55)) as pilot:
@@ -431,14 +431,14 @@ async def test_settings_provider_route_persists_restarts_and_redacts(workspace, 
         await pilot.press("ctrl+s")
         assert await _wait_until(pilot, lambda: isinstance(app.screen, SettingsScreen), timeout=5)
 
-        await pick_select(pilot, "#field_qa_lead_provider", provider_option_index(app, "ollama"))
+        await pick_select(pilot, "#field_qa_lead_provider", provider_option_index(app, "strata"))
         qa_model = app.screen.query_one("#field_qa_lead_model")
         assert qa_model.value == "none"
-        await pick_select(pilot, "#field_qa_lead_model", 1)
+        await pick_select(pilot, "#field_qa_lead_model", 2)
         assert qa_model.value == model
 
-        url_input = await focus_input(app, pilot, "baseurl_ollama")
-        assert url_input.value == "http://127.0.0.1:11434"
+        url_input = await focus_input(app, pilot, "baseurl_strata")
+        assert url_input.value == "http://127.0.0.1:8080/v1"
         await pilot.press("end", "ctrl+u")
         await type_text(pilot, local_url)
         assert url_input.value == local_url
@@ -452,13 +452,13 @@ async def test_settings_provider_route_persists_restarts_and_redacts(workspace, 
         assert await _wait_until(pilot, lambda: not isinstance(app.screen, SettingsScreen), timeout=5)
 
         saved = json.loads(settings_path.read_text(encoding="utf-8"))
-        assert saved["qa_lead_provider"] == "ollama"
+        assert saved["qa_lead_provider"] == "strata"
         assert saved["qa_lead_model"] == model
 
         prefs = json.loads(prefs_path.read_text(encoding="utf-8"))
-        assert prefs["providers"]["ollama"]["base_url"] == local_url
+        assert prefs["providers"]["strata"]["base_url"] == local_url
         assert prefs["providers"]["openai"]["api_key"] == secret
-        assert prefs["selected_model_provider"] == "ollama"
+        assert prefs["selected_model_provider"] == "strata"
 
         adapter = app._bridge._orchestrator.adapter
         assert adapter.default_model == model
@@ -476,12 +476,12 @@ async def test_settings_provider_route_persists_restarts_and_redacts(workspace, 
         assert await _wait_until(
             pilot, lambda: isinstance(reopened.screen, SettingsScreen), timeout=5
         )
-        assert reopened.screen.query_one("#field_qa_lead_provider").value == "ollama"
+        assert reopened.screen.query_one("#field_qa_lead_provider").value == "strata"
         assert reopened.screen.query_one("#field_qa_lead_model").value == model
-        assert reopened.screen.query_one("#baseurl_ollama").value == local_url
+        assert reopened.screen.query_one("#baseurl_strata").value == local_url
         assert reopened.screen.query_one("#apikey_openai").value == ""
         summary = str(reopened.screen.query_one("#active_route_summary").render())
-        assert "ollama" in summary, summary
+        assert "strata" in summary, summary
         assert local_url in summary, summary
         assert model in summary, summary
         assert secret not in screen_text(reopened)
@@ -497,14 +497,14 @@ async def test_invalid_endpoint_and_failed_route_save_keep_active_adapter(worksp
         assert await _wait_until(pilot, lambda: bool(app._settings.available_providers), timeout=10)
         original = app._bridge._orchestrator.adapter
         await pilot.press("ctrl+s")
-        await pick_select(pilot, "#field_qa_lead_provider", provider_option_index(app, "ollama"))
+        await pick_select(pilot, "#field_qa_lead_provider", provider_option_index(app, "strata"))
         await pick_select(pilot, "#field_qa_lead_model", 2)
-        endpoint = await focus_input(app, pilot, "baseurl_ollama")
+        endpoint = await focus_input(app, pilot, "baseurl_strata")
         await pilot.press("end", "ctrl+u", *"file:///tmp")
         assert await pilot.click("#save_btn")
         assert await _wait_until(pilot, lambda: "HTTP or HTTPS" in visible_text(app), timeout=3)
         assert not prefs.exists()
-        await focus_input(app, pilot, "baseurl_ollama")
+        await focus_input(app, pilot, "baseurl_strata")
         await pilot.press("end", "ctrl+u", *"http://127.0.0.1:12345")
         settings = data / "settings.json"
         settings.mkdir()
@@ -517,14 +517,14 @@ async def test_invalid_endpoint_and_failed_route_save_keep_active_adapter(worksp
         await retry_click(pilot, "#save_btn")
         assert await _wait_until(pilot, lambda: "Could not save provider" in visible_text(app), timeout=3)
         assert endpoint.value == "http://127.0.0.1:12345"
-        assert app.screen.query_one("#field_qa_lead_model").value == "qwen3.5:14b"
+        assert app.screen.query_one("#field_qa_lead_model").value == "qwen3.5-9b"
         assert app._bridge._orchestrator.adapter is original
         assert not (data / "settings.json").exists()
         prefs.rmdir()
         assert await pilot.click("#cancel_btn")
         await pilot.press("ctrl+s")
         assert app.screen.query_one("#field_qa_lead_model").value == "none"
-        assert app.screen.query_one("#baseurl_ollama").value == "http://127.0.0.1:11434"
+        assert app.screen.query_one("#baseurl_strata").value == "http://127.0.0.1:8080/v1"
         assert not prefs.exists()
 
 
@@ -620,8 +620,8 @@ async def test_setup_route_failure_preserves_previous_and_save_reopens(workspace
     prefs_path = data_dir / "prefs.json"
     UserPrefs(
         {
-            "selected_model_provider": "lm_studio",
-            "selected_model_name": "qwen/qwen3.5-9b",
+            "selected_model_provider": "strata",
+            "selected_model_name": "qwen3.5-9b",
         },
         path=prefs_path,
     ).save()
@@ -632,15 +632,15 @@ async def test_setup_route_failure_preserves_previous_and_save_reopens(workspace
     def discover(endpoint=None, provider=None):
         if not online["value"]:
             return (
-                [{"provider": "ollama", "endpoint": endpoint or "http://127.0.0.1:19999",
+                [{"provider": "llama_server", "endpoint": endpoint or "http://127.0.0.1:19999",
                   "online": False, "models": [], "served_context": None}],
                 {"step": "discover", "ok": False, "detail": "No reachable local runtime found.",
-                 "remedy": "Start Ollama with `ollama serve`, then retry."},
+                 "remedy": "Start llama-server, then retry."},
             )
         return (
-            [{"provider": "ollama", "endpoint": "http://127.0.0.1:11434",
+            [{"provider": "llama_server", "endpoint": "http://127.0.0.1:8080",
               "online": True, "models": ["qwen3.5:9b"], "served_context": 32768}],
-            {"step": "discover", "ok": True, "detail": "Found ollama"},
+            {"step": "discover", "ok": True, "detail": "Found llama-server"},
         )
 
     def verify(**kwargs):
@@ -661,7 +661,7 @@ async def test_setup_route_failure_preserves_previous_and_save_reopens(workspace
         await pilot.click("#user_input")
         await pilot.press("slash", *"setup", "enter")
         assert await _wait_until(pilot, lambda: isinstance(app.screen, SetupScreen), timeout=5)
-        assert "lm_studio" in str(app.screen.query_one("#setup_current_route").render())
+        assert "strata" in str(app.screen.query_one("#setup_current_route").render())
         assert await pilot.click("#setup_discover_btn")
         assert await _wait_until(
             pilot,
@@ -676,7 +676,7 @@ async def test_setup_route_failure_preserves_previous_and_save_reopens(workspace
         assert await _wait_until(
             pilot, lambda: not app.screen.query_one("#setup_verify_btn").disabled, timeout=3
         )
-        assert app.screen.query_one("#setup_runtime_select").value == "ollama@http://127.0.0.1:11434"
+        assert app.screen.query_one("#setup_runtime_select").value == "llama_server@http://127.0.0.1:8080"
         assert app.screen.query_one("#setup_model_select").value == "qwen3.5:9b"
         await focus_input(app, pilot, "setup_verify_btn")
         assert await _wait_until(
@@ -684,7 +684,7 @@ async def test_setup_route_failure_preserves_previous_and_save_reopens(workspace
         )
         assert prefs_path.read_bytes() == prior, "verification alone must not change the route"
         await focus_input(app, pilot, "setup_endpoint_input")
-        await pilot.press(*"http://127.0.0.1:11434")
+        await pilot.press(*"http://127.0.0.1:8080")
         assert app.screen.query_one("#setup_save_btn").disabled
         assert app.screen.query_one("#setup_verify_btn").disabled
         assert prefs_path.read_bytes() == prior
@@ -696,7 +696,7 @@ async def test_setup_route_failure_preserves_previous_and_save_reopens(workspace
         assert app._bridge._orchestrator.adapter.default_model == "qwen3.5:9b"
 
     saved = json.loads(prefs_path.read_text(encoding="utf-8"))
-    assert saved["selected_model_provider"] == "ollama"
+    assert saved["selected_model_provider"] == "llama_server"
     assert saved["selected_model_name"] == "qwen3.5:9b"
 
     reopened = AgentApp(working_dir=workspace, trusted=True)
@@ -706,7 +706,7 @@ async def test_setup_route_failure_preserves_previous_and_save_reopens(workspace
             pilot, lambda: isinstance(reopened.screen, SettingsScreen), timeout=5
         )
         summary = str(reopened.screen.query_one("#active_route_summary").render())
-        assert "ollama" in summary, summary
+        assert "llama_server" in summary, summary
         assert "qwen3.5:9b" in summary, summary
 
 
@@ -832,7 +832,7 @@ async def test_provider_config_local_endpoint_validation(workspace, tmp_path):
     prefs = tmp_path / "_tui_data" / "prefs.json"
     app = AgentApp(working_dir=workspace, trusted=True)
     async with app.run_test(size=(120, 40)) as pilot:
-        modal = ProviderConfigScreen("ollama", "Ollama")
+        modal = ProviderConfigScreen("llama_server", "Llama Server")
         await app.push_screen(modal)
         await focus_input(app, pilot, "base_url_input")
         await pilot.press("end", "ctrl+u", *"http://localhost:bad")
@@ -844,9 +844,9 @@ async def test_provider_config_local_endpoint_validation(workspace, tmp_path):
         await pilot.press("end", "ctrl+u", *endpoint)
         assert await pilot.click("#save_btn")
         assert await _wait_until(pilot, lambda: app.screen is not modal, timeout=3)
-        assert json.loads(prefs.read_text())["providers"]["ollama"]["base_url"] == endpoint
+        assert json.loads(prefs.read_text())["providers"]["llama_server"]["base_url"] == endpoint
         await pilot.press("ctrl+s")
-        assert app.screen.query_one("#baseurl_ollama").value == endpoint
+        assert app.screen.query_one("#baseurl_llama_server").value == endpoint
 
 
 async def test_typed_prompt_response_receipt_and_history(workspace, chat_endpoint):

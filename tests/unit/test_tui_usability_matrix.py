@@ -23,12 +23,12 @@ from tui.tui_src.ui.provider_status import (
 
 
 def test_provider_status_progression_configured_checking_reachable_model_ready() -> None:
-    local = {"ollama", "lm_studio"}
+    local = {"llama_server", "strata"}
 
     # Pre-probe configured state is distinct from checking and never connected
     assert (
         startup_provider_status(
-            provider_type="ollama",
+            provider_type="llama_server",
             has_credential=False,
             local_types=local,
             has_base_url=True,
@@ -38,7 +38,7 @@ def test_provider_status_progression_configured_checking_reachable_model_ready()
     )
     assert (
         startup_provider_status(
-            provider_type="ollama",
+            provider_type="llama_server",
             has_credential=False,
             local_types=local,
             has_base_url=True,
@@ -81,7 +81,7 @@ def test_bridge_models_list_promotes_active_provider_to_model_ready_or_reachable
     monkeypatch.setattr(_PM, "probe_providers", lambda self, providers=None: None)
     UserPrefs(
         {
-            "selected_model_provider": "ollama",
+            "selected_model_provider": "llama_server",
             "selected_model_name": "qwen3.5:9b",
         },
         path=prefs_path,
@@ -92,15 +92,15 @@ def test_bridge_models_list_promotes_active_provider_to_model_ready_or_reachable
     app._bridge._post = posted.append  # type: ignore[method-assign]
 
     # Server reachable, selected model missing -> reachable
-    app._bridge._on_models_list({"provider": "ollama", "models": ["other:7b"]})
+    app._bridge._on_models_list({"provider": "llama_server", "models": ["other:7b"]})
     ev1 = [e for e in posted if isinstance(e, ProviderStatusChangeEvent)][-1]
-    assert ev1.provider == "ollama"
+    assert ev1.provider == "llama_server"
     assert ev1.new_status == "reachable"
 
     # Server reachable, selected model present -> model_ready
-    app._bridge._on_models_list({"provider": "ollama", "models": ["qwen3.5:9b", "other:7b"]})
+    app._bridge._on_models_list({"provider": "llama_server", "models": ["qwen3.5:9b", "other:7b"]})
     ev2 = [e for e in posted if isinstance(e, ProviderStatusChangeEvent)][-1]
-    assert ev2.provider == "ollama"
+    assert ev2.provider == "llama_server"
     assert ev2.new_status == "model_ready"
 
 
@@ -136,7 +136,7 @@ async def test_tui_resize_and_streaming_while_modal_holds_focus(
             ("reachable", "reachable"),
             ("model_ready", "model ready"),
         ):
-            app.post_message(ProviderStatusChangeEvent(provider="ollama", new_status=status, old_status=""))
+            app.post_message(ProviderStatusChangeEvent(provider="llama_server", new_status=status, old_status=""))
             await pilot.pause()
             assert expected in str(app.query_one("#sb_provider", Static).render())
 

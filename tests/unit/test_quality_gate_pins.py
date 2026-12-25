@@ -84,7 +84,6 @@ _PINNED_LEGACY_FILE_CEILINGS: dict[str, int] = {
     "src/core/inference/adapters/openai_compat_adapter.py": 985,
     "src/tools/_file_io.py": 935,
     "src/core/orchestration/rollback_manager.py": 1123,
-    "src/core/inference/adapters/ollama_adapter.py": 925,
     "src/core/inference/llm_manager.py": 910,
     "src/cli/doctor_cmd.py": 895,
     "src/core/indexing/lsp_client.py": 879,
@@ -299,8 +298,7 @@ _PINNED_GATES_TABLE: dict[str, list[str]] = {
         "-m", "pytest", "tests/unit", "tests/integration",
         "tests/integration_real", "tests/acceptance", "tests/e2e",
         "-p", "no:logging", "-m",
-        "not real_llm and not lmstudio and not ollama "
-        "and not strata and not basalt and not quarantine",
+        "not real_llm and not strata and not basalt and not quarantine",
         "--timeout=60", "-o", "addopts=", "-q", "--tb=short",
     ],
 }
@@ -647,7 +645,7 @@ def test_gate_docs_carry_quarantine_exclusion():
     """
     pytest_argv = " ".join(_load_gates().GATES["pytest"])
     for exclusion in (
-        "not real_llm", "not lmstudio", "not ollama",
+        "not real_llm",
         "not strata", "not basalt", "not quarantine",
     ):
         assert exclusion in pytest_argv, (

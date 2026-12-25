@@ -289,22 +289,3 @@ class TestStreamingTruncationBreakerAndAdapters:
         assert "response_format" not in payload
         assert "cache_control" not in payload["tools"][0]
         assert payload["tools"][-1]["cache_control"] == {"type": "ephemeral"}
-
-    def test_ollama_stream_generator_closes_response_on_early_exit(self) -> None:
-        from src.core.inference.adapters.ollama_adapter import _iter_ollama_stream
-
-        closed = {"flag": False}
-
-        class _FakeResp:
-            def iter_lines(self):
-                yield b'{"message": {"content": "a"}}'
-                yield b'{"message": {"content": "b"}}'
-
-            def close(self):
-                closed["flag"] = True
-
-        gen = _iter_ollama_stream(_FakeResp())
-        first = next(gen)
-        assert first["message"]["content"] == "a"
-        gen.close()
-        assert closed["flag"] is True

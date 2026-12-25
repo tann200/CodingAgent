@@ -118,7 +118,7 @@ def test_load_registered_providers_registers_adapter_and_static_models():
             return None
 
     load_registered_providers(
-        providers=[{"name": "LM Studio", "type": "lm_studio", "models": ["qwen"]}],
+        providers=[{"name": "Llama Server", "type": "openai_compat", "models": ["qwen"]}],
         providers_map=providers_map,
         provider_models_cache=provider_cache,
         module_models_cache=module_cache,
@@ -127,7 +127,7 @@ def test_load_registered_providers_registers_adapter_and_static_models():
         now=lambda: 123.0,
         event_bus=None,
         providers_config_path="/tmp/providers.json",
-        canonical_provider=lambda name: "lm_studio",
+        canonical_provider=lambda name: "llama_server",
         resolve_adapter_class_fn=lambda **kwargs: (object, None),
         instantiate_adapter_fn=lambda **kwargs: (type("Adapter", (), {})(), None),
         attach_provider_metadata_fn=lambda adapter, provider: attached.append(
@@ -139,11 +139,11 @@ def test_load_registered_providers_registers_adapter_and_static_models():
         logger=_Logger(),
     )
 
-    assert "lm_studio" in providers_map
-    assert attached and attached[0][1]["type"] == "lm_studio"
-    assert provider_cache == {"lm_studio": ["qwen"]}
-    assert module_cache == {"lm_studio": ["qwen"]}
-    assert module_cache_time == {"lm_studio": 123.0}
+    assert "llama_server" in providers_map
+    assert attached and attached[0][1]["type"] == "openai_compat"
+    assert provider_cache == {"llama_server": ["qwen"]}
+    assert module_cache == {"llama_server": ["qwen"]}
+    assert module_cache_time == {"llama_server": 123.0}
 
 
 def test_load_registered_providers_records_missing_adapter_as_none():

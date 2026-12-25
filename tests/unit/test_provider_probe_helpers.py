@@ -65,7 +65,7 @@ def test_should_probe_provider_skips_inactive_non_local():
 def test_should_probe_provider_keeps_inactive_local_provider():
     assert (
         should_probe_provider(
-            provider_config={"type": "lm_studio", "active": False},
+            provider_config={"type": "openai_compat", "active": False},
             canonical_provider=lambda value: str(value),
         )
         is True
@@ -99,21 +99,20 @@ def test_determine_explicit_status_returns_connected_state():
     assert determine_explicit_status(_Adapter()) == "connected"
 
 
-def test_probe_adapter_models_normalizes_lm_studio_models():
+def test_probe_adapter_models_extracts_models():
     class _Adapter:
         def get_models_from_api(self):
             return {"models": ["qwen3.5:9b"]}
 
     models = probe_adapter_models(
         adapter=_Adapter(),
-        provider_key="lm_studio",
+        provider_key="llama_server",
         extract_models_from_api_response=lambda response: list(
             response.get("models", [])
         ),
-        normalize_lmstudio_models=lambda items: [f"full/{item}" for item in items],
     )
 
-    assert models == ["full/qwen3.5:9b"]
+    assert models == ["qwen3.5:9b"]
 
 
 def test_cache_probed_models_updates_all_caches():
@@ -233,15 +232,15 @@ def test_run_provider_probe_cycle_caches_models_and_publishes_context_window():
             return 8192
 
     run_provider_probe_cycle(
-        providers=[{"type": "lm_studio"}],
-        providers_map={"lm_studio": _Adapter()},
+        providers=[{"type": "openai_compat"}],
+        providers_map={"llama_server": _Adapter()},
         provider_models_cache=provider_cache,
         module_models_cache=module_cache,
         module_models_cache_time=module_cache_time,
         model_cache_lock=_Lock(),
         now=lambda: 2.0,
         event_bus=bus,
-        canonical_provider=lambda value: "lm_studio",
+        canonical_provider=lambda value: "llama_server",
         should_probe_provider_fn=lambda **kwargs: True,
         determine_explicit_status_fn=lambda adapter: "connected",
         probe_adapter_models_fn=lambda **kwargs: ["model-a"],
@@ -258,13 +257,13 @@ def test_run_provider_probe_cycle_caches_models_and_publishes_context_window():
         is_active_provider_fn=lambda provider_key, provider_config: True,
     )
 
-    assert provider_cache == {"lm_studio": ["model-a"]}
-    assert module_cache == {"lm_studio": ["model-a"]}
-    assert module_cache_time == {"lm_studio": 2.0}
+    assert provider_cache == {"llama_server": ["model-a"]}
+    assert module_cache == {"llama_server": ["model-a"]}
+    assert module_cache_time == {"llama_server": 2.0}
     assert seen_context == [8192]
     assert (
         "provider.context_window",
-        {"provider": "lm_studio", "model": "model-a", "context_window": 8192},
+        {"provider": "llama_server", "model": "model-a", "context_window": 8192},
     ) in bus.events
 
 
@@ -280,15 +279,15 @@ def test_run_provider_probe_cycle_does_not_overwrite_live_context_for_inactive_p
             return 16384
 
     run_provider_probe_cycle(
-        providers=[{"type": "lm_studio", "active": False}],
-        providers_map={"lm_studio": _Adapter()},
+        providers=[{"type": "openai_compat", "active": False}],
+        providers_map={"llama_server": _Adapter()},
         provider_models_cache={},
         module_models_cache={},
         module_models_cache_time={},
         model_cache_lock=_Lock(),
         now=lambda: 3.0,
         event_bus=bus,
-        canonical_provider=lambda value: "lm_studio",
+        canonical_provider=lambda value: "llama_server",
         should_probe_provider_fn=lambda **kwargs: True,
         determine_explicit_status_fn=lambda adapter: "connected",
         probe_adapter_models_fn=lambda **kwargs: ["model-b"],

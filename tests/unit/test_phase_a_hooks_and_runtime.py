@@ -1,8 +1,8 @@
 """Regression tests for Phase A Step 3:
 - A5: `codingagent hooks status|approve|revoke` CLI + get_data_dir() trust store.
 - A7: repo_context.py unwrapping real find_symbol / find_references dict shapes.
-- A8: ProviderManager provider_supports_parallel_tools, OllamaAdapter timeout/redaction/payload,
-      and model_capability_profile longest-key-first matching (claude-sonnet-4.6).
+- A8: ProviderManager provider_supports_parallel_tools and
+      model_capability_profile longest-key-first matching (claude-sonnet-4.6).
 - A10: LAWS.md loaded by ContextBuilder & workspace_bootstrap persisted stably across Turn 1+.
 """
 
@@ -17,7 +17,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from src.core.context.context_builder import ContextBuilder
-from src.core.inference.adapters.ollama_adapter import OllamaAdapter
 from src.core.inference.model_capability_profile import get_model_profile
 from src.core.orchestration.graph.nodes.repo_context import _retrieve_context
 from src.core.orchestration.loop_guards import augment_turn_messages
@@ -137,7 +136,7 @@ async def test_repo_context_unwraps_real_symbol_and_reference_dict_shapes(tmp_pa
 
 
 # ---------------------------------------------------------------------------
-# A8: Inference fixes (parallel tools key, OllamaAdapter timeout/redaction, claude-sonnet-4.6)
+# A8: Inference fixes (parallel tools key, claude-sonnet-4.6)
 # ---------------------------------------------------------------------------
 
 
@@ -160,43 +159,6 @@ def test_provider_manager_reads_provider_supports_parallel_tools():
 
     caps = pm.get_provider_capabilities("nvidia")
     assert caps["provider_supports_parallel_tools"] is True
-
-
-def test_ollama_adapter_honors_timeout_strips_internal_keys_and_redacts_errors():
-    adapter = OllamaAdapter(models=["qwen3:8b"], base_url="http://127.0.0.1:11434/api")
-    captured: Dict[str, Any] = {}
-
-    def _fake_post_retry(url: str, payload: Dict[str, Any], timeout: float = 0.0):
-        captured["payload"] = payload
-        captured["timeout"] = timeout
-        resp = MagicMock()
-        resp.raise_for_status.return_value = None
-        resp.json.return_value = {"model": "qwen3:8b", "message": {"role": "assistant", "content": "ok"}}
-        return resp
-
-    adapter._post_generation_with_retry = _fake_post_retry  # type: ignore[method-assign]
-    out = adapter._chat_internal(
-        [{"role": "user", "content": "hi"}],
-        model="qwen3:8b",
-        timeout=42.5,
-        correlation_id="corr-123",
-        max_tokens=256,
-    )
-    assert out["response"] == "ok"
-    assert captured["timeout"] == 42.5
-    assert "correlation_id" not in captured["payload"]
-    assert "max_tokens" not in captured["payload"]
-    assert captured["payload"]["options"]["num_predict"] == 256
-
-    # Redact secrets on error path
-    fake_secret = "sk-" + "ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-
-    def _boom(*a: Any, **kw: Any):
-        raise RuntimeError(f"auth header leaked {fake_secret}")
-
-    adapter._post_generation_with_retry = _boom  # type: ignore[method-assign]
-    err_out = adapter._chat_internal([{"role": "user", "content": "hi"}], model="qwen3:8b")
-    assert fake_secret not in err_out["meta"]["exception"]
 
 
 def test_model_capability_profile_matches_claude_sonnet_4_6_before_generic_claude():

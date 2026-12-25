@@ -684,13 +684,13 @@ def _background_model_check_impl(orch: Any) -> None:
             pm = None
 
         if pm:
-            # Resolve the active provider name instead of hardcoding "lm_studio"
+            # Resolve the active provider name from the orchestrator/adapter.
             active_prov = (
                 getattr(orch, "_provider_name", None)
                 or getattr(getattr(orch, "adapter", None), "name", None)
-                or "lm_studio"
+                or ""
             )
-            active_prov = str(active_prov).strip().lower() or "lm_studio"
+            active_prov = str(active_prov).strip().lower()
 
             # First try to use cached models to avoid redundant API calls
             cached = None

@@ -72,7 +72,7 @@ def test_provider_status_changed_posts_message():
     from src.core.messaging.event_types import ProviderStatusChanged
 
     bridge, typed_bus, mock_app = _make_bridge()
-    typed_bus.publish(ProviderStatusChanged(provider="lm_studio", status="connected"))
+    typed_bus.publish(ProviderStatusChanged(provider="llama_server", status="connected"))
     mock_app.post_message.assert_called()
     posted = mock_app.post_message.call_args[0][0]
-    assert posted.provider == "lm_studio"
+    assert posted.provider == "llama_server"

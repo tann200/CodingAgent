@@ -11,10 +11,10 @@ def test_call_model_uses_providers_json(tmp_path, monkeypatch):
     # create a dummy providers.json pointing to a mock adapter module location by type 'mock'
     p = tmp_path / "providers.json"
     # We'll create a fake adapter module under src.adapters.mock_adapter
-    # But simplest: write providers.json with name 'test' and type 'ollama' and base_url that won't be used
+    # But simplest: write providers.json with name 'test' and type 'openai_compat' and base_url that won't be used
     data = {
         "name": "test_local",
-        "type": "ollama",
+        "type": "openai_compat",
         "base_url": "http://localhost:9999",
         "models": ["m1"],
     }
@@ -24,7 +24,7 @@ def test_call_model_uses_providers_json(tmp_path, monkeypatch):
         "src.core.inference.llm_manager.resolve_config_path", lambda path=None: Path(p)
     )
 
-    # monkeypatch OllamaAdapter to a local dummy adapter class
+    # monkeypatch the resolved adapter class to a local dummy adapter class
     class DummyAdapter:
         def __init__(self, base_url=None, config_path=None):
             self.default_model = "m1"
@@ -41,11 +41,11 @@ def test_call_model_uses_providers_json(tmp_path, monkeypatch):
                 },
             }
 
-    # insert DummyAdapter into src.adapters.ollama_adapter module namespace
+    # insert DummyAdapter into the openai_compat_adapter module namespace
     import importlib
     import types
 
-    modname = "src.core.inference.adapters.ollama_adapter"
+    modname = "src.core.inference.adapters.openai_compat_adapter"
     try:
         mod = importlib.import_module(modname)
     except Exception:
@@ -53,7 +53,7 @@ def test_call_model_uses_providers_json(tmp_path, monkeypatch):
         import sys
 
         monkeypatch.setitem(sys.modules, modname, mod)
-    monkeypatch.setattr(mod, "OllamaAdapter", DummyAdapter, raising=False)
+    monkeypatch.setattr(mod, "OpenaiCompatAdapter", DummyAdapter, raising=False)
 
     # call call_model asynchronously
     async def _run():

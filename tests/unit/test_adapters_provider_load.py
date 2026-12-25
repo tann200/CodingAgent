@@ -12,11 +12,12 @@ def test_provider_manager_loads_adapter_from_config(tmp_path, monkeypatch):
     providers_path = cfg_dir / "providers.json"
     providers = {
         "providers": {
-            "lm_studio": {
+            "llama_server": {
                 "options": {
-                    "name": "lm_studio",
-                    "type": "lm_studio",
-                    "baseURL": "http://localhost:1234",
+                    "name": "llama_server",
+                    "type": "openai_compat",
+                    "baseURL": "http://localhost:8080/v1",
+                    "defaultModel": "qwen3.5:9b",
                 },
                 "models": {"qwen3.5:9b": {}},
             }
@@ -28,8 +29,8 @@ def test_provider_manager_loads_adapter_from_config(tmp_path, monkeypatch):
     # initialize should register provider
     asyncio.run(pm.initialize())
     keys = pm.list_providers()
-    assert "lm_studio" in keys
-    adapter = pm.get_provider("lm_studio")
+    assert "llama_server" in keys
+    adapter = pm.get_provider("llama_server")
     assert adapter is not None
     # Adapter should have missing_provider attribute (we set it in adapters)
     assert hasattr(adapter, "missing_provider")
@@ -42,52 +43,12 @@ def test_provider_manager_loads_adapter_from_config(tmp_path, monkeypatch):
         assert adapter.default_model is not None
 
     # Deterministic check: ProviderManager should cache static models from providers.json
-    cached_models = pm.get_cached_models("lm_studio")
-    assert cached_models, f"Expected cached models for 'lm_studio', got {cached_models}"
+    cached_models = pm.get_cached_models("llama_server")
+    assert cached_models, f"Expected cached models for 'llama_server', got {cached_models}"
 
     # Deterministic check: ProviderManager should attach provider metadata to adapter
     assert getattr(adapter, "provider", None) is not None
-    assert adapter.provider.get("name") == "lm_studio"
-
-
-def test_provider_manager_loads_ollama_adapter_from_config(tmp_path):
-    cfg_dir = tmp_path / "config"
-    cfg_dir.mkdir()
-    providers_path = cfg_dir / "providers.json"
-    providers = {
-        "providers": {
-            "ollama": {
-                "options": {
-                    "name": "ollama",
-                    "type": "ollama",
-                    "baseURL": "http://localhost:11434/api",
-                },
-                "models": {"qwen3.5:9b": {}},
-            }
-        }
-    }
-    providers_path.write_text(json.dumps(providers), encoding="utf-8")
-
-    pm = ProviderManager(providers_config_path=str(providers_path))
-    import asyncio
-
-    asyncio.run(pm.initialize())
-    keys = pm.list_providers()
-    assert "ollama" in keys
-    adapter = pm.get_provider("ollama")
-    assert adapter is not None
-    assert hasattr(adapter, "missing_provider")
-    assert adapter.missing_provider is False
-
-    # Deterministic check: ProviderManager should cache static models for ollama
-    cached_models_ollama = pm.get_cached_models("ollama")
-    assert cached_models_ollama, (
-        f"Expected cached models for 'ollama', got {cached_models_ollama}"
-    )
-
-    # Deterministic check: Adapter should have provider metadata attached
-    assert getattr(adapter, "provider", None) is not None
-    assert adapter.provider.get("name") == "ollama"
+    assert adapter.provider.get("name") == "llama_server"
 
 
 def test_provider_manager_loads_strata_adapter_from_config(tmp_path):
@@ -99,7 +60,7 @@ def test_provider_manager_loads_strata_adapter_from_config(tmp_path):
             "strata": {
                 "options": {
                     "name": "strata",
-                    "type": "strata",
+                    "type": "openai_compat",
                     "baseURL": "http://localhost:8080/v1",
                 },
                 "models": {"qwen4-35b-a3b": {}},

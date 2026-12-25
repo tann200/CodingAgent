@@ -11,7 +11,7 @@ from src.core.inference.runtime_call import (
 def test_select_runtime_provider_config_matches_name_and_falls_back_first():
     providers = [
         {"name": "first", "type": "openai"},
-        {"name": "second", "type": "ollama"},
+        {"name": "second", "type": "openai_compat"},
     ]
 
     assert select_runtime_provider_config(raw=providers, provider="second") == providers[1]

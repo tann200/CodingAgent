@@ -320,7 +320,7 @@ SCREEN_CONTROLS: tuple[tuple[str, str], ...] = (
     ("settings", "field_context_window"),
     ("settings", "save_btn"),
     ("settings", "cancel_btn"),
-    ("settings", "baseurl_ollama"),
+    ("settings", "baseurl_strata"),
     ("settings", "apikey_openai"),
     ("settings", "test_openai"),
     ("settings", "copilot_login_btn"),
@@ -362,7 +362,7 @@ SCREEN_COVERAGE: dict[tuple[str, str], Coverage] = {
             "copilot_login_btn", "copilot_logout_btn",
         )
     },
-    ("settings", "baseurl_ollama"): Coverage(
+    ("settings", "baseurl_strata"): Coverage(
         test=f"{_JOURNEYS}::test_settings_provider_route_persists_restarts_and_redacts",
         error=f"{_JOURNEYS}::test_invalid_endpoint_and_failed_route_save_keep_active_adapter",
     ),

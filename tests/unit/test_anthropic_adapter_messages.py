@@ -373,13 +373,13 @@ async def test_anthropic_adapter_streaming_assembly():
 
 
 @pytest.mark.asyncio
-async def test_ollama_adapter_streaming_assembly():
-    """OllamaAdapter streaming generator chunks must be assembled by call_adapter_with_fallbacks."""
-    from src.core.inference.adapters.ollama_adapter import OllamaAdapter
+async def test_local_adapter_streaming_assembly():
+    """Local adapter streaming generator chunks must be assembled by call_adapter_with_fallbacks."""
+    from src.core.inference.adapters.openai_compat_adapter import OpenAICompatibleAdapter
     from src.core.inference.llm_manager import _consume_sse_stream
     from src.core.inference.runtime_call import call_adapter_with_fallbacks
 
-    adapter = OllamaAdapter(name="ollama", base_url="http://localhost:11434")
+    adapter = OpenAICompatibleAdapter(name="llama_server", base_url="http://localhost:8080/v1")
 
     def _mock_gen():
         yield {"model": "llama3:8b", "message": {"role": "assistant", "content": "Part 1 "}, "done": False}
@@ -397,7 +397,7 @@ async def test_ollama_adapter_streaming_assembly():
 
     mock_generate = {
         "ok": True,
-        "provider": "ollama",
+        "provider": "llama_server",
         "model": "llama3:8b",
         "choices": [],
         "raw": _mock_gen(),

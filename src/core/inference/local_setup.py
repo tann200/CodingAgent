@@ -23,8 +23,6 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 from urllib.parse import urlparse
 
-import requests
-
 from src.core.inference.effective_route import (
     EffectiveRoute,
     LOCAL_PROVIDER_TYPES,
@@ -135,24 +133,18 @@ def is_loopback_url(url: str) -> bool:
 def remedy_for_failure(
     code: str,
     *,
-    provider: str = "ollama",
+    provider: str = "llama_server",
     min_context: int = MIN_CODING_CONTEXT_TOKENS,
 ) -> str:
     """Return exactly one actionable remedy for a setup failure code."""
-    pkey = canonical_provider_name(provider) or "ollama"
+    pkey = canonical_provider_name(provider) or "llama_server"
     if code == "server_stopped":
-        if pkey == "ollama":
-            return "Start Ollama with `ollama serve` (or verify the loopback port), then retry."
-        if pkey == "lm_studio":
-            return "Start the LM Studio local server on port 1234 (or verify the loopback port), then retry."
         if pkey == "llama_server":
             return "Start `llama-server` on your loopback port (e.g. 8080), then retry."
         if pkey == "mlx":
             return "Start `mlx_lm.server` on your loopback port (e.g. 8081), then retry."
         return f"Start the local {pkey} server and confirm its loopback port, then retry."
     if code == "missing_model":
-        if pkey == "ollama":
-            return "Download a coding model with `ollama pull qwen3.5:9b`, then retry."
         return f"Load or install a model in {pkey}, then retry."
     if code == "insufficient_context":
         return (
@@ -219,9 +211,8 @@ def discover_loopback_runtimes(
     if endpoints is not None:
         targets = [(canonical_provider_name(p) or p, url) for p, url in endpoints]
     else:
-        # Prefer Ollama first for the M1 Pro / 9B local-first milestone, followed by
-        # LM Studio, llama-server, and MLX.
-        order = {"ollama": 0, "lm_studio": 1, "llama_server": 2, "mlx": 3}
+        # Prefer llama-server first, then MLX (matches LOCAL_RUNTIME_ENDPOINTS).
+        order = {"llama_server": 0, "mlx": 1}
         targets = sorted(
             [(p, url) for p, url, _ in LOCAL_RUNTIME_ENDPOINTS],
             key=lambda item: order.get(item[0], 99),
@@ -270,7 +261,7 @@ def discover_loopback_runtimes(
             data={"runtimes": [r.to_dict() for r in results]},
         )
 
-    first_provider = targets[0][0] if targets else "ollama"
+    first_provider = targets[0][0] if targets else "llama_server"
     if results and all(r.error == "non_loopback_blocked" for r in results):
         code = "non_loopback_blocked"
     else:
@@ -340,48 +331,6 @@ def select_installed_model(
     )
 
 
-def _probe_ollama_model_context(endpoint: str, model: str, timeout: float = 1.5) -> Optional[int]:
-    """Query Ollama's loopback ``/api/show`` for a cold model's declared context length."""
-    if not is_loopback_url(endpoint):
-        return None
-    clean = endpoint.rstrip("/")
-    try:
-        resp = requests.post(
-            f"{clean}/api/show",
-            json={"name": model},
-            timeout=timeout,
-        )
-        if resp.status_code != 200:
-            return None
-        data = resp.json() if resp.content else {}
-        if not isinstance(data, dict):
-            return None
-        # Check explicit parameter override (`num_ctx`) first, then model_info metadata.
-        params_text = str(data.get("parameters") or "")
-        for line in params_text.splitlines():
-            parts = line.strip().split()
-            if len(parts) >= 2 and parts[0].lower() == "num_ctx":
-                try:
-                    val = int(parts[1])
-                    if val > 0:
-                        return val
-                except ValueError:
-                    pass
-        model_info = data.get("model_info")
-        if isinstance(model_info, dict):
-            for k, v in model_info.items():
-                if k.endswith(".context_length"):
-                    try:
-                        val = int(v)
-                        if val > 0:
-                            return val
-                    except (TypeError, ValueError):
-                        pass
-    except Exception:
-        return None
-    return None
-
-
 def inspect_capacity(
     *,
     provider: str,
@@ -401,8 +350,6 @@ def inspect_capacity(
                 detected_ctx = int(probed) if probed else None
             except Exception:
                 detected_ctx = None
-        elif pkey == "ollama":
-            detected_ctx = _probe_ollama_model_context(endpoint, model)
 
     hw = detect_hardware()
     defaults = compute_safe_local_defaults(
@@ -462,7 +409,6 @@ def test_minimal_tool_exchange(
     model: str,
     endpoint: str,
     timeout: float = 30.0,
-    num_ctx: Optional[int] = None,
     exchange_fn: Optional[Callable[[str, str, str, list[dict[str, Any]], float], tuple[bool, Optional[str]]]] = None,
 ) -> SetupStepResult:
     """Step 4: verify the local runtime accepts a minimal tool-enabled exchange."""
@@ -487,7 +433,6 @@ def test_minimal_tool_exchange(
             model=model,
             schemas=_MINIMAL_PING_TOOL_SCHEMAS,
             timeout=timeout,
-            num_ctx=num_ctx,
         )
 
     if ok:
@@ -662,7 +607,7 @@ def run_local_setup_pipeline(
     steps: list[SetupStepResult] = []
     endpoints: Optional[list[tuple[str, str]]] = None
     if endpoint:
-        pkey = canonical_provider_name(provider) or "ollama"
+        pkey = canonical_provider_name(provider) or "llama_server"
         endpoints = [(pkey, endpoint)]
     elif provider:
         pkey = canonical_provider_name(provider) or provider
@@ -717,20 +662,10 @@ def run_local_setup_pipeline(
             "route": build_effective_route().to_dict(),
         }
 
-    _warm_num_ctx: Optional[int] = None
-    if chosen_runtime.provider == "ollama":
-        _rec_ctx = cap_step.data.get("recommended_context")
-        try:
-            _rec_int = int(_rec_ctx) if _rec_ctx is not None else min_context
-        except (TypeError, ValueError):
-            _rec_int = min_context
-        _warm_num_ctx = min(max(min_context, _rec_int), 16384)
-
     exch_step = test_minimal_tool_exchange(
         provider=chosen_runtime.provider,
         model=chosen_model,
         endpoint=chosen_runtime.endpoint,
-        num_ctx=_warm_num_ctx,
         exchange_fn=exchange_fn,
     )
     steps.append(exch_step)

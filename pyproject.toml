@@ -1,7 +1,7 @@
 [project]
 name = "codingagent"
 version = "0.1.0"
-description = "Local coding agent orchestration using LM Studio / Ollama"
+description = "Local coding agent orchestration over OpenAI-compatible and cloud inference providers"
 readme = "README.md"
 requires-python = ">=3.11"
 

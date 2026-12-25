@@ -29,7 +29,7 @@ def _register_provider_event_subscriptions(orch: Any) -> None:
                 "ui.notification",
                 {
                     "level": "error",
-                    "message": "No provider configured. Open settings to connect LM Studio or Ollama.",
+                    "message": "No provider configured. Open settings to connect a provider.",
                 },
             )
         except Exception:

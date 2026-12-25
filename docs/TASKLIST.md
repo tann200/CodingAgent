@@ -225,6 +225,66 @@ audit-report addendum ("Remediation addendum — DE26/FU23 Phase 2" in
 `audit/2026-12-24-full-engineering-audit.md`). DE26 Phase 3+ items
 remain open (audit §14).
 
+Local-engine consolidation complete (2026-12-25, user-directed removal;
+not an audit §14 item, but it resolves two of them — DE26-1 and
+FU23-L15): ollama and lm_studio are fully removed — 9 adapter modules
+(2,328 LOC incl. the `_ollama_format`/`_ollama_discovery` helpers),
+bundled catalog entries, 14 files under `tests/` (~2.0k LOC: dedicated
+adapter tests, the live-ollama acceptance trio, `test_crud_lm_studio.py`
+e2e, the integration http_retry helper, the models-probe script) plus
+`scripts/lmstudio_diagnostic.py`, the doctor/local-setup/autotune/TUI/
+env plumbing, and the `lmstudio`/`ollama` pytest markers — and the
+remaining local engines (basalt, strata, mlx_lm, llama_server, LiteLLM)
+are consolidated onto the single generic OpenAI-compatible adapter:
+adapter modules deleted, bundled entries retyped to `openai_compat`
+(names, base URLs, models, flags survive; basalt stays the active
+default), `BASALT_*`/`STRATA_*`/... env loading absorbed generically
+(`apply_local_env_overrides`: entry field wins, env fills absent
+fields, keyed on the canonical name), `discover_*` helpers retired
+with their test-only consumers (production probing lives in
+`local_runtime_autotune` + `local_setup` generic `/v1/models`). One
+atomic commit: intermediate states fail the gates, and the gates.py
+filter pins must share the commit with the filter change (`not
+real_llm and not strata and not basalt and not quarantine`). TUI
+provider identity is keyed name-first (matching the backend
+`canonical_provider(name or type)`) so the five retyped entries keep
+distinct ids instead of collapsing onto `openai_compat` (pin:
+`test_settings_store_provider_id_is_name_first_for_consolidated_engines`).
+Consolidation pins: `tests/unit/test_local_engine_consolidation_pins.py`
+(6 groups: bundled-catalog shape, retyped-entry resolution +
+instantiation, deleted modules stay deleted, family preservation via
+both lookup paths, generic env absorption, removed-alias canonical-name
+fall-through). Documented losses: engine-native payload hints (ollama
+`options.num_ctx`, mlx `kv_bits`/`max_kv_size`, llama_server
+`cache_prompt`/`id_slot` + `/props` n_ctx probe), lm_studio `/api/v0`
+TTL context probe + short-name resolution, litellm `model_tier`
+property (no production reader) + UserPrefs key load (generic
+`LITELLM_API_KEY` absorption covers it), ollama native-stream usage
+counters, `MLX_BASE_URL`/`MLX_MODEL` env variants (entry name is
+`mlx_lm` → `MLX_LM_*` only), llama-server/mlx default loopback API
+keys. Bench scripts untouched (self-contained dev tools, zero adapter
+imports). Doc surface updated in the same commit: SPEC:189 now cites
+the canonical four-exclusion filter — resolving DE26-1 and reversing
+the `fd38a62` leave-alone decision (the `lmstudio`/`ollama` markers it
+enumerated no longer exist); the README adapter list names
+Basalt/Strata/LiteLLM — resolving FU23-L15 (worsened); AGENTS/
+pyproject/TASKLIST filter + description strings updated in lockstep.
+The first full-gate run caught two retarget corrections folded into
+this commit: the orchestrator-telemetry test no longer
+`importlib.reload`s the shared `openai_compat_adapter` module (the
+reload orphans the `openai_adapter` re-exported aliases and breaks
+class-identity comparisons in later tests of the same process; plain
+import + monkeypatch suffices), and the runtime-interruption
+generator case re-triggers with an error chunk — the generic contract
+treats clean generator exhaustion as success (pinned), the `done:true`
+terminal died with the native-ollama branch. Full canonical gate
+(`scripts/gates.py`) green on the consolidated tree: pytest **5,660
+passed / 68 skipped / 44 deselected** (baseline 5,728/68/55; the
+−68 passed / −11 deselected shift is the deleted ollama/lm_studio/
+local-engine test files and D-blocks minus the new consolidation
+pins). Evidence: audit addendum ("Remediation addendum — local-engine
+consolidation" in `audit/2026-12-24-full-engineering-audit.md`).
+
 [Implementation cards](#implementation-cards) ·
 [Audit crosswalk](#prior-finding-reconciliation) ·
 [Validation commands](#release-and-validation-gate)
@@ -2155,7 +2215,7 @@ synthetic secrets, bounded waits and teardown even after assertion failure.
 ```bash
 python -m pytest tests/e2e/test_tui*.py tests/unit/test_tui*.py \
   tests/unit/test_provider_settings_retry.py tests/unit/test_dp4_init_failure.py \
-  -p no:logging -m 'not real_llm and not lmstudio and not ollama and not quarantine' \
+  -p no:logging -m 'not real_llm and not strata and not basalt and not quarantine' \
   --timeout=60 -o addopts='' -q --tb=short -rs
 ```
 
@@ -2264,7 +2324,7 @@ are pinned by `tests/unit/test_quality_gate_pins.py`. The canonical gate
 command table lives in `scripts/gates.py` (DP-14 item 10, slice 6): the CI
 quality job calls the same table for its lint and type steps, and the
 table's pytest gate covers the five offline suites with the CI unit-job
-marker filter (excludes `real_llm`, `lmstudio`, `ollama`, `strata`,
+marker filter (excludes `real_llm`, `strata`,
 `basalt`, `quarantine`) — this resolves the previous benchmarks/strata/
 basalt drift between AGENTS.md, README and this file. `tests/benchmarks`
 stays a CI-only scope. Record which definition of the gate you ran.

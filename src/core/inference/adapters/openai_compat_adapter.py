@@ -3,12 +3,15 @@
 Handles the full OpenAI wire protocol: chat/completions, /models listing,
 Bearer token auth, streaming, tool/function calls.
 
-Both LmStudioAdapter and OpenRouterAdapter extend this class.  They only need
-to override:
-  - __init__   — provider-specific config loading (files, env vars, user prefs)
-  - _headers() — extra request headers (e.g. HTTP-Referer for OpenRouter)
-  - resolve_model_name() — short-name → full-id mapping (LM Studio only)
-  - _models_endpoints()  — URL strategy for model listing (optional)
+This is the single generic adapter for every OpenAI-compatible endpoint.  The
+bundled local-engine entries (strata, basalt, litellm, mlx_lm, llama_server)
+are typed ``"openai_compat"`` and resolve straight to this class via the
+ProviderManager aliases at the bottom of the module; cloud providers extend
+it.  Subclasses only need to override:
+  - __init__            — provider-specific config loading (files, env vars,
+                          user prefs)
+  - _headers()          — extra request headers (e.g. HTTP-Referer for OpenRouter)
+  - _models_endpoints() — URL strategy for model listing (optional)
 """
 
 from __future__ import annotations
@@ -141,7 +144,7 @@ class OpenAICompatibleAdapter(LLMClient):
         """GET /models and return ``{"models": [...]}``.  Empty list on error.
 
         Accepts both ``{"data": [...]}`` (OpenAI/OpenRouter) and
-        ``{"models": [...]}`` (LM Studio) response shapes, as well as a bare
+        ``{"models": [...]}`` response shapes, as well as a bare
         top-level list.
         """
         endpoints = self._models_endpoints()
@@ -240,7 +243,7 @@ class OpenAICompatibleAdapter(LLMClient):
             return False
 
     # ------------------------------------------------------------------
-    # Model name resolution — identity; LmStudioAdapter overrides this
+    # Model name resolution — identity
     # ------------------------------------------------------------------
 
     def resolve_model_name(self, model_name: str) -> str:
@@ -397,11 +400,11 @@ class OpenAICompatibleAdapter(LLMClient):
         """Mutate payload in-place with provider-specific flags.
 
         Currently handles:
-        - ``functions`` key compat for non-LM-Studio providers
+        - ``functions`` key compat for providers that accept the legacy key
         - ``think: false`` injection when ``disable_thinking`` is set
         """
         # OpenAI compatibility: copy tools → functions if functions key absent.
-        # Skip for providers that reject the legacy 'functions' key (e.g. LM Studio).
+        # Skip for providers that set skipFunctionsCompat (reject the legacy key).
         _skip_fn_compat = bool(getattr(self, "_skip_functions_compat", False))
         if not _skip_fn_compat:
             try:
@@ -954,3 +957,16 @@ class OpenAICompatibleAdapter(LLMClient):
                 if name and isinstance(args, (dict, str)):
                     out.append({"name": name, "args": args})
         return out
+
+
+# ---------------------------------------------------------------------------
+# ProviderManager aliases
+# _camelize("openai_compat") -> "OpenaiCompat" -> looks for "OpenaiCompatAdapter"
+# first, then falls back to the module-level "Adapter".  Both are provided (the
+# openrouter_adapter pattern): every bundled local engine (strata, basalt,
+# litellm, mlx_lm, llama_server) is typed "openai_compat" and resolves through
+# this module after the per-engine adapters were consolidated onto the generic
+# OpenAI-compatible adapter.
+# ---------------------------------------------------------------------------
+Adapter = OpenAICompatibleAdapter
+OpenaiCompatAdapter = OpenAICompatibleAdapter

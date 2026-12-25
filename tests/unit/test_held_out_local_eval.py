@@ -232,7 +232,7 @@ def test_offline_seven_class_fault_matrix_passes_protocol_check(tmp_path: Path) 
     runtime_cfg = {
         "model_digest": "sha256:6488c96fa5faab64bb65cbd30d4289e20e6130ef535a93ef9a49f42eda893ea7",
         "quantization": "Q4_K_M",
-        "provider_backend": "ollama",
+        "provider_backend": "llama_server",
         "backend_version": "0.40.18",
         "hardware": "Apple M1 Pro 16GB macOS arm64",
         "context_cap": 16384,
@@ -428,7 +428,7 @@ def test_offline_seven_class_fault_matrix_passes_protocol_check(tmp_path: Path) 
                 "trial_id": "model-reference-pass",
                 "lane": "model",
                 "fixture_id": "invoice-v1",
-                "model_label": "ollama/qwen3.5:9b",
+                "model_label": "llama_server/qwen3.5:9b",
                 "status": g_ok.status,
                 "false_success": False,
                 "observed_node_ids": _observed_passed_nodes(g_ok.output),

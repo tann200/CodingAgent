@@ -144,7 +144,7 @@ jobs:
           # the budget gate.  The coverage floor lives in pyproject.toml
           # ([tool.coverage.report] fail_under, DP-14) and is enforced by this
           # step automatically.  --timeout=120 caps each unit test (DP-14).
-          python -m pytest tests/unit -m "not real_llm and not lmstudio and not ollama and not strata and not basalt and not quarantine" --no-header -p no:logging --cov=src --cov=tui/tui_src --cov-report=term-missing --cov-report=xml --timeout=120 | tee unit_pytest_output.txt
+          python -m pytest tests/unit -m "not real_llm and not strata and not basalt and not quarantine" --no-header -p no:logging --cov=src --cov=tui/tui_src --cov-report=term-missing --cov-report=xml --timeout=120 | tee unit_pytest_output.txt
       - name: Check xfail/skip budgets (IMPL-Q2 / DP-14)
         # Fail the build if xfail/xpass results exceed the xfail budget (10,
         # IMPL-Q2) or skipped results exceed the skip budget (DP-14), so
@@ -220,7 +220,7 @@ jobs:
           pip install -e .[dev]
       - name: Run mock-backed integration and hotpath benchmark tests
         run: |
-          python -m pytest tests/integration tests/benchmarks -q -p no:logging --timeout=120 -m "not real_llm and not lmstudio and not ollama and not strata and not basalt and not quarantine"
+          python -m pytest tests/integration tests/benchmarks -q -p no:logging --timeout=120 -m "not real_llm and not strata and not basalt and not quarantine"
 
   integration-real:
     runs-on: ubuntu-latest
@@ -256,7 +256,7 @@ jobs:
           pip install -e .[dev]
       - name: Run CI-safe e2e tests
         run: |
-          python -m pytest tests/e2e -q -p no:logging --timeout=120 -m "not real_llm and not lmstudio and not ollama and not strata and not basalt and not quarantine"
+          python -m pytest tests/e2e -q -p no:logging --timeout=120 -m "not real_llm and not strata and not basalt and not quarantine"
 
   benchmarks:
     runs-on: ubuntu-latest
@@ -294,7 +294,7 @@ jobs:
           pip install -e .[dev]
       - name: Run system acceptance tests
         run: |
-          python -m pytest tests/acceptance -q -p no:logging --timeout=120 -m "not real_llm and not lmstudio and not ollama and not strata and not basalt and not quarantine"
+          python -m pytest tests/acceptance -q -p no:logging --timeout=120 -m "not real_llm and not strata and not basalt and not quarantine"
 
   live-provider-checks:
     runs-on: ubuntu-latest
@@ -317,4 +317,4 @@ jobs:
         # calls real providers whose per-test durations are unbounded; the
         # job-level timeout-minutes: 25 caps the whole run instead.
         run: |
-          RUN_INTEGRATION=1 python -m pytest tests/integration tests/e2e/test_crud_lm_studio.py -q -p no:logging
+          RUN_INTEGRATION=1 python -m pytest tests/integration -q -p no:logging

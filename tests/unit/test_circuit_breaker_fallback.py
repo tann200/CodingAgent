@@ -73,9 +73,9 @@ def test_candidate_model_resolution_picks_adapter_default_when_unsupported():
     mgr = MagicMock()
     mgr.get_provider.return_value = candidate_adapter
 
-    # Passing an unsupported OpenAI model ID to an Ollama candidate
+    # Passing an unsupported OpenAI model ID to a local candidate
     resolved = chain._resolve_candidate_model(
-        candidate_key="ollama",
+        candidate_key="llama_server",
         original_model="gpt-4o",
         mgr=mgr,
     )

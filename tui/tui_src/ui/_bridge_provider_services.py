@@ -201,7 +201,7 @@ class BridgeProviderServicesMixin(AgentBridgeProtocol):
         )
         endpoints = None
         if endpoint and endpoint.strip():
-            endpoints = [(provider or "ollama", endpoint.strip())]
+            endpoints = [(provider or "llama_server", endpoint.strip())]
         runtimes, step = mod.discover_loopback_runtimes(endpoints=endpoints)
         return [r.to_dict() for r in runtimes], step.to_dict()
 

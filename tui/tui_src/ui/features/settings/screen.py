@@ -40,8 +40,6 @@ _GITHUB_COPILOT_PID = "github_copilot"
 # Provider types that run locally and do not require an API key.
 # For these we show a base URL field instead of an API key input.
 _LOCAL_PROVIDER_TYPES = {
-    "lm_studio",
-    "ollama",
     "llama_server",
     "mlx",
     "mlx_lm",
@@ -293,7 +291,7 @@ class SettingsScreen(ModalScreen):
                                         variant="primary",
                                     )
                         elif _is_local_provider(p):
-                            # Local providers (LM Studio, Ollama, …) need no API key —
+                            # Local providers (llama-server, MLX, …) need no API key —
                             # just show the base URL so the user can change the endpoint.
                             current_url = p.get("base_url") or ""
                             with Horizontal(classes="apikey_row"):
@@ -308,7 +306,7 @@ class SettingsScreen(ModalScreen):
                                 )
                                 yield Input(
                                     value=current_url,
-                                    placeholder="http://127.0.0.1:1234/v1",
+                                    placeholder="http://127.0.0.1:8080/v1",
                                     id=f"baseurl_{dom_id}",
                                     classes="apikey_input",
                                 )
@@ -640,7 +638,7 @@ class SettingsScreen(ModalScreen):
 class ProviderConfigScreen(ModalScreen):
     """Generic provider config dialog.
 
-    For local providers (LM Studio, Ollama, …) shows a base-URL field
+    For local providers (llama-server, MLX, …) shows a base-URL field
     pre-filled from the existing providers.json value; no API key is required.
     For cloud providers (OpenAI, Anthropic, …) shows the standard API key input.
     """
@@ -649,23 +647,23 @@ class ProviderConfigScreen(ModalScreen):
 
     # Provider id strings that are local / self-hosted.
     _LOCAL_IDS = {
-        "lm_studio",
-        "lmstudio",
-        "ollama",
         "llama_server",
         "mlx",
         "mlx_lm",
         "openai_compat",
         "local",
+        "strata",
+        "basalt",
+        "litellm",
     }
 
     # Default base URLs keyed by canonical provider id.
     _DEFAULT_URLS: dict = {
-        "lm_studio": "http://127.0.0.1:1234/v1",
-        "lmstudio": "http://127.0.0.1:1234/v1",
-        "ollama": "http://127.0.0.1:11434",
         "llama_server": "http://127.0.0.1:8080/v1",
         "mlx": "http://127.0.0.1:8080/v1",
+        "strata": "http://127.0.0.1:8080/v1",
+        "basalt": "http://127.0.0.1:8080/v1",
+        "litellm": "http://127.0.0.1:4000",
     }
 
     def __init__(
@@ -690,7 +688,7 @@ class ProviderConfigScreen(ModalScreen):
                 yield Input(
                     value=self._initial_base_url,
                     id="base_url_input",
-                    placeholder="http://127.0.0.1:1234/v1",
+                    placeholder="http://127.0.0.1:8080/v1",
                 )
                 yield Label(
                     "[dim]No API key required for local providers.[/dim]",
@@ -713,7 +711,7 @@ class ProviderConfigScreen(ModalScreen):
             # Fall back to provider-specific default when left blank.
             if not base_url:
                 norm = self.provider_id.lower().replace("-", "_")
-                base_url = self._DEFAULT_URLS.get(norm, "http://127.0.0.1:1234/v1")
+                base_url = self._DEFAULT_URLS.get(norm, "http://127.0.0.1:8080/v1")
             if not _valid_endpoint(base_url):
                 self.query_one("#validation_msg", Label).update("Enter a valid HTTP or HTTPS base URL.")
                 return

@@ -73,7 +73,7 @@ def _runtime() -> Dict[str, Any]:
     return {
         "model_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
         "quantization": "q4_k_m",
-        "provider_backend": "ollama",
+        "provider_backend": "llama_server",
         "backend_version": "local-test",
         "hardware": "fixture-host",
         "context_cap": 16384,
