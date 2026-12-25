@@ -12,12 +12,24 @@ Named regression tests for scripts/bench_agent_faceoff.py forensics:
 The 2026-12-25 schema-3 re-run exposed the v1/v2 split: the first capture
 implementation queried `session_v2` only and recorded `session: None` for
 every CLI bench run while the data sat in the legacy `session` table.
+
+Schema-4 (2026-12-25 gemma re-run tooling) adds named regression tests for:
+- `_run_process_tree`: file redirection + tree-aware timeout kills (the
+  5.4 h pipe-EOF hang: the timeout killed only the direct child while an
+  orphaned process held the inherited pipe write ends open).
+- `_oc_minimal_config` / `_oc_bench_home` / `_oc_bench_env`: fake-home
+  isolation (OPENCODE_CONFIG_DIR merges with the global config, so the
+  minimal config must live in a home the global config cannot reach).
+- `_dump_results`: atomic per-cell results persistence.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+import sys
+import time
 from pathlib import Path
 
 import scripts.bench_agent_faceoff as bench
@@ -214,3 +226,148 @@ class TestCaResultEnvelopeParser:
         env = bench._parse_ca_result_envelope(out)
         assert env["result_status"] == "ok"
         assert env["usage"] == {}  # missing usage -> empty dict
+
+
+class TestProcessTreeRunner:
+    """Schema-4: file redirection + tree-aware timeout kills.
+
+    The 2026-12-25 gemma faceoff hung 5.4 h on a cell timeout: the direct
+    child (CMD wrapper) died but an orphaned opencode.exe kept the inherited
+    pipe write ends open, so communicate() blocked forever on pipe EOF.
+    """
+
+    def test_clean_exit_persists_output_and_rc(self, tmp_path: Path) -> None:
+        out = tmp_path / "stdout.log"
+        err = tmp_path / "stderr.log"
+        script = (
+            "import sys\n"
+            "sys.stdout.write('hello-cell\\n')\n"
+            "sys.stderr.write('warn\\n')\n"
+            "sys.exit(0)\n"
+        )
+        rc, timed_out = bench._run_process_tree(
+            [sys.executable, "-c", script], cwd=tmp_path,
+            env=dict(os.environ), timeout=60,
+            stdout_path=out, stderr_path=err,
+        )
+        assert rc == 0
+        assert timed_out is False
+        assert out.read_text(encoding="utf-8") == "hello-cell\n"
+        assert err.read_text(encoding="utf-8") == "warn\n"
+
+    def test_timeout_kills_tree_and_persists_partial(self, tmp_path: Path) -> None:
+        hb = tmp_path / "heartbeat.txt"
+        grandchild = (
+            "import pathlib, sys, time\n"
+            "p = pathlib.Path(sys.argv[1])\n"
+            "while True:\n"
+            "    p.write_text(str(time.time()))\n"
+            "    time.sleep(0.2)\n"
+        )
+        child = (
+            "import subprocess, sys, time\n"
+            f"subprocess.Popen([sys.executable, '-c', {grandchild!r},"
+            f" {str(hb)!r}])\n"
+            "print('partial-output', flush=True)\n"
+            "time.sleep(300)\n"
+        )
+        t0 = time.monotonic()
+        _rc, timed_out = bench._run_process_tree(
+            [sys.executable, "-c", child], cwd=tmp_path,
+            env=dict(os.environ), timeout=3,
+            stdout_path=tmp_path / "stdout.log",
+            stderr_path=tmp_path / "stderr.log",
+        )
+        wall = time.monotonic() - t0
+        assert timed_out is True
+        # The hang regression: the timeout path blocked for HOURS on pipe
+        # EOF; file redirection + tree kill must return promptly.
+        assert wall < 45, f"timeout path took {wall:.1f}s -- hang regression"
+        # Partial stdout persisted despite the kill.
+        stdout_log = (tmp_path / "stdout.log").read_text(encoding="utf-8")
+        assert "partial-output" in stdout_log
+        # The grandchild is dead: its heartbeat stopped growing.
+        deadline = time.monotonic() + 3.0
+        while not hb.exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert hb.exists(), "grandchild never started -- test inconclusive"
+        first = hb.read_text(encoding="utf-8")
+        time.sleep(1.0)
+        second = hb.read_text(encoding="utf-8")
+        assert first == second, "grandchild still writing -- tree kill failed"
+
+
+class TestOcBenchHome:
+    """Schema-4: fake-home isolation for OpenCode bench cells.
+
+    OPENCODE_CONFIG_DIR was probed and MERGES with the user's global config
+    (mcp/skills/compaction.buffer survive), keeping the ~62k-token MCP-bloated
+    prompt that death-spirals OC into build<->compaction loops.  The fake
+    home keeps the global config out of OC's resolution entirely.
+    """
+
+    def _read_cfg(self, home: Path) -> dict:
+        return json.loads(
+            (home / ".config" / "opencode" / "opencode.json")
+            .read_text(encoding="utf-8")
+        )
+
+    def test_minimal_config_shape(self, tmp_path: Path) -> None:
+        home = bench._oc_bench_home(tmp_path, "basalt/gemma-4-12b",
+                                    "http://127.0.0.1:8080/v1")
+        cfg = self._read_cfg(home)
+        assert "mcp" not in cfg
+        assert "skills" not in cfg
+        assert cfg["share"] == "disabled"
+        assert cfg["model"] == "basalt/gemma-4-12b"
+        assert cfg["compaction"] == {
+            "auto": True, "buffer": bench.OC_COMPACTION_BUFFER,
+        }
+        provider = cfg["provider"]["basalt"]
+        assert provider["options"]["baseURL"] == "http://127.0.0.1:8080/v1"
+        model = provider["models"]["gemma-4-12b"]
+        assert model["tool_call"] is True
+        assert model["limit"]["context"] == \
+            bench.OC_MODEL_CONTEXT_LIMITS["gemma-4-12b"]
+
+    def test_unknown_model_omits_limit_block(self, tmp_path: Path) -> None:
+        home = bench._oc_bench_home(tmp_path, "basalt/mystery-model")
+        cfg = self._read_cfg(home)
+        model = cfg["provider"]["basalt"]["models"]["mystery-model"]
+        assert "limit" not in model
+
+    def test_bench_home_is_wiped_and_recreated(self, tmp_path: Path) -> None:
+        home = bench._oc_bench_home(tmp_path, "basalt/gemma-4-12b")
+        stale = home / ".local" / "share" / "opencode" / "opencode.db"
+        stale.parent.mkdir(parents=True, exist_ok=True)
+        stale.write_bytes(b"stale-db")
+        home2 = bench._oc_bench_home(tmp_path, "basalt/gemma-4-12b")
+        assert home2 == home
+        assert not stale.exists()  # fresh evidence per suite run
+        assert (home / ".config" / "opencode" / "opencode.json").exists()
+
+    def test_env_override_points_at_fake_home(self, tmp_path: Path) -> None:
+        home = tmp_path / "fh"
+        env = bench._oc_bench_env(home)
+        assert env["HOME"] == str(home)
+        assert env["USERPROFILE"] == str(home)
+        assert env["APPDATA"] == str(home / "AppData" / "Roaming")
+        assert env["LOCALAPPDATA"] == str(home / "AppData" / "Local")
+
+
+class TestDumpResults:
+    """Schema-4: atomic per-cell results persistence."""
+
+    def test_atomic_dump_readable_and_no_tmp_left(self, tmp_path: Path) -> None:
+        out = tmp_path / "results.json"
+        results = {"metadata": {"x": 1}, "cells": [{"task": "creation"}]}
+        bench._dump_results(out, results)
+        assert json.loads(out.read_text(encoding="utf-8")) == results
+        assert not (tmp_path / "results.json.tmp").exists()
+
+    def test_dump_overwrites_existing(self, tmp_path: Path) -> None:
+        out = tmp_path / "results.json"
+        bench._dump_results(out, {"cells": []})
+        bench._dump_results(out, {"cells": [{"task": "analysis"}]})
+        assert json.loads(out.read_text(encoding="utf-8")) == \
+            {"cells": [{"task": "analysis"}]}

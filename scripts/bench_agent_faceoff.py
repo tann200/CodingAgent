@@ -36,6 +36,30 @@ Schema-3 additions (2026-12-25 re-run):
     (basalt/qwen4-35b-a3b -- same server and model as the CodingAgent side,
     so the comparison isolates harness behaviour).
 
+Schema-4 additions (2026-12-25 gemma re-run tooling):
+  - tree-aware timeout kills: the 5.4 h stall root cause was subprocess.run's
+    timeout killing only the direct child (the CMD wrapper) while an orphaned
+    opencode.exe held the inherited pipe write ends -- communicate() then
+    blocked forever on pipe EOF.  Cells now run with stdout/stderr redirected
+    to per-cell artifact files (no pipes to hang on) and a timeout tree-kills
+    the whole process group (taskkill /T /F on Windows, killpg on POSIX).
+  - per-cell artifacts: full stdout/stderr logs persisted under
+    <workdir-base>/../faceoff_cell_artifacts/<task>_<harness>_run<N>/, and the
+    results JSON is re-dumped atomically after every cell, so a crashed or
+    hung suite never loses completed cells' evidence again.
+  - OpenCode fake-home isolation: OPENCODE_CONFIG_DIR was probed and MERGES
+    with the user's global config (mcp/skills/compaction.buffer survive), so
+    the ~62k-token MCP-bloated prompt stays -- and a large inherited
+    compaction buffer turns any prompt above (limit - buffer) into a
+    build<->compaction death spiral at any server ctx.  Cells now run with
+    HOME/USERPROFILE/APPDATA/LOCALAPPDATA pointed at a bench-owned fake home
+    carrying a minimal basalt-only config: verified prompt 7.5k tokens / 10
+    tools vs 64.7k / 134, trivial cell 5.0 s vs hours, fresh DB (forensics
+    read from the fake home), zero MCP servers.
+  - Residual: ~/.opencode/opencode.json is still read from the real home by
+    OC; on this machine it declares only the qwen4 provider entry (no
+    mcp/skills/compaction keys), so it is inert for bench runs.
+
 Usage:
   python scripts/bench_agent_faceoff.py --tasks all --timeout 300
   python scripts/bench_agent_faceoff.py --tasks bugfix --repeats 3
@@ -63,7 +87,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 # ---------------------------------------------------------------------------
 # Shared constants
@@ -76,6 +100,18 @@ DEFAULT_OPENCODE_MODEL = "basalt/qwen4-35b-a3b"
 DEFAULT_CA_PROVIDER = "basalt"
 DEFAULT_CA_MODEL = "qwen4-35b-a3b"
 DEFAULT_SERVER_URL = "http://127.0.0.1:8080/v1"
+
+# Schema-4: OpenCode bench isolation.  The fake home carries a minimal
+# basalt-only config; these context limits MUST mirror the live server's
+# per-model --max-context (facoff 2026-12-25: gemma 98304, qwen4 300000) or
+# OC's compaction threshold desyncs from the server's real admission limit
+# (the 2026-12-25 build<->compaction death spiral).
+OC_MODEL_CONTEXT_LIMITS = {
+    "gemma-4-12b": 98304,
+    "qwen4-35b-a3b": 300000,
+}
+OC_COMPACTION_BUFFER = 8192
+OC_FAKE_HOME_DIRNAME = "oc_bench_fake_home"
 
 # Exact bash commands pre-approved for autonomous CodingAgent runs.  Keep this
 # list narrow: it is an allowlist, not a policy bypass.
@@ -690,70 +726,222 @@ def build_opencode_cmd(ws: Path, prompt: str, model: str) -> Optional[List[str]]
     return [opencode_bin, "run", "--model", model, "--dir", str(ws), "--auto", prompt]
 
 
+def _tree_kill(proc: "subprocess.Popen") -> None:
+    """Kill a child's whole process tree; best-effort, never raises."""
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                capture_output=True, timeout=30, check=False,
+            )
+        else:
+            import signal
+
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+def _run_process_tree(cmd: List[str], *, cwd: Path, env: Dict[str, str],
+                      timeout: int, stdout_path: Path,
+                      stderr_path: Path) -> tuple:
+    """Run *cmd* with output redirected to files; tree-kill on timeout.
+
+    Schema-4: the 2026-12-25 gemma faceoff hung 5.4 h because subprocess.run's
+    timeout killed only the direct child (the CMD wrapper) while an orphaned
+    opencode.exe kept the inherited pipe write ends open -- communicate() then
+    blocked forever waiting for pipe EOF.  File redirection removes the pipe
+    entirely, and the timeout tree-kills the process group so orphans cannot
+    outlive the cell (or keep burning GPU tokens).
+
+    Returns ``(returncode, timed_out)``; on timeout the returncode is the
+    post-kill value (-9 if the tree survived the kill).
+    """
+    with open(stdout_path, "wb") as fout, open(stderr_path, "wb") as ferr:
+        popen_kwargs: Dict[str, Any] = dict(
+            cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
+            stdout=fout, stderr=ferr,
+        )
+        if os.name != "nt":
+            popen_kwargs["start_new_session"] = True
+        proc = subprocess.Popen(cmd, **popen_kwargs)
+    try:
+        return proc.wait(timeout=timeout), False
+    except subprocess.TimeoutExpired:
+        _tree_kill(proc)
+        try:
+            rc = proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            rc = -9
+        return rc, True
+
+
 def run_codingagent(ws: Path, prompt: str, *, provider: str, model: str,
-                    timeout: int) -> Dict[str, Any]:
+                    timeout: int,
+                    artifacts_dir: Optional[Path] = None) -> Dict[str, Any]:
     cmd = build_codingagent_cmd(ws, prompt, provider, model)
     t0 = time.monotonic()
-    try:
-        proc = subprocess.run(
-            cmd, cwd=str(REPO_ROOT), capture_output=True, text=True,
-            timeout=timeout, check=False,
-            encoding="utf-8", errors="replace",
-            env={
-                **os.environ,
-                # CodingAgent's JSON result output crashes on non-UTF-8 Windows
-                # code pages (cp1257); force UTF-8 for the child process.
-                "PYTHONIOENCODING": "utf-8",
-                "PYTHONUTF8": "1",
-                "CODINGAGENT_SANDBOX_ALLOW_UNENFORCED": os.environ.get(
-                    "CODINGAGENT_SANDBOX_ALLOW_UNENFORCED", "0"
-                ),
-                "LLM_MANAGER_ENABLE_MODEL_FALLBACK": "0",
-                "LLM_PROVIDER_FALLBACK_ENABLED": "0",
-            },
-        )
-        result = {
-            "exit_code": proc.returncode,
-            "elapsed_s": round(time.monotonic() - t0, 2),
-            "stdout_tail": (proc.stdout or "")[-600:],
-            "stderr_tail": (proc.stderr or "")[-600:],
+    if artifacts_dir is None:
+        artifacts_dir = Path(tempfile.mkdtemp(prefix="ca_bench_cell_"))
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    out_path = artifacts_dir / "stdout.log"
+    err_path = artifacts_dir / "stderr.log"
+    env = {
+        **os.environ,
+        # CodingAgent's JSON result output crashes on non-UTF-8 Windows
+        # code pages (cp1257); force UTF-8 for the child process.
+        "PYTHONIOENCODING": "utf-8",
+        "PYTHONUTF8": "1",
+        "CODINGAGENT_SANDBOX_ALLOW_UNENFORCED": os.environ.get(
+            "CODINGAGENT_SANDBOX_ALLOW_UNENFORCED", "0"
+        ),
+        "LLM_MANAGER_ENABLE_MODEL_FALLBACK": "0",
+        "LLM_PROVIDER_FALLBACK_ENABLED": "0",
+    }
+    rc, timed_out = _run_process_tree(
+        cmd, cwd=REPO_ROOT, env=env, timeout=timeout,
+        stdout_path=out_path, stderr_path=err_path,
+    )
+    elapsed = float(timeout) if timed_out else round(time.monotonic() - t0, 2)
+    stdout = out_path.read_text(encoding="utf-8", errors="replace")
+    stderr = err_path.read_text(encoding="utf-8", errors="replace")
+    result: Dict[str, Any] = {
+        "exit_code": -2 if timed_out else rc,
+        "elapsed_s": elapsed,
+        "stdout_tail": stdout[-600:],
+        "stderr_tail": stderr[-600:],
+        "artifacts": {"stdout": str(out_path), "stderr": str(err_path)},
+    }
+    if timed_out:
+        result["error"] = "timeout"
+    # Schema-3: TG-16 usage envelope from the headless JSON result line.
+    result.update(_parse_ca_result_envelope(stdout))
+    return result
+
+def _oc_minimal_config(opencode_model: str, server_url: str) -> Dict[str, Any]:
+    """Minimal basalt-only OpenCode config for bench isolation.
+
+    No mcp/skills keys: under the fake home there is no global config to
+    merge with, so nothing re-bloats the prompt.  compaction.buffer is
+    deliberately small -- the 2026-12-25 incident showed a large inherited
+    buffer (60548) turning any prompt above (limit - buffer) into a
+    build<->compaction death spiral.
+    """
+    provider, _, model_id = opencode_model.rpartition("/")
+    if not provider:
+        provider, model_id = "basalt", opencode_model
+    model_cfg: Dict[str, Any] = {
+        "name": f"{model_id} (bench isolated)",
+        "tool_call": True,
+        # qwen-family models emit reasoning content on this server; gemma
+        # does not (per the live global config's declaration).
+        "reasoning": model_id.startswith("qwen"),
+        "attachment": False,
+        "temperature": True,
+    }
+    ctx = OC_MODEL_CONTEXT_LIMITS.get(model_id)
+    if ctx is not None:
+        model_cfg["limit"] = {
+            "context": ctx,
+            "input": max(ctx - 16384, 4096),
+            "output": 16384,
         }
-        # Schema-3: TG-16 usage envelope from the headless JSON result line.
-        result.update(_parse_ca_result_envelope(proc.stdout or ""))
-        return result
-    except subprocess.TimeoutExpired:
-        return {"exit_code": -2, "elapsed_s": timeout, "error": "timeout"}
+        model_cfg["modalities"] = {"input": ["text"], "output": ["text"]}
+    return {
+        "$schema": "https://opencode.ai/config.json",
+        "model": opencode_model,
+        "share": "disabled",
+        "compaction": {"auto": True, "buffer": OC_COMPACTION_BUFFER},
+        "provider": {
+            provider: {
+                "npm": "@ai-sdk/openai-compatible",
+                "name": f"{provider} (bench isolated)",
+                "options": {"baseURL": server_url},
+                "models": {model_id: model_cfg},
+            }
+        },
+    }
 
 
-def run_opencode(ws: Path, prompt: str, *, model: str, timeout: int) -> Dict[str, Any]:
+def _oc_bench_home(base_dir: Path, opencode_model: str,
+                   server_url: str = DEFAULT_SERVER_URL) -> Path:
+    """Create (fresh) the bench-owned OpenCode fake home under *base_dir*.
+
+    Schema-4: OPENCODE_CONFIG_DIR was probed and merges with the user's
+    global config instead of replacing it (mcp/skills/compaction survive),
+    so isolation needs the global config out of OC's resolution entirely.
+    A fake home does that: OC reads <home>/.config/opencode/opencode.json
+    (the minimal config above) and keeps its DB/logs under
+    <home>/.local/share/opencode/.  Residual leak: ~/.opencode/opencode.json
+    is resolved from the real home; on this machine it declares only the
+    qwen4 provider entry (no mcp/skills/compaction keys).
+    """
+    home = base_dir / OC_FAKE_HOME_DIRNAME
+    if home.exists():
+        shutil.rmtree(home, ignore_errors=True)
+    cfg_dir = home / ".config" / "opencode"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    (cfg_dir / "opencode.json").write_text(
+        json.dumps(_oc_minimal_config(opencode_model, server_url),
+                   indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    return home
+
+
+def _oc_bench_env(bench_home: Path) -> Dict[str, str]:
+    """Env pointing OpenCode's home resolution at the fake home."""
+    return {
+        **os.environ,
+        "HOME": str(bench_home),
+        "USERPROFILE": str(bench_home),
+        "APPDATA": str(bench_home / "AppData" / "Roaming"),
+        "LOCALAPPDATA": str(bench_home / "AppData" / "Local"),
+    }
+
+
+def run_opencode(ws: Path, prompt: str, *, model: str, timeout: int,
+                 bench_home: Optional[Path] = None,
+                 artifacts_dir: Optional[Path] = None) -> Dict[str, Any]:
     cmd = build_opencode_cmd(ws, prompt, model)
     if cmd is None:
-        return {"exit_code": -1, "elapsed_s": 0.0, "error": "opencode CLI not found on PATH"}
+        return {"exit_code": -1, "elapsed_s": 0.0,
+                "error": "opencode CLI not found on PATH"}
     start_ms = int(time.time() * 1000)
     t0 = time.monotonic()
-    try:
-        proc = subprocess.run(
-            cmd, cwd=str(ws), capture_output=True, text=True,
-            timeout=timeout, check=False,
-            encoding="utf-8", errors="replace",
-        )
-        result = {
-            "exit_code": proc.returncode,
-            "elapsed_s": round(time.monotonic() - t0, 2),
-            "stdout_tail": (proc.stdout or "")[-600:],
-            "stderr_tail": (proc.stderr or "")[-600:],
-        }
-        # Schema-3: read-only session token counters from the OpenCode DB.
-        result["forensics"] = _oc_db_forensics(ws, start_ms)
-        return result
-    except subprocess.TimeoutExpired:
-        return {
-            "exit_code": -2,
-            "elapsed_s": timeout,
-            "error": "timeout",
-            "forensics": _oc_db_forensics(ws, start_ms),
-        }
-
+    env = _oc_bench_env(bench_home) if bench_home is not None else dict(os.environ)
+    db_path = (
+        bench_home / ".local" / "share" / "opencode" / "opencode.db"
+        if bench_home is not None else None
+    )
+    if artifacts_dir is None:
+        artifacts_dir = Path(tempfile.mkdtemp(prefix="oc_bench_cell_"))
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    out_path = artifacts_dir / "stdout.log"
+    err_path = artifacts_dir / "stderr.log"
+    rc, timed_out = _run_process_tree(
+        cmd, cwd=ws, env=env, timeout=timeout,
+        stdout_path=out_path, stderr_path=err_path,
+    )
+    elapsed = float(timeout) if timed_out else round(time.monotonic() - t0, 2)
+    stdout = out_path.read_text(encoding="utf-8", errors="replace")
+    stderr = err_path.read_text(encoding="utf-8", errors="replace")
+    result: Dict[str, Any] = {
+        "exit_code": -2 if timed_out else rc,
+        "elapsed_s": elapsed,
+        "stdout_tail": stdout[-600:],
+        "stderr_tail": stderr[-600:],
+        "artifacts": {"stdout": str(out_path), "stderr": str(err_path)},
+    }
+    if timed_out:
+        result["error"] = "timeout"
+    # Schema-3: read-only session token counters from the OpenCode DB
+    # (the fake home under isolation; the global DB otherwise).
+    result["forensics"] = _oc_db_forensics(ws, start_ms, db_path=db_path)
+    return result
 
 def _harness_runner(name: str) -> Callable[..., Dict[str, Any]]:
     if name == "codingagent":
@@ -762,11 +950,15 @@ def _harness_runner(name: str) -> Callable[..., Dict[str, Any]]:
             provider=kw.get("ca_provider", DEFAULT_CA_PROVIDER),
             model=kw.get("ca_model", DEFAULT_CA_MODEL),
             timeout=timeout,
+            artifacts_dir=kw.get("artifacts_dir"),
         )
     return lambda ws, prompt, timeout, **kw: run_opencode(
-        ws, prompt, model=kw.get("opencode_model", DEFAULT_OPENCODE_MODEL), timeout=timeout
+        ws, prompt,
+        model=kw.get("opencode_model", DEFAULT_OPENCODE_MODEL),
+        timeout=timeout,
+        bench_home=kw.get("oc_bench_home"),
+        artifacts_dir=kw.get("artifacts_dir"),
     )
-
 
 HARNESSES = ("codingagent", "opencode")
 
@@ -1021,7 +1213,9 @@ def _list_workspace_files(ws: Path, cap: int = 200) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def _run_cell(task_id: str, harness: str, ws_base: Path, args: argparse.Namespace) -> Dict[str, Any]:
+def _run_cell(task_id: str, harness: str, ws_base: Path, args: argparse.Namespace,
+              oc_home: Optional[Path] = None,
+              artifacts_root: Optional[Path] = None) -> Dict[str, Any]:
     """Run one (task, harness) cell `repeats` times, each in a fresh workspace."""
     task = TASKS[task_id]
     runner = _harness_runner(harness)
@@ -1032,11 +1226,17 @@ def _run_cell(task_id: str, harness: str, ws_base: Path, args: argparse.Namespac
         ws.mkdir(parents=True, exist_ok=True)
         _write_fixture(ws, task["fixture"])
 
+        art_dir = None
+        if artifacts_root is not None:
+            art_dir = artifacts_root / f"{task_id}_{harness}_run{run_idx}"
+            art_dir.mkdir(parents=True, exist_ok=True)
+
         files_before = _list_workspace_files(ws)
         result = runner(
             ws, task["prompt"], timeout=args.timeout,
             ca_provider=args.ca_provider, ca_model=args.ca_model,
             opencode_model=args.opencode_model,
+            oc_bench_home=oc_home, artifacts_dir=art_dir,
         )
         # Snapshot agent output BEFORE grading (graders create scratch files).
         files_after = _list_workspace_files(ws)
@@ -1069,8 +1269,9 @@ def _run_cell(task_id: str, harness: str, ws_base: Path, args: argparse.Namespac
 
 
 def _cell_job(task_id: str, harness: str, ws_base: Path,
-              args: argparse.Namespace):
-    return _run_cell(task_id, harness, ws_base, args)
+              args: argparse.Namespace, oc_home: Optional[Path] = None,
+              artifacts_root: Optional[Path] = None):
+    return _run_cell(task_id, harness, ws_base, args, oc_home, artifacts_root)
 
 
 # ---------------------------------------------------------------------------
@@ -1129,6 +1330,19 @@ def _print_summary(cells: List[Dict[str, Any]]) -> None:
         for task_id, harness, elapsed, tin, tout, tcache, calls, tools in rows:
             print(f"{task_id:<15}{harness:<14}{elapsed:>8.1f}{tin:>9}"
                   f"{tout:>9}{tcache:>9}{calls:>7}{tools:>7}")
+
+
+def _dump_results(out_path: Path, results: Dict[str, Any]) -> None:
+    """Atomically persist the results-so-far (Schema-4 per-cell durability).
+
+    Write-to-temp + os.replace: a crash mid-dump never leaves a truncated
+    results JSON behind, so a hung or killed suite still keeps every cell
+    that completed before the incident.
+    """
+    tmp = out_path.with_name(out_path.name + ".tmp")
+    tmp.write_text(json.dumps(results, indent=2, ensure_ascii=False),
+                   encoding="utf-8")
+    os.replace(tmp, out_path)
 
 
 def main() -> int:
@@ -1190,35 +1404,57 @@ def main() -> int:
     ) / "opencode" / "faceoff_workspaces_schema2"
     ws_base.mkdir(parents=True, exist_ok=True)
 
+    # Schema-4: bench-owned OpenCode fake home (config+DB isolation) and
+    # per-cell artifact dir live beside the workspaces -- outside them, so
+    # workspace file listings and graders never see bench scratch files.
+    oc_home = _oc_bench_home(ws_base.parent, args.opencode_model,
+                             args.server_url)
+    artifacts_root = ws_base.parent / "faceoff_cell_artifacts"
+    artifacts_root.mkdir(parents=True, exist_ok=True)
+
     meta = collect_metadata(args)
     print(json.dumps({"metadata": meta}, indent=2))
     if meta["server_health"]["status"] != "ok":
-        print(f"WARNING: model server health probe failed: {meta['server_health']}", file=sys.stderr)
+        print(f"WARNING: model server health probe failed: {meta['server_health']}",
+              file=sys.stderr)
+    print(f"opencode isolation: fake home {oc_home}", flush=True)
 
-    cells: List[Dict[str, Any]] = []
+    results: Dict[str, Any] = {
+        "metadata": meta,
+        "tasks_requested": task_ids,
+        "harnesses_requested": harness_list,
+        "cells": [],
+    }
+    out_path = Path(args.output) if args.output else None
+
+    def _persist() -> None:
+        """Schema-4: atomically persist results-so-far after every cell."""
+        if out_path is None:
+            return
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        _dump_results(out_path, results)
+
+    cells: List[Dict[str, Any]] = results["cells"]
     for task_id in task_ids:
         print(f"\n=== task: {task_id} ({TASKS[task_id]['title']}) ===", flush=True)
         if args.parallel_harnesses and len(harness_list) > 1:
             with ThreadPoolExecutor(max_workers=len(harness_list)) as pool:
-                futures = [pool.submit(_cell_job, task_id, h, ws_base, args)
-                           for h in harness_list]
+                futures = [
+                    pool.submit(_cell_job, task_id, h, ws_base, args,
+                                oc_home, artifacts_root)
+                    for h in harness_list
+                ]
                 cells.extend(f.result() for f in futures)
         else:
             for harness in harness_list:
-                cells.append(_cell_job(task_id, harness, ws_base, args))
+                cells.append(_cell_job(task_id, harness, ws_base, args,
+                                       oc_home, artifacts_root))
+        _persist()
 
     _print_summary(cells)
 
-    results = {
-        "metadata": meta,
-        "tasks_requested": task_ids,
-        "harnesses_requested": harness_list,
-        "cells": cells,
-    }
-    if args.output:
-        out_path = Path(args.output)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
+    if out_path is not None:
+        _persist()
         print(f"\nresults written to {out_path}")
     if not args.keep_workspaces:
         shutil.rmtree(ws_base, ignore_errors=True)
