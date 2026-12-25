@@ -230,3 +230,82 @@ v0.2.25 and main; no version ever recognised dense `qwen35`.
   Strata's SQ-15 14.35 GB would fit but requires an engine swap);
   GLM-5.3-Flash (no published pack); Mistral-5-Nano (55 GiB pack
   exceeds disk headroom).
+
+---
+
+## 7. Addendum (2026-12-26): gemma KV-starvation incident, parking fix, log audit, qwen4 pivot
+
+### 7.1 Incident — gemma sanity cell (2026-12-25 23:16)
+
+The gemma-4-12B sanity cell (pytest-4497, both harnesses, v3 prompt,
+900 s) ended 0.00/0.00 with both cells against the wall. The engine log
+(`basalt_facoff3.log`) shows the full chain:
+
+1. Gemma's KV pool was sized at **1142 MiB** (~9k positions): the 13.4 GiB
+   pack + drafter + buffers fill GPU1's 16 GB to ~13.1 GiB and the engine
+   reserves (~1.5 GiB) cap what is left. The docs' ~192,500-position
+   figure (gemma4.md §Memory) assumes a dedicated card with minimal
+   reserves. ComfyUI on GPU1 measured **300 MiB** (perf counters) — not
+   the bottleneck; left running.
+2. Agent conversations outgrew the pool (the CA cell reached 23,697
+   positions). The engine's remedy is parking idle/swapped conversations
+   into the page-locked RAM tier — but Windows refused the page-locks:
+   `page-locked 0 MiB of the 2030–2325 MiB asked (the lock cap or the OS
+   refused it)`. qwen4's 24 GiB page-locked conversation-cache tier had
+   consumed the machine's lock quota first (partial success 23:11,
+   1886/2147 MiB; every ask after: 0 MiB).
+3. The gemma entry had **no conversation-cache tier at all** → no
+   fallback → a 2-MiB-margin deadlock: slot 1 needed 584 MiB to resume at
+   9,274 positions with 582 MiB free, while idle slot 0 held 512 MiB for
+   855 s that parking should have released (log 23:32:26; `cannot
+   resume` ×13).
+
+### 7.2 Fix (config-only, live since the post-fix restart)
+
+`basalt_config.facoff3.json` (basalt dir; the file is read at start only,
+so a restart is required for any config change):
+
+- Both model entries: `"conversation-cache-page-lock": "off"` — the
+  documented escape hatch (the tier still works, the OS can swap its
+  pages out); stops qwen4's tier from exhausting the lock quota.
+- Gemma entry: full cache tier mirroring qwen4's proven pattern —
+  4 GiB RAM (`conversation-cache-mib`), 8 GiB disk
+  (`conversation-cache-disk-mib`), 2 GiB disk queue.
+
+`serve.config_check` passes; the fail-fast restart script
+(`…/Temp/opencode/restart_basalt_facoff3.sh`) brought the stack back
+HEALTHY in 5 s; the live session's conversation restored from the disk
+cache. Post-restart serving: prompt-cache hit 96%, decode 260–300 t/s,
+prefill 0.7–2.1 s at ~100k tokens.
+
+### 7.3 Log audit — full facoff3 log (6,698 lines, all sessions)
+
+Engine-line census: `did not load` ×2 (qwen3.5-9b GDN width — unservable,
+§6); `cannot resume` ×13 + `page-locked` ×6 (the §7.1 deadlock window,
+all pre-fix); watchdog/restart ×0. The alarming "OOM" count was a grep
+artifact — case-insensitive `oom` matches "answer-**room**" in the
+thinking-budget lines; zero real OOM events. Every `exception/traceback`
+and `error:` hit inside a `req openai` line is a conversation echo of
+agent tool output (including the audit's own commands), not a server
+fault. The only real server error in the log's history is the qwen3.5-9b
+kernel rejection.
+
+### 7.4 Historical all-zero runs explained
+
+`bench_real_issues_gemma_s1.json` (2026-12-25 17:05): 4 instances × 2
+harnesses, all 0.00 — run at the old 600 s timeout, pre-v3 prompt, on
+the pre-fix stack (the "contaminated" runs). `bench_real_issues_v3_sanity.json`
+and `…_s2_sanity.json` (also all 0.00) postdate the v3 prompt but predate
+the parking fix.
+
+### 7.5 Pivot — full suite on qwen4 (user decision, 2026-12-26)
+
+Per user direction the full 4-instance face-off now runs on qwen4 (the
+harness defaults: `DEFAULT_CA_MODEL = qwen4-35b-a3b`,
+`DEFAULT_OPENCODE_MODEL = basalt/qwen4-35b-a3b`, :8080) instead of
+waiting on gemma infrastructure: 4 instances × 2 harnesses × 1 repeat,
+900 s/cell, v3 prompt, identical model+server both sides. Gemma stays
+configured with the parking fix live for a later small-class revisit
+(ComfyUI untouched — 300 MiB, not the bottleneck). Session traffic shares
+the qwen4 engine during the run (max-running 3); the agent stays idle
+while cells run.
