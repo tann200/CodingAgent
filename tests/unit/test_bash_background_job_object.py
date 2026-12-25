@@ -80,6 +80,20 @@ class TestWindowsBackgroundBranchRouting:
         fake_proc = MagicMock()
         fake_proc.pid = 31338
         monkeypatch.setattr(be.sys, "platform", "win32")
+        # Deterministic interpreter resolution: simulate a non-venv base
+        # interpreter with python3 on PATH so the bare argv reaches the spawn
+        # layer unchanged (venv resolution is covered by
+        # test_bash_venv_python_resolution.py).  Without this pin the bare
+        # argv hits the REAL shutil.which() under the faked win32 platform:
+        # CPython 3.12's which() routes through _win_path_needs_curdir ->
+        # _winapi.NeedCurrentDirectoryForExePath, and _winapi is None on
+        # Linux -> AttributeError (ubuntu CI, run 51804240837, 2026-12-25;
+        # 3.11's shutil has no such code path, Windows has a real _winapi).
+        # Same pin as the sibling test above; 8a1544e added _rewrite_bare_python's
+        # which() call to the background path but pinned only one of the two.
+        monkeypatch.setattr(be.sys, "prefix", "/usr")
+        monkeypatch.setattr(be.sys, "base_prefix", "/usr")
+        monkeypatch.setattr(be.shutil, "which", lambda _name: "/usr/bin/python3")
         try:
             with (
                 patch.object(be, "_build_background_sandbox", return_value=None),
