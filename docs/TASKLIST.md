@@ -485,6 +485,7 @@ existing analysis — not prose bloat.
 | TG-5 / P3 / open | OpenCode strength (shell-parsed saved approvals, `shell/parse.ts:33-146,219-222`): approval-reuse granularity via the existing `bash_security.py` analysis (command-prefix patterns, `git push *` style); no new parser; opaque commands never save. Rationale: approval fatigue (Anthropic 93%-to-84%, secondary sourcing). | Named tests: an approved pattern covers safe variants only (`git push --force` stays danger-gated; other programs not covered). | TG-4 |
 | TG-6 / P3 / open | G7 hygiene: dead `WORKDIR_SAFE_TOOLS` constant (`src/tools/constants.py:113-118`, test-only references); doc note on the `edit_file` alias duality (apply_patch delegates to legacy edit_file while the alias targets edit_file_atomic). | Test updates + ruff green; no behavior change. | — |
 | TG-7 / P3 / monitor | G6: `web_search` relies on the deprecated `duckduckgo_search` path; the HTML fallback exists (`src/tools/web_tools.py:393-447`). No code change now. | Revisit if the fallback breaks; record the trigger. | — |
+| TG-8 / P1 / done | Owner request (2026-12-25): long unattended runs must not be interrupted by unattended-deny messages. Explicit operator opt-in permissive policy: `--autonomous-permissive` / `CODINGAGENT_AUTONOMOUS_PERMISSIVE` / `configure(autonomous_permissive=True)` / TUI Settings → Autonomy switches (persisted atomically to user `config.json`, `[auto]`/`[permissive]` status-bar markers, ticket-loop forwarding, `ticket-loop --autonomous-permissive`). In autonomous mode it auto-approves every gated tool and every shell command at both approval gates (supersedes `--autonomous-approve` + the exact-command list). Safety layers unchanged: Gate 1/2, denylist, git-flag safety, sandbox, confinement, audit recording; workdir resolution stays fail-closed before the grant; untrusted workspaces cannot enable it (privileged key). Default off = HS-1 fail-closed behavior unchanged. SPEC §6.1 amended in the same change. | `tests/unit/test_autonomous_permissive.py` (state/env/toggle/configure/reset pins; predicate supersede + fail-closed workdir; pipeline gate + tier-3 suppression; arg-parser + ticket forwarding; trust filter; TUI persistence + bridge role precedence), `TestAutonomyVisibility` in `test_status_bar_mixin.py`, extended e2e persistence journey + inventory rows. | — |
 
 Cross-references (no duplicate cards): G1 (Windows isolation is
 process-tree-only) is DP-11 (open/blocked on hosts + policy decision — the
@@ -494,7 +495,7 @@ attribution, and the adoption delta is one `x-session-affinity` line in
 `wire_session.py` when needed.
 
 Dependency order: TG-1/2/3/4/6 are independent small slices; TG-5 after TG-4;
-TG-7 is monitoring-only.
+TG-7 is monitoring-only; TG-8 is delivered (see row above).
 
 ## Implementation cards
 

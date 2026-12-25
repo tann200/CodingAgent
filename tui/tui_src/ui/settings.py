@@ -69,6 +69,11 @@ DEFAULTS: Dict[str, Any] = {
     "scroll_speed": 3,
     # GAP-CONFIG-3: conceal sensitive values (API keys, tokens) in TUI output
     "conceal_sensitive": True,
+    # TG-8: autonomy switches. Canonical persistence is the user config.json
+    # (the core config chain reads it); these keys mirror the values in
+    # settings.json for TUI display/prefill only.
+    "autonomous": False,
+    "autonomous_permissive": False,
 }
 
 

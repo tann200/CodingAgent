@@ -2,7 +2,8 @@
 
 Provides configurable paths, permission levels, and autonomous-mode controls
 used across tool modules. Override defaults via ``configure()``, CLI flags, or
-``CODINGAGENT_CONTEXT_DIR`` / ``CODINGAGENT_AUTONOMOUS_APPROVE_BASH``.
+``CODINGAGENT_CONTEXT_DIR`` / ``CODINGAGENT_AUTONOMOUS_APPROVE_BASH`` /
+``CODINGAGENT_AUTONOMOUS_PERMISSIVE``.
 
 Example::
 
@@ -221,6 +222,7 @@ def configure(
     require_preview_confirmation: bool = False,
     autonomous_approve: Optional[set] = None,
     autonomous_approve_commands: Optional[set] = None,
+    autonomous_permissive: Optional[bool] = None,
 ) -> None:
     """Override default tool configuration.
 
@@ -254,6 +256,14 @@ def configure(
         Exact shell commands autonomous mode may execute without a prompt.
         Wildcards are rejected.  When *None* the current command allowlist is
         left unchanged (defaults to empty, i.e. fail-closed).
+    autonomous_permissive:
+        TG-8: explicit operator opt-in for long unattended runs.  When *True*,
+        autonomous mode auto-approves every gated tool and every shell command
+        at the approval gates (supersedes the tool allowlist and the
+        exact-command list).  Command-safety layers (Gate 1/2, denylist,
+        sandbox, confinement) and audit recording remain in force.  When *None*
+        the current policy is left unchanged (default: off, fail-closed).
+        See ``command_approval.set_autonomous_permissive``.
     """
     global _CONTEXT_DIR, _DEFAULT_WORKDIR, _AUTONOMOUS_MODE, _REQUIRE_PREVIEW_CONFIRMATION, _AUTONOMOUS_APPROVE
     with _config_lock:
@@ -267,6 +277,8 @@ def configure(
         _command_approval.set_autonomous_approve_commands(
             autonomous_approve_commands
         )
+    if autonomous_permissive is not None:
+        _command_approval.set_autonomous_permissive(autonomous_permissive)
 
 
 def agent_context_path(workdir: Path) -> Path:
@@ -371,9 +383,17 @@ def autonomous_approval_allowed(name: str) -> bool:
 
     This check does not authorize ``bash``.  Shell commands require an exact
     entry in the separate command allowlist; a broad tool entry or ``*`` must
-    never suppress a shell approval gate.
+    never suppress a shell approval gate.  Exception: the permissive
+    unattended policy (TG-8, ``autonomous_permissive_enabled()``) is an
+    explicit operator opt-in that auto-approves every gated tool and, via
+    ``autonomous_command_allowed``, every shell command.
     """
     canonical = resolve_tool_alias(name)
+    if _command_approval.autonomous_permissive_enabled():
+        # TG-8 permissive unattended policy (explicit operator opt-in): every
+        # gated tool is auto-approved.  Bash authorization additionally flows
+        # through autonomous_command_allowed at the gate call site.
+        return True
     with _config_lock:
         approved = _AUTONOMOUS_APPROVE
     if "*" in approved or canonical in approved:
@@ -395,6 +415,8 @@ set_autonomous_approve_commands = _command_approval.set_autonomous_approve_comma
 get_autonomous_approve_commands = _command_approval.get_autonomous_approve_commands
 autonomous_command_allowed = _command_approval.autonomous_command_allowed
 parse_scoped_bash_approvals = _command_approval.parse_scoped_bash_approvals
+set_autonomous_permissive = _command_approval.set_autonomous_permissive
+autonomous_permissive_enabled = _command_approval.autonomous_permissive_enabled
 
 
 # PREV-1: Preview confirmation helpers

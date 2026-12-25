@@ -344,6 +344,18 @@ def main(argv: Optional[list] = None) -> int:
         except Exception:
             pass
 
+    # TG-8: permissive unattended policy (explicit operator opt-in). Applied
+    # independently of --autonomous: the policy is only consulted inside the
+    # autonomous gate branches, so setting it without the mode is a no-op and
+    # keeps script/env-level overrides working.
+    if getattr(args, "autonomous_permissive", False):
+        try:
+            from src.tools.tools_config import set_autonomous_permissive
+
+            set_autonomous_permissive(True)
+        except Exception:
+            pass
+
     # TASK-20: Apply --permission-mode flag
     if getattr(args, "permission_mode", None):
         try:

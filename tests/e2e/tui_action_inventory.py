@@ -311,6 +311,8 @@ SCREEN_CONTROLS: tuple[tuple[str, str], ...] = (
     ("settings", "field_diff_style"),
     ("settings", "field_scroll_speed"),
     ("settings", "field_conceal_sensitive"),
+    ("settings", "field_autonomous"),
+    ("settings", "field_autonomous_permissive"),
     ("settings", "field_lead_architect_provider"),
     ("settings", "field_lead_architect_model"),
     ("settings", "field_full_stack_engineer_provider"),
@@ -386,7 +388,13 @@ SCREEN_COVERAGE: dict[tuple[str, str], Coverage] = {
             test=f"{_JOURNEYS}::test_settings_display_fields_persist_and_reopen",
             error=f"{_JOURNEYS}::test_settings_write_failure_cancel_and_retry",
         )
-        for control in ("field_diff_style", "field_conceal_sensitive", "field_context_window")
+        for control in (
+            "field_diff_style",
+            "field_conceal_sensitive",
+            "field_context_window",
+            "field_autonomous",
+            "field_autonomous_permissive",
+        )
     },
     ("settings", "field_scroll_speed"): Coverage(
         test=f"{_JOURNEYS}::test_settings_save_cancel_restart",

@@ -2,7 +2,12 @@
 
 Broad tool-level approval (``--autonomous-approve bash`` or ``*``) intentionally
 does **not** authorize shell commands.  Autonomous mode only skips the shell
-approval gate for an exact, operator-supplied command recorded here.
+approval gate for an exact, operator-supplied command recorded here — unless
+the operator explicitly enables the permissive unattended policy
+(:func:`set_autonomous_permissive` / ``CODINGAGENT_AUTONOMOUS_PERMISSIVE``),
+which suppresses approval gates for every tool and shell command while all
+command-safety layers (Gate 1/2 analysis, denylist, sandbox, confinement) and
+audit recording remain in force.
 
 The policy is process-local and operator-controlled.  Workspace configuration,
 model output, and untrusted repository content must never write to it.
@@ -19,7 +24,9 @@ from src.core.orchestration.graph.policy import compute_action_digest
 from src.tools.bash_security import canonicalize_approved_shell_command
 
 _AUTONOMOUS_APPROVE_COMMANDS: frozenset[str] = frozenset()
+_AUTONOMOUS_PERMISSIVE: bool = False
 _ENV_COMMANDS = "CODINGAGENT_AUTONOMOUS_APPROVE_BASH"
+_ENV_PERMISSIVE = "CODINGAGENT_AUTONOMOUS_PERMISSIVE"
 _lock = threading.Lock()
 
 _INVALID_COMMAND_MESSAGE = (
@@ -61,6 +68,40 @@ def get_autonomous_approve_commands() -> frozenset[str]:
     """Return a copy of the exact shell-command allowlist."""
     with _lock:
         return _AUTONOMOUS_APPROVE_COMMANDS
+
+
+def set_autonomous_permissive(enabled: bool = True) -> None:
+    """Enable or disable the permissive unattended approval policy.
+
+    When active, autonomous mode suppresses the approval gate for every
+    gated tool and every shell command — the explicit operator opt-in for
+    long unattended runs (``--autonomous-permissive`` /
+    ``CODINGAGENT_AUTONOMOUS_PERMISSIVE=1`` / TUI autonomy switches).
+    Command-safety layers (Gate 1/2 analysis, denylist, git-flag safety,
+    sandbox, workspace confinement) and audit/trace recording are
+    unaffected: only the human-approval wait is removed.  Process-local and
+    operator-controlled only — workspace configuration, model output, and
+    untrusted repository content must never write to it.
+    """
+    global _AUTONOMOUS_PERMISSIVE
+    with _lock:
+        _AUTONOMOUS_PERMISSIVE = bool(enabled)
+
+
+def autonomous_permissive_enabled() -> bool:
+    """Return True when the permissive unattended policy is active.
+
+    Active when the runtime flag is set (``set_autonomous_permissive`` /
+    ``configure(autonomous_permissive=True)`` / ``--autonomous-permissive`` /
+    the TUI autonomy switches) OR the operator env var
+    ``CODINGAGENT_AUTONOMOUS_PERMISSIVE`` is truthy (``1``/``true``/``yes``).
+    Default False: autonomous mode stays fail-closed and denies gated calls
+    the operator has not explicitly opted into.
+    """
+    with _lock:
+        if _AUTONOMOUS_PERMISSIVE:
+            return True
+    return os.getenv(_ENV_PERMISSIVE, "").lower() in ("1", "true", "yes")
 
 
 def _resolve_workdir(workdir: Optional[object]) -> str:
@@ -124,6 +165,11 @@ def autonomous_command_allowed(
     """
     if workdir is not None and not _resolve_workdir(workdir):
         return False
+    if autonomous_permissive_enabled():
+        # Permissive policy: the approval gate is suppressed for any command.
+        # Command validation (canonicalization, Gate 1/2, denylist, sandbox)
+        # happens in the execution path and is unchanged.
+        return True
     try:
         canonical = canonicalize_shell_command(command)
     except ValueError:
@@ -141,10 +187,11 @@ def parse_scoped_bash_approvals(values: Iterable[str]) -> frozenset[str]:
 
 
 def reset_to_defaults() -> None:
-    """Clear exact-command approval state (used by tests and startup reset)."""
-    global _AUTONOMOUS_APPROVE_COMMANDS
+    """Clear approval state (used by tests and startup reset)."""
+    global _AUTONOMOUS_APPROVE_COMMANDS, _AUTONOMOUS_PERMISSIVE
     with _lock:
         _AUTONOMOUS_APPROVE_COMMANDS = frozenset()
+        _AUTONOMOUS_PERMISSIVE = False
 
 
 def format_autonomous_bash_denial(

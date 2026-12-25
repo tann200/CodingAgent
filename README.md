@@ -172,6 +172,15 @@ block startup.
   appropriate. `--autonomous-approve bash` or `'*'` does **not** authorize shell
   commands: unattended shell approval needs exact commands via
   `--autonomous-approve-bash` or `CODINGAGENT_AUTONOMOUS_APPROVE_BASH`.
+- For long unattended runs, `--autonomous-permissive` (or
+  `CODINGAGENT_AUTONOMOUS_PERMISSIVE=1`, or the TUI **Settings → Autonomy**
+  switches) is an explicit operator opt-in that auto-approves **every** gated
+  tool and **every** shell command at the approval gates (superseding
+  `--autonomous-approve` and the exact-command list). Command-safety layers
+  (Gate 1/2 analysis, denylist, git-flag safety, sandbox, workspace
+  confinement) and audit recording remain in force, and untrusted workspaces
+  cannot enable the policy. The TUI switches persist to the user `config.json`
+  and render live `[auto]` / `[permissive]` markers in the status bar.
 - Shell sandboxing fails closed by default. Linux bwrap and enforcing macOS
   sandbox-exec provide OS containment. Windows Job Objects limit processes/UI/
   temp resources, **not kernel filesystem/network access**. Opt-in WSL2 bwrap

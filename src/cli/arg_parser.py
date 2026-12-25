@@ -483,6 +483,8 @@ def parse_args(argv: list) -> argparse.Namespace:
                            help="Tool names child runs may auto-approve in autonomous mode (forwarded to --autonomous-approve).")
     tl_parser.add_argument("--approve-bash", metavar="COMMAND", nargs="+", action="append", default=None,
                            help="Extra exact shell commands child runs may execute (forwarded to --autonomous-approve-bash). Repeatable.")
+    tl_parser.add_argument("--autonomous-permissive", action="store_true", default=False,
+                           help="Forward --autonomous-permissive to child runs (unattended auto-approval of every gated tool and shell command).")
     tl_parser.add_argument("--retries", type=int, default=2,
                            help="Max attempts per ticket before it is blocked (default: 2).")
     tl_parser.add_argument("--max-blocks", type=int, default=1,
@@ -570,7 +572,9 @@ def parse_args(argv: list) -> argparse.Namespace:
             "interactive user approval — but ONLY for tools listed via "
             "--autonomous-approve (or the CODINGAGENT_AUTONOMOUS_APPROVE env var). "
             "Unlisted gated tools are denied, never silently approved. Bash requires "
-            "separate exact-command approval via --autonomous-approve-bash."
+            "separate exact-command approval via --autonomous-approve-bash. For long "
+            "unattended runs, --autonomous-permissive removes the approval "
+            "restriction entirely (explicit operator opt-in; safety layers unchanged)."
         ),
     )
     # HS-1: operator override for autonomous approval suppression
@@ -596,6 +600,21 @@ def parse_args(argv: list) -> argparse.Namespace:
             "Exact shell commands autonomous mode may execute without a prompt. "
             "Quote each command; no wildcards or prefix matching. Repeatable. "
             "Equivalent to newline-separated CODINGAGENT_AUTONOMOUS_APPROVE_BASH."
+        ),
+    )
+    # TG-8: explicit operator opt-in for long unattended runs
+    parser.add_argument(
+        "--autonomous-permissive",
+        action="store_true",
+        default=False,
+        help=(
+            "Explicit operator opt-in for long unattended runs: in autonomous "
+            "mode, auto-approve EVERY gated tool and EVERY shell command at the "
+            "approval gates (supersedes --autonomous-approve and the exact-command "
+            "list). Command-safety layers (Gate 1/2 analysis, denylist, sandbox, "
+            "workspace confinement) and audit recording remain in force. "
+            "Equivalent to CODINGAGENT_AUTONOMOUS_PERMISSIVE=1. Default off: "
+            "autonomous mode denies gated calls that were not explicitly opted in."
         ),
     )
     # TASK-20: permission-mode flag

@@ -31,6 +31,30 @@ TUI_ROLE_TO_PROMPT: dict[str, str] = {
 }
 
 
+def _apply_autonomy_settings(merged_cfg: dict, role_cfg: dict) -> None:
+    """AUTO-02/TG-8: apply the autonomy + permissive policy from the config chain.
+
+    Role-level keys win over the merged (user/workspace) layers, matching the
+    historical AUTO-02 precedence. ``CODINGAGENT_AUTONOMOUS_PERMISSIVE`` ORs
+    with the resolved flag inside command_approval, so operator env overrides
+    stay effective regardless of config. Untrusted workspaces cannot set
+    either key (both are in _UNTRUSTED_WORKSPACE_PRIVILEGED_KEYS).
+    """
+    from src.tools.tools_config import (
+        set_autonomous,
+        set_autonomous_permissive,
+    )
+
+    set_autonomous(bool(role_cfg.get("autonomous", merged_cfg.get("autonomous", False))))
+    set_autonomous_permissive(
+        bool(
+            role_cfg.get(
+                "autonomous_permissive", merged_cfg.get("autonomous_permissive", False)
+            )
+        )
+    )
+
+
 class BridgeAgentMixin(AgentBridgeProtocol):
     """Mixin providing agent execution, interrupt, and usage tracking."""
 
@@ -131,7 +155,6 @@ class BridgeAgentMixin(AgentBridgeProtocol):
                         load_merged_config,
                     )
                     from src.tools.tools_config import (  # type: ignore[import]
-                        set_autonomous,
                         set_require_preview_confirmation,
                     )
 
@@ -144,7 +167,9 @@ class BridgeAgentMixin(AgentBridgeProtocol):
                         and isinstance(_roles_cfg.get(self._active_role), dict)
                         else {}
                     )
-                    set_autonomous(bool(role_cfg.get("autonomous", _merged_cfg.get("autonomous", False))))
+                    _apply_autonomy_settings(
+                        _merged_cfg if isinstance(_merged_cfg, dict) else {}, role_cfg
+                    )
                     # PREV-1: Apply preview_confirmation flag from workspace config
                     set_require_preview_confirmation(
                         bool(_merged_cfg.get("preview_confirmation", False))

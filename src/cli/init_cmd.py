@@ -129,6 +129,7 @@ __pycache__/
 _KNOWN_KEYS = {
     "version",
     "autonomous",
+    "autonomous_permissive",
     "model",
     "permissionMode",
     "permission_mode",

@@ -764,6 +764,7 @@ class SystemSettings(Event):
     providers: List[Dict[str, Any]]
     autonomous_mode: bool
     max_turns: int
+    autonomous_permissive: bool = False
 
 
 @dataclass

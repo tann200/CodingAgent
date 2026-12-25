@@ -158,6 +158,35 @@ class BridgeUiServicesMixin(BridgeProviderServicesMixin, AgentBridgeProtocol):
         return BridgeUiServicesMixin._core_path("get_log_dir", fallback)
 
     @staticmethod
+    def get_autonomy_state() -> tuple[bool, bool]:
+        """TG-8: effective ``(autonomous, permissive)`` approval-policy state.
+
+        Read from live core state (not a config echo) so env/config
+        precedence renders truthfully in the TUI.  Backend access stays
+        inside the bridge boundary (TUI boundary guard).
+        """
+        from src.tools.tools_config import (
+            autonomous_permissive_enabled,
+            is_autonomous,
+        )
+
+        try:
+            return bool(is_autonomous()), bool(autonomous_permissive_enabled())
+        except Exception:
+            return False, False
+
+    @staticmethod
+    def apply_autonomy_settings(autonomous: bool, permissive: bool) -> None:
+        """TG-8: apply the autonomy switches to core state (best effort)."""
+        from src.tools.tools_config import set_autonomous, set_autonomous_permissive
+
+        try:
+            set_autonomous(bool(autonomous))
+            set_autonomous_permissive(bool(permissive))
+        except Exception:
+            pass
+
+    @staticmethod
     def load_copilot_auth_module() -> Any:
         """Load GitHub Copilot auth through the bridge boundary."""
         return _load_backend_module(

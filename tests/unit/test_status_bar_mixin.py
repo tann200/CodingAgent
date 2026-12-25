@@ -203,6 +203,63 @@ class TestUpdateStatusBar:
         app._update_status_bar()  # must not raise
 
 
+class TestAutonomyVisibility:
+    """TG-8: the footer shows live [auto]/[permissive] markers from core state."""
+
+    def setup_method(self):
+        from src.tools.tools_config import (
+            reset_to_defaults,
+            set_autonomous,
+        )
+
+        # Isolate from env overrides and any leftover runtime state.
+        import os
+
+        for var in ("CODINGAGENT_AUTONOMOUS", "CODINGAGENT_AUTONOMOUS_PERMISSIVE"):
+            os.environ.pop(var, None)
+        reset_to_defaults()
+        set_autonomous(False)
+        self.app = _App()
+        self.app._make("status_left")
+        self.app.active_role = "lead_architect"
+        self.app.total_tokens = 0
+        self.app.context_window = 8192
+
+    def teardown_method(self):
+        from src.tools.tools_config import reset_to_defaults, set_autonomous
+
+        reset_to_defaults()
+        set_autonomous(False)
+
+    def test_no_markers_by_default(self):
+        self.app._update_status_bar()
+        content = self.app._widgets["status_left"]._content
+        assert "[auto]" not in content
+        assert "[permissive]" not in content
+
+    def test_auto_marker_when_autonomous(self):
+        from src.tools.tools_config import set_autonomous
+
+        set_autonomous(True)
+        self.app._update_status_bar()
+        content = self.app._widgets["status_left"]._content
+        assert "[auto]" in content
+        assert "[permissive]" not in content
+
+    def test_permissive_marker_when_policy_active(self):
+        from src.tools.tools_config import (
+            set_autonomous,
+            set_autonomous_permissive,
+        )
+
+        set_autonomous(True)
+        set_autonomous_permissive(True)
+        self.app._update_status_bar()
+        content = self.app._widgets["status_left"]._content
+        assert "[auto]" in content
+        assert "[permissive]" in content
+
+
 # ---------------------------------------------------------------------------
 # _update_mcp_status_chip
 # ---------------------------------------------------------------------------

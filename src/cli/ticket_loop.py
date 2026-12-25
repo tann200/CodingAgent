@@ -562,6 +562,9 @@ def _build_run_cmd(
                 cmd.extend(["--autonomous-approve-bash", *group])
             elif group:
                 cmd.extend(["--autonomous-approve-bash", str(group)])
+    # TG-8: forward the permissive unattended policy to child runs.
+    if getattr(args, "autonomous_permissive", False):
+        cmd.append("--autonomous-permissive")
     provider = getattr(args, "provider", None)
     if provider:
         cmd.extend(["--provider", str(provider)])

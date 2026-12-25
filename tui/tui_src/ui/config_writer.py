@@ -19,6 +19,8 @@ entry.  Provider lookup is done by matching ``provider_id`` against
 
 from __future__ import annotations
 
+import json
+import tempfile
 from pathlib import Path
 from typing import Optional
 
@@ -73,3 +75,53 @@ def load_provider_credentials(provider_id: str) -> dict:
 def load_all_credentials() -> dict[str, dict]:
     """Return all stored provider credentials keyed by normalised provider id."""
     return _BridgeServices.load_all_credentials(CONFIG_PATH)
+
+
+def _user_config_path() -> Path:
+    """Resolve the user-level config.json (the core config chain's user layer).
+
+    Goes through the bridge boundary (``BridgeUiServicesMixin.get_config_dir``
+    → core ``src.core.paths``); direct ``src.*`` imports are forbidden in TUI
+    presentation modules (boundary guard).
+    """
+    return _BridgeServices.get_config_dir() / "config.json"
+
+
+def save_user_config_updates(updates: dict) -> bool:
+    """Atomically merge *updates* into the user-level config.json.
+
+    TG-8: canonical persistence for runtime-behavior keys the core config
+    chain reads (``load_merged_config`` → bridge AUTO-02 applies them before
+    each run). The TUI settings.json (SettingsStore) keeps the display mirror
+    for prefills. Write-through via tempfile + ``os.replace``, matching this
+    module's never-half-written-state guarantee. Returns True on success;
+    failures are logged and reported as False (callers fail the save).
+    """
+    pending: Optional[Path] = None
+    try:
+        path = _user_config_path()
+        data: dict = {}
+        if path.exists():
+            with open(path, "r", encoding="utf-8") as f:
+                loaded = json.load(f)
+            if isinstance(loaded, dict):
+                data = loaded
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, delete=False
+        ) as f:
+            pending = Path(f.name)
+            json.dump({**data, **updates}, f, indent=2)
+        pending.replace(path)
+        pending = None
+        logger.info("user config.json updated atomically (%s)", path)
+        return True
+    except Exception:
+        logger.error("failed to persist user config updates", exc_info=True)
+        return False
+    finally:
+        if pending is not None:
+            try:
+                pending.unlink(missing_ok=True)
+            except OSError:
+                pass

@@ -89,7 +89,7 @@ class BridgeProviderMixin(AgentBridgeProtocol):
         cls_sys = _import_event("SystemSettings")
         if cls_sys is not None:
             try:
-                self._bus.publish_typed(cls_sys(active_mode=cfg.get("active_mode", "lead_architect"), theme=cfg.get("theme", "textual-dark"), context_window=_context_window, default_provider=_route_provider, default_model=_route_model, providers=providers, autonomous_mode=cfg.get("autonomous_mode", False), max_turns=cfg.get("max_turns", 50)))
+                self._bus.publish_typed(cls_sys(active_mode=cfg.get("active_mode", "lead_architect"), theme=cfg.get("theme", "textual-dark"), context_window=_context_window, default_provider=_route_provider, default_model=_route_model, providers=providers, autonomous_mode=cfg.get("autonomous_mode", False), autonomous_permissive=cfg.get("autonomous_permissive", False), max_turns=cfg.get("max_turns", 50)))
             except Exception as exc:
                 logger.debug(f"_publish_system_settings: {exc}")
 
@@ -268,6 +268,7 @@ class BridgeProviderMixin(AgentBridgeProtocol):
             "default_provider": payload.get("default_provider", "none"),
             "default_model": payload.get("default_model", "none"),
             "autonomous_mode": payload.get("autonomous_mode", False),
+            "autonomous_permissive": payload.get("autonomous_permissive", False),
             "max_turns": payload.get("max_turns", 50),
         }
         self._post(

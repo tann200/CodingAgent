@@ -52,7 +52,9 @@ a process-level unattended driver that spawns one headless autonomous run per
 TODO ticket. The driver is a CLI service, not a graph node: it re-reads the
 durable todo artifact at every boundary, derives each child's bash allowlist
 only from the ticket's declared `verify` commands via the shared exact-match
-canonicalizer, and never executes model-generated commands itself. Headless
+canonicalizer, and never executes model-generated commands itself. The
+operator's explicit `--autonomous-permissive` opt-in (TG-8) is forwarded
+verbatim to child runs. Headless
 results fail closed on unknown or
 nonterminal status: exit 0 only for completion, 130 for cancellation, 1 for
 failure. `--output stream-json` emits sanitized NDJSON with a terminal result.
@@ -109,6 +111,13 @@ preferences after display staging. The two file replacements are separate:
 if the final display replacement fails, the form reports which save succeeded.
 Live route updates follow successful saves. Setup invalidates verification
 on endpoint edits and applies verified selections via `AgentBridge`.
+The autonomy switches (TG-8) stage the same way: on save they persist
+atomically to the user-level `config.json` — the canonical source the core
+config chain reads and the bridge applies before every run — with
+`settings.json` kept as the display mirror for prefills. The status bar
+renders live `[auto]` / `[permissive]` markers from effective core state, so
+env/config precedence is shown truthfully. Untrusted workspaces cannot
+enable either key (both are privileged config keys).
 
 The chat input preserves command spelling until dispatch. Known commands
 match case-insensitively; unknown prompts retain their original case.

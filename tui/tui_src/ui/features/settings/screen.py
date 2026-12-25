@@ -31,6 +31,8 @@ from ...events import (
 )
 from ...logging import get_logger
 from ..._bridge_ui_services import BridgeUiServicesMixin
+from ...config_writer import save_user_config_updates
+from .autonomy import apply_autonomy_runtime, build_autonomy_section
 
 logger = get_logger("settings")
 
@@ -200,6 +202,9 @@ class SettingsScreen(ModalScreen):
                     id="field_conceal_sensitive",
                     allow_blank=False,
                 )
+
+                # TG-8: autonomy switches (unattended runs)
+                yield from build_autonomy_section(self.settings)
 
                 # ── Agent role configuration ───────────────────────────────
                 for agent in AGENTS:
@@ -575,6 +580,15 @@ class SettingsScreen(ModalScreen):
         updates["diff_style"] = str(self.query_one("#field_diff_style", Select).value)
         updates["scroll_speed"] = scroll_speed
         updates["conceal_sensitive"] = self.query_one("#field_conceal_sensitive", Select).value == "true"
+        # TG-8: autonomy switches — canonical persistence is the user
+        # config.json (the core config chain reads it before each run);
+        # settings.json keeps the display mirror.
+        autonomous_on = self.query_one("#field_autonomous", Select).value == "true"
+        permissive_on = (
+            self.query_one("#field_autonomous_permissive", Select).value == "true"
+        )
+        updates["autonomous"] = autonomous_on
+        updates["autonomous_permissive"] = permissive_on
 
         # API keys for cloud providers + base URLs for local providers
         edits: list[tuple[str, str, str | None]] = []
@@ -612,6 +626,17 @@ class SettingsScreen(ModalScreen):
             providers_saved = True
             return True
 
+        # TG-8: write the canonical user config first so a failed persistence
+        # cannot leave the display mirror ahead of the runtime source.
+        if not save_user_config_updates(
+            {"autonomous": autonomous_on, "autonomous_permissive": permissive_on}
+        ):
+            self._show_save_error(
+                "Could not persist autonomy settings to the user config file. "
+                "Check the directory and retry."
+            )
+            return
+
         if not self.settings.save(updates, save_providers=save_providers if edits or selection else None):
             if provider_error:
                 self._show_save_error("Could not save provider settings. Check the user preferences file and retry.")
@@ -625,6 +650,7 @@ class SettingsScreen(ModalScreen):
             self._apply_runtime_edits(edits)
         if route:
             self.post_message(route)
+        apply_autonomy_runtime(autonomous_on, permissive_on)
         self.post_message(UpdateSettings(updates=updates))
         self.dismiss()
 

@@ -242,6 +242,7 @@ _UNTRUSTED_WORKSPACE_PRIVILEGED_KEYS: frozenset[str] = frozenset(
         "permission_mode",
         "permissionMode",
         "autonomous",
+        "autonomous_permissive",
         "sandbox_level",
         "hooks",
         "hooks_enabled",

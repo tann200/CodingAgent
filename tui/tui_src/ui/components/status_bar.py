@@ -110,11 +110,25 @@ class StatusBarMixin(AgentAppProtocol):
         color = ROLE_COLORS.get(role, "#888888")
         streaming = " [bold #facc15][streaming][/]" if self.is_streaming else ""
         running = " [bold #ff5555][running][/]" if self.agent_running else ""
+        # TG-8: live autonomy visibility — read the effective core state via
+        # the bridge boundary (not a config echo) so env/config precedence
+        # renders truthfully.
+        autonomy_flags = ""
+        try:
+            from .._bridge_ui_services import BridgeUiServicesMixin
+
+            autonomous, permissive = BridgeUiServicesMixin.get_autonomy_state()
+            if autonomous:
+                autonomy_flags = " [bold #ff8800][auto][/]"
+                if permissive:
+                    autonomy_flags += " [bold #ff5555][permissive][/]"
+        except Exception:
+            pass
         try:
             self.query_one("#status_left", Static).update(
                 f"[bold {color}]{label}[/] | "
                 f"Tokens: {self.total_tokens:,}/{self.context_window:,}"
-                f"{streaming}{running}"
+                f"{streaming}{running}{autonomy_flags}"
             )
         except Exception:
             pass

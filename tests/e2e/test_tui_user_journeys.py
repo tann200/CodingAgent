@@ -34,6 +34,20 @@ def workspace(tmp_path, monkeypatch):
     return repo
 
 
+@pytest.fixture(autouse=True)
+def _isolate_autonomy_state():
+    """TG-8: settings saves apply autonomy switches to process-global core state.
+
+    Reset before/after every journey so a leak cannot alter later agent runs
+    within the same pytest process.
+    """
+    from src.tools.tools_config import reset_to_defaults
+
+    reset_to_defaults()
+    yield
+    reset_to_defaults()
+
+
 def screen_text(app):
     """Read the visible terminal cells, not message payloads or widget buffers."""
     return "\n".join(strip.text for strip in app.screen._compositor.render_strips())
@@ -295,6 +309,10 @@ async def test_settings_display_fields_persist_and_reopen(workspace, tmp_path):
         await pick_select(pilot, "#field_diff_style", 1)  # inline
         await pick_select(pilot, "#field_conceal_sensitive", 0)  # off
         await pick_select(pilot, "#field_context_window", 1)  # 16,000
+        # TG-8: the autonomy switches persist through both stores — the
+        # settings.json display mirror and the canonical user config.json.
+        await pick_select(pilot, "#field_autonomous", 1)  # on
+        await pick_select(pilot, "#field_autonomous_permissive", 1)  # on
 
         assert await pilot.click("#save_btn")
         assert await _wait_until(pilot, lambda: not isinstance(app.screen, SettingsScreen), timeout=5)
@@ -306,6 +324,13 @@ async def test_settings_display_fields_persist_and_reopen(workspace, tmp_path):
         assert saved["diff_style"] == "inline"
         assert saved["conceal_sensitive"] is False
         assert saved["context_window"] == 16000
+        assert saved["autonomous"] is True
+        assert saved["autonomous_permissive"] is True
+        user_cfg = json.loads(
+            (tmp_path / "_tui_data" / "config.json").read_text(encoding="utf-8")
+        )
+        assert user_cfg["autonomous"] is True
+        assert user_cfg["autonomous_permissive"] is True
 
     reopened = AgentApp(working_dir=workspace, trusted=True)
     async with reopened.run_test(size=(140, 50)) as pilot:
@@ -319,6 +344,9 @@ async def test_settings_display_fields_persist_and_reopen(workspace, tmp_path):
         assert reopened.screen.query_one("#field_diff_style").value == "inline"
         assert reopened.screen.query_one("#field_conceal_sensitive").value == "false"
         assert reopened.screen.query_one("#field_context_window").value == "16000"
+        # TG-8: the switches reopen in their persisted state.
+        assert reopened.screen.query_one("#field_autonomous").value == "true"
+        assert reopened.screen.query_one("#field_autonomous_permissive").value == "true"
         await pick_select(pilot, "#field_theme", 0)
         assert reopened.theme == "textual-dark"
         await pilot.press("escape")
