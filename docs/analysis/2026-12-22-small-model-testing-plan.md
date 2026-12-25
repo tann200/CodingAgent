@@ -149,3 +149,84 @@ same task set and repeats; only the harness varies.
   number rather than forcing it.
 - Full schema-2 face-off run (`--tasks all --repeats 3`) is available but
   not yet requested.
+
+---
+
+## 6. Addendum (2026-12-25): engine model-support survey — Qwen3.5-9B verdict
+
+Surveyed both local engines' full release histories for small-class
+support, after the Qwen3.5-9B load failure on basalt v0.11.0
+(`GDN window kernel not built for this width`).
+
+### 6.1 Basalt (jesdga95/basalt), v0.1.0 (2026-10-29) → v0.11.0 (2026-12-23) + main
+
+Catalog growth by release (from release notes):
+
+| Version | Models added |
+| --- | --- |
+| v0.1.0–v0.2.1 | Qwen3.8-Flash-Next only |
+| v0.3.0–v0.3.3 | + DeepSeek-V4.1 |
+| v0.4.0–v0.4.1 | + Qwen3.8-27B (first dense; `qwen35` family) |
+| v0.5.0–v0.5.7 | + Qwen4exp build scope; + Inkling-2-Mini (v0.5.5+, packs v0.5.6) |
+| v0.6.0–v0.6.2 | + Gemma 4 (v0.6.0); + GLM-5.3-Flash, Qwen3.6-35B-A3B (v0.6.1) |
+| v0.7.0–v0.7.3 | + Qwen4-35B-A3B; Qwen3.8-27B UBTree variant |
+| v0.8.0 | DeepSeek-V4.1-Flash-1214 packs |
+| v0.9.0–v0.11.0 | + Mistral 5 Nano (v0.9.0, pack required); Muse Glimmer, ERNIE 5.5 Flash |
+
+v0.11.0 catalog (`docs/models/models.json`): 14 models — Qwen3.8
+Flash-Next, DeepSeek-V4.1-Flash, Qwen3.8-27B, Qwen4-35B-A3B,
+Qwen3.6-35B-A3B, Hy4-flash, Inkling-2-Mini, ERNIE-5.5-Flash, Gemma-4-
+26B-A4B, Gemma-4-31B, Gemma-4-12B, GLM-5.3-Flash (0 published packs),
+Mistral-5-Nano, Muse-Glimmer-1.5-30B.
+
+**Qwen3.5-9B (dense `qwen35`, n_embd=4096) is unservable by every
+basalt version.** The decode GDN kernel width guard
+(`src/kernels/cuda/gdn_window.cu::dec_gdn_rec_supported`) per tag:
+v0.4.0 `{2560, 5120}` → v0.7.0 `{2048, 2560, 5120}` → v0.11.0
+`{2048, 2560, 5120}` → main `{2048, 2560, 3072, 5120}` (3072 added
+for Ornith/Qwen3.6-class widths). The set only grew; **4096 was never
+instantiated** (NJ = n_embd/256 = 16 has no kernel). The `qwen35`
+family entry is Qwen3.8-27B (width 5120). No release ever listed a
+dense 9B. The only route to this model is building main with the
+NJ=16 width patch (staged in `…/Temp/opencode/basalt-main-src`,
+blocked on the VS C++ workload install).
+
+### 6.2 Strata (Niko1221/Strata), v0.1.38 (2026-10-03) → v0.2.44 (2026-12-25)
+
+Distinct engine from basalt: MIT, C++, ~69k stars, engine source in-repo
+(`engine/`), OpenAI- + Anthropic-compatible API, Windows CUDA 12.9/13
+(sm_75–sm_120 + PTX), HIP/SYCL/Metal ports. Support timeline, verified
+from release notes: Flash-Next only (v0.1.x; GDN/DeltaNet kernels from
+v0.1.38–41) → + Qwen3.6-35B-A3B `qwen35moe` (v0.1.44) → + DeepSeek-V4.1
+(v0.2.4) → + Hy4-Flash engine (v0.2.21) → + Ling-3.2-Air (v0.2.25;
+Inkling-2-Mini present by then) → Qwen4-35B-A3B by v0.2.28 → +
+Muse-Glimmer and Mistral 5 NemoChonk by v0.2.39.
+
+**Qwen3.5-9B is unservable by every Strata version.** The architecture
+guard (`engine/include/strata/artifact/model_family.hpp`; the file
+appears between v0.2.14 — 404 — and v0.2.25, where it is present;
+earlier engines per their release notes ran Flash-Next only, plus
+Qwen3.6-35B-A3B from v0.1.44) recognises exactly: `qwen4exp`,
+`qwen35moe`, `hy_v4_flash`, `inkling2*`, `bailing_moe_v3*`,
+`ling_3_2_air`, `muse-glimmer`. Dense `qwen35` is not a member — a
+Qwen3.5-9B GGUF is refused with `model_family_not_supported` ("this is
+not a model family Strata knows"). Guard lists verified identical at
+v0.2.25 and main; no version ever recognised dense `qwen35`.
+
+### 6.3 Consequences for this machine (2×16 GB, ~52 GB disk)
+
+- The §1 table's Qwen3.5-9B row ("Already configured: strata
+  `smallModel` and LM Studio") is **superseded**: the CA `strata`
+  provider entry is a label pointing at the basalt `:8080` server
+  (which cannot serve the model), and LM Studio is not running
+  (`:1234` closed, no process, 2026-12-25).
+- CA-side safety for benches: the `basalt` provider (the bench's
+  `--ca-provider`) carries **no** `smallModel`; only the inactive
+  `strata` entry does, and the `openai_compat` adapter never reads it —
+  no hidden Qwen3.5-9B calls can leak into a face-off cell.
+- Small-class options, confirmed: **Gemma-4-12B** (dense; 13.4 GiB pack
+  on disk, serving proven, fits GPU1 — the chosen face-off model);
+  Inkling-2-Mini (basalt pack ≈19.6 GB → expert spill on 16 GB cards;
+  Strata's SQ-15 14.35 GB would fit but requires an engine swap);
+  GLM-5.3-Flash (no published pack); Mistral-5-Nano (55 GiB pack
+  exceeds disk headroom).
