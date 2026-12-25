@@ -178,8 +178,78 @@ $ cat <<EOF > pyproject.toml
 
 1. Pre-flight smoke probe before the real-instance bench: repeated
    Write-into-new-dir calls under the isolation setup to estimate
-   frequency (cheap; one small cell).
+   frequency (cheap; one small cell). **(Executed in s1 — see Addendum:
+   it surfaced a sharper, different failure mode.)**
 2. If reproducible: file upstream at OpenCode with sanitized verbatim
    stderr artifacts + version + isolation setup.
 3. Keep the confounding note in the faceoff scoring narrative until
    resolved or refuted.
+
+---
+
+## Addendum (2026-12-25, later): s1 preflight — silent write misdirection via MSYS `/tmp` alias paths
+
+The real-issues bench preflight (suggestion #1 above, executed as
+`scripts/bench_real_issues.py --preflight-probes 3`) returned
+`file_ok=False` on 3/3 probes with **zero** `FileSystem.*` errors — the
+flakiness markers above never fired.  Root cause, proven against
+artifacts: **the writes silently left the workspace.**
+
+### Evidence (s1 preflight artifacts)
+
+Probe prompt: create `probe_dir/ok.txt` containing `OK`, using the file
+tools (no bash).  Workspace: `%TEMP%/opencode/preflight_ws/probe_N`.
+
+- probe_1/2 stderr: bash `mkdir probe_dir` OK (cwd displayed as
+  `/tmp/opencode/preflight_ws/probe_1` — the MSYS view of `%TEMP%`), then
+  `← Write /tmp/opencode/preflight_ws/probe_1/probe_dir/ok.txt` →
+  "Wrote file successfully." → read-back OK.
+- The file actually exists at
+  `C:\tmp\opencode\preflight_ws\probe_{1,2}\probe_dir\ok.txt` (exactly
+  2 bytes: `OK`).  The real workspace contains only the empty `probe_dir`
+  created by the bash `mkdir`.
+- probe_3: the model issued `← Write /probe_dir/ok.txt` (root-anchored)
+  → the file exists at `C:\probe_dir\ok.txt`.
+
+### Mechanism
+
+OC's shell tooling displays `%TEMP%` paths through the MSYS `/tmp` mount
+alias; the model copies that display form into Write-tool arguments; OC's
+file tools pass such POSIX-style paths to Win32 unresolved, where a
+leading `/` resolves against the current drive root (`C:\tmp\...`,
+`C:\...`).  The read-back hits the same wrong location, so OC's success
+report is honest **within its own path namespace** — the graded workspace
+never receives the file.  This upgrades the secondary observation above
+("Unix-style paths were accepted and attempted"): on writes they are not
+merely attempted but **silently misdirected with a false success
+confirmation**.  It is a different failure mode from the flakiness claim
+(silent misdirection vs explicit `Unknown` errors); s1 measured 0/3 FS
+errors.
+
+### Impact on the s1 real-issues cells
+
+No misdirected edit was observed in the real cells: all 4 OC cells were
+pure conversational acknowledgements (zero tool calls — a
+prompt-compliance issue addressed separately via prompt v2 in
+`scripts/bench_real_issues.py`), and
+`C:\tmp\opencode\real_issues_workspaces` does not exist.  The real-cell
+workspaces were nonetheless under `%TEMP%`, so the same trap was live for
+any file-tool use.
+
+### Bench-side mitigation (implemented in `scripts/bench_real_issues.py`)
+
+- Workspace base moved outside `%TEMP%` (default
+  `%USERPROFILE%\opencode-bench\`): OC's shell then displays
+  `/c/Users/...` paths, which round-trip correctly (the faceoff creation
+  cells ran from a `C:\tmp`-based base with no observed misdirection).
+- Preflight probes now record `misdirected_to` evidence (targeted
+  drive-root candidates, never a drive-wide scan) plus stdout tails, so
+  future probes adjudicate "never wrote" vs "wrote somewhere else".
+
+### Upstream filing note
+
+This addendum gives a potential upstream filing a second, sharper claim
+beside the intermittent FS errors: on Windows, file-tool writes using
+MSYS-style paths can silently escape the project directory with a false
+success confirmation.  The sanitization caveat above applies (local
+paths/usernames in verbatim artifacts).

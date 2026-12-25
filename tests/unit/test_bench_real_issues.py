@@ -54,17 +54,32 @@ def test_vendor_urls_are_pinned():
     ]
 
 
-def test_prompt_steers_to_workspace_venv():
+def test_prompt_variant_label():
+    # Result JSONs are self-describing about which prompt produced them.
+    assert bri.PROMPT_VARIANT == "v2"
+
+
+def test_prompt_v2_is_action_directive_and_keeps_venv_steering():
     inst = bri.load_instance_pack(PACK)[0]
     prompt = bri.build_prompt(inst)
     assert inst["issue_title"] in prompt
     assert inst["repo"] in prompt
+    assert f"Issue #{inst['issue']}" in prompt
+    # Anti-ack directives: the v1 briefing-style prompt produced 4/4
+    # conversational acknowledgements with zero tool calls (OC x gemma,
+    # s1 2026-12-25) -- v2 must forbid acking and demand in-session work.
+    assert "Start working immediately" in prompt
+    assert "Do not acknowledge" in prompt
     # The venv-steering is load-bearing: bare `python` resolves to the
     # harness-side interpreter (CA: 8a1544e venv pin), which lacks the
     # instance repo's editable install.
     assert ".venv/Scripts/python.exe -m pytest" in prompt
-    assert "bare `python`" in prompt
-    assert "pristine versions" in prompt  # hidden-test contract disclosure
+    assert "Bare `python`" in prompt
+    # Hidden-test contract disclosure.
+    assert "pristine repository test files" in prompt
+    # Behaviour directives only: v2 must not leak a fix strategy (method
+    # guidance would inflate scores -- see build_prompt docstring).
+    assert "WORKING RULES" in prompt
 
 
 def test_ca_cmd_is_permissive_and_scoped():
@@ -143,3 +158,75 @@ def test_fs_error_regex_matches_observed_variants():
     assert bri._FS_ERROR_RE.findall(
         "Error: Unknown: FileSystem.writeFile (/y.toml)") == ["writeFile"]
     assert bri._FS_ERROR_RE.findall("Wrote file successfully.") == []
+
+
+def test_classify_outcome_buckets():
+    assert bri.classify_outcome(resolved=True) == "resolved"
+    assert bri.classify_outcome(timed_out=True, exit_code=-2) == "timeout"
+    # The -2 exit code alone is the timeout safety net (tree-kill rc).
+    assert bri.classify_outcome(exit_code=-2) == "timeout"
+    assert bri.classify_outcome(build_error="RuntimeError: x") == "harness_error"
+    assert bri.classify_outcome(exit_code=0) == "completed_unresolved"
+    # CA's normal task-failure rc is 1 (envelope carries the diagnosis).
+    assert bri.classify_outcome(exit_code=1) == "completed_unresolved"
+    # Unexpected exit codes are harness errors.
+    assert bri.classify_outcome(exit_code=-1) == "harness_error"
+    assert bri.classify_outcome(exit_code=None) == "completed_unresolved"
+
+
+def test_classify_outcome_precedence():
+    # Measurement breakage outranks everything: a resolved cell whose
+    # grading degraded is not trustworthy evidence.
+    assert bri.classify_outcome(build_error="b", timed_out=True) == "harness_error"
+    assert bri.classify_outcome(grade_error="no outcomes", resolved=True) \
+        == "harness_error"
+    assert bri.classify_outcome(timed_out=True, grade_error="g") == "timeout"
+    assert bri.classify_outcome(timed_out=True, resolved=True) == "timeout"
+    assert bri.classify_outcome(exit_code=0, resolved=True) == "resolved"
+
+
+def test_default_ws_base_outside_temp(monkeypatch, tmp_path):
+    # s1 evidence: OC's MSYS shell displays %TEMP% workspaces via the /tmp
+    # alias and its file tools then misdirect writes to <drive>:\tmp\...;
+    # the default base must therefore never live under TEMP.
+    fake_home = tmp_path / "home"
+    fake_temp = tmp_path / "temp"
+    monkeypatch.setenv("USERPROFILE", str(fake_home))
+    monkeypatch.setenv("TEMP", str(fake_temp))
+    base = bri.default_ws_base()
+    assert base == fake_home / "opencode-bench" / "real_issues_workspaces"
+    assert fake_temp not in base.parents
+
+
+def test_misdirection_candidates_root_and_temp_mirror(monkeypatch, tmp_path):
+    monkeypatch.setenv("SystemDrive", "C:")
+    temp = (tmp_path / "temp").resolve()
+    monkeypatch.setenv("TEMP", str(temp))
+    root_candidate = Path("C:/") / "probe_dir" / "ok.txt"
+
+    # Workspace under TEMP: both proven misdirection shapes are candidates
+    # (root-anchored probe_3 + /tmp alias mirror probes 1-2).
+    ws_in = temp / "opencode" / "preflight_ws" / "probe_1"
+    assert bri._misdirection_candidates(ws_in) == [
+        root_candidate,
+        Path("C:/") / "tmp" / "opencode" / "preflight_ws" / "probe_1"
+        / "probe_dir" / "ok.txt",
+    ]
+
+    # Workspace outside TEMP: only the root-anchored candidate.
+    ws_out = tmp_path / "elsewhere"
+    assert bri._misdirection_candidates(ws_out) == [root_candidate]
+
+
+def test_workspace_delta_counts_and_caps():
+    before = {"count": 2, "paths": ["a.py", "b.py"]}
+    after = {"count": 4, "paths": ["a.py", "b.py", "c.py", "d.py"]}
+    d = bri._workspace_delta(before, after)
+    assert d["added_count"] == 2 and d["removed_count"] == 0
+    assert d["added"] == ["c.py", "d.py"] and d["removed"] == []
+    # The s1 ack signature: a pure acknowledgement touches nothing.
+    assert bri._workspace_delta(before, before)["added_count"] == 0
+    # Counts stay exact; listed paths cap at 20.
+    big_after = {"paths": [f"f{i:02d}.py" for i in range(30)]}
+    d2 = bri._workspace_delta({"paths": []}, big_after)
+    assert d2["added_count"] == 30 and len(d2["added"]) == 20

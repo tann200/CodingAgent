@@ -22,17 +22,35 @@ Harness parity notes:
     friction rather than bug-fixing capability.  All command-safety layers
     (Gate 1/2 analysis, denylist, sandbox, workspace confinement) and audit
     recording remain in force under the permissive policy.
+  - Prompt v2 (``PROMPT_VARIANT``) is action-directive and byte-identical
+    for both harnesses: the s1 run (2026-12-25) measured 4/4 conversational
+    acknowledgements with zero tool calls from OC x gemma-4-12b under a
+    briefing-style v1 prompt, while CA's 6-stage runner acted regardless.
+    v2 forbids acking, keeps the venv steering, and stays directive about
+    behaviour -- never about fix method (no strategy leaks).
   - Prompts steer agents to the workspace venv interpreter
     (``.venv/Scripts/python.exe -m pytest ...``): bare ``python`` resolves to
     the harness-side interpreter (CA: the 8a1544e venv pin; OC: system PATH),
     which does NOT carry the instance repo's editable install.
   - Test files are hidden from the agent (SWE-bench convention).
 
+Workspaces live OUTSIDE %TEMP% by default (see ``default_ws_base``): OC's
+MSYS shell displays %TEMP% paths through the ``/tmp`` mount alias, and its
+file tools pass such POSIX-style paths to Win32 unresolved -- writes then
+silently leave the graded workspace (s1 preflight evidence: ``C:\\tmp\\...``
+mirrors and ``C:\\probe_dir\\ok.txt``).  Each run record carries an
+``outcome`` bucket (resolved / timeout / completed_unresolved /
+harness_error) plus ``timed_out``/``turns``/``workspace_delta`` so the
+score-0.00 mass decomposes instead of conflating "could not fix", "ran out
+of clock", and "harness broke".
+
 Schema-4 machinery (tree-aware timeouts, per-cell artifacts, atomic
 incremental results, OC fake-home isolation) is imported from
-``scripts/bench_agent_faceoff.py``.  The OC FileSystem flakiness preflight
+``scripts/bench_agent_faceoff.py``.  The OC FileSystem preflight
 (--preflight-probes N) implements the recommendation in
-``docs/analysis/2026-12-25-opencode-file-tool-flakiness-bug-report.md``.
+``docs/analysis/2026-12-25-opencode-file-tool-flakiness-bug-report.md``
+and, since s1, also records where a probe file silently landed when it is
+NOT in the workspace (path-misdirection evidence).
 """
 
 from __future__ import annotations
@@ -59,6 +77,11 @@ except ImportError:  # imported as scripts.bench_real_issues (e.g. from tests)
 
 PACK_PATH = Path(__file__).resolve().parent / "bench_real_issues_instances.json"
 SCHEMA_VERSION = 1
+
+# Prompt label recorded into every run/cell record and the run metadata, so
+# result JSONs are self-describing about which prompt produced them
+# (v1 = briefing-style, s1 2026-12-25; v2 = action-directive, s2 onward).
+PROMPT_VARIANT = "v2"
 
 # Verbose pytest per-test outcome lines (same parse as verify_instances.py).
 _RESULT_RE = re.compile(r"^(.*?::\S+)\s+(PASSED|FAILED|ERROR|XFAIL|XPASS)\b")
@@ -186,25 +209,62 @@ def build_workspace(inst: Dict[str, Any], cache: Path, ws: Path,
 
 
 # ---------------------------------------------------------------------------
-# Prompt + CA cell (port-local: permissive policy, faceoff-style envelope)
+# Workspace base + prompt (shared by both harnesses; parity is load-bearing)
 # ---------------------------------------------------------------------------
 
 
+def default_ws_base() -> Path:
+    """Bench workspace base -- deliberately OUTSIDE %TEMP%.
+
+    OpenCode's shell tooling on Windows is MSYS-based and displays %TEMP%
+    paths through the ``/tmp`` mount alias (``/tmp/opencode/...``).  Its
+    file tools then hand such POSIX-style paths to Win32 unresolved:
+    ``/tmp/...`` lands at ``<drive>:\\tmp\\...`` and a root-anchored
+    ``/probe_dir/...`` at ``<drive>:\\probe_dir\\...`` -- writes silently
+    leave the graded workspace while OC still reports success (the
+    read-back hits the same wrong location).  Proven by the s1 preflight
+    artifacts (2026-12-25): ``C:\\tmp\\opencode\\preflight_ws\\probe_{1,2}
+    \\probe_dir\\ok.txt`` and ``C:\\probe_dir\\ok.txt``, while the real
+    probe workspaces kept only the empty ``probe_dir`` created by the bash
+    ``mkdir``.  Basing workspaces under %USERPROFILE% makes OC's shell
+    display ``/c/Users/...`` paths, which round-trip correctly (the earlier
+    faceoff creation cells ran from a C:\\tmp-based base with no observed
+    misdirection).  See the bug-report doc's s1 addendum.
+    """
+    home = Path(os.environ.get("USERPROFILE") or str(Path.home()))
+    return home / "opencode-bench" / "real_issues_workspaces"
+
+
 def build_prompt(inst: Dict[str, Any]) -> str:
+    """Action-directive prompt (v2), byte-identical for both harnesses.
+
+    v1 ("You are working on ... Task: fix ...") produced 4/4 conversational
+    acknowledgements with zero tool calls from OC x gemma-4-12b in s1: a
+    12B model under a one-shot session reads a briefing as "await
+    instructions".  v2 forbids acking and demands in-session work; it stays
+    directive about behaviour, never about method (no fix-strategy leaks --
+    telling the model HOW to fix would inflate scores).
+    """
     return (
-        f"You are working on the {inst['repo']} repository, checked out in the "
-        f"current workspace (base commit {inst['base_sha'][:12]}).\n\n"
-        f"Issue #{inst['issue']}: {inst['issue_title']}\n\n"
-        f"{inst['issue_body']}\n\n"
-        "Task: fix the issue described above in the repository source code.\n\n"
-        "Environment notes:\n"
-        "- The repository is installed in editable mode into the .venv "
-        "directory in the workspace root.\n"
-        "- Run tests with:  .venv/Scripts/python.exe -m pytest <path>  (Windows).\n"
-        "- Do NOT use bare `python`/`python3` for tests: it resolves to a "
-        "different interpreter without this repository's editable install.\n"
-        "- Do not modify test files unless the issue explicitly requires it; "
-        "grading replaces test files with their pristine versions.\n"
+        f"Fix the following bug in the {inst['repo']} repository checked out "
+        f"in the current workspace (base commit {inst['base_sha'][:12]}).\n"
+        "\n"
+        "WORKING RULES - follow exactly:\n"
+        "- Start working immediately. Do not acknowledge, summarize, or ask "
+        "what to do; make the code changes and verify them in this session.\n"
+        "- Run tests with the workspace venv:  .venv/Scripts/python.exe "
+        "-m pytest <path>  (Windows).\n"
+        "  Bare `python` resolves to a different interpreter without this "
+        "repository's packages.\n"
+        "- Confirm the failing behavior by running the relevant tests, fix "
+        "the source, then re-run the tests to prove the fix.\n"
+        "- Keep changes minimal and focused on the issue. Graded tests are "
+        "pristine repository test files; do not modify tests to make them "
+        "pass.\n"
+        "\n"
+        f"Issue #{inst['issue']}: {inst['issue_title']}\n"
+        "\n"
+        f"{inst['issue_body']}\n"
     )
 
 
@@ -375,6 +435,62 @@ def grade_instance(ws: Path, inst: Dict[str, Any], cache: Path, *,
 
 
 # ---------------------------------------------------------------------------
+# Outcome decomposition (s1: all 8 cells scored 0.00 across three different
+# events -- "could not fix", "ran out of clock", "harness broke")
+# ---------------------------------------------------------------------------
+
+OUTCOME_RESOLVED = "resolved"
+OUTCOME_TIMEOUT = "timeout"
+OUTCOME_COMPLETED = "completed_unresolved"
+OUTCOME_HARNESS_ERROR = "harness_error"
+
+
+def classify_outcome(*, build_error: Optional[str] = None,
+                     timed_out: bool = False,
+                     exit_code: Optional[int] = None,
+                     grade_error: Optional[str] = None,
+                     resolved: bool = False) -> str:
+    """One outcome bucket per cell run (pure; regression-pinnable).
+
+    Precedence: build/grading breakage first (the measurement itself
+    failed), then timeout, then resolved, then unexpected exit codes, and
+    finally the honest "ran to completion without fixing it" bucket.  An
+    ack-only session (s1's OC x gemma signature: rc=0, zero tool calls,
+    pristine repo) lands in completed_unresolved -- stdout_tail and
+    workspace_delta carry the ack evidence for analysis.
+    """
+    if build_error:
+        return OUTCOME_HARNESS_ERROR
+    if timed_out or exit_code == -2:
+        return OUTCOME_TIMEOUT
+    if grade_error:
+        return OUTCOME_HARNESS_ERROR
+    if resolved:
+        return OUTCOME_RESOLVED
+    if exit_code is not None and exit_code not in (0, 1):
+        return OUTCOME_HARNESS_ERROR
+    return OUTCOME_COMPLETED
+
+
+def _workspace_delta(before: Dict[str, Any],
+                     after: Dict[str, Any]) -> Dict[str, Any]:
+    """Name-level diff of the pre/post agent file listings.
+
+    Ack-only cells touch nothing; content-only edits are invisible here
+    (names unchanged) -- stdout_tail carries that story.  Lists capped at
+    20 entries; counts stay exact.
+    """
+    b = set(before.get("paths") or [])
+    a = set(after.get("paths") or [])
+    added = sorted(a - b)
+    removed = sorted(b - a)
+    return {
+        "added_count": len(added), "removed_count": len(removed),
+        "added": added[:20], "removed": removed[:20],
+    }
+
+
+# ---------------------------------------------------------------------------
 # Per-cell execution
 # ---------------------------------------------------------------------------
 
@@ -399,6 +515,8 @@ def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
         except Exception as exc:  # noqa: BLE001 - recorded, never sinks the suite
             run_rec.update({
                 "score": 0.0, "resolved": False, "checks": {},
+                "outcome": OUTCOME_HARNESS_ERROR, "timed_out": False,
+                "prompt_variant": PROMPT_VARIANT,
                 "build_error": f"{type(exc).__name__}: {exc}",
             })
             per_run.append(run_rec)
@@ -421,11 +539,25 @@ def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
         grading = grade_instance(ws, inst, cache, artifacts_dir=art_dir,
                                  timeout=args.grade_timeout)
 
+        timed_out = result.get("error") == "timeout"
         run_rec.update({
             "score": grading["score"],
             "resolved": grading["resolved"],
             "checks": grading["checks"],
             "grading": grading["grading"],
+            "outcome": classify_outcome(
+                timed_out=timed_out,
+                exit_code=result.get("exit_code"),
+                grade_error=grading["grading"].get("grade_error"),
+                resolved=grading["resolved"],
+            ),
+            "timed_out": timed_out,
+            # CA envelope telemetry (OC cells carry forensics instead).
+            "turns": (result.get("usage") or {}).get("turns"),
+            "result_status": result.get("result_status"),
+            "result_outcome": result.get("result_outcome"),
+            "prompt_variant": PROMPT_VARIANT,
+            "workspace_delta": _workspace_delta(files_before, files_after),
             "harness": result,
             "workspace_files": files_after,
             "fixture_files": files_before,
@@ -433,6 +565,7 @@ def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
         per_run.append(run_rec)
         print(f"  [{rid}/{harness} run {run_idx}/{args.repeats}] "
               f"score={grading['score']:.2f} resolved={grading['resolved']} "
+              f"outcome={run_rec['outcome']} "
               f"exit={result.get('exit_code')} "
               f"elapsed={result.get('elapsed_s')}s", flush=True)
 
@@ -443,6 +576,7 @@ def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
         "issue": inst["issue"],
         "harness": harness,
         "runs": per_run,
+        "outcomes": [r.get("outcome") for r in per_run],
         "mean_score": round(sum(scores) / len(scores), 3) if scores else 0.0,
         "min_score": min(scores) if scores else 0.0,
         "max_score": max(scores) if scores else 0.0,
@@ -451,8 +585,32 @@ def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
 
 
 # ---------------------------------------------------------------------------
-# OC FileSystem flakiness preflight (bug-report recommendation #1)
+# OC FileSystem preflight (bug-report recommendation #1 + s1 misdirection
+# evidence)
 # ---------------------------------------------------------------------------
+
+
+def _misdirection_candidates(ws: Path) -> List[Path]:
+    """Where OC's file tool may have silently landed a probe file instead of
+    *ws* (Win32 resolution of MSYS-style POSIX paths; see default_ws_base).
+
+    Cheap targeted candidates only -- never a drive-wide scan.  The two
+    shapes proven by the s1 preflight artifacts:
+      * root-anchored ``/probe_dir/ok.txt``   -> ``<drive>:\\probe_dir\\ok.txt``
+      * MSYS /tmp alias ``/tmp/<under TEMP>`` -> ``<drive>:\\tmp\\<under TEMP>``
+    """
+    out: List[Path] = []
+    drive = Path((os.environ.get("SystemDrive") or "C:") + os.sep)
+    rel = Path("probe_dir") / "ok.txt"
+    out.append(drive / rel)
+    temp = Path(os.environ.get("TEMP", tempfile.gettempdir())).resolve()
+    try:
+        rel_temp = ws.resolve().relative_to(temp)
+    except ValueError:
+        rel_temp = None
+    if rel_temp is not None:
+        out.append(drive / "tmp" / rel_temp / rel)
+    return out
 
 
 def run_oc_preflight(*, n: int, model: str, server_url: str, base_dir: Path,
@@ -483,10 +641,22 @@ def run_oc_preflight(*, n: int, model: str, server_url: str, base_dir: Path,
             ok_file.exists()
             and ok_file.read_text(encoding="utf-8", errors="replace").strip() == "OK"
         )
-        results.append({"probe": i, "fs_errors": fs_errors,
-                        "file_ok": file_ok, "exit_code": res.get("exit_code")})
+        # s1 lesson: file_ok=False is ambiguous between "OC never wrote" and
+        # "OC wrote somewhere else" -- record the misdirection evidence so
+        # probes adjudicate instead of alarming.
+        misdirected = next(
+            (str(p) for p in _misdirection_candidates(ws)
+             if p.exists()
+             and p.read_text(encoding="utf-8", errors="replace").strip() == "OK"),
+            None,
+        )
+        results.append({
+            "probe": i, "fs_errors": fs_errors, "file_ok": file_ok,
+            "misdirected_to": misdirected, "exit_code": res.get("exit_code"),
+            "stdout_tail": res.get("stdout_tail"),
+        })
         print(f"  [preflight probe {i}/{n}] fs_errors={fs_errors or 'none'} "
-              f"file_ok={file_ok}", flush=True)
+              f"file_ok={file_ok} misdirected={misdirected or 'none'}", flush=True)
     flaky = sum(1 for r in results if r["fs_errors"])
     return {"probes": results, "flaky_rate": f"{flaky}/{n}"}
 
@@ -524,8 +694,10 @@ def main() -> int:
                         help="comma list of instance ids, or 'all'")
     parser.add_argument("--harnesses", default="codingagent,opencode",
                         help="comma list: codingagent,opencode")
-    parser.add_argument("--timeout", type=int, default=600,
-                        help="agent-cell timeout seconds (default: 600)")
+    parser.add_argument("--timeout", type=int, default=900,
+                        help="agent-cell timeout seconds (default: 900; s1 "
+                             "evidence: a 12B fix loop needs ~15-30 turns, "
+                             "and 600s killed pytest-15471 uninformatively)")
     parser.add_argument("--grade-timeout", type=int, default=300,
                         help="grading pytest timeout seconds (default: 300)")
     parser.add_argument("--repeats", type=int, default=1)
@@ -580,8 +752,11 @@ def main() -> int:
         return 0
 
     temp_base = Path(os.environ.get("TEMP", tempfile.gettempdir())) / "opencode"
+    # Workspaces default OUTSIDE %TEMP% (MSYS /tmp alias trap -- see
+    # default_ws_base); the vendor cache stays in %TEMP% (bench-read only,
+    # OC never touches it).
     ws_base = (Path(args.workdir_base) if args.workdir_base
-               else temp_base / "real_issues_workspaces")
+               else default_ws_base())
     ws_base.mkdir(parents=True, exist_ok=True)
     cache_dir = (Path(args.cache_dir) if args.cache_dir
                  else temp_base / "bench_real_issues_cache")
@@ -612,6 +787,8 @@ def main() -> int:
         "server_url": args.server_url,
         "repeats": args.repeats,
         "timeout_s_per_run": args.timeout,
+        "prompt_variant": PROMPT_VARIANT,
+        "workspace_base": str(ws_base),
         "instances": ids,
         "ca_policy": "autonomous-permissive",
         "harnesses_requested": harness_list,
