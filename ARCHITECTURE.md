@@ -309,6 +309,25 @@ Probe status is distinct from task completion. Model/cross-provider fallback
 is denied for private runs or an unknown/unverifiable privacy decision; cross-provider fallback
 requires explicit opt-in. Confirmed escalation is run-scoped and default-off.
 
+LLM-call timeout policy (TG-18): the resolved per-attempt window (bundled
+local engines/presets and an unset provider default to 600s via
+`CODINGAGENT_LOCAL_TIMEOUT`; hosted providers 120s; the
+`max_llm_wait_seconds` project override replaces both, `<=0` removes the
+turn deadline) rides in the model-call kwargs, so the HTTP read window
+matches the budget instead of the adapter default firing first. The
+turn-level deadline covers the adapter's bounded retry chain (3 attempts +
+backoff headroom), and read/connect timeouts retry like connection errors;
+exhausted failures still fail closed through the existing error-dict path
+(no raw exception or URL leaks). Field contrast verified at source:
+OpenCode layers header/chunk idle timeouts with no total deadline by
+default; pi and oh-my-pi pair idle windows with retryable-text/message
+policies; LocalHarness fails fast on local timeouts (zombie-cascade
+rationale) while giving connection drops a server-recovery wait; SmallCode
+is the total-deadline outlier. Phase 2 (TG-31): loopback/private-address
+class detection for generic-adapter-routed engines, iterator-level
+first-event vs inter-chunk idle distinction, and probe-latency-derived
+windows.
+
 Wire session attribution (WS-1): every `call_model` invocation derives a
 sanitized `cas_`-prefixed token from its explicit `session_id` argument
 (prefixed-token schema; OpenCode's `ses_` id + `X-Session-Id` header

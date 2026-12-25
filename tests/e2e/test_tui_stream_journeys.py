@@ -7,6 +7,7 @@ import pytest
 from textual.events import Paste
 
 from src.core.inference.adapters.openai_compat_adapter import OpenAICompatibleAdapter
+from src.core.orchestration.project_settings import ProjectSettings
 from tests.e2e.test_tui_user_journeys import _wait_until, screen_text, workspace as stream_workspace  # noqa: F401
 from tui.tui_src.ui.app import AgentApp
 
@@ -92,13 +93,21 @@ def stream_server(monkeypatch, request):
 @pytest.mark.parametrize("stream_server", [
     "normal", "malformed", "disconnect", "timeout", "cancel", "retry",
 ], indirect=True)
-async def test_stream_and_recovery(stream_workspace, stream_server):  # noqa: F811
+async def test_stream_and_recovery(stream_workspace, stream_server, monkeypatch):  # noqa: F811
     mode, endpoint, requests, release, finished = stream_server
     app = AgentApp(working_dir=stream_workspace, trusted=True)
     orch = app._bridge._orchestrator
     orch.adapter = OpenAICompatibleAdapter(base_url=endpoint, default_model="local-chat")
     if mode == "timeout":
-        orch.adapter.DEFAULT_TIMEOUT = 0.6
+        # TG-18: the resolved per-attempt budget (model-call kwargs), not the
+        # adapter DEFAULT_TIMEOUT class attribute, is the effective HTTP
+        # window.  Simulate the stalled stream against the budget knob: a 1s
+        # project-settings override fires the read timeout while the mock
+        # server holds the stream open.
+        monkeypatch.setattr(
+            "src.core.orchestration.project_settings.get_active_settings",
+            lambda: ProjectSettings(max_llm_wait_seconds=1),
+        )
     orch._provider_name = "openai_compat"
     prompt = "Explain [bold]π[/bold] 東京\n" + "abc " * 120 + "tail"
     partial = "Café 東京 [red]literal[/red]"

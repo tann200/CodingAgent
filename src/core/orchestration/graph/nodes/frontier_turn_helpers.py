@@ -149,7 +149,7 @@ async def call_llm_for_turn_impl(
         )
 
     _llm_timeout: int | None = 120
-    if (provider_name or "").lower() in ("", "llama_server", "mlx_lm"):
+    if (provider_name or "").lower() in ("", "llama_server", "mlx", "mlx_lm", "ollama", "strata", "basalt", "litellm"):  # TG-18: bundled local engines + presets
         _llm_timeout = int(float(os.getenv("CODINGAGENT_LOCAL_TIMEOUT", "600")))
     try:
         from src.core.orchestration.project_settings import get_active_settings as _gas_fl
@@ -165,6 +165,7 @@ async def call_llm_for_turn_impl(
         provider=provider_name,
         model=model_name,
         tools=tools_schema or None,
+        timeout=_llm_timeout,  # TG-18: per-attempt HTTP window = resolved budget
     )
     if provider_name == "openai_compat" and getattr(orchestrator, "stream_responses", False) is True:
         _call_kwargs["stream"] = True
@@ -190,7 +191,7 @@ async def call_llm_for_turn_impl(
         call_model_fn(**_call_kwargs),
         orchestrator=orchestrator,
         turn=turns_taken,
-        timeout=_llm_timeout,
+        timeout=_llm_timeout and _llm_timeout * 3 + 30,  # TG-18: turn net covers the adapter's 3-attempt retry chain + backoff headroom
     )
 
     record_turn_token_usage(orchestrator, response, model_name or provider_name)

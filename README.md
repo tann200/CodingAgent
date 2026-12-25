@@ -50,6 +50,15 @@ variables such as `GEMINI_API_KEY` / `GOOGLE_API_KEY`, `ANTHROPIC_API_KEY`,
 `OPENAI_API_KEY`, `NVIDIA_API_KEY`, `GROQ_API_KEY` or `OPENROUTER_API_KEY`.
 Never commit keys into workspace config, prompts, tests or result artifacts.
 
+Model calls carry a per-attempt read window scaled to the provider class:
+bundled local engines and presets (`llama_server`, `mlx`, `strata`, `basalt`,
+`litellm`, `ollama`, or an unset provider) allow `CODINGAGENT_LOCAL_TIMEOUT`
+seconds (default 600) for silent prefill and slow decode; hosted providers
+default to 120 seconds. The project setting `max_llm_wait_seconds` overrides
+both (`0` removes the turn deadline). Transient network failures — including
+read timeouts during slow generation — retry with bounded backoff before the
+turn fails, and the turn-level deadline covers that retry chain.
+
 ## CLI and TUI
 
 ```bash

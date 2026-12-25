@@ -504,7 +504,9 @@ class OpenAICompatibleAdapter(LLMClient):
 
         Returns the raw requests.Response (streaming or non-streaming).
         Fails fast on daily/billing hard-quota 429s so callers do not waste
-        multiple retry cycles hammering an exhausted quota.
+        multiple retry cycles hammering an exhausted quota.  TG-18: read and
+        connect timeouts retry like connection errors -- a silent prefill or
+        slow decode on modest hardware is transient, not fatal.
         """
         _MAX_RETRIES = 3
         effective_timeout = timeout if timeout is not None else self.DEFAULT_TIMEOUT
@@ -540,10 +542,10 @@ class OpenAICompatibleAdapter(LLMClient):
                         r.close()
                     except Exception:
                         pass
-            except requests.exceptions.ConnectionError as _ce:
+            except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as _ce:
                 last_exc = _ce
                 _logger.warning(
-                    "%s.chat attempt %d/%d: connection error, retrying",
+                    "%s.chat attempt %d/%d: transient network error, retrying",
                     self.__class__.__name__,
                     _attempt + 1,
                     _MAX_RETRIES,
