@@ -229,9 +229,10 @@ errors.
 ### Impact on the s1 real-issues cells
 
 No misdirected edit was observed in the real cells: all 4 OC cells were
-pure conversational acknowledgements (zero tool calls — a
-prompt-compliance issue addressed separately via prompt v2 in
-`scripts/bench_real_issues.py`), and
+pure conversational acknowledgements (zero tool calls — at the time read
+as a prompt-compliance issue and addressed via prompt v2; **superseded —
+see the truncation addendum below: the prompts arrived as their first
+line only**, so the acks were rational responses to fragments), and
 `C:\tmp\opencode\real_issues_workspaces` does not exist.  The real-cell
 workspaces were nonetheless under `%TEMP%`, so the same trap was live for
 any file-tool use.
@@ -253,3 +254,75 @@ beside the intermittent FS errors: on Windows, file-tool writes using
 MSYS-style paths can silently escape the project directory with a false
 success confirmation.  The sanitization caveat above applies (local
 paths/usernames in verbatim artifacts).
+
+---
+
+## Addendum (2026-12-25, later): `opencode run` truncates newline-bearing message positionals at the first newline (Windows)
+
+A third — and measurement-critical — claim emerged from the real-issues
+bench sanity runs: the "inert OC" responses across three prompt variants
+(s1: 4/4 conversational acks; v2 sanity: "Please provide the bug
+description or issue number you would like me to fix."; v3 sanity:
+"Please provide the bug report you mentioned.") were **not**
+prompt-compliance failures.  The OC CLI silently truncated the prompt:
+the model never saw anything past the first line of any multi-paragraph
+task prompt.
+
+### Evidence (session DB + marker experiments, 2026-12-25)
+
+- v3 sanity OC cell (`ses_d51ef10f4ffeIaJy6WD7xQoImm`; fake home
+  `%USERPROFILE%/opencode-bench/oc_bench_fake_home/.local/share/opencode/opencode.db`):
+  the argv prompt was 4,699 chars (situation → success criteria →
+  guardrails → 3.8 KB issue body).  The stored user-message text part is
+  **134 chars — the first sentence only** ("...has a bug. The bug report
+  is below.").  The model's reply ("Please provide the bug report you
+  mentioned.") is the only rational response to a prompt that promises a
+  report below and then contains nothing below it.
+- Marker experiment (one argv prompt, five lines across three paragraphs
+  with distinct markers): stored part = 26 chars = the first line only;
+  every marker on a later line (single `\n`, blank line, or both) was
+  absent.  → truncation at the **first newline**, not paragraph
+  boundaries.
+- Multi-positional experiment (one argv element per line): all content
+  arrives, but yargs rejoins with spaces and reintroduces literal quoting
+  artifacts (`"First sentence." "Second line." ...`) — unusable for a
+  byte-exact prompt.
+- Attachment experiment (`--file TASK.md` + one-line instruction): the
+  full file content is inlined into the model context (rendered
+  `<path>...TASK.md</path><type>file</type>`), every marker visible in the
+  reasoning parts, and gemma executed a full agentic loop (glob/grep/read/
+  bash/subtask steps, 150+ s).  → byte-exact delivery works.
+
+### Bench-side fix (implemented)
+
+`run_opencode` in `scripts/bench_agent_faceoff.py` now writes the prompt
+to `TASK.md` in the per-cell artifacts dir and invokes
+`oc run ... "<one-line instruction>" --file TASK.md`.  The instruction
+must precede `--file`: yargs array options consume trailing positionals
+as file arguments (proven).  `TASK.md` doubles as the sent-content
+evidence artifact; run records carry `prompt_delivery:
+"file-attachment"`.  Named regression tests: `TestOcPromptDelivery` in
+`tests/unit/test_bench_agent_faceoff.py`.  Content parity holds (CA
+receives the same bytes inline via `--task`); the one-line instruction is
+delivery plumbing, documented as such.
+
+### Impact on earlier readings
+
+- s1 "4/4 acks — prompt-compliance issue" (above): superseded.  The v1
+  prompts were multi-paragraph; the model saw their first lines.
+- v2 "WORKING RULES did not convert" / v3 "task shape did not convert":
+  superseded — neither framing was ever fully delivered.  The faceoff
+  bugfix cell's 1.00 was achieved with only its first line ("The
+  `textstats` package ... has several bugs.") plus workspace context
+  (SPEC.md, failing tests) — a real but fragile success.
+- s1 preflight probes: unaffected (their prompt is a single paragraph
+  with no newlines — nothing to truncate), so the misdirection findings
+  above stand.
+
+### Upstream filing note
+
+Three claims now: (1) intermittent FS `Unknown` errors on new-path
+creation; (2) silent MSYS-style-path misdirection with false success;
+(3) `run` message positionals silently truncated at the first newline on
+Windows (no warning, no error — the stored session diverges from argv).
+The sanitization caveat applies to all three.
