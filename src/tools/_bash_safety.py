@@ -37,6 +37,7 @@ from src.tools._bash_gate1 import (  # noqa: F401  (re-exported for compatibilit
 )
 from src.tools._security import (
     BASH_STRICT_ALLOWLIST,
+    GATE5_DENY_HINT,
     GIT_SAFE_SUBCOMMANDS,
     RESTRICTED_ALLOWED_SUBCOMMANDS,
     RESTRICTED_COMMANDS,
@@ -44,6 +45,7 @@ from src.tools._security import (
     TAR_CREATE_FLAGS,
     TAR_EXTRACT_FLAGS,
     TEST_COMPILE_COMMANDS,
+    is_workspace_venv_python,
 )
 from src.tools.command_approval import (  # noqa: F401
     autonomous_command_allowed as _autonomous_command_allowed,
@@ -792,10 +794,14 @@ def _validate_bash_segment(
                     "error": "npm: Only 'npm test', 'npm run', 'npm start', 'npm build', 'npm lint' are allowed. 'npm install' requires user approval.",
                     "requires_approval": True,
                 }
+    elif is_workspace_venv_python(cmd_parts[0], workdir):
+        # Workspace venv interpreter (prompt-guided test runs): the same
+        # capability class as bare `python` (Tier 2) -- confined to workdir.
+        pass
     else:
         return {
             "status": "error",
-            "error": f"Command '{cmd_parts[0]}' not allowed. Allowed: {sorted(SAFE_COMMANDS | TEST_COMPILE_COMMANDS)}",
+            "error": f"Command '{cmd_parts[0]}' not allowed. Allowed: {sorted(SAFE_COMMANDS | TEST_COMPILE_COMMANDS)}. {GATE5_DENY_HINT}",
         }
 
     # Tier-3 approval gate

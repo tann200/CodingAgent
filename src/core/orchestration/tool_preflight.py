@@ -10,6 +10,14 @@ import difflib
 from pathlib import Path
 from typing import Any, Dict
 
+# Actionable guidance for operator-block messages (s2 bench: a small model
+# retried the identical heredoc command 6 times when the block named the
+# operator but not the way around it).
+_OPERATOR_BLOCK_HINT = (
+    "To run multi-line content, write it to a file with the write_file tool "
+    "and execute that file, or pass it as a quoted single-line argument."
+)
+
 
 def preflight_check_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
     """Validate a tool call before execution.
@@ -145,7 +153,8 @@ def preflight_check_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]
                             "ok": False,
                             "error": (
                                 f"Preflight: bash command contains dangerous shell operator "
-                                f"'{bad_ops[0]}' not allowed even inside sandbox."
+                                f"'{bad_ops[0]}' not allowed even inside sandbox. "
+                                f"{_OPERATOR_BLOCK_HINT}"
                             ),
                         }
                 else:
@@ -154,7 +163,7 @@ def preflight_check_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]
                         "error": (
                             f"Preflight: bash command contains dangerous shell operator "
                             f"'{operators[0]}'. No unquoted shell operators allowed without "
-                            "an enforced OS sandbox."
+                            f"an enforced OS sandbox. {_OPERATOR_BLOCK_HINT}"
                         ),
                     }
 

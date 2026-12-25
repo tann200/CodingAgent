@@ -16,6 +16,8 @@ Example::
 from __future__ import annotations
 
 import os
+import re
+from pathlib import Path
 
 # ---------------------------------------------------------------------------
 # P2-2: Strict allowlist mode — BASH_STRICT_ALLOWLIST=1
@@ -263,6 +265,61 @@ TEST_COMPILE_COMMANDS: set[str] = {
     # .NET
     "dotnet",
 }
+
+# ---------------------------------------------------------------------------
+# Gate-5 allowance: workspace venv interpreters (s2 bench evidence, 2026-12-25)
+# ---------------------------------------------------------------------------
+# Path-form interpreters (``.venv/Scripts/python.exe -m pytest ...``) never
+# match the bare-name tier sets above, so the bench's venv-steering prompt
+# instructed a command Gate 5 structurally rejected while its own fallback
+# advice (bare ``python``) resolved to the wrong environment.  The allowance
+# is capability-neutral: bare ``python``/``python3`` are already Tier-2
+# auto-allowed, so a workspace-local interpreter adds no new execution power
+# -- it only changes which site-packages resolve.  It is confined: the
+# resolved path must stay inside the workdir (traversal- and symlink-proof)
+# and pass through a venv directory component.
+
+_VENV_PYTHON_BASENAME_RE = re.compile(r"^python\d*(\.\d+)?(\.exe)?$", re.IGNORECASE)
+_VENV_DIR_PARTS = frozenset({".venv", "venv", ".virtualenv"})
+
+
+def is_workspace_venv_python(first_cmd: str, workdir: object) -> bool:
+    """Return True when *first_cmd* names a Python interpreter inside the
+    workdir's virtualenv (``.venv/Scripts/python.exe``, ``.venv/bin/python3.12``).
+
+    Bare names (no path separator) belong to the tier sets and return False.
+    Fail-closed: an unresolvable path or one landing outside *workdir* is
+    denied; symlink resolution happens before the confinement check, so a
+    linked escape is rejected like a traversal.  Case-insensitive on venv
+    directory components and the basename (Windows layouts vary).
+    """
+    if not first_cmd:
+        return False
+    if ("/" not in first_cmd) and ("\\" not in first_cmd):
+        return False
+    base = first_cmd.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    if not _VENV_PYTHON_BASENAME_RE.match(base):
+        return False
+    if workdir is None:
+        return False
+    try:
+        wd = Path(str(workdir)).resolve()
+        candidate = Path(first_cmd)
+        resolved = (candidate if candidate.is_absolute() else wd / candidate).resolve()
+        rel = resolved.relative_to(wd)
+    except (OSError, ValueError):
+        return False
+    return bool({p.lower() for p in rel.parts[:-1]} & _VENV_DIR_PARTS)
+
+
+# Actionable guidance appended to the Gate-5 tier-allowlist denial (s2 bench:
+# a small model retried the identical blocked command turn after turn when
+# the error named the block but not the way around it).
+GATE5_DENY_HINT = (
+    "Use a bare command name (e.g. `python`, `pytest`), a workspace venv "
+    "interpreter path (e.g. `.venv/Scripts/python.exe -m pytest <path>`), "
+    "or write a script with the write_file tool and run it."
+)
 
 # ---------------------------------------------------------------------------
 # Tier 3 — Restricted commands (return requires_approval=True)
