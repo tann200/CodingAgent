@@ -319,7 +319,51 @@ def _format_completion_log(final_state: Optional[Dict[str, Any]]) -> str:
         tool_calls = int(run_state.get("tool_calls") or 0)
     except (TypeError, ValueError):
         tool_calls = 0
-    return f"Graph execution completed in {turns} turns ({tool_calls} tool calls)"
+    # TG-16: batch rate (tool calls per turn) makes serialization friction
+    # visible — small models that cannot batch regress here first.
+    batch_rate = (tool_calls / turns) if turns > 0 else 0.0
+    return (
+        f"Graph execution completed in {turns} turns "
+        f"({tool_calls} tool calls, {batch_rate:.1f} calls/turn)"
+    )
+
+
+def _build_usage_payload(orch: Any, final_state: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Build the TG-16 economy-telemetry usage payload for the run envelope.
+
+    Carries the cache counters, hit rate, LLM call count and the REAL run
+    counters (turns / tool calls) so cache regressions are visible in the
+    headless JSON envelope without ring-buffer forensics.  Returns ``None``
+    when the cost tracker is unavailable (the envelope then omits ``usage``
+    exactly as before).
+    """
+    try:
+        totals = orch.cost_tracker.token_totals()
+    except Exception:
+        return None
+    run_state = (final_state or {}).get("run") or {}
+    try:
+        turns = int(run_state.get("turns") or 0)
+    except (TypeError, ValueError):
+        turns = 0
+    try:
+        tool_calls = int(run_state.get("tool_calls") or 0)
+    except (TypeError, ValueError):
+        tool_calls = 0
+    try:
+        hit_rate = float(totals.get("cache_hit_rate", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        hit_rate = 0.0
+    return {
+        "input_tokens": int(totals.get("input_tokens", 0) or 0),
+        "output_tokens": int(totals.get("output_tokens", 0) or 0),
+        "cached_tokens": int(totals.get("cache_read_tokens", 0) or 0),
+        "cache_creation_tokens": int(totals.get("cache_creation_tokens", 0) or 0),
+        "cache_hit_rate": round(hit_rate, 4),
+        "llm_calls": int(totals.get("llm_calls", 0) or 0),
+        "turns": turns,
+        "tool_calls": tool_calls,
+    }
 
 
 def _build_success_response(orch: Any, final_state: Dict[str, Any]) -> Dict[str, Any]:
@@ -394,14 +438,9 @@ def _build_success_response(orch: Any, final_state: Dict[str, Any]) -> Dict[str,
     }
     if final_state and final_state.get("quality_report"):
         response["quality_report"] = final_state["quality_report"]
-    try:
-        totals = orch.cost_tracker.token_totals()
-        response["usage"] = {
-            "input_tokens": int(totals.get("input_tokens", 0)),
-            "output_tokens": int(totals.get("output_tokens", 0)),
-        }
-    except Exception:
-        pass
+    _usage_payload = _build_usage_payload(orch, final_state)
+    if _usage_payload is not None:
+        response["usage"] = _usage_payload
 
     # REM-02 / C-1: every envelope carries an explicit, fail-closed status.
     # Non-terminal or missing authoritative state is a failure, not success.

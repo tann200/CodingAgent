@@ -40,6 +40,15 @@ settles open file transactions. The outer inference exception path also
 settles open steps without asking another model to describe an internal error.
 Rollback failure takes precedence over cancellation and retains recovery state.
 
+Degenerate-behavior governors (`src/core/orchestration/degenerate_governor.py`)
+convert wasted turns into one-shot course corrections: 4 consecutive or 6 total
+failed patch attempts on one file (no-op `old==new` patches count) refuse
+further patching of that path at dispatch, steer the model to rewrite it with
+`write_file` (the successful rewrite resets the spiral), and drain the steering
+notice into history as a user message; a mid-task greeting regression after
+tool work swaps the generic incomplete-turn nudge for a continue-where-you-left-off
+injection.
+
 Python is retained because the safety-critical implementation and integration
 surface already exist. A rewrite needs measured product constraints and
 behavioral parity evidence, not merely the absence of LangGraph.

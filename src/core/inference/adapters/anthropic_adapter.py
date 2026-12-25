@@ -563,6 +563,10 @@ class AnthropicAdapter(OpenAICompatibleAdapter):
             "prompt_tokens": in_tok,
             "completion_tokens": out_tok,
             "total_tokens": in_tok + out_tok,
+            # TG-16: Anthropic usage.input_tokens excludes cache
+            # reads/writes (unlike OpenAI-style prompt_tokens); the marker
+            # lets SessionCostTracker compute a dialect-honest hit rate.
+            "prompt_tokens_exclude_cache": True,
         }
         if isinstance(usage, dict):
             if "cache_creation_input_tokens" in usage:

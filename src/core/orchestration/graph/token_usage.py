@@ -61,6 +61,10 @@ def record_turn_token_usage(
                 or response.get("cache_read_input_tokens")
                 or 0
             ),
+            # TG-16: Anthropic-style usage reports input_tokens EXCLUDING
+            # cache reads/writes; the adapter marks it so the tracker's hit
+            # rate denominator stays dialect-honest.
+            input_excludes_cache=bool(usage.get("prompt_tokens_exclude_cache")),
         )
     except Exception as exc:
         logger.debug("frontier_loop_node: token usage recording skipped: %s", exc)

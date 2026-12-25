@@ -32,9 +32,25 @@ class TestSessionCostTracker:
         t = SessionCostTracker(working_dir=tmp_path)
         t.record_llm_usage(prompt_tokens=120, completion_tokens=24, model="qwen3.5:9b")
         t.record_llm_usage(prompt_tokens=80, completion_tokens=16, model="qwen3.5:9b")
-        assert t.token_totals() == {"input_tokens": 200, "output_tokens": 40}
+        # TG-16: token_totals carries the economy-telemetry keys alongside
+        # the input/output totals.
+        assert t.token_totals() == {
+            "input_tokens": 200,
+            "output_tokens": 40,
+            "cache_read_tokens": 0,
+            "cache_creation_tokens": 0,
+            "llm_calls": 2,
+            "cache_hit_rate": 0.0,
+        }
         t.reset()
-        assert t.token_totals() == {"input_tokens": 0, "output_tokens": 0}
+        assert t.token_totals() == {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cache_read_tokens": 0,
+            "cache_creation_tokens": 0,
+            "llm_calls": 0,
+            "cache_hit_rate": 0.0,
+        }
 
     def test_record_tool_call(self, tmp_path):
         from src.core.orchestration.session_cost_tracker import SessionCostTracker

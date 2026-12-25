@@ -57,7 +57,12 @@ async def test_sidebar_provider_usage_and_new_session(workspace, chat_endpoint):
             release.set()
         assert await _wait_until(pilot, lambda: "Phase: success" in screen_text(app), timeout=8)
         assert "In: 23 | Out: 7" in screen_text(app), screen_text(app)
-        assert orch.cost_tracker.token_totals() == {"input_tokens": 23, "output_tokens": 7}
+        _totals = orch.cost_tracker.token_totals()
+        assert _totals["input_tokens"] == 23
+        assert _totals["output_tokens"] == 7
+        # TG-16: economy-telemetry keys ride along (exact values depend on
+        # the fake endpoint's usage reporting).
+        assert {"cache_read_tokens", "cache_creation_tokens", "llm_calls", "cache_hit_rate"} <= set(_totals)
         assert f"${orch.cost_tracker.session_cost_usd:.4f}" in screen_text(app)
         assert models[0] in str(app.query_one("#sb_model_info").render())
         assert "openai_compat" in str(app.query_one("#sb_provider").render())

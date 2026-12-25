@@ -73,6 +73,15 @@ class SessionCostTracker:
         # Cumulative provider-reported token totals for this task/session.
         self._total_prompt_tokens: int = 0
         self._total_completion_tokens: int = 0
+        # TG-16 economy telemetry: cache counters, LLM call count, and the
+        # gross prompt-class denominator for the cache hit rate.  OpenAI-style
+        # prompt_tokens already include cached tokens; Anthropic-style input
+        # tokens exclude cache reads/writes, so those are added back when
+        # ``input_excludes_cache`` is set by the caller.
+        self._total_cache_read_tokens: int = 0
+        self._total_cache_creation_tokens: int = 0
+        self._llm_call_count: int = 0
+        self._gross_prompt_tokens: int = 0
         # P4-4: budget ceiling
         self._budget_ceiling_usd: Optional[float] = (
             float(budget_ceiling_usd) if budget_ceiling_usd is not None else None
@@ -94,12 +103,26 @@ class SessionCostTracker:
         with self._lock:
             return sum(self._usage_buffer.values())
 
-    def token_totals(self) -> Dict[str, int]:
-        """Return cumulative provider-reported input/output token totals."""
+    def token_totals(self) -> Dict[str, Any]:
+        """Return cumulative provider-reported token totals (TG-16).
+
+        Includes the cache counters and LLM call count so callers can
+        compute cache economics without ring-buffer forensics.
+        ``cache_hit_rate`` is the cached fraction of gross prompt-class
+        tokens in ``[0.0, 1.0]`` (0.0 when nothing was recorded).
+        """
         with self._lock:
+            gross = self._gross_prompt_tokens
+            hit_rate = (
+                min(1.0, self._total_cache_read_tokens / gross) if gross > 0 else 0.0
+            )
             return {
                 "input_tokens": self._total_prompt_tokens,
                 "output_tokens": self._total_completion_tokens,
+                "cache_read_tokens": self._total_cache_read_tokens,
+                "cache_creation_tokens": self._total_cache_creation_tokens,
+                "llm_calls": self._llm_call_count,
+                "cache_hit_rate": round(hit_rate, 4),
             }
 
     def record_tool_call(self, tool_name: str, count: int = 1) -> None:
@@ -115,6 +138,7 @@ class SessionCostTracker:
         task_id: str = "",
         cache_creation_tokens: int = 0,
         cache_read_tokens: int = 0,
+        input_excludes_cache: bool = False,
     ) -> None:
         """Estimate and accumulate cost for one LLM turn.
 
@@ -127,6 +151,13 @@ class SessionCostTracker:
         are billed at the full input token rate; cache reads are billed at
         roughly 10 % of the input token rate.  Both are included in the cost
         estimate when pricing data is available.
+
+        ``input_excludes_cache`` (TG-16) tells the tracker whether
+        ``prompt_tokens`` already includes the cache counters: Anthropic-style
+        usage reports ``input_tokens`` excluding cache reads/writes (set
+        ``True``), OpenAI-style ``prompt_tokens`` includes them (default
+        ``False``).  It only affects the cached-fraction denominator used by
+        ``token_totals()["cache_hit_rate"]``.
 
         Publishes a ``usage.turn_summary`` event on the EventBus.
         """
@@ -141,6 +172,14 @@ class SessionCostTracker:
         with self._lock:
             self._total_prompt_tokens += max(0, int(prompt_tokens or 0))
             self._total_completion_tokens += max(0, int(completion_tokens or 0))
+            self._total_cache_read_tokens += max(0, int(cache_read_tokens or 0))
+            self._total_cache_creation_tokens += max(0, int(cache_creation_tokens or 0))
+            self._llm_call_count += 1
+            _gross = max(0, int(prompt_tokens or 0))
+            if input_excludes_cache:
+                _gross += max(0, int(cache_read_tokens or 0))
+                _gross += max(0, int(cache_creation_tokens or 0))
+            self._gross_prompt_tokens += _gross
             self._session_cost_usd = round(self._session_cost_usd + cost, 8)
             current_cost = self._session_cost_usd
             # P4-4: Budget ceiling alert — publish once when the ceiling is first crossed.
@@ -279,6 +318,10 @@ class SessionCostTracker:
             self._session_cost_usd = 0.0
             self._total_prompt_tokens = 0
             self._total_completion_tokens = 0
+            self._total_cache_read_tokens = 0
+            self._total_cache_creation_tokens = 0
+            self._llm_call_count = 0
+            self._gross_prompt_tokens = 0
             self._budget_exceeded_notified = False
 
     def get_buffer(self) -> Dict[str, int]:

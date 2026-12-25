@@ -469,19 +469,44 @@ def run_headless(
         _result_usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
         _input_tokens = int(_result_usage.get("input_tokens", 0) or 0)
         _output_tokens = int(_result_usage.get("output_tokens", 0) or 0)
+        _tracker = getattr(orch, "cost_tracker", None)
+        _token_totals_fn = getattr(_tracker, "token_totals", None)
+        _tracker_totals = _token_totals_fn() if callable(_token_totals_fn) else {}
         if _input_tokens <= 0 and _output_tokens <= 0:
-            _tracker = getattr(orch, "cost_tracker", None)
-            _token_totals_fn = getattr(_tracker, "token_totals", None)
-            _totals = _token_totals_fn() if callable(_token_totals_fn) else {}
-            _input_tokens = int(_totals.get("input_tokens", 0) or 0)
-            _output_tokens = int(_totals.get("output_tokens", 0) or 0)
+            _input_tokens = int(_tracker_totals.get("input_tokens", 0) or 0)
+            _output_tokens = int(_tracker_totals.get("output_tokens", 0) or 0)
         if _input_tokens <= 0 and _output_tokens <= 0:
             _legacy_usage = getattr(orch, "_usage_buffer", {}) or {}
             _input_tokens = int(_legacy_usage.get("input_tokens", 0) or 0)
             _output_tokens = int(_legacy_usage.get("output_tokens", 0) or 0)
+        # TG-16 economy telemetry: cache counters + real run counters ride
+        # along in the usage payload (envelope values win, tracker totals
+        # are the fallback for runs predating the envelope fields).
         _usage_summary = {
             "input_tokens": _input_tokens,
             "output_tokens": _output_tokens,
+            "cached_tokens": int(
+                _result_usage.get("cached_tokens", 0)
+                or _tracker_totals.get("cache_read_tokens", 0)
+                or 0
+            ),
+            "cache_creation_tokens": int(
+                _result_usage.get("cache_creation_tokens", 0)
+                or _tracker_totals.get("cache_creation_tokens", 0)
+                or 0
+            ),
+            "cache_hit_rate": float(
+                _result_usage.get("cache_hit_rate", 0.0)
+                or _tracker_totals.get("cache_hit_rate", 0.0)
+                or 0.0
+            ),
+            "llm_calls": int(
+                _result_usage.get("llm_calls", 0)
+                or _tracker_totals.get("llm_calls", 0)
+                or 0
+            ),
+            "turns": int(_result_usage.get("turns", 0) or 0),
+            "tool_calls": int(_result_usage.get("tool_calls", 0) or 0),
         }
 
         from src.core.security.redaction import redact_data, redact_secrets

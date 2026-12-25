@@ -320,6 +320,11 @@ async def execute_raw_tool(
 ) -> Any:
     """Execute one tool action through ``orchestrator.execute_tool`` with TASK-34 guards."""
     import asyncio
+    from src.core.orchestration.degenerate_governor import (
+        build_patch_forbidden_result,
+        get_or_create_patch_spiral_tracker,
+        is_patch_tool,
+    )
     from src.core.orchestration.graph.validation_authority import get_or_create_debt_tracker
     from src.core.orchestration.loop_guards import compact_dedup_hit, get_or_create_read_dedup_cache
 
@@ -338,6 +343,15 @@ async def execute_raw_tool(
             _hist = getattr(getattr(orchestrator, "msg_mgr", None), "messages", None)
             return compact_dedup_hit(t_name, t_args, cached, history=_hist)
 
+    # TG-15 patch-spiral guard: after repeated failed edits on one file,
+    # further patch attempts are refused and the model is steered to
+    # rewrite-from-scratch.  (Patch tools are invalidating, so they never
+    # reach the cached-read branch above.)
+    spiral = get_or_create_patch_spiral_tracker(orchestrator)
+    _spiral_path = str(t_args.get("path") or t_args.get("file_path") or t_args.get("new_path") or "")
+    if is_patch_tool(t_name) and _spiral_path and spiral.is_path_forbidden(_spiral_path):
+        return build_patch_forbidden_result(_spiral_path)
+
     try:
         if run_async or model_tier in ("large", "frontier", "medium"):
             from src.core.orchestration.event_bus import run_with_correlation
@@ -349,6 +363,7 @@ async def execute_raw_tool(
     except Exception as exc:
         if log is not None:
             log.warning("frontier_loop_node: tool '%s' raised: %s", action.get("name"), exc)
+        spiral.record(t_name, _spiral_path, t_args, {"ok": False, "error": str(exc)})
         return {"ok": False, "error": str(exc)}
 
     if dedup.is_invalidating(t_name):
@@ -379,6 +394,19 @@ async def execute_raw_tool(
     record_tool_validation_outcome(
         debt, t_name, t_args, res, started_at=started_at, workdir=getattr(orchestrator, "working_dir", None)
     )
+    # TG-15: count patch attempts / failures per file; a successful
+    # write_file to a spiraling path is the rewrite-from-scratch escape
+    # hatch and clears that file's spiral state.
+    if is_patch_tool(t_name) and _spiral_path:
+        spiral.record(t_name, _spiral_path, t_args, res)
+    elif (
+        t_name == "write_file"
+        and _spiral_path
+        and isinstance(res, dict)
+        and res.get("ok") is not False
+        and res.get("status") != "error"
+    ):
+        spiral.reset_path(_spiral_path)
     return res
 
 

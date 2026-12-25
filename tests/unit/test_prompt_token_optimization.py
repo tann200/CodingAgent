@@ -304,6 +304,9 @@ def test_core_system_prompt_token_ceilings_after_deduplication(tmp_path):
 
     for tier, model, ceiling in (
         ("compact", "gemini-3.5-flash-lite", 950),
+        # TG-23: SMALL-tier ceiling ratchet — "leaner for small models" must
+        # not regress silently.  One-way ratchet: lower only.
+        ("small", "qwen3-8b", 977),
         ("frontier", "claude-sonnet-4-6", 1450),
         ("frontier", "o3", 1450),
     ):

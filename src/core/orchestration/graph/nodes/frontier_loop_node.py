@@ -11,6 +11,7 @@ import logging
 from typing import Any, Dict
 
 from src.core.messaging.event_types import AgentStatus
+from src.core.orchestration.degenerate_governor import append_incomplete_turn_nudge, drain_patch_spiral_notices
 from src.core.orchestration.graph.completion_contract import _MODIFYING_TOOL_NAMES
 from src.core.orchestration.graph.nodes.frontier_completion import (
     _filter_tools_for_tier,
@@ -467,10 +468,8 @@ async def frontier_loop_node(
                     next_phase = "acceptance"
                     if orchestrator is not None:
                         orchestrator._incomplete_nudge_retries = incomplete_nudges
-                    from src.core.orchestration.loop_guards import build_incomplete_turn_nudge
-
-                    history = list(history)
-                    history.append({"role": "user", "content": build_incomplete_turn_nudge(err_code, str(last_result.get("error") or ""), response=response, content_text=content_text)})
+                    # TG-15: greeting-regression restarts get the continue-where-you-left-off injection.
+                    history = append_incomplete_turn_nudge(history, err_code, last_result, response=response, content_text=content_text, tool_calls_made=tool_call_count > 0)
                     continue
                 errors = list(errors) + [err_code]
                 errors += [m for m in [str(last_result.get("error") or "")] if m and m != err_code]
@@ -528,6 +527,8 @@ async def frontier_loop_node(
             last_tool_name = batch_tool
             if lifecycle_clock is not None and batch_tool in _MODIFYING_TOOL_NAMES and isinstance(batch_result, dict) and batch_result.get("ok") is not False:
                 lifecycle_clock.mark_edit(str(last_tool_args.get("path") or last_tool_args.get("file_path") or ""))
+        # TG-15: drain patch-spiral steering notices into history (course correction after tool results).
+        history = drain_patch_spiral_notices(orchestrator, history)
         inline_verifications.extend(batch_iv)
         if any(r.get("status") == "failed" for r in batch_iv):
             next_phase = "repair"

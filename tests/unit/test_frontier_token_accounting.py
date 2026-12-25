@@ -53,7 +53,14 @@ async def test_frontier_turn_passes_session_id_and_records_token_totals(tmp_path
     assert content_text.strip() == "LIVEOK"
     assert tool_calls == []
     assert response["prompt_tokens"] == 120
-    assert tracker.token_totals() == {"input_tokens": 120, "output_tokens": 24}
+    assert tracker.token_totals() == {
+        "input_tokens": 120,
+        "output_tokens": 24,
+        "cache_read_tokens": 0,
+        "cache_creation_tokens": 0,
+        "llm_calls": 1,
+        "cache_hit_rate": 0.0,
+    }
 
 
 @pytest.mark.asyncio
@@ -87,4 +94,11 @@ async def test_frontier_turn_ignores_missing_token_counts(tmp_path):
         tools_schema=[],
     )
 
-    assert tracker.token_totals() == {"input_tokens": 0, "output_tokens": 0}
+    assert tracker.token_totals() == {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cache_read_tokens": 0,
+        "cache_creation_tokens": 0,
+        "llm_calls": 0,
+        "cache_hit_rate": 0.0,
+    }

@@ -183,21 +183,23 @@ def test_completion_log_reports_real_turn_counters() -> None:
         _format_completion_log,
     )
 
+    # TG-16: the completion log also carries the batch rate (tool calls per
+    # turn) so serialization friction is visible.
     assert (
         _format_completion_log({"run": {"turns": 24, "tool_calls": 24}})
-        == "Graph execution completed in 24 turns (24 tool calls)"
+        == "Graph execution completed in 24 turns (24 tool calls, 1.0 calls/turn)"
     )
     assert _format_completion_log(None) == "Graph execution completed"
     # Falsy state (None or empty dict) keeps the bare completion line.
     assert _format_completion_log({}) == "Graph execution completed"
     assert (
         _format_completion_log({"run": {}})
-        == "Graph execution completed in 0 turns (0 tool calls)"
+        == "Graph execution completed in 0 turns (0 tool calls, 0.0 calls/turn)"
     )
     # Garbage counters degrade to zero instead of raising.
     assert (
         _format_completion_log({"run": {"turns": "x", "tool_calls": None}})
-        == "Graph execution completed in 0 turns (0 tool calls)"
+        == "Graph execution completed in 0 turns (0 tool calls, 0.0 calls/turn)"
     )
 
 
