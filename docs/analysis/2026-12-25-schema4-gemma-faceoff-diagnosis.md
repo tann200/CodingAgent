@@ -61,6 +61,14 @@ Real-spawn proof (unmocked, post-fix): `bash("python -m pytest --version")`
 script reports `venv_active=True` with
 `executable=.venv\Scripts\python.exe`.
 
+Re-run verification (2026-12-25, post-fix, same flags): the creation cell
+flipped **0.00 → 1.00** — envelope `status: completed`, receipt `outcome:
+success`, checks tests/linter/security all passed, settlement
+`commit_requested`, all 6 grader checks true (22 turns / 373.5s; the model
+self-verified with real pytest runs through the fixed resolution). The
+lint-only rollback path was not exercised in this sample (linter passed);
+§2.1's AU-10 argument stands on the pre-fix receipt alone.
+
 **AU-10/TG-34 evidence**: tests passed, one ruff rule class (auto-fixable
 F401) zeroed the run via blanket rollback. For the 12B tier, lint noise is
 expected; the completion contract should auto-fix trivial lint or downgrade
@@ -115,6 +123,15 @@ rather than nuke.
 - documentation 0.00 (39.0s, 12 calls): wrote only README.md, no API
   reference deliverable.
 - bugfix **1.00** (48.0s, 16 calls): the genuine OC win of the suite.
+- creation re-sample post-fix (78.4s, 7 calls, 0.00): OC's file tools
+  failed on NEW paths in the empty workspace — `FileSystem.makeDirectory`
+  errors (×2 on `wordfreq/__init__.py`) and a `FileSystem.writeFile`
+  error on `pyproject.toml`, after `mkdir wordfreq` via bash succeeded;
+  the model then claimed success in its final message despite the failed
+  writes (hallucinated completion). The bugfix cell (existing fixture
+  files) had no such failures (1.00) — flakiness clusters around creating
+  new dirs/files on Windows. OC-side reliability observation (harness
+  measurement, not a CA defect).
 
 ## 4. Fairness notes (post-fix)
 
@@ -146,8 +163,8 @@ rather than nuke.
 
 ## 6. Next steps
 
-1. Re-run the creation cell (both harnesses, gemma) to verify the fix
-   changes the CA outcome end-to-end.
+1. ~~Re-run the creation cell~~ DONE (2026-12-25): CA creation **0.00 →
+   1.00** post-fix; OC re-sample 0.00 (FileSystem flakiness — §3).
 2. Queued: Phase-2 f2p/p2p verification (`verify_instances.py`) → LCB
    slice → real-issues pack port → real-instance bench → TG-33 replay →
    TG-34 implementation → AU-9.
