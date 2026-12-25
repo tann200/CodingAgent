@@ -140,7 +140,12 @@ class TestCompaction:
 
 
 class TestContextBuilderSessionSummary:
-    """Tests that TASK_STATE.md is auto-injected into the system prompt."""
+    """Tests that TASK_STATE.md is auto-injected into the prompt.
+
+    TG-9: session_summary is a volatile block — it lives in the trailing
+    ``<turn_state>`` reminder (appended after the history), NOT in the
+    cacheable system-message prefix.
+    """
 
     def test_task_state_injected_when_present(self, tmp_path, monkeypatch):
         from src.core.context.context_builder import ContextBuilder
@@ -164,8 +169,10 @@ class TestContextBuilderSessionSummary:
             conversation=[],
         )
         system_content = msgs[0]["content"]
-        assert "<session_summary>" in system_content
-        assert "Fix auth bug" in system_content
+        trailing_content = msgs[-1]["content"]
+        assert "<session_summary>" not in system_content
+        assert "<session_summary>" in trailing_content
+        assert "Fix auth bug" in trailing_content
 
     def test_empty_task_state_not_injected(self, tmp_path, monkeypatch):
         from src.core.context.context_builder import ContextBuilder
@@ -184,8 +191,9 @@ class TestContextBuilderSessionSummary:
             tools=[],
             conversation=[],
         )
-        system_content = msgs[0]["content"]
-        assert "<session_summary>" not in system_content
+        assert all(
+            "<session_summary>" not in str(m.get("content", "")) for m in msgs
+        )
 
     def test_missing_task_state_file_does_not_crash(self, tmp_path, monkeypatch):
         from src.core.context.context_builder import ContextBuilder

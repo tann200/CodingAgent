@@ -368,8 +368,14 @@ def augment_turn_messages(
     turns_taken: int,
 ) -> List[Dict[str, Any]]:
     """Inject cached Turn-1 workspace bootstrap stably onto the first user message
-    (preserving KV-cache prefix reuse across Turn 2+) and active plan anchor onto
-    the latest user message.
+    (preserving KV-cache prefix reuse across Turn 2+) and append the active plan
+    anchor as a trailing reminder.
+
+    TG-9 prefix-cache stability: the anchor is APPENDED as a trailing user
+    message instead of being prepended to the latest user message.  Prepending
+    rewrites a message that may sit mid-history whenever the plan advances,
+    dropping the provider prefix cache for everything after that point; a
+    trailing append only invalidates cache from the append point onward.
     """
     out = list(messages)
 
@@ -401,9 +407,7 @@ def augment_turn_messages(
     anchor = render_active_plan_anchor(state)
     if not anchor:
         return out
-    for i in range(len(out) - 1, -1, -1):
-        if out[i].get("role") == "user" and isinstance(out[i].get("content"), str):
-            out[i] = {**out[i], "content": f"{anchor}\n\n{out[i]['content']}"}
-            return out
+    # TG-9: trailing append only — never rewrite a message that may sit
+    # mid-history (see docstring).
     out.append({"role": "user", "content": anchor})
     return out

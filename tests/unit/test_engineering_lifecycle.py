@@ -33,14 +33,23 @@ def test_prompt_card_is_budgeted_and_cannot_be_shadowed(tmp_path):
     cb = ContextBuilder(working_dir=str(tmp_path))
     def prompt(phase, budget):
         return cb.build_prompt("operational", [], "Inspect", [], [], model_tier="nano",
-                               quality_phase=phase, max_tokens=budget)[0]["content"]
+                               quality_phase=phase, max_tokens=budget)
 
-    review = prompt("review", 8000)
-    prefix, suffix = review.split(SYSTEM_PROMPT_DYNAMIC_BOUNDARY)
-    assert prefix == prompt("repair", 8000).split(SYSTEM_PROMPT_DYNAMIC_BOUNDARY)[0]
-    assert quality_card("review", brief=True) in suffix
+    review_msgs = prompt("review", 8000)
+    review = review_msgs[0]["content"]
+    repair = prompt("repair", 8000)[0]["content"]
+    # TG-9: the phase no longer perturbs the system message; the selected card
+    # lives in the trailing <turn_state> reminder instead.
+    prefix = review.split(SYSTEM_PROMPT_DYNAMIC_BOUNDARY)[0]
+    assert prefix == repair.split(SYSTEM_PROMPT_DYNAMIC_BOUNDARY)[0]
+    trailing = review_msgs[-1]["content"]
+    assert "<turn_state>" in trailing
+    assert quality_card("review", brief=True) in trailing
     assert "OVERRIDE_BODY" not in review
-    assert "<engineering_phase" not in prompt("review", 64)
+    assert "OVERRIDE_BODY" not in trailing
+    # Tiny budget omits the card entirely — nowhere in the prompt.
+    tiny_msgs = prompt("review", 64)
+    assert all("<engineering_phase" not in str(m.get("content", "")) for m in tiny_msgs)
 
 
 def test_phase_handoffs_do_not_consult_transcript():

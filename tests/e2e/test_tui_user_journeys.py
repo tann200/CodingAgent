@@ -433,7 +433,8 @@ async def test_settings_route_used_by_next_request(workspace, tmp_path, chat_end
         await pilot.press(*"number", "enter")
         assert await _wait_until(pilot, lambda: "forty two" in screen_text(app), timeout=10)
         assert models == [model]
-        assert "number" in turns[0][-1]
+        # TG-9: scan all user messages — the task text is not necessarily last.
+        assert any("number" in c for c in turns[0])
         assert secret not in json.dumps(turns)
         await pilot.press("slash", *"export", "enter")
         exports = tmp_path / "_tui_data"
@@ -893,7 +894,8 @@ async def test_typed_prompt_response_receipt_and_history(workspace, chat_endpoin
             assert area.text == "what\nnumber" and not turns
             await pilot.press("enter")
             assert await _wait_until(pilot, lambda: bool(turns), timeout=5)
-            assert "what\nnumber" in turns[0][-1]
+            # TG-9: scan all user messages — the trailing one is <turn_state>.
+            assert any("what\nnumber" in c for c in turns[0])
             assert area.text == ""
             assert app._bridge.history == [("user", "what\nnumber")]
             assert "You: what" in screen_text(app)
@@ -914,7 +916,9 @@ async def test_typed_prompt_response_receipt_and_history(workspace, chat_endpoin
         await pilot.press("down")
         assert area.text == ""
         assert [role for role, _ in app._bridge.history] == ["user", "assistant"] * 2
-        assert len(turns) == 2 and "next" in turns[1][-1]
+        # TG-9: the trailing user message is the <turn_state> reminder; the
+        # follow-up text lives in the task message (scan all user messages).
+        assert len(turns) == 2 and any("next" in c for c in turns[1])
         assert any("what\nnumber" in message for message in turns[1][:-1])
 
 

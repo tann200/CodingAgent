@@ -63,7 +63,10 @@ def _make_scripted_loop(monkeypatch, tmp_path, scenario, scenario_name, *, promp
 
     async def mock_call_model(messages, model=None, provider=None, *largs, **kwargs):
         if prompts is not None:
-            prompts.append(messages[0]["content"])
+            # TG-9: the phase card now lives in the trailing <turn_state>
+            # reminder instead of the system message, so capture the full
+            # prompt text for phase extraction.
+            prompts.append("\n".join(str(m.get("content", "")) for m in messages))
         return adapter.generate(messages, model=model, provider=provider, **kwargs)
 
     for target in _CALL_MODEL_TARGETS:

@@ -244,10 +244,16 @@ terminal receipt outcome.
 
 `src/core/context/` constructs tier-budgeted prompts from identity, roles,
 active tool guidance, installed/workspace skills and repository instructions.
-Workspace/user/external content remains untrusted and uses nonce envelopes.
-Nested instructions load lazily; compaction preserves tool-call/result groups.
-Static-prefix and output-budget logic reduce pressure but do not establish live
-KV-cache hit rates or general latency savings.
+The system message is a byte-stable cacheable prefix: per-turn volatile state
+(`task_progress`, `session_summary`, `past_mistakes`, the engineering-phase
+card) rides in a trailing `<turn_state>` reminder appended after the history
+(`context/turn_state_reminder.py`), and the active-plan anchor appends as a
+trailing user message, so provider prefix caches survive todo/progress
+updates. Relocated blocks are sanitized at fetch time, so the move is
+trust-neutral; workspace/user/external content remains untrusted and uses
+nonce envelopes. Nested instructions load lazily; compaction preserves
+tool-call/result groups. Static-prefix and output-budget logic reduce pressure
+but do not establish live KV-cache hit rates or general latency savings.
 
 `src/core/indexing/` supplies lexical/symbol/import ranking and optional LSP.
 Index refresh occurs after mutations; a failed parse may retain last-good

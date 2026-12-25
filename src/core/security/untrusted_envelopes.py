@@ -50,6 +50,10 @@ _STRUCTURAL_PROMPT_TAGS: frozenset[str] = frozenset(
         "project_config_instructions",
         "prior_context",
         "frozen_memory",
+        # TG-9: trailing <turn_state> reminder envelope — volatile context
+        # blocks relocated out of the system prompt for prefix-cache
+        # stability; forged closers/openers must be escaped like the rest.
+        "turn_state",
         # SEC-16 (Nov28 audit): LSP context blocks carry language-server output
         # (workspace-derived) into the prompt; forged closers/openers of these
         # blocks must be escaped like other structural tags.

@@ -111,7 +111,13 @@ async def test_stream_and_recovery(stream_workspace, stream_server):  # noqa: F8
         try:
             assert await _wait_until(pilot, lambda: bool(requests), timeout=5)
             assert requests[0].get("stream") is True
-            assert prompt in requests[0]["messages"][-1]["content"]
+            # TG-9: the trailing message is the <turn_state> reminder; the
+            # task text lives in the user task message.
+            assert any(
+                prompt in str(m.get("content", ""))
+                for m in requests[0]["messages"]
+                if m.get("role") == "user"
+            )
             assert "You: Explain [bold]π[/bold] 東京" in screen_text(app)
             if mode in {"normal", "cancel"}:
                 assert await _wait_until(pilot, lambda: partial in screen_text(app), timeout=4)
@@ -144,7 +150,13 @@ async def test_stream_and_recovery(stream_workspace, stream_server):  # noqa: F8
             assert app._latest_receipt["outcome"] == "success"
             assert app._latest_receipt["run_seq"] == 2
             expected = prompt if follow_up == "/continue" else follow_up
-            assert len(requests) == 2 and expected in requests[1]["messages"][-1]["content"]
+            # TG-9: the trailing message is the <turn_state> reminder; the
+            # follow-up text lives in the user task message.
+            assert len(requests) == 2 and any(
+                expected in str(m.get("content", ""))
+                for m in requests[1]["messages"]
+                if m.get("role") == "user"
+            )
             release.set()
             assert await _wait_until(pilot, finished.is_set, timeout=2)
             await pilot.pause()

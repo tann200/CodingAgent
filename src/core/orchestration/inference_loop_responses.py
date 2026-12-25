@@ -6,7 +6,7 @@ import asyncio
 import json
 import re
 import threading as _threading
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from src.core.logger import logger as guilogger
 from src.core.orchestration.tool_result_formatter import (
@@ -298,6 +298,30 @@ def _apply_run_status(
     return response
 
 
+def _format_completion_log(final_state: Optional[Dict[str, Any]]) -> str:
+    """Completion log line carrying the REAL turn counters (TG-9).
+
+    The legacy ``rounds`` key is initialized to 0 and never incremented by
+    the frontier loop (the loop tracks turns locally and writes them to
+    ``state["run"]`` on exit), so logs used to read "completed in 0 rounds"
+    and masked the true turn count.  Report ``run.turns`` / ``run.tool_calls``
+    instead; the dead ``rounds`` key is left untouched because the
+    round-0 perception gate in repo_context reads it.
+    """
+    if not final_state:
+        return "Graph execution completed"
+    run_state = final_state.get("run") or {}
+    try:
+        turns = int(run_state.get("turns") or 0)
+    except (TypeError, ValueError):
+        turns = 0
+    try:
+        tool_calls = int(run_state.get("tool_calls") or 0)
+    except (TypeError, ValueError):
+        tool_calls = 0
+    return f"Graph execution completed in {turns} turns ({tool_calls} tool calls)"
+
+
 def _build_success_response(orch: Any, final_state: Dict[str, Any]) -> Dict[str, Any]:
     """Build the run_agent_once response from final graph state (fail-closed)."""
     if final_state:
@@ -312,11 +336,7 @@ def _build_success_response(orch: Any, final_state: Dict[str, Any]) -> Dict[str,
     tool_results = extracted["tool_results"]
     last_tool_name = extracted["last_tool_name"]
 
-    guilogger.info(
-        f"Graph execution completed in {final_state.get('rounds', 0) if final_state else 0} rounds"
-        if final_state
-        else "Graph execution completed"
-    )
+    guilogger.info(_format_completion_log(final_state))
 
     if final_state is not None:
         final_state["_session_modified_files"] = list(getattr(orch, "_session_modified_files", []))

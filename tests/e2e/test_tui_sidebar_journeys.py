@@ -66,7 +66,9 @@ async def test_sidebar_provider_usage_and_new_session(workspace, chat_endpoint):
         await pilot.press(*"/queue", "space", *"later", "enter")
         await pilot.press(*"second", "enter")
         assert await _wait_until(pilot, lambda: len(app.query(".task_receipt_card")) == 3, timeout=8)
-        assert len(turns) == 3 and "later" in turns[2][-1]
+        # TG-9: turns[i] holds the user-message contents; the last is the
+        # trailing <turn_state> reminder, so scan all user messages.
+        assert len(turns) == 3 and any("later" in c for c in turns[2])
         assert "Pending: 0 | Queue: 0" in screen_text(app)
         assert "In: 69 | Out: 21" in screen_text(app)
         await pilot.press(*"/new", "enter")

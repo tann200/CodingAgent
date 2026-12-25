@@ -254,6 +254,7 @@ def build_output_format_block(
         return (
             "<output_format>\n"
             "Use the native JSON function calling API for all tool calls; do not emit markdown tool blocks.\n"
+            "Batch independent tool calls in one response when possible (reads parallel; mutations sequential).\n"
             "Stop calling tools once the task is verified complete and reply concisely.\n"
             "</output_format>"
         )

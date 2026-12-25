@@ -65,6 +65,36 @@ def flatten_content(content: Any) -> str:
     return str(content)
 
 
+def maybe_skip_provider_probes_for_explicit_routing(
+    provider: Optional[str],
+    model: Optional[str],
+    *,
+    dbg_fn: Optional[Callable[[str], None]] = None,
+) -> bool:
+    """Skip background provider probes for explicit ``--provider``/``--model`` runs.
+
+    TG-9 startup cost: every headless run probed ALL configured local
+    providers over HTTP (``GET /models`` each, ~6s of synchronous startup
+    waste) even when the caller explicitly selected provider and model — the
+    explicit routing override is applied only AFTER Orchestrator
+    construction, so the probe had already fired.  This helper honors the
+    existing ``CODINGAGENT_DISABLE_BACKGROUND_PROBES`` mechanism (read at
+    probe time by ``ProviderManager.probe_providers`` and
+    ``background_model_check``) for explicit one-shot runs.
+
+    Returns True when the env var was set by this call.  An operator-set
+    value is never overwritten (they may have set it to ``0`` deliberately).
+    """
+    _probe_env = os.environ.get("CODINGAGENT_DISABLE_BACKGROUND_PROBES", "").strip()
+    if (provider or model) and not _probe_env:
+        os.environ["CODINGAGENT_DISABLE_BACKGROUND_PROBES"] = "1"
+        (dbg_fn or (lambda _m: None))(
+            "[src.main] explicit --provider/--model: background provider probes skipped"
+        )
+        return True
+    return False
+
+
 def run_headless(
     task: str,
     output_format: str,
@@ -179,6 +209,11 @@ def run_headless(
             classify_headless_status,
             exit_code_for_status,
         )
+
+        # TG-9: explicit --provider/--model routing makes the all-provider
+        # startup probe pure waste; set the disable env BEFORE Orchestrator
+        # construction (the routing override below is applied too late for it).
+        maybe_skip_provider_probes_for_explicit_routing(provider, model, dbg_fn=dbg_fn)
 
         _orch_kwargs: dict[str, Any] = {
             "working_dir": workdir,

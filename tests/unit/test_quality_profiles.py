@@ -74,10 +74,10 @@ def test_profile_renderers_are_deterministic_and_bounded():
     assert profile_fallbacks("strict") == ("strict", "standard", "minimal")
 
 
-def test_prompt_injects_selected_profile_after_dynamic_boundary(tmp_path):
+def test_prompt_injects_selected_profile_in_trailing_turn_state(tmp_path):
     cb = ContextBuilder(working_dir=str(tmp_path))
 
-    def prompt(profile: str) -> str:
+    def messages(profile: str) -> list:
         return cb.build_prompt(
             "operational",
             [],
@@ -88,15 +88,25 @@ def test_prompt_injects_selected_profile_after_dynamic_boundary(tmp_path):
             quality_phase="review",
             quality_profile=profile,
             max_tokens=8000,
-        )[0]["content"]
+        )
 
-    standard = prompt("standard")
-    strict = prompt("strict")
-    standard_prefix, standard_suffix = standard.split(SYSTEM_PROMPT_DYNAMIC_BOUNDARY)
-    strict_prefix, strict_suffix = strict.split(SYSTEM_PROMPT_DYNAMIC_BOUNDARY)
+    standard = messages("standard")
+    strict = messages("strict")
+    # TG-9 prefix-cache stability: the system message is byte-identical
+    # across profiles — the selected card moved out of the prompt prefix
+    # into the trailing <turn_state> reminder appended after the history.
+    standard_system = standard[0]["content"]
+    strict_system = strict[0]["content"]
+    assert standard_system == strict_system
+    standard_prefix, _ = standard_system.split(SYSTEM_PROMPT_DYNAMIC_BOUNDARY)
+    strict_prefix, _ = strict_system.split(SYSTEM_PROMPT_DYNAMIC_BOUNDARY)
     assert standard_prefix == strict_prefix
-    assert "Compare each requested deliverable with observed evidence" in strict_suffix
-    assert "Compare each requested deliverable with observed evidence" not in standard_suffix
+    footer = "Compare each requested deliverable with observed evidence"
+    standard_all = "\n".join(str(m.get("content", "")) for m in standard)
+    strict_trailing = strict[-1]["content"]
+    assert footer not in standard_all
+    assert "<turn_state>" in strict_trailing
+    assert footer in strict_trailing
 
 
 @pytest.mark.parametrize(("budget", "expected"), [(160, "strict"), (110, "standard"), (60, "minimal"), (20, None)])
@@ -106,7 +116,7 @@ def test_profile_budget_fallback_is_deterministic(tmp_path, monkeypatch, budget,
     cb = ContextBuilder(working_dir=str(tmp_path), token_estimator=lambda text: len(text.split()))
     monkeypatch.setattr(cb, "_build_static_system_prefix", lambda **kwargs: "Base prompt")
     monkeypatch.setattr(cb, "_build_dynamic_prompt_parts", lambda **kwargs: [])
-    prompt = cb.build_prompt(
+    msgs = cb.build_prompt(
         "operational",
         [],
         "Review the change",
@@ -116,9 +126,18 @@ def test_profile_budget_fallback_is_deterministic(tmp_path, monkeypatch, budget,
         quality_phase="review",
         quality_profile="strict",
         max_tokens=budget,
-    )[0]["content"]
-    expected_card = "\n\n" + quality_card("review", profile=expected) if expected else ""
-    assert prompt == "Base prompt" + expected_card
+    )
+    # TG-9: the per-turn card never lands in the system message; it lives in
+    # the trailing <turn_state> reminder — or nowhere when the budget omits it.
+    assert msgs[0]["content"] == "Base prompt"
+    all_content = "\n".join(str(m.get("content", "")) for m in msgs)
+    if expected:
+        assert (
+            "<turn_state>\n" + quality_card("review", profile=expected) + "\n</turn_state>"
+            in all_content
+        )
+    else:
+        assert "<turn_state>" not in all_content
 
 
 def test_runtime_policy_quality_profile_defaults_and_serialization():

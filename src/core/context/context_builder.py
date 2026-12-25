@@ -42,6 +42,11 @@ from src.core.context.context_prompt_sections_mixin import (
     _MIN_TODO_CHARS,  # noqa: F401
     _ContextPromptSectionsMixin,
 )
+from src.core.context.turn_state_reminder import (
+    build_turn_state_reminder,
+    select_phase_card,
+    split_stable_volatile,
+)
 
 # Gap 3: Plugin hooks — lazy import so the registry is not required at import time.
 try:
@@ -651,36 +656,31 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
             include_prior_context=include_prior_context,
         )
 
-        # Assemble final system message: static prefix + dynamic parts joined.
-        if dynamic_parts:
-            full_system = static_prefix + "\n\n" + "\n\n".join(dynamic_parts)
+        # PREFIX-CACHE STABILITY (TG-9): volatile dynamic blocks (todo
+        # progress, session summary, past mistakes) and the per-turn phase
+        # card move to a trailing <turn_state> reminder appended AFTER the
+        # history (below), keeping msg[0] (system) and msg[1] (task)
+        # byte-stable so the provider prefix/KV cache survives every turn.
+        # See the turn_state_reminder module docstring for the full rationale.
+        stable_parts, volatile_parts = split_stable_volatile(dynamic_parts)
+
+        # Assemble final system message: static prefix + STABLE dynamic parts.
+        if stable_parts:
+            full_system = static_prefix + "\n\n" + "\n\n".join(stable_parts)
         else:
             full_system = static_prefix
 
-        if quality_phase:
-            from src.core.context.quality_cards import quality_card
-            from src.core.context.quality_profiles import (
-                normalize_quality_profile,
-                profile_fallbacks,
-                profile_rule,
-                quality_profile_for_model_tier,
-            )
-
-            selected = (
-                normalize_quality_profile(quality_profile)
-                or quality_profile_for_model_tier(model_tier)
-            )
-            # Keep the stable prefix cacheable, leave room for the task/history,
-            # and omit optional guidance rather than truncate a card mid-rule.
-            for candidate in profile_fallbacks(selected):
-                card = quality_card(quality_phase, profile=candidate)
-                if not card:
-                    break
-                cap = profile_rule(candidate).token_cap
-                if (self.token_estimator(card) <= cap
-                        and self.token_estimator(full_system + "\n\n" + card) <= max_tokens * 0.85):
-                    full_system += "\n\n" + card
-                    break
+        phase_card = select_phase_card(
+            quality_phase=quality_phase,
+            quality_profile=quality_profile,
+            model_tier=model_tier,
+            base_system=full_system,
+            max_tokens=max_tokens,
+            token_estimator=self.token_estimator,
+        )
+        if phase_card:
+            volatile_parts.append(phase_card)
+        turn_state_reminder = build_turn_state_reminder(volatile_parts)
 
         # TASK-13 / P-M2: Compute actual system token cost after assembly so
         # conversation_quota uses the true remaining headroom (no double subtraction).
@@ -713,7 +713,16 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
                     except Exception:
                         system_tokens = _SYSTEM_OVERHEAD_TOKENS
 
-        conversation_quota = max(0, max_tokens - system_tokens)
+        # TG-9: the trailing <turn_state> reminder lives outside the system
+        # message; reserve its tokens from the conversation quota so
+        # system + history + reminder still fit within max_tokens.
+        reminder_tokens = 0
+        if turn_state_reminder:
+            try:
+                reminder_tokens = int(self.token_estimator(turn_state_reminder) or 0)
+            except Exception:
+                reminder_tokens = 0
+        conversation_quota = max(0, max_tokens - system_tokens - reminder_tokens)
         if conversation_quota <= 0:
             logger.warning(
                 "context_builder: conversation quota exhausted (max_tokens=%d, "
@@ -731,6 +740,12 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
             conversation_quota=conversation_quota,
             use_native_tools=use_native_tools,
         )
+
+        if turn_state_reminder:
+            # Trailing position (TG-9): appended AFTER the full history so the
+            # cacheable prefix (system + task + history) is never rewritten
+            # mid-prompt; only this reminder and the new turn are re-prefilled.
+            built_messages.append({"role": "user", "content": turn_state_reminder})
 
         built_messages = redact_data(built_messages)
         self._emit_context_built_hook(built_messages)
