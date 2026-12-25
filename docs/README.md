@@ -37,5 +37,8 @@
   [Nov 3](audit/2026-11-03-consolidated-remediation-roadmap.md) remediation
   roadmaps remain evidence, not active queues.
 - `measurements/`: dated provider/hardware/protocol observations, not SLAs.
+- `analysis/`: dated cross-system assessments and reference catalogues,
+  including the 2026-12-25 tool catalogues (CodingAgent, OpenCode) and their
+  strengths/gaps analysis.
 - Superseded plans and the task diary are available in Git history at
   `c104e7f`. Unmatched historical findings remain open under DP-10.
