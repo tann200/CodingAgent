@@ -59,8 +59,18 @@ class TestSplitShellSegmentsAndAst:
 
 
 class TestSandboxedBashExecution:
-    def test_sandboxed_python_c_and_safe_pipelines_allowed(self, tmp_path: Path):
+    def test_sandboxed_python_c_and_safe_pipelines_allowed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
         from src.tools._bash_exec import bash
+
+        # Deterministic interpreter resolution: simulate a non-venv base
+        # interpreter with python3 on PATH so the bare argv reaches the spawn
+        # layer unchanged (venv resolution is covered by
+        # test_bash_venv_python_resolution.py).
+        monkeypatch.setattr("sys.prefix", "/usr")
+        monkeypatch.setattr("sys.base_prefix", "/usr")
+        monkeypatch.setattr("shutil.which", lambda _name: "/usr/bin/python3")
 
         with (
             patch("src.tools._bash_exec._is_os_sandbox_enforced", return_value=True),

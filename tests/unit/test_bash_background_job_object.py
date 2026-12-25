@@ -40,6 +40,13 @@ class TestWindowsBackgroundBranchRouting:
         fake_proc = MagicMock()
         fake_proc.pid = 31337
         monkeypatch.setattr(be.sys, "platform", "win32")
+        # Deterministic interpreter resolution: simulate a non-venv base
+        # interpreter with python3 on PATH so the bare argv reaches the spawn
+        # layer unchanged (venv resolution is covered by
+        # test_bash_venv_python_resolution.py).
+        monkeypatch.setattr(be.sys, "prefix", "/usr")
+        monkeypatch.setattr(be.sys, "base_prefix", "/usr")
+        monkeypatch.setattr(be.shutil, "which", lambda _name: "/usr/bin/python3")
         try:
             with (
                 patch.object(be, "_build_background_sandbox", return_value=None),

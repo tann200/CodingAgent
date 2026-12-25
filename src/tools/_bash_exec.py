@@ -82,6 +82,33 @@ _SPAWNED_BG_PIDS: Set[int] = set()
 _SPAWNED_BG_PROCS: Dict[int, tuple[Any, Optional[str]]] = {}
 
 
+def _rewrite_bare_python(cmd_parts: list[str]) -> list[str]:
+    """Resolve a bare ``python``/``python3`` argv[0] to the right interpreter.
+
+    Two failure modes are handled:
+
+    1. CA itself runs inside a virtualenv (``sys.prefix != sys.base_prefix``):
+       always spawn ``sys.executable`` (the venv's own python).  On Windows a
+       uv-style venv ``Scripts\\python.exe`` is a trampoline that re-execs the
+       BASE interpreter, so the loaded image directory is the BASE directory;
+       CreateProcess searches the parent's application directory *before*
+       PATH, so a bare ``python`` spawn silently lands on the venv-less base
+       interpreter.  Observed 2026-12-25 (bench creation cell): every
+       ``python -m pytest`` died with "No module named pytest" although
+       pytest was installed in the venv, while ``shutil.which("python")``
+       reported an unrelated system python (the sandbox PATH prepend loses
+       to app-dir precedence).
+    2. ``python`` is missing from PATH entirely: fall back to ``sys.executable``
+       (pre-existing behaviour, kept for the non-venv case).
+    """
+    if not cmd_parts or cmd_parts[0] not in ("python", "python3"):
+        return cmd_parts
+    in_venv = getattr(sys, "prefix", None) != getattr(sys, "base_prefix", None)
+    if (in_venv and sys.executable) or shutil.which(cmd_parts[0]) is None:
+        return [sys.executable] + list(cmd_parts[1:])
+    return cmd_parts
+
+
 @tool(side_effects=["execute"], tags=["coding"], permission_kind=PermissionKind.EXECUTE_BASH)
 def bash(
     command: str,
@@ -204,6 +231,12 @@ def bash(
         if seg_err is not None:
             return seg_err
 
+    # Interpreter resolution for bare python/python3 (Windows venv app-dir
+    # trap + PATH-missing fallback).  Runs after every validation/approval
+    # gate so those still see the model's original argv[0], and before both
+    # spawn paths (background below, foreground further down).
+    cmd_parts = _rewrite_bare_python(cmd_parts)
+
     # Background execution: spawn without waiting, return PID as task ID.
     # TW-2: the background path must not silently escape sandbox enforcement —
     # wrap the spawn when a backend is available, refuse when the sandbox is
@@ -311,9 +344,6 @@ def bash(
             return {"status": "error", "error": f"Command not found: {cmd_parts[0]}"}
         except OSError as e:
             return {"status": "error", "error": f"OS error: {e}"}
-
-    if cmd_parts and cmd_parts[0] == "python" and shutil.which("python") is None:
-        cmd_parts = [sys.executable] + list(cmd_parts[1:])
 
     try:
         result = _sandbox.run_sandboxed(
