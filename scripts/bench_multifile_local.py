@@ -34,6 +34,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional
 
+try:
+    # Package context (PYTHONPATH=. or -m scripts.bench_multifile_local).
+    from scripts.bench_agent_faceoff import _oc_db_forensics, _parse_ca_result_envelope
+except ImportError:
+    # Bare script context (python scripts/bench_multifile_local.py): the
+    # scripts/ directory is sys.path[0].
+    from bench_agent_faceoff import _oc_db_forensics, _parse_ca_result_envelope
+
 
 @dataclass(frozen=True)
 class MultiFileTask:
@@ -857,20 +865,29 @@ def _run_codingagent(
         },
     )
     elapsed = round(time.monotonic() - t0, 2)
-    return {
+    result = {
         "exit_code": proc.returncode,
         "elapsed_s": elapsed,
         "stderr_tail": (proc.stderr or "")[-400:].strip(),
     }
+    # Schema-3: TG-16 usage envelope from the headless JSON result line.
+    result.update(_parse_ca_result_envelope(proc.stdout or ""))
+    return result
 
 
 def _run_opencode(ws: Path, prompt: str, *, model: str, timeout: int) -> dict:
     opencode_bin = shutil.which("opencode")
     if not opencode_bin:
         return {"exit_code": -1, "elapsed_s": 0.0, "stderr_tail": "opencode CLI not found on PATH"}
+    # --dir pins the project directory: without it, `opencode run` attaches
+    # to a running server / its own cwd instead of the bench workspace.
+    # --auto auto-approves permissions for unattended runs in the throwaway
+    # workspace (same rationale as scripts/bench_agent_faceoff.py).
+    cmd = [opencode_bin, "run", "--model", model, "--dir", str(ws), "--auto", prompt]
+    start_ms = int(time.time() * 1000)
     t0 = time.monotonic()
     proc = subprocess.run(
-        [opencode_bin, "run", "--model", model, prompt],
+        cmd,
         cwd=str(ws),
         capture_output=True,
         text=True,
@@ -881,7 +898,10 @@ def _run_opencode(ws: Path, prompt: str, *, model: str, timeout: int) -> dict:
     return {
         "exit_code": proc.returncode,
         "elapsed_s": elapsed,
+        "stdout_tail": (proc.stdout or "")[-400:].strip(),
         "stderr_tail": (proc.stderr or "")[-400:].strip(),
+        # Schema-3: read-only session token counters from the OpenCode DB.
+        "forensics": _oc_db_forensics(ws, start_ms),
     }
 
 

@@ -24,6 +24,18 @@ Schema-2 improvements over the original 3-task face-off (2026-12-22 v1 run):
                            are NOT comparable while they contend for the shared
                            model server; off by default)
 
+Schema-3 additions (2026-12-25 re-run):
+  - per-run usage forensics on BOTH sides: CodingAgent's headless result
+    envelope is parsed from stdout (TG-16 counters: input/output/cached
+    tokens, cache hit rate, llm_calls, turns, tool_calls), and OpenCode's
+    session token counters are captured read-only from its local SQLite
+    database (session_v2: input/output/reasoning/cache_read/cache_write,
+    cost) plus assistant-message (~LLM calls) and tool-part (~tool calls)
+    counts.  Both captures are best-effort and never fail the run.
+  - OpenCode default model realigned to the live local config
+    (basalt/qwen4-35b-a3b -- same server and model as the CodingAgent side,
+    so the comparison isolates harness behaviour).
+
 Usage:
   python scripts/bench_agent_faceoff.py --tasks all --timeout 300
   python scripts/bench_agent_faceoff.py --tasks bugfix --repeats 3
@@ -51,13 +63,16 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 # ---------------------------------------------------------------------------
 # Shared constants
 # ---------------------------------------------------------------------------
 
-DEFAULT_OPENCODE_MODEL = "strata/qwen4-35b-a3b-ud-q4_k_m"
+# Schema-3: realigned to the live OpenCode config (~/.config/opencode/
+# opencode.jsonc defines only the "basalt" provider) and to the CodingAgent
+# side (basalt/qwen4-35b-a3b) so both harnesses hit the same local server.
+DEFAULT_OPENCODE_MODEL = "basalt/qwen4-35b-a3b"
 DEFAULT_CA_PROVIDER = "basalt"
 DEFAULT_CA_MODEL = "qwen4-35b-a3b"
 DEFAULT_SERVER_URL = "http://127.0.0.1:8080/v1"
@@ -697,12 +712,15 @@ def run_codingagent(ws: Path, prompt: str, *, provider: str, model: str,
                 "LLM_PROVIDER_FALLBACK_ENABLED": "0",
             },
         )
-        return {
+        result = {
             "exit_code": proc.returncode,
             "elapsed_s": round(time.monotonic() - t0, 2),
             "stdout_tail": (proc.stdout or "")[-600:],
             "stderr_tail": (proc.stderr or "")[-600:],
         }
+        # Schema-3: TG-16 usage envelope from the headless JSON result line.
+        result.update(_parse_ca_result_envelope(proc.stdout or ""))
+        return result
     except subprocess.TimeoutExpired:
         return {"exit_code": -2, "elapsed_s": timeout, "error": "timeout"}
 
@@ -711,6 +729,7 @@ def run_opencode(ws: Path, prompt: str, *, model: str, timeout: int) -> Dict[str
     cmd = build_opencode_cmd(ws, prompt, model)
     if cmd is None:
         return {"exit_code": -1, "elapsed_s": 0.0, "error": "opencode CLI not found on PATH"}
+    start_ms = int(time.time() * 1000)
     t0 = time.monotonic()
     try:
         proc = subprocess.run(
@@ -718,14 +737,22 @@ def run_opencode(ws: Path, prompt: str, *, model: str, timeout: int) -> Dict[str
             timeout=timeout, check=False,
             encoding="utf-8", errors="replace",
         )
-        return {
+        result = {
             "exit_code": proc.returncode,
             "elapsed_s": round(time.monotonic() - t0, 2),
             "stdout_tail": (proc.stdout or "")[-600:],
             "stderr_tail": (proc.stderr or "")[-600:],
         }
+        # Schema-3: read-only session token counters from the OpenCode DB.
+        result["forensics"] = _oc_db_forensics(ws, start_ms)
+        return result
     except subprocess.TimeoutExpired:
-        return {"exit_code": -2, "elapsed_s": timeout, "error": "timeout"}
+        return {
+            "exit_code": -2,
+            "elapsed_s": timeout,
+            "error": "timeout",
+            "forensics": _oc_db_forensics(ws, start_ms),
+        }
 
 
 def _harness_runner(name: str) -> Callable[..., Dict[str, Any]]:
@@ -769,6 +796,115 @@ def _probe_server(base_url: str, timeout: int = 5) -> Dict[str, Any]:
         return {"status": "ok", "url": url, "models": models[:20]}
     except Exception as exc:
         return {"status": "error", "url": url, "error": f"{type(exc).__name__}: {exc}"}
+
+
+# ---------------------------------------------------------------------------
+# Schema-3 usage forensics (both sides; best-effort, never raises)
+# ---------------------------------------------------------------------------
+
+
+def _parse_ca_result_envelope(stdout: str) -> Dict[str, Any]:
+    """Extract CodingAgent's headless ``--output-format json`` result line.
+
+    The final stdout line is one JSON object (``type: result``) carrying the
+    TG-16 usage envelope (input/output/cached tokens, cache hit rate,
+    llm_calls, turns, tool_calls) plus status/outcome.  Scans from the end so
+    any earlier JSON-ish output cannot shadow the real result.
+    """
+    for line in reversed(stdout.splitlines()):
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            data = json.loads(line)
+        except Exception:
+            continue
+        if isinstance(data, dict) and data.get("type") == "result":
+            usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+            return {
+                "result_status": data.get("status"),
+                "result_outcome": data.get("outcome"),
+                "usage": usage,
+            }
+    return {}
+
+
+def _oc_db_forensics(ws: Path, start_ms: int) -> Dict[str, Any]:
+    """Read-only OpenCode DB capture for one bench run.
+
+    OpenCode persists per-session token counters (input/output/reasoning/
+    cache_read/cache_write) and cost in ``~/.local/share/opencode/
+    opencode.db`` (``session_v2``).  Match the session by workspace directory
+    + creation-time window, then count assistant messages (~LLM calls), tool
+    parts (~tool calls) and compaction events.  Windows path normalization:
+    OpenCode stores forward slashes, so compare ``ws.as_posix()`` (plus a
+    case-insensitive fallback).
+    """
+    db = Path.home() / ".local" / "share" / "opencode" / "opencode.db"
+    if not db.exists():
+        return {"available": False, "reason": "no opencode.db"}
+    _SELECT = (
+        "SELECT id, model, tokens_input, tokens_output, tokens_reasoning,"
+        " tokens_cache_read, tokens_cache_write, cost"
+        " FROM session_v2 WHERE {where} AND time_created >= ?"
+        " ORDER BY time_created DESC LIMIT 1"
+    )
+    try:
+        import sqlite3
+
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)  # nosec B608 - fixed local path
+        try:
+            cur = con.cursor()
+            window = start_ms - 5000  # session created after subprocess start
+            row = cur.execute(
+                _SELECT.format(where="directory = ?"), (ws.as_posix(), window)
+            ).fetchone()
+            if row is None:
+                row = cur.execute(
+                    _SELECT.format(where="LOWER(directory) = ?"),
+                    (ws.as_posix().lower(), window),
+                ).fetchone()
+            if row is None:
+                return {"available": True, "session": None}
+            (sid, model_json, t_in, t_out, t_reason,
+             t_cache_read, t_cache_write, cost) = row
+            llm_calls = cur.execute(
+                "SELECT COUNT(*) FROM session_message"
+                " WHERE session_id = ? AND type = 'assistant'",
+                (sid,),
+            ).fetchone()[0]
+            tool_calls = cur.execute(
+                "SELECT COUNT(*) FROM session_part"
+                " WHERE session_id = ? AND type = 'tool'",
+                (sid,),
+            ).fetchone()[0]
+            compactions = cur.execute(
+                "SELECT COUNT(*) FROM session_message"
+                " WHERE session_id = ? AND type = 'compaction'",
+                (sid,),
+            ).fetchone()[0]
+            try:
+                model = json.loads(model_json or "{}").get("id")
+            except Exception:
+                model = model_json
+            return {
+                "available": True,
+                "session": sid,
+                "model": model,
+                "tokens_input": int(t_in or 0),
+                "tokens_output": int(t_out or 0),
+                "tokens_reasoning": int(t_reason or 0),
+                "tokens_cache_read": int(t_cache_read or 0),
+                "tokens_cache_write": int(t_cache_write or 0),
+                "cost": float(cost or 0.0),
+                "llm_calls": llm_calls,
+                "tool_calls": tool_calls,
+                "compactions": compactions,
+            }
+        finally:
+            con.close()
+    except Exception as exc:
+        return {"available": False, "reason": f"{type(exc).__name__}: {exc}"}
 
 
 def collect_metadata(args: argparse.Namespace) -> Dict[str, Any]:
@@ -891,6 +1027,34 @@ def _print_summary(cells: List[Dict[str, Any]]) -> None:
         (h1, s1), (h2, s2) = scores.items()
         winner = h1 if s1 >= s2 else h2
         print(f"{task_id}: {winner} wins ({max(s1, s2):.2f} vs {min(s1, s2):.2f})")
+
+    # Schema-3: per-run usage forensics (best-effort; cells without data skip).
+    def _usage_row(cell: Dict[str, Any], r: Dict[str, Any]):
+        if cell["harness"] == "codingagent":
+            u = r.get("usage") or {}
+            return (u.get("input_tokens"), u.get("output_tokens"),
+                    u.get("cached_tokens"), u.get("llm_calls"), u.get("tool_calls"))
+        f = r.get("forensics") or {}
+        if not f.get("available"):
+            return None
+        return (f.get("tokens_input"), f.get("tokens_output"),
+                f.get("tokens_cache_read"), f.get("llm_calls"), f.get("tool_calls"))
+
+    rows = []
+    for cell in cells:
+        for r in cell["runs"]:
+            row = _usage_row(cell, r)
+            if row is not None and not any(v is None for v in row):
+                rows.append((cell["task"], cell["harness"], r.get("elapsed_s", 0), *row))
+    if rows:
+        print()
+        header = (f"{'task':<15}{'harness':<14}{'elapsed':>8}{'in_tok':>9}"
+                  f"{'out_tok':>9}{'cache':>9}{'calls':>7}{'tools':>7}")
+        print(header)
+        print("-" * len(header))
+        for task_id, harness, elapsed, tin, tout, tcache, calls, tools in rows:
+            print(f"{task_id:<15}{harness:<14}{elapsed:>8.1f}{tin:>9}"
+                  f"{tout:>9}{tcache:>9}{calls:>7}{tools:>7}")
 
 
 def main() -> int:
