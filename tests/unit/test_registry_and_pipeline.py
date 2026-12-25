@@ -61,7 +61,10 @@ def test_retired_capability_tools_and_formatter_merged():
 def test_pipeline_modules_under_400_loc_and_stage_unit_tests(tmp_path):
     repo_root = Path(__file__).resolve().parents[2]
     pipeline_dir = repo_root / "src/core/orchestration/pipeline"
-    expected_modules = {"__init__.py", "preflight.py", "permissions.py", "dispatch.py", "post_hooks.py"}
+    expected_modules = {
+        "__init__.py", "preflight.py", "permissions.py", "dispatch.py",
+        "post_hooks.py", "read_before_write.py",
+    }
     actual = {p.name for p in pipeline_dir.glob("*.py")}
     assert expected_modules.issubset(actual)
 
@@ -69,8 +72,8 @@ def test_pipeline_modules_under_400_loc_and_stage_unit_tests(tmp_path):
         line_count = len(py_file.read_text(encoding="utf-8").splitlines())
         assert line_count <= 400, f"{py_file.name} has {line_count} lines (limit 400)"
 
-    # Stage 1 (preflight): read-before-write blocks unread existing file
-    from src.core.orchestration.pipeline.preflight import _check_read_before_write
+    # Stage 1 (read_before_write, split from preflight.py): blocks unread existing file
+    from src.core.orchestration.pipeline.read_before_write import _check_read_before_write
 
     target = tmp_path / "existing.py"
     target.write_text("x = 1\n", encoding="utf-8")

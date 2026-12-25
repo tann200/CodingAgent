@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Any, Collection, Dict, Optional, cast
+from typing import Any, Collection, Dict, Optional
 
 from src.core.orchestration.loop_guards import format_unknown_tool_error
 from src.core.orchestration.pipeline.permissions import (
@@ -16,6 +16,7 @@ from src.core.orchestration.pipeline.permissions import (
     _check_agent_permission_override,
     get_effective_workdir,
 )
+from src.core.orchestration.pipeline.read_before_write import _extract_path_arg
 from src.core.orchestration.tool_constants import _write_permission_audit
 from src.tools.constants import WRITE_TOOL_NAMES
 
@@ -25,58 +26,6 @@ try:
     from src.core.logger import logger as guilogger
 except Exception:
     guilogger = logger  # type: ignore[assignment]
-
-_PATH_ARG_KEYS = ("path", "file_path", "src_path", "src", "old_path", "dir_path", "directory")
-
-
-def _extract_path_arg(args: dict) -> Optional[str]:
-    """Extract the primary path argument from a tool's args dict."""
-    for key in _PATH_ARG_KEYS:
-        val = args.get(key)
-        if val:
-            return cast(str, val)
-    return None
-
-
-def _check_read_before_write(
-    orch: Any,
-    name: str,
-    args: dict,
-    workspace_guard_tools: Collection[str],
-) -> Optional[Dict[str, Any]]:
-    """Enforce read-before-write for write tools."""
-    if name not in workspace_guard_tools:
-        return None
-    path_arg = _extract_path_arg(args)
-    if not path_arg:
-        return None
-
-    try:
-        eff_wd = get_effective_workdir(orch) or Path(".")
-        target = Path(eff_wd) / path_arg
-        resolved_path = str(target.resolve())
-        from src.tools.guardrails import _get_ctx_read_files, _global_lock
-
-        with _global_lock:
-            in_guardrails = resolved_path in _get_ctx_read_files()
-        if in_guardrails:
-            orch._session_read_files.add(resolved_path)
-
-        if target.exists() and resolved_path not in orch._session_read_files:
-            from src.core.orchestration.tool_output_reducer import is_surgical_preview_edit_allowed
-            if is_surgical_preview_edit_allowed(orch, name, args, resolved_path):
-                return None
-            return {
-                "ok": False,
-                "error": (
-                    f"Security/Logic violation: You must read '{path_arg}' "
-                    "before writing to it. Use read_file first to inspect the current content."
-                ),
-            }
-    except Exception as exc:
-        logger.error("read-before-write security check failed for %r: %s", name, exc)
-        return {"ok": False, "error": f"Security check (read-before-write) failed closed: {exc}"}
-    return None
 
 
 def _check_workspace_scope_guard(

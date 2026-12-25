@@ -71,8 +71,11 @@ def check_read_before_write(path: str, workdir: Optional[str] = None) -> Dict[st
     """Check that a file was read before allowing a write.
 
     When running inside an Orchestrator, checks only that orchestrator's
-    ``_session_read_files`` (no cross-session bleed). Otherwise checks the
-    ContextVar and global sets under ``_global_lock``.
+    ``_session_read_files`` (no cross-session bleed).  Files the session
+    itself wrote (``_session_modified_files``) count as known content — the
+    agent produced the current bytes, so a prior read cannot add knowledge
+    (faceoff evidence 2026-12-26, click-3362 CA cell).  Otherwise checks
+    the ContextVar and global sets under ``_global_lock``.
 
     Args:
         path: The path of the file to write (resolved or relative).
@@ -88,10 +91,24 @@ def check_read_before_write(path: str, workdir: Optional[str] = None) -> Dict[st
 
     active_orch = _ACTIVE_ORCHESTRATOR_VAR.get(None)
     orch_reads = getattr(active_orch, "_session_read_files", None) if active_orch is not None else None
+    orch_writes = (
+        getattr(active_orch, "_session_modified_files", None)
+        if active_orch is not None
+        else None
+    )
     # Perform existence check and set membership together inside _global_lock.
     with _global_lock:
         if isinstance(orch_reads, set):
-            was_read = (p in orch_reads) or (p in _get_ctx_read_files())
+            known_written = (
+                orch_writes
+                if isinstance(orch_writes, (set, frozenset, list, tuple))
+                else ()
+            )
+            was_read = (
+                (p in orch_reads)
+                or (p in _get_ctx_read_files())
+                or (p in known_written)
+            )
         else:
             was_read = (p in _get_ctx_read_files()) or (p in _global_read_files)
         file_exists = Path(p).exists()

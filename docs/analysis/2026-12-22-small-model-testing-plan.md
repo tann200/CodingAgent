@@ -309,3 +309,103 @@ configured with the parking fix live for a later small-class revisit
 (ComfyUI untouched — 300 MiB, not the bottleneck). Session traffic shares
 the qwen4 engine during the run (max-running 3); the agent stays idle
 while cells run.
+
+## 8. qwen4 full-suite faceoff (2026-12-25 → 26) — results, root causes, fixes shipped
+
+### 8.1 Scorecard
+
+Full 4-instance suite on harness defaults (CA `qwen4-35b-a3b`, OC
+`basalt/qwen4-35b-a3b`, shared :8080 engine, 900 s/cell, v3 prompt,
+1 repeat; `bench_qwen4_full.json`; tree quiescent during the run; cells
+strictly sequential — CA first per instance, never concurrent):
+
+| Instance | CA | OC | Notes |
+|---|---|---|---|
+| pytest-4497-runxfail-crash | 0.00 | 1.00 | CA fixed the bug correctly, then rolled back (§8.2a) |
+| pytest-15471-pytester-env | 1.00 | 1.00 | CA's only win — the 900 s kill skipped finalize, fix survived |
+| click-3362-hyphen-wrap | 0.00 | 1.00 | read-before-write false positive + starvation (§8.2b) |
+| pytest-440-fixture-finalizer-capture | 0.00 | 1.00 | scratch-file verify failure; recovery starved (§8.2c) |
+
+OC 4/4, CA 1/4. **The settlement guard behaved correctly in all three CA
+zeros**: each run legitimately settled `failed` and the fail-closed guard
+rolled it back (FU23-H2 pins: `test_frontier_exit.py` asserts budget
+exhaustion → failed; SPEC pins rollback-failure reporting). The defects
+are upstream of the guard. The guard was *not* changed.
+
+### 8.2 Root-cause chain (all three zero-scoring CA cells stopped at exactly 36 model calls)
+
+- **(a) 4497 — turn-budget starvation.** `error: "Turn budget exhausted
+  before task completion."` The agent had fetched the upstream PR diff,
+  written a repro, fixed 4 files, and run the repro successfully — then hit
+  the standard-tier cap (`runtime_policy.py`, `turn_limit=36`) before
+  declaring completion. `failed` → guard rolled back correct work →
+  grader saw the pristine repo → 0.00.
+- **(b) click-3362 — read-before-write false positive + starvation.** The
+  agent created `repro_check_env.py` via write_file; a later write to the
+  same file was blocked by both enforcement layers ("You must read ...
+  before writing to it") because the guards checked only
+  `_session_read_files` and never credited the session's own writes
+  (`_session_modified_files`). The run settled failed at the same 36-turn
+  cap; rollback destroyed the fix.
+- **(c) 440 — scratch-file verification failure + starved recovery.**
+  Verify ran (616 ms): the agent's scratch `test_issue440_repro.py`
+  violated the pytest repo's *own* ruff config (`I002` future-annotations;
+  `FA100`/`I` selected in the workspace pyproject — honest verification,
+  no CA config bleed), tests failed, security errored on 1 file →
+  `settlement_deferred` → recovery needed turns to clean up and hit the
+  same 36-turn cap → `failed` → rollback.
+
+Secondary friction (logged, not fixed here): Windows cells run without
+sandbox enforcement (`sandbox_enforced: false`), so bash preflight denies
+`&&` and shell operators — CA burned calls working around it; OC is
+unaffected.
+
+### 8.3 Fixes shipped (named tests; full canonical gate green before commit)
+
+1. **Read-before-write credits session writes** — both enforcement layers
+   now treat `orch._session_modified_files` as known content: a file the
+   session itself wrote needs no fresh read before the next write (the
+   agent produced the current bytes). Files neither read nor written by the
+   session stay blocked — fail-closed unchanged. The pipeline guard moved
+   out of `preflight.py` (399 LOC against the 400-LOC pipeline ceiling)
+   into the new `pipeline/read_before_write.py` (82 LOC) per the AGENTS.md
+   split guidance; preflight is 348 LOC after the split. Tests:
+   `tests/unit/test_session_write_read_before_write.py` (preflight +
+   guardrails unit pins + end-to-end create→edit replay via `execute_tool`).
+2. **Standard-tier turn budget 36 → 48** — faceoff evidence: 3/3 cells
+   starved mid-task at 36. 48 keeps strict tier ordering (16/24/48/60) and
+   fits the 900 s unattended wall at local decode speeds (~9 s/turn).
+   Tests: `tests/unit/test_tier_turn_budget_calibration.py`.
+
+Settlement semantics are unchanged: failed/cancelled runs still roll back.
+The fixes remove the upstream failure causes, not the guard. No README /
+ARCHITECTURE surface carries the turn table (runtime_policy docstring is
+the source of truth and was updated); the record lives here.
+
+### 8.4 Deferred follow-ups
+
+- **AU-10/TG-34 lint repair** (§2 prescription): auto-fix trivially
+  fixable lint or downgrade lint-only verification failures instead of
+  rolling back verified-good work over scratch-file noise.
+- **Write-time formatter vs `old_string` misses**: CA formats written
+  content (`formatted: True`; e.g. `'hi'` → `"hi"`), so the model's next
+  `old_string` can miss its own file — the §2.2 edit-loop/budget-burn
+  pattern recurred in 440's receipts. The closest-match hint exists;
+  consider echoing formatter-normalized content after writes.
+- **Budget-aware convergence nudge** (§2 prescription): inject
+  converge-and-declare guidance as the turn budget nears exhaustion.
+- **Verify test-target discovery includes scratch/repro files** — repro
+  scripts are designed to fail; consider excluding obvious scratch
+  patterns or guiding cleanup before completion.
+- **Compact-tier budget revisit** on the gemma re-run (parking fix live).
+- **Timeout-survival asymmetry**: killed cells (OC 900 s; CA 15471) keep
+  their work because the kill skips finalize, while completed-but-failed
+  CA cells lose theirs — bench scoring semantics need a decision for
+  symmetric measurement.
+
+### 8.5 Re-run plan
+
+Rerun the full suite on the fixed tree (same flags, tree quiescent).
+Expectation: the 4497/click/440 CA cells either complete within 48 turns
+or fail for genuine reasons; the rollback-destroyed zeros convert to real
+scores. OC baseline (4/4) unchanged.

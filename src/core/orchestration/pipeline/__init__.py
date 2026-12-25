@@ -36,11 +36,13 @@ from src.core.orchestration.pipeline.post_hooks import (
     resolve_tool_output_max_chars,
 )
 from src.core.orchestration.pipeline.preflight import (
-    _check_read_before_write,
     _check_workspace_scope_guard,
-    _extract_path_arg,
     _run_preflight_and_lookup,
     _run_sandbox_and_snapshot,
+)
+from src.core.orchestration.pipeline.read_before_write import (
+    _check_read_before_write,
+    _extract_path_arg,
 )
 
 __all__ = [

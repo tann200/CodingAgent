@@ -123,7 +123,7 @@ class TestModelTiersAndRuntimePolicy2026:
         assert standard.policy_tier == "standard"
         assert standard.toolset_name == "standard-flat"
         assert standard.tool_limit == 14
-        assert standard.turn_limit == 36
+        assert standard.turn_limit == 48  # 2026-12-26 faceoff calibration (§8)
         assert standard.max_parallel_reads == 5
 
         frontier = resolve_runtime_policy(
