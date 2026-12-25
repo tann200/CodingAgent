@@ -739,22 +739,17 @@ async def test_setup_route_failure_preserves_previous_and_save_reopens(workspace
         assert "qwen3.5:9b" in summary, summary
 
 
-# DP-14 item 7: quarantined known-flaky test.  Under full-suite load the 5 s
-# focus_input mount wait for #copilot_login_btn races the settings screen's
-# first paint.  Documented flake class: the recorded DP-10d-era gate evidence
-# has this test failing 2/3 under load; it was hardened twice (sibling mount
-# wait 5f097a3, then the deploy-box bounded wait) and the race has since
-# moved to this mount.  Passes in isolation.  Held out of the offline
-# baseline until the timing-robustness fix lands; the conftest expiry gate
-# fails every run once expires passes or the 120-day window cap is exceeded.
-# See tests/unit/test_quality_gate_pins.py for the pinned window/inventory.
-@pytest.mark.quarantine(
-    expires="2027-03-23",
-    reason="Windows load-timing flake: 5s focus_input mount wait for "
-    "#copilot_login_btn races the settings screen first paint; documented "
-    "flake class (hardened twice, race moved to this mount), passes in "
-    "isolation. Held out of the offline baseline until the fix lands.",
-)
+# Flake history (DP-14 item 7): quarantined for a Windows load-timing race —
+# the 5 s focus_input mount wait for #copilot_login_btn lost against the
+# settings screen's first paint; two symptom-level hardenings (sibling mount
+# wait 5f097a3, deploy-box bounded wait) moved the race instead of fixing
+# it.  Root cause found 2026-12-25: the settings screen renders the Copilot
+# row only once the async startup provider catalog has arrived (the row is
+# gated on self._providers, screen.py), and this test pressed ctrl+s without
+# waiting for that precondition — the sibling reachability test in
+# test_tui_action_inventory.py has always waited for it.
+# Precondition added; de-quarantined back into the baseline (pin removed
+# from tests/unit/test_quality_gate_pins.py in the same commit).
 async def test_copilot_cancel_and_disconnect_retry(workspace, monkeypatch):
     from tui.tui_src.ui.features.oauth.screen import DeploymentSelectScreen
     from tui.tui_src.ui.features.settings.screen import SettingsScreen
@@ -777,6 +772,13 @@ async def test_copilot_cancel_and_disconnect_retry(workspace, monkeypatch):
     monkeypatch.setattr(SettingsScreen, "_load_copilot_auth_module", lambda self: Auth)
     app = AgentApp(working_dir=workspace, trusted=True)
     async with app.run_test(size=(150, 55)) as pilot:
+        # Precondition: the Copilot row (and thus #copilot_login_btn) mounts
+        # only after the async startup provider catalog arrives.  Same wait
+        # the sibling reachability test uses; the 12 s ceiling matches the
+        # widened cold-start budget in the sidebar/stream journeys.
+        assert await _wait_until(
+            pilot, lambda: bool(app._settings.available_providers), timeout=12
+        )
         await pilot.press("ctrl+s")
         form = app.screen
         await focus_input(app, pilot, "copilot_login_btn")

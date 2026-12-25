@@ -112,10 +112,6 @@ _PINNED_QUARANTINE_INVENTORY = {
         "tests/e2e/test_tui_session_journeys.py",
         "test_restart_search_fork_resume_and_delete",
     ),
-    (
-        "tests/e2e/test_tui_user_journeys.py",
-        "test_copilot_cancel_and_disconnect_retry",
-    ),
 }
 
 # Jobs whose pytest steps are declined from the per-test --timeout pin.  The
