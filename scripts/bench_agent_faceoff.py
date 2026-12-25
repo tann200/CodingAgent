@@ -829,82 +829,156 @@ def _parse_ca_result_envelope(stdout: str) -> Dict[str, Any]:
     return {}
 
 
-def _oc_db_forensics(ws: Path, start_ms: int) -> Dict[str, Any]:
+def _oc_db_forensics(ws: Path, start_ms: int, db_path: Optional[Path] = None) -> Dict[str, Any]:
     """Read-only OpenCode DB capture for one bench run.
 
     OpenCode persists per-session token counters (input/output/reasoning/
-    cache_read/cache_write) and cost in ``~/.local/share/opencode/
-    opencode.db`` (``session_v2``).  Match the session by workspace directory
-    + creation-time window, then count assistant messages (~LLM calls), tool
-    parts (~tool calls) and compaction events.  Windows path normalization:
-    OpenCode stores forward slashes, so compare ``ws.as_posix()`` (plus a
-    case-insensitive fallback).
+    cache_read/cache_write) and cost in ``~/.local/share/opencode/opencode.db``.
+    CLI ``run`` sessions land in the legacy ``session`` table (v1); the desktop
+    app uses ``session_v2`` (v2).  Query v1 first (bench runs are CLI), fall
+    back to v2.  v1 assistant message rows carry per-call ``tokens`` dicts
+    (input/output/reasoning/cache{read,write}), giving per-call cache
+    discipline; v2 message rows do not.  Session-counter semantics (verified
+    against per-call sums): ``tokens_input`` is the NON-CACHED delta total and
+    ``tokens_cache_read`` the cached prompt tokens re-read across calls, so
+    total prompt volume = input + cache_read.
+
+    Match the session by workspace directory + creation-time window.
+    Windows path normalization: OpenCode stores forward slashes, so compare
+    ``ws.as_posix()`` (plus a case-insensitive fallback).  Best-effort:
+    never raises.
     """
-    db = Path.home() / ".local" / "share" / "opencode" / "opencode.db"
+    db = db_path if db_path is not None else (
+        Path.home() / ".local" / "share" / "opencode" / "opencode.db"
+    )
     if not db.exists():
         return {"available": False, "reason": "no opencode.db"}
-    _SELECT = (
-        "SELECT id, model, tokens_input, tokens_output, tokens_reasoning,"
-        " tokens_cache_read, tokens_cache_write, cost"
-        " FROM session_v2 WHERE {where} AND time_created >= ?"
-        " ORDER BY time_created DESC LIMIT 1"
-    )
     try:
         import sqlite3
 
         con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)  # nosec B608 - fixed local path
         try:
-            cur = con.cursor()
-            window = start_ms - 5000  # session created after subprocess start
-            row = cur.execute(
-                _SELECT.format(where="directory = ?"), (ws.as_posix(), window)
-            ).fetchone()
-            if row is None:
-                row = cur.execute(
-                    _SELECT.format(where="LOWER(directory) = ?"),
-                    (ws.as_posix().lower(), window),
-                ).fetchone()
-            if row is None:
-                return {"available": True, "session": None}
-            (sid, model_json, t_in, t_out, t_reason,
-             t_cache_read, t_cache_write, cost) = row
-            llm_calls = cur.execute(
-                "SELECT COUNT(*) FROM session_message"
-                " WHERE session_id = ? AND type = 'assistant'",
-                (sid,),
-            ).fetchone()[0]
-            tool_calls = cur.execute(
-                "SELECT COUNT(*) FROM session_part"
-                " WHERE session_id = ? AND type = 'tool'",
-                (sid,),
-            ).fetchone()[0]
-            compactions = cur.execute(
-                "SELECT COUNT(*) FROM session_message"
-                " WHERE session_id = ? AND type = 'compaction'",
-                (sid,),
-            ).fetchone()[0]
-            try:
-                model = json.loads(model_json or "{}").get("id")
-            except Exception:
-                model = model_json
-            return {
-                "available": True,
-                "session": sid,
-                "model": model,
-                "tokens_input": int(t_in or 0),
-                "tokens_output": int(t_out or 0),
-                "tokens_reasoning": int(t_reason or 0),
-                "tokens_cache_read": int(t_cache_read or 0),
-                "tokens_cache_write": int(t_cache_write or 0),
-                "cost": float(cost or 0.0),
-                "llm_calls": llm_calls,
-                "tool_calls": tool_calls,
-                "compactions": compactions,
-            }
+            return _oc_session_forensics(con, ws, start_ms)
         finally:
             con.close()
     except Exception as exc:
         return {"available": False, "reason": f"{type(exc).__name__}: {exc}"}
+
+
+def _tables_present(cur: Any, names: tuple) -> bool:
+    """True iff every named table exists in the SQLite database."""
+    found = {
+        r[0]
+        for r in cur.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        ).fetchall()
+    }
+    return all(n in found for n in names)
+
+
+def _oc_session_forensics(con: Any, ws: Path, start_ms: int) -> Dict[str, Any]:
+    """Locate the bench session (v1 ``session`` first, then ``session_v2``)."""
+    cur = con.cursor()
+    window = start_ms - 5000  # session created after subprocess start
+    posix = ws.as_posix()
+    schemas = (
+        # (session_table, message_table, part_table, message_has_type_col)
+        ("session", "message", "part", False),
+        ("session_v2", "session_message", "session_part", True),
+    )
+    for table, msg_table, part_table, typed in schemas:
+        # Skip schemas whose tables are absent (older OC versions ship only
+        # one of the two layouts); a missing table must not sink the capture.
+        if not _tables_present(cur, (table, msg_table, part_table)):
+            continue
+        row = None
+        for where, dval in (("directory = ?", posix), ("LOWER(directory) = ?", posix.lower())):
+            row = cur.execute(
+                f"SELECT id, model, tokens_input, tokens_output, tokens_reasoning,"
+                f" tokens_cache_read, tokens_cache_write, cost"
+                f" FROM {table} WHERE {where} AND time_created >= ?"
+                " ORDER BY time_created DESC LIMIT 1",
+                (dval, window),
+            ).fetchone()
+            if row is not None:
+                break
+        if row is None:
+            continue
+        (sid, model_json, t_in, t_out, t_reason,
+         t_cache_read, t_cache_write, cost) = row
+        per_call: List[Dict[str, Any]] = []
+        llm_calls = 0
+        if typed:
+            llm_calls = cur.execute(
+                f"SELECT COUNT(*) FROM {msg_table} WHERE session_id = ? AND type = 'assistant'",
+                (sid,),
+            ).fetchone()[0]
+            compactions = cur.execute(
+                f"SELECT COUNT(*) FROM {msg_table} WHERE session_id = ? AND type = 'compaction'",
+                (sid,),
+            ).fetchone()[0]
+        else:
+            # v1: role/type live inside the data JSON; scan Python-side
+            # (sessions are small) instead of relying on the JSON1 extension.
+            compactions = 0
+            for (d,) in cur.execute(
+                f"SELECT data FROM {msg_table} WHERE session_id = ? ORDER BY rowid", (sid,)
+            ).fetchall():
+                try:
+                    j = json.loads(d)
+                except Exception:
+                    continue
+                if j.get("role") == "assistant":
+                    llm_calls += 1
+                    toks = j.get("tokens")
+                    if isinstance(toks, dict):
+                        cache = toks.get("cache") if isinstance(toks.get("cache"), dict) else {}
+                        per_call.append({
+                            "input": int(toks.get("input", 0) or 0),
+                            "output": int(toks.get("output", 0) or 0),
+                            "reasoning": int(toks.get("reasoning", 0) or 0),
+                            "cache_read": int(cache.get("read", 0) or 0),
+                            "cache_write": int(cache.get("write", 0) or 0),
+                            "total": int(toks.get("total", 0) or 0),
+                        })
+        if typed:
+            tool_calls = cur.execute(
+                f"SELECT COUNT(*) FROM {part_table} WHERE session_id = ? AND type = 'tool'",
+                (sid,),
+            ).fetchone()[0]
+        else:
+            # v1: part type lives inside the data JSON.
+            tool_calls = 0
+            for (d,) in cur.execute(
+                f"SELECT data FROM {part_table} WHERE session_id = ? ORDER BY rowid", (sid,)
+            ).fetchall():
+                try:
+                    j = json.loads(d)
+                except Exception:
+                    continue
+                if j.get("type") == "tool":
+                    tool_calls += 1
+        try:
+            model = json.loads(model_json or "{}").get("id")
+        except Exception:
+            model = model_json
+        return {
+            "available": True,
+            "table": table,
+            "session": sid,
+            "model": model,
+            "tokens_input": int(t_in or 0),
+            "tokens_output": int(t_out or 0),
+            "tokens_reasoning": int(t_reason or 0),
+            "tokens_cache_read": int(t_cache_read or 0),
+            "tokens_cache_write": int(t_cache_write or 0),
+            "cost": float(cost or 0.0),
+            "llm_calls": llm_calls,
+            "tool_calls": tool_calls,
+            "compactions": compactions,
+            "per_call": per_call,
+        }
+    return {"available": True, "session": None}
 
 
 def collect_metadata(args: argparse.Namespace) -> Dict[str, Any]:

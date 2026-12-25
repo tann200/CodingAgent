@@ -893,7 +893,11 @@ async def test_typed_prompt_response_receipt_and_history(workspace, chat_endpoin
             await pilot.press(*"what", "shift+enter", *"number")
             assert area.text == "what\nnumber" and not turns
             await pilot.press("enter")
-            assert await _wait_until(pilot, lambda: bool(turns), timeout=5)
+            # Cold-start budget (shared with the sidebar/stream journeys):
+            # first-prompt bridge warmup + graph lazy-imports can exceed 5s
+            # under full-suite load; 12s keeps real-failure detection while
+            # removing the observed flake.
+            assert await _wait_until(pilot, lambda: bool(turns), timeout=12)
             # TG-9: scan all user messages — the trailing one is <turn_state>.
             assert any("what\nnumber" in c for c in turns[0])
             assert area.text == ""

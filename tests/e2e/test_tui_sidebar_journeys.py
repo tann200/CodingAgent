@@ -51,7 +51,12 @@ async def test_sidebar_provider_usage_and_new_session(workspace, chat_endpoint):
     async with app.run_test(size=(150, 60)) as pilot:
         try:
             await pilot.press(*"number", "enter")
-            assert await _wait_until(pilot, lambda: bool(turns), timeout=5)
+            # Cold-start budget: the first prompt pays bridge-worker warmup +
+            # graph lazy-imports, which measured ~4-7s under full-suite load
+            # (observed e2e flake: the 5s window expired before the first
+            # request reached the fake endpoint). 12s matches the server-side
+            # hold budget and keeps the per-test total far inside --timeout.
+            assert await _wait_until(pilot, lambda: bool(turns), timeout=12)
             assert "Phase:" in screen_text(app)
         finally:
             release.set()

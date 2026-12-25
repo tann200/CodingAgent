@@ -354,6 +354,14 @@ def _build_usage_payload(orch: Any, final_state: Optional[Dict[str, Any]]) -> Op
         hit_rate = float(totals.get("cache_hit_rate", 0.0) or 0.0)
     except (TypeError, ValueError):
         hit_rate = 0.0
+    # TG-32: per-call cache series so consumers can decompose the hit rate
+    # (cold first call vs mid-run churn).  Tolerate trackers that predate
+    # the series (mocks, older orchestrators) with an empty list.
+    try:
+        _series_fn = getattr(orch.cost_tracker, "per_call_cache_series", None)
+        per_call_cache = [dict(e) for e in _series_fn()] if callable(_series_fn) else []
+    except Exception:
+        per_call_cache = []
     return {
         "input_tokens": int(totals.get("input_tokens", 0) or 0),
         "output_tokens": int(totals.get("output_tokens", 0) or 0),
@@ -363,6 +371,7 @@ def _build_usage_payload(orch: Any, final_state: Optional[Dict[str, Any]]) -> Op
         "llm_calls": int(totals.get("llm_calls", 0) or 0),
         "turns": turns,
         "tool_calls": tool_calls,
+        "per_call_cache": per_call_cache,
     }
 
 

@@ -507,6 +507,10 @@ def run_headless(
             ),
             "turns": int(_result_usage.get("turns", 0) or 0),
             "tool_calls": int(_result_usage.get("tool_calls", 0) or 0),
+            # TG-32: per-call cache series rides through from the payload
+            # builder (envelope wins; no tracker fallback — the envelope is
+            # built FROM the tracker series).
+            "per_call_cache": list(_result_usage.get("per_call_cache") or []),
         }
 
         from src.core.security.redaction import redact_data, redact_secrets

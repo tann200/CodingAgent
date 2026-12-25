@@ -33,7 +33,7 @@ import os
 import tempfile
 import threading
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +82,11 @@ class SessionCostTracker:
         self._total_cache_creation_tokens: int = 0
         self._llm_call_count: int = 0
         self._gross_prompt_tokens: int = 0
+        # TG-32: per-call cache series (prompt_tokens / cache_read_tokens as
+        # reported per LLM call, in call order).  Aggregate counters cannot
+        # show WHERE cache discipline breaks (cold first call vs mid-run
+        # prefix churn); the series can.  Exposed via per_call_cache_series().
+        self._per_call_cache_series: List[Dict[str, int]] = []
         # P4-4: budget ceiling
         self._budget_ceiling_usd: Optional[float] = (
             float(budget_ceiling_usd) if budget_ceiling_usd is not None else None
@@ -124,6 +129,17 @@ class SessionCostTracker:
                 "llm_calls": self._llm_call_count,
                 "cache_hit_rate": round(hit_rate, 4),
             }
+
+    def per_call_cache_series(self) -> List[Dict[str, int]]:
+        """Return a copy of the per-call cache series (TG-32).
+
+        Each entry is ``{"prompt_tokens": int, "cache_read_tokens": int}``
+        as the provider reported it for one LLM call, in call order.  The
+        first entry is the cold call; steady-state hit rate is observable
+        from entries 2..n without ring-buffer forensics.
+        """
+        with self._lock:
+            return [dict(entry) for entry in self._per_call_cache_series]
 
     def record_tool_call(self, tool_name: str, count: int = 1) -> None:
         """Increment the in-memory usage counter for *tool_name*."""
@@ -175,6 +191,12 @@ class SessionCostTracker:
             self._total_cache_read_tokens += max(0, int(cache_read_tokens or 0))
             self._total_cache_creation_tokens += max(0, int(cache_creation_tokens or 0))
             self._llm_call_count += 1
+            # TG-32: record the per-call cache observation BEFORE aggregating
+            # so bench/forensics consumers can decompose the hit rate.
+            self._per_call_cache_series.append({
+                "prompt_tokens": max(0, int(prompt_tokens or 0)),
+                "cache_read_tokens": max(0, int(cache_read_tokens or 0)),
+            })
             _gross = max(0, int(prompt_tokens or 0))
             if input_excludes_cache:
                 _gross += max(0, int(cache_read_tokens or 0))
@@ -322,6 +344,7 @@ class SessionCostTracker:
             self._total_cache_creation_tokens = 0
             self._llm_call_count = 0
             self._gross_prompt_tokens = 0
+            self._per_call_cache_series = []
             self._budget_exceeded_notified = False
 
     def get_buffer(self) -> Dict[str, int]:

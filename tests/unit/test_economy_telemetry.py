@@ -5,6 +5,10 @@ Named acceptance tests for the TASKLIST TG-16 row:
   values on a scripted (fake-tracker) run
 - completion log includes batch rate (pinned in test_prompt_cache_stability)
 - payload redaction unchanged (existing redaction-sink tests)
+
+TG-32 extension: the per-call cache series (prompt_tokens/cache_read_tokens
+per LLM call, in order) rides tracker → usage payload → headless envelope so
+cache-hit-rate regressions can be decomposed without ring-buffer forensics.
 """
 
 from types import SimpleNamespace
@@ -81,7 +85,80 @@ def test_usage_payload_carries_telemetry_and_run_counters(tmp_path) -> None:
         "llm_calls": 1,
         "turns": 8,
         "tool_calls": 20,
+        "per_call_cache": [{"prompt_tokens": 1000, "cache_read_tokens": 600}],
     }
+
+
+# ----------------------------------------------------------------------
+# TG-32: per-call cache series (tracker -> payload -> headless envelope)
+# ----------------------------------------------------------------------
+
+
+def test_per_call_cache_series_accumulates_in_order(tmp_path) -> None:
+    t = SessionCostTracker(working_dir=tmp_path)
+    t.record_llm_usage(prompt_tokens=7000, completion_tokens=10, cache_read_tokens=0)
+    t.record_llm_usage(prompt_tokens=7200, completion_tokens=12, cache_read_tokens=6900)
+    t.record_llm_usage(prompt_tokens=7400, completion_tokens=14, cache_read_tokens=7100)
+    series = t.per_call_cache_series()
+    assert series == [
+        {"prompt_tokens": 7000, "cache_read_tokens": 0},
+        {"prompt_tokens": 7200, "cache_read_tokens": 6900},
+        {"prompt_tokens": 7400, "cache_read_tokens": 7100},
+    ]
+    # Aggregates are unchanged by the series addition.
+    totals = t.token_totals()
+    assert totals["llm_calls"] == 3
+    assert totals["cache_read_tokens"] == 14000
+
+
+def test_per_call_cache_series_returns_copy(tmp_path) -> None:
+    t = SessionCostTracker(working_dir=tmp_path)
+    t.record_llm_usage(prompt_tokens=100, completion_tokens=1, cache_read_tokens=50)
+    series = t.per_call_cache_series()
+    series[0]["prompt_tokens"] = 999999
+    series.append({"prompt_tokens": -1, "cache_read_tokens": -1})
+    assert t.per_call_cache_series() == [
+        {"prompt_tokens": 100, "cache_read_tokens": 50}
+    ]
+
+
+def test_reset_clears_per_call_cache_series(tmp_path) -> None:
+    t = SessionCostTracker(working_dir=tmp_path)
+    t.record_llm_usage(prompt_tokens=100, completion_tokens=1, cache_read_tokens=50)
+    t.reset()
+    assert t.per_call_cache_series() == []
+
+
+def test_usage_payload_per_call_cache_tolerates_tracker_without_series(tmp_path) -> None:
+    from src.core.orchestration.inference_loop_responses import _build_usage_payload
+
+    # A tracker predating TG-32 (or a mock) lacks the method: the payload
+    # degrades to an empty series instead of raising.
+    legacy = SimpleNamespace(token_totals=lambda: {
+        "input_tokens": 5, "output_tokens": 2, "cache_read_tokens": 0,
+        "cache_creation_tokens": 0, "llm_calls": 1, "cache_hit_rate": 0.0,
+    })
+    payload = _build_usage_payload(SimpleNamespace(cost_tracker=legacy), {"run": {}})
+    assert payload is not None
+    assert payload["per_call_cache"] == []
+
+
+def test_usage_payload_per_call_cache_malformed_series_degrades(tmp_path) -> None:
+    from src.core.orchestration.inference_loop_responses import _build_usage_payload
+
+    def _boom():
+        raise RuntimeError("corrupt series")
+
+    tracker = SimpleNamespace(
+        token_totals=lambda: {
+            "input_tokens": 5, "output_tokens": 2, "cache_read_tokens": 0,
+            "cache_creation_tokens": 0, "llm_calls": 1, "cache_hit_rate": 0.0,
+        },
+        per_call_cache_series=_boom,
+    )
+    payload = _build_usage_payload(SimpleNamespace(cost_tracker=tracker), {"run": {}})
+    assert payload is not None
+    assert payload["per_call_cache"] == []
 
 
 def test_usage_payload_garbage_run_counters_degrade_to_zero(tmp_path) -> None:

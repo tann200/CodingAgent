@@ -118,7 +118,11 @@ async def test_stream_and_recovery(stream_workspace, stream_server, monkeypatch)
         assert area.text == prompt
         await pilot.press("enter")
         try:
-            assert await _wait_until(pilot, lambda: bool(requests), timeout=5)
+            # Cold-start budget (shared with the sidebar/user journeys):
+            # first-prompt bridge warmup + graph lazy-imports can exceed 5s
+            # under full-suite load; 12s keeps real-failure detection while
+            # removing the observed flake.
+            assert await _wait_until(pilot, lambda: bool(requests), timeout=12)
             assert requests[0].get("stream") is True
             # TG-9: the trailing message is the <turn_state> reminder; the
             # task text lives in the user task message.
