@@ -371,3 +371,66 @@ class TestDumpResults:
         bench._dump_results(out, {"cells": [{"task": "analysis"}]})
         assert json.loads(out.read_text(encoding="utf-8")) == \
             {"cells": [{"task": "analysis"}]}
+
+
+class TestOcPromptDelivery:
+    """Named regression tests: OC prompt delivery via the --file attachment.
+
+    Windows argv truncation (2026-12-25 s2 evidence, session-DB verified):
+    ``opencode run``'s message positional silently truncates a
+    newline-bearing message AT THE FIRST NEWLINE -- multi-paragraph bench
+    prompts arrived as their first line only, and the model rationally
+    "asked for the bug report" that never arrived.  The fix delivers the
+    prompt byte-exact as a ``--file`` attachment with a one-line
+    instruction BEFORE it (yargs array options consume trailing
+    positionals as file arguments).
+    """
+
+    def test_build_cmd_attachment_shape(self, tmp_path: Path) -> None:
+        task_md = tmp_path / "TASK.md"
+        task_md.write_text("body\n\nsecond para", encoding="utf-8")
+        cmd = bench.build_opencode_cmd(tmp_path, "body\n\nsecond para", "m/x",
+                                       task_file=task_md)
+        assert cmd is not None
+        assert "--file" in cmd
+        assert cmd[cmd.index("--file") + 1] == str(task_md)
+        # The instruction must precede --file (yargs arrays eat trailing
+        # positionals as file arguments -- proven 2026-12-25).
+        assert cmd.index(bench._OC_ATTACHMENT_INSTRUCTION) < cmd.index("--file")
+        # Prompt content must not ride argv (the newline-truncation vector).
+        assert "body\n\nsecond para" not in cmd
+
+    def test_build_cmd_inline_default_unchanged(self, tmp_path: Path) -> None:
+        cmd = bench.build_opencode_cmd(tmp_path, "single line prompt", "m/x")
+        assert cmd is not None
+        assert cmd[-1] == "single line prompt"
+        assert "--file" not in cmd
+
+    def test_run_opencode_writes_byte_exact_task_md(self, tmp_path: Path,
+                                                    monkeypatch) -> None:
+        captured: dict = {}
+
+        def fake_run(cmd, *, cwd, env, timeout, stdout_path, stderr_path):
+            captured["cmd"] = cmd
+            Path(stdout_path).write_text("", encoding="utf-8")
+            Path(stderr_path).write_text("", encoding="utf-8")
+            return 0, False
+
+        monkeypatch.setattr(bench.shutil, "which",
+                            lambda name: "opencode-bin")
+        monkeypatch.setattr(bench, "_run_process_tree", fake_run)
+        monkeypatch.setattr(bench, "_oc_db_forensics",
+                            lambda ws, ms, db_path=None: {"available": False})
+        ws = tmp_path / "ws"
+        ws.mkdir()
+        art = tmp_path / "art"
+        prompt = "Line one.\n\nLine two.\nMARKER_TAIL"
+        res = bench.run_opencode(ws, prompt, model="m/x", timeout=5,
+                                 artifacts_dir=art)
+        assert res.get("prompt_delivery") == "file-attachment"
+        task_md = art / "TASK.md"
+        assert task_md.read_text(encoding="utf-8") == prompt  # byte-exact
+        joined = " ".join(str(c) for c in captured["cmd"])
+        assert "MARKER_TAIL" not in joined  # content rides the attachment
+        assert "--file" in captured["cmd"]
+        assert captured["cmd"][captured["cmd"].index("--file") + 1] == str(task_md)

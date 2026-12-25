@@ -84,7 +84,7 @@ import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_VERSION = 4
@@ -715,7 +715,27 @@ def build_codingagent_cmd(ws: Path, prompt: str, provider: str, model: str) -> L
     return cmd
 
 
-def build_opencode_cmd(ws: Path, prompt: str, model: str) -> Optional[List[str]]:
+_OC_ATTACHMENT_INSTRUCTION = (
+    "The attached TASK.md contains your task. Follow it exactly."
+)
+
+
+def build_opencode_cmd(ws: Path, prompt: str, model: str,
+                       task_file: Optional[Path] = None) -> Optional[List[str]]:
+    """Build the one-shot ``opencode run`` argv.
+
+    Windows argv truncation (s2 evidence, 2026-12-25, session-DB verified):
+    a message positional containing newlines is silently truncated AT THE
+    FIRST NEWLINE by the OC CLI before it reaches the message store -- every
+    multi-paragraph bench prompt (real-issues v1/v2/v3) arrived as its first
+    line only, and the model rationally "asked for the bug report" that
+    never arrived.  With *task_file*, the prompt is delivered as a
+    ``--file`` attachment (content inlined into the model context
+    byte-exact; verified against the session DB) plus a one-line
+    instruction; the message positional stays newline-free.  The
+    instruction MUST precede ``--file``: yargs array options consume
+    trailing positionals as file arguments.
+    """
     opencode_bin = shutil.which("opencode")
     if not opencode_bin:
         return None
@@ -723,6 +743,9 @@ def build_opencode_cmd(ws: Path, prompt: str, model: str) -> Optional[List[str]]
     # a running server / its own cwd, NOT the subprocess cwd).
     # --auto auto-approves permissions: required for unattended runs in an
     # isolated throwaway workspace with harmless, graded tasks.
+    if task_file is not None:
+        return [opencode_bin, "run", "--model", model, "--dir", str(ws), "--auto",
+                _OC_ATTACHMENT_INSTRUCTION, "--file", str(task_file)]
     return [opencode_bin, "run", "--model", model, "--dir", str(ws), "--auto", prompt]
 
 
@@ -906,22 +929,30 @@ def _oc_bench_env(bench_home: Path) -> Dict[str, str]:
 def run_opencode(ws: Path, prompt: str, *, model: str, timeout: int,
                  bench_home: Optional[Path] = None,
                  artifacts_dir: Optional[Path] = None) -> Dict[str, Any]:
-    cmd = build_opencode_cmd(ws, prompt, model)
-    if cmd is None:
-        return {"exit_code": -1, "elapsed_s": 0.0,
-                "error": "opencode CLI not found on PATH"}
     start_ms = int(time.time() * 1000)
     t0 = time.monotonic()
-    env = _oc_bench_env(bench_home) if bench_home is not None else dict(os.environ)
-    db_path = (
-        bench_home / ".local" / "share" / "opencode" / "opencode.db"
-        if bench_home is not None else None
-    )
     if artifacts_dir is None:
         artifacts_dir = Path(tempfile.mkdtemp(prefix="oc_bench_cell_"))
     artifacts_dir.mkdir(parents=True, exist_ok=True)
     out_path = artifacts_dir / "stdout.log"
     err_path = artifacts_dir / "stderr.log"
+    # Prompt delivery: the OC CLI truncates a newline-bearing message
+    # positional at the first newline on Windows argv (s2 evidence --
+    # every multi-paragraph real-issues prompt arrived as its first line).
+    # Deliver the prompt byte-exact as a --file attachment (content is
+    # inlined into the model context) plus a one-line instruction.  TASK.md
+    # doubles as the sent-content evidence artifact.
+    task_md = artifacts_dir / "TASK.md"
+    task_md.write_text(prompt, encoding="utf-8")
+    cmd = build_opencode_cmd(ws, prompt, model, task_file=task_md)
+    if cmd is None:
+        return {"exit_code": -1, "elapsed_s": 0.0,
+                "error": "opencode CLI not found on PATH"}
+    env = _oc_bench_env(bench_home) if bench_home is not None else dict(os.environ)
+    db_path = (
+        bench_home / ".local" / "share" / "opencode" / "opencode.db"
+        if bench_home is not None else None
+    )
     rc, timed_out = _run_process_tree(
         cmd, cwd=ws, env=env, timeout=timeout,
         stdout_path=out_path, stderr_path=err_path,
@@ -935,6 +966,7 @@ def run_opencode(ws: Path, prompt: str, *, model: str, timeout: int,
         "stdout_tail": stdout[-600:],
         "stderr_tail": stderr[-600:],
         "artifacts": {"stdout": str(out_path), "stderr": str(err_path)},
+        "prompt_delivery": "file-attachment",
     }
     if timed_out:
         result["error"] = "timeout"
@@ -1199,11 +1231,22 @@ def collect_metadata(args: argparse.Namespace) -> Dict[str, Any]:
     return meta
 
 
-def _list_workspace_files(ws: Path, cap: int = 200) -> Dict[str, Any]:
-    """File listing for hygiene evidence; call BEFORE grading (graders add files)."""
+def _list_workspace_files(ws: Path, cap: int = 200,
+                          skip_dir_parts: Tuple[str, ...] = ()) -> Dict[str, Any]:
+    """File listing for hygiene evidence; call BEFORE grading (graders add files).
+
+    ``skip_dir_parts`` drops any file with a matching directory component
+    BEFORE the cap window is applied: a capped alphabetical window over a
+    tree whose .venv/.git dominate manufactures phantom added/removed pairs
+    when the window contents shift (observed in s2: 9 consecutive pygments
+    lexer files "removed" by pip/pyc churn during a cell -- zero real
+    deletions).  The default keeps the unfiltered behavior.
+    """
+    skip = frozenset(skip_dir_parts)
     paths = sorted(
         str(p.relative_to(ws)).replace("\\", "/")
         for p in ws.rglob("*") if p.is_file()
+        and not (skip & set(p.relative_to(ws).parts[:-1]))
     )
     return {"count": len(paths), "paths": paths[:cap], "truncated": len(paths) > cap}
 

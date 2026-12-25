@@ -22,12 +22,18 @@ Harness parity notes:
     friction rather than bug-fixing capability.  All command-safety layers
     (Gate 1/2 analysis, denylist, sandbox, workspace confinement) and audit
     recording remain in force under the permissive policy.
-  - Prompt v2 (``PROMPT_VARIANT``) is action-directive and byte-identical
-    for both harnesses: the s1 run (2026-12-25) measured 4/4 conversational
-    acknowledgements with zero tool calls from OC x gemma-4-12b under a
-    briefing-style v1 prompt, while CA's 6-stage runner acted regardless.
-    v2 forbids acking, keeps the venv steering, and stays directive about
-    behaviour -- never about fix method (no strategy leaks).
+  - Prompt v3 (``PROMPT_VARIANT``) is byte-identical for both harnesses and
+    mirrors the faceoff task-prompt structure (short task-first imperative +
+    success-criteria bullets + "run the suite before you finish").
+    Delivery note: the s1 "4/4 acks" and the sanity runs' "please provide
+    the bug report" answers were NOT model inertia -- the OC CLI truncates
+    a newline-bearing message positional at the first newline on Windows
+    argv, so every multi-paragraph prompt arrived as its first line
+    (session-DB verified, 2026-12-25).  ``run_opencode`` now delivers the
+    prompt byte-exact as a ``--file`` attachment (content inlined into the
+    model context) plus a one-line instruction.  v3 keeps the venv steering
+    and the do-not-modify-tests contract, and stays outcome-directive --
+    never about fix method (no strategy leaks).
   - Prompts steer agents to the workspace venv interpreter
     (``.venv/Scripts/python.exe -m pytest ...``): bare ``python`` resolves to
     the harness-side interpreter (CA: the 8a1544e venv pin; OC: system PATH),
@@ -80,8 +86,23 @@ SCHEMA_VERSION = 1
 
 # Prompt label recorded into every run/cell record and the run metadata, so
 # result JSONs are self-describing about which prompt produced them
-# (v1 = briefing-style, s1 2026-12-25; v2 = action-directive, s2 onward).
-PROMPT_VARIANT = "v2"
+# (v1 = briefing-style, s1; v2 = "WORKING RULES" block; v3 = faceoff-style
+# task-first, s2 onward).  The "inert OC" readings under v1/v2/v3 were
+# later proven to be OC CLI newline truncation of the message positional --
+# see the build_prompt docstring; delivery is now a --file attachment.
+PROMPT_VARIANT = "v3"
+
+# Workspace-delta hygiene (s2 sanity evidence, 2026-12-25): infrastructure
+# directories are not model work, and a capped alphabetical listing window
+# over a tree whose .venv/.git dominate manufactures phantom diffs when the
+# window contents shift (observed: 9 consecutive pygments lexers "removed"
+# by pip/pyc churn during a cell -- zero real deletions).  Exclude them
+# before the cap; raise the cap so real source trees stay fully windowed.
+_INFRA_DIR_PARTS = frozenset({
+    ".venv", ".git", "__pycache__", ".pytest_cache", ".ruff_cache",
+    ".mypy_cache", ".codingAgent", "node_modules", ".tox", ".nox",
+})
+_DELTA_LISTING_CAP = 10000
 
 # Verbose pytest per-test outcome lines (same parse as verify_instances.py).
 _RESULT_RE = re.compile(r"^(.*?::\S+)\s+(PASSED|FAILED|ERROR|XFAIL|XPASS)\b")
@@ -236,33 +257,38 @@ def default_ws_base() -> Path:
 
 
 def build_prompt(inst: Dict[str, Any]) -> str:
-    """Action-directive prompt (v2), byte-identical for both harnesses.
+    """Task-first prompt (v3), byte-identical for both harnesses.
 
-    v1 ("You are working on ... Task: fix ...") produced 4/4 conversational
-    acknowledgements with zero tool calls from OC x gemma-4-12b in s1: a
-    12B model under a one-shot session reads a briefing as "await
-    instructions".  v2 forbids acking and demands in-session work; it stays
-    directive about behaviour, never about method (no fix-strategy leaks --
-    telling the model HOW to fix would inflate scores).
+    Structure mirrors the faceoff bugfix/creation prompts: short situation
+    statement, "Fix ... so that:" success-criteria bullets, explicit test
+    command, two guardrail lines.  Outcome-directive only -- never about
+    fix method (no strategy leaks).
+
+    History: the s1/s2 "inert OC" readings (acks, "please provide the bug
+    description") were disproven 2026-12-25 -- the OC CLI truncates a
+    newline-bearing message positional at the first newline on Windows
+    argv, so the model only ever saw the prompt's first line (session-DB
+    verified).  Delivery is now a byte-exact ``--file`` attachment (see
+    ``run_opencode``); the task-first shape is kept as good practice, not
+    because meta-framing was ever the culprit.
     """
     return (
-        f"Fix the following bug in the {inst['repo']} repository checked out "
-        f"in the current workspace (base commit {inst['base_sha'][:12]}).\n"
+        f"The {inst['repo']} repository checked out in the current workspace "
+        f"(base commit {inst['base_sha'][:12]}) has a bug. The bug report is "
+        f"below.\n"
         "\n"
-        "WORKING RULES - follow exactly:\n"
-        "- Start working immediately. Do not acknowledge, summarize, or ask "
-        "what to do; make the code changes and verify them in this session.\n"
-        "- Run tests with the workspace venv:  .venv/Scripts/python.exe "
-        "-m pytest <path>  (Windows).\n"
-        "  Bare `python` resolves to a different interpreter without this "
-        "repository's packages.\n"
-        "- Confirm the failing behavior by running the relevant tests, fix "
-        "the source, then re-run the tests to prove the fix.\n"
-        "- Keep changes minimal and focused on the issue. Graded tests are "
-        "pristine repository test files; do not modify tests to make them "
-        "pass.\n"
+        "Fix the source code so that:\n"
+        "- the behavior described in the bug report is corrected, and\n"
+        "- the repository's existing tests still pass. Run them with the "
+        "workspace venv:  .venv/Scripts/python.exe -m pytest <path>  "
+        "(Windows).  Bare `python` resolves to a different interpreter "
+        "without this repository's packages.\n"
         "\n"
-        f"Issue #{inst['issue']}: {inst['issue_title']}\n"
+        "Do not modify test files to make them pass -- graded tests are "
+        "pristine repository test files. Run the relevant tests before you "
+        "finish and make sure the fix holds.\n"
+        "\n"
+        f"Bug report -- Issue #{inst['issue']}: {inst['issue_title']}\n"
         "\n"
         f"{inst['issue_body']}\n"
     )
@@ -523,7 +549,8 @@ def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
             print(f"  [{rid}/{harness} run {run_idx}] BUILD ERROR: {exc}", flush=True)
             continue
 
-        files_before = faceoff._list_workspace_files(ws)
+        files_before = faceoff._list_workspace_files(
+            ws, cap=_DELTA_LISTING_CAP, skip_dir_parts=_INFRA_DIR_PARTS)
         prompt = build_prompt(inst)
         if harness == "codingagent":
             result = run_ca_cell(
@@ -535,7 +562,8 @@ def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
                 ws, prompt, model=args.opencode_model, timeout=args.timeout,
                 bench_home=oc_home, artifacts_dir=art_dir,
             )
-        files_after = faceoff._list_workspace_files(ws)
+        files_after = faceoff._list_workspace_files(
+            ws, cap=_DELTA_LISTING_CAP, skip_dir_parts=_INFRA_DIR_PARTS)
         grading = grade_instance(ws, inst, cache, artifacts_dir=art_dir,
                                  timeout=args.grade_timeout)
 
@@ -613,6 +641,20 @@ def _misdirection_candidates(ws: Path) -> List[Path]:
     return out
 
 
+def _fresh_candidate(p: Path, since_ts: float, *, grace_s: float = 1.0) -> bool:
+    """True if *p* exists and its mtime is at/after *since_ts* (minus grace).
+
+    Misdirection-evidence guard: drive-root paths like ``<drive>:\\probe_dir``
+    can hold debris from earlier bench runs, so a candidate only counts when
+    THIS probe modified/created it.
+    """
+    try:
+        st = p.stat()
+    except OSError:
+        return False
+    return st.st_mtime >= since_ts - grace_s
+
+
 def run_oc_preflight(*, n: int, model: str, server_url: str, base_dir: Path,
                      timeout: int = 120) -> Dict[str, Any]:
     """Run n tiny OC cells (write-into-new-dir) and count FileSystem errors.
@@ -628,6 +670,7 @@ def run_oc_preflight(*, n: int, model: str, server_url: str, base_dir: Path,
         ws = base_dir / "preflight_ws" / f"probe_{i}"
         ws.mkdir(parents=True, exist_ok=True)
         art = base_dir / "preflight_artifacts" / f"probe_{i}"
+        probe_t0 = time.time()
         res = faceoff.run_opencode(ws, _PREFLIGHT_PROMPT, model=model,
                                    timeout=timeout, bench_home=home,
                                    artifacts_dir=art)
@@ -646,8 +689,8 @@ def run_oc_preflight(*, n: int, model: str, server_url: str, base_dir: Path,
         # probes adjudicate instead of alarming.
         misdirected = next(
             (str(p) for p in _misdirection_candidates(ws)
-             if p.exists()
-             and p.read_text(encoding="utf-8", errors="replace").strip() == "OK"),
+             if _fresh_candidate(Path(p), probe_t0)
+             and Path(p).read_text(encoding="utf-8", errors="replace").strip() == "OK"),
             None,
         )
         results.append({

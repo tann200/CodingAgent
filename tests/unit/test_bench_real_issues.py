@@ -7,7 +7,9 @@ cells are bench-run territory (documented limitations in the module
 docstring).
 """
 
+import os
 import re
+import time
 from pathlib import Path
 
 import scripts.bench_real_issues as bri
@@ -56,30 +58,33 @@ def test_vendor_urls_are_pinned():
 
 def test_prompt_variant_label():
     # Result JSONs are self-describing about which prompt produced them.
-    assert bri.PROMPT_VARIANT == "v2"
+    # v1 (briefing) -> 4/4 OC acks; v2 ("WORKING RULES" block) -> OC still
+    # inert; v3 mirrors the faceoff task shape that converted OC x gemma.
+    assert bri.PROMPT_VARIANT == "v3"
 
 
-def test_prompt_v2_is_action_directive_and_keeps_venv_steering():
+def test_prompt_v3_is_task_first_and_keeps_contracts():
     inst = bri.load_instance_pack(PACK)[0]
     prompt = bri.build_prompt(inst)
     assert inst["issue_title"] in prompt
     assert inst["repo"] in prompt
     assert f"Issue #{inst['issue']}" in prompt
-    # Anti-ack directives: the v1 briefing-style prompt produced 4/4
-    # conversational acknowledgements with zero tool calls (OC x gemma,
-    # s1 2026-12-25) -- v2 must forbid acking and demand in-session work.
-    assert "Start working immediately" in prompt
-    assert "Do not acknowledge" in prompt
+    # Task-first shape: an outcome goal, not a meta rule block.
+    assert "Fix the source code so that:" in prompt
+    assert "Bug report --" in prompt
     # The venv-steering is load-bearing: bare `python` resolves to the
     # harness-side interpreter (CA: 8a1544e venv pin), which lacks the
     # instance repo's editable install.
     assert ".venv/Scripts/python.exe -m pytest" in prompt
     assert "Bare `python`" in prompt
-    # Hidden-test contract disclosure.
+    # Hidden-test contract disclosure + verify-before-finish (the faceoff
+    # guardrail shape that measured 1.00 on OC x gemma).
     assert "pristine repository test files" in prompt
-    # Behaviour directives only: v2 must not leak a fix strategy (method
-    # guidance would inflate scores -- see build_prompt docstring).
-    assert "WORKING RULES" in prompt
+    assert "Do not modify test files" in prompt
+    assert "Run the relevant tests before you finish" in prompt
+    # Meta-instruction framings measured inert on the 12B class stay out.
+    assert "WORKING RULES" not in prompt
+    assert "Do not acknowledge" not in prompt
 
 
 def test_ca_cmd_is_permissive_and_scoped():
@@ -216,6 +221,54 @@ def test_misdirection_candidates_root_and_temp_mirror(monkeypatch, tmp_path):
     # Workspace outside TEMP: only the root-anchored candidate.
     ws_out = tmp_path / "elsewhere"
     assert bri._misdirection_candidates(ws_out) == [root_candidate]
+
+
+def test_fresh_candidate_mtime_guard(tmp_path):
+    # Drive-root misdirection candidates can hold debris from earlier runs
+    # (proven: C:\probe_dir\ok.txt survived s1 into the sanity run and
+    # false-flagged probes 1-2); only a file THIS probe wrote counts.
+    p = tmp_path / "ok.txt"
+    now = time.time()
+    p.write_text("OK", encoding="utf-8")
+    stale = now - 3600
+    os.utime(p, (stale, stale))
+    assert not bri._fresh_candidate(p, now)
+    # A write in this probe's window counts.
+    p.write_text("OK", encoding="utf-8")
+    assert bri._fresh_candidate(p, now - 1)
+    # Missing files never count (no stat crash).
+    assert not bri._fresh_candidate(tmp_path / "nope.txt", now - 10**6)
+
+
+def test_workspace_delta_excludes_infra_dirs(tmp_path):
+    # s2 sanity: pip/pyc churn inside .venv shifted the capped listing
+    # window and manufactured 9 phantom "removed" pygments lexers (zero
+    # real deletions).  Infra dirs are excluded BEFORE the cap.
+    ws = tmp_path / "ws"
+    (ws / ".venv" / "Lib").mkdir(parents=True)
+    (ws / "src").mkdir()
+    (ws / ".venv" / "Lib" / "x.py").write_text("x", encoding="utf-8")
+    (ws / "src" / "a.py").write_text("a", encoding="utf-8")
+    before = bri.faceoff._list_workspace_files(
+        ws, cap=bri._DELTA_LISTING_CAP, skip_dir_parts=bri._INFRA_DIR_PARTS)
+    assert before["paths"] == ["src/a.py"]
+    (ws / ".venv" / "Lib" / "x.py").unlink()                # churn: invisible
+    (ws / "__pycache__").mkdir()                            # churn: invisible
+    (ws / "src" / "b.py").write_text("b", encoding="utf-8")  # real work
+    after = bri.faceoff._list_workspace_files(
+        ws, cap=bri._DELTA_LISTING_CAP, skip_dir_parts=bri._INFRA_DIR_PARTS)
+    d = bri._workspace_delta(before, after)
+    assert d["added"] == ["src/b.py"]
+    assert d["removed_count"] == 0
+
+
+def test_list_workspace_files_default_unfiltered(tmp_path):
+    # faceoff callers keep the unfiltered default (skip_dir_parts=()).
+    ws = tmp_path / "ws"
+    (ws / ".venv").mkdir(parents=True)
+    (ws / ".venv" / "x.py").write_text("x", encoding="utf-8")
+    listing = bri.faceoff._list_workspace_files(ws)
+    assert any(p.startswith(".venv/") for p in listing["paths"])
 
 
 def test_workspace_delta_counts_and_caps():
