@@ -102,9 +102,13 @@ async def test_palette_keyboard_selection_and_drawers(app):
         assert app.query_one("#console_panel").display
         await pilot.click("#console_output", offset=(1, 1))
         # click->focus is processed asynchronously; an immediate assert can
-        # race under load (flake observed in the full gate run).
+        # race under load (flake observed in the full gate run).  The 3 s
+        # window itself lost under full-suite load in the 2026-12-25 gate
+        # (the async focus hop exceeded it); 12 s matches the widened
+        # cold-start budget used in the sidebar/stream/user journeys and
+        # only costs wall time when the hop is actually delayed.
         assert await _wait_until(
-            pilot, lambda: app.focused is app.query_one("#console_output"), timeout=3
+            pilot, lambda: app.focused is app.query_one("#console_output"), timeout=12
         )
         await pilot.press("ctrl+l")
         assert not app.query_one("#console_panel").display
@@ -126,9 +130,10 @@ async def test_nested_select_escape_and_sidebar_focus(app):
         await pilot.press("escape")
         assert app.focused is area
         await pilot.click("#right_sidebar", offset=(2, 2))
-        # Same async click->focus race as test_palette_keyboard_selection_and_drawers.
+        # Same async click->focus race as test_palette_keyboard_selection_and_drawers
+        # (window widened 3 s -> 12 s in the same 2026-12-25 change; see there).
         assert await _wait_until(
-            pilot, lambda: app.focused is app.query_one("#right_sidebar"), timeout=3
+            pilot, lambda: app.focused is app.query_one("#right_sidebar"), timeout=12
         )
         await pilot.resize_terminal(95, 36)
         assert app.focused is area
