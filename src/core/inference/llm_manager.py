@@ -27,6 +27,9 @@ from typing import (
 from pathlib import Path
 import inspect
 
+# WS-1: wire-visible session attribution (standalone module, no cycles).
+from src.core.inference.wire_session import wire_session_token
+
 # Prefer the central project logger so all components share the same logging pipeline.
 # If the central logger isn't importable (tests or early import), fall back to the standard
 # library logger but use a generic project-like name so messages are grouped consistently.
@@ -658,6 +661,14 @@ async def call_model(
     _cid = _get_correlation_id()
     if _cid:
         guilogger.debug(f"call_model: cid={_cid} provider={provider!r} model={model!r}")
+
+    # WS-1: wire-visible session attribution. The sanitized token rides in
+    # kwargs so it survives fallback re-dispatch (which forwards only
+    # kwargs); adapters gate the payload field per entry (fail-closed) and
+    # always send the X-Session-Id header when a token is present.
+    _wire_session_tok = wire_session_token(session_id)
+    if _wire_session_tok:
+        kwargs = {**(kwargs or {}), "session_id": _wire_session_tok}
 
     # Fetch the global event bus once for this call so we can publish fallback
     # events without re-importing inside the hot path.

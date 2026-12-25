@@ -285,6 +285,22 @@ Probe status is distinct from task completion. Model/cross-provider fallback
 is denied for private runs or an unknown/unverifiable privacy decision; cross-provider fallback
 requires explicit opt-in. Confirmed escalation is run-scoped and default-off.
 
+Wire session attribution (WS-1): every `call_model` invocation derives a
+sanitized `cas_`-prefixed token from its explicit `session_id` argument
+(prefixed-token schema; OpenCode's `ses_` id + `X-Session-Id` header
+delivery is the inspected analog) and rides it in the dispatched kwargs,
+so fallback re-dispatch (which forwards only kwargs) preserves it. The
+generic OpenAI-compatible adapter sends the token as an `X-Session-Id`
+header whenever present, and as a top-level `session_id` payload field
+only for entries that opt in via the `wireSessionId` option (internal
+`wire_session_id`; fail-closed — stripped otherwise). Tokens reject
+whitespace, strip everything outside `[A-Za-z0-9_-]`, and cap at 64
+characters. Basalt is the only bundled opt-in: its request monitor
+retains bodies but not headers, and extra top-level field retention was
+verified live against the running server; opting other entries in
+requires the same per-server tolerance check. Missing session ids
+produce no wire attribution.
+
 Live model discovery (`src/core/inference/model_discovery.py`) merges a
 credential-gated live `/models` probe into every provider listing, live-first,
 behind an in-memory TTL cache (default 300s). Provider responses are untrusted:

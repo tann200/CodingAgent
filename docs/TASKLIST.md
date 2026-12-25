@@ -285,6 +285,30 @@ local-engine test files and D-blocks minus the new consolidation
 pins). Evidence: audit addendum ("Remediation addendum — local-engine
 consolidation" in `audit/2026-12-24-full-engineering-audit.md`).
 
+Wire-visible session attribution complete (2026-12-25, user-directed
+feature — not an audit item; schema inspected from the shipped OpenCode
+CLI bundle on this machine: `ses_`-prefixed minting, prefix/length/
+no-whitespace validation, `X-Session-Id`/`x-session-affinity` headers).
+CodingAgent sessions now carry a wire-visible id so multiple concurrent
+instances are attributable in provider logs: new
+`src/core/inference/wire_session.py` (`cas_`-prefixed sanitized token,
+64-char cap, whitespace rejected, charset-stripped); `call_model`
+derives the token from the per-call `session_id` (already threaded from
+`orch._current_task_id` by the frontier helper every turn) and injects
+it into the dispatched kwargs so it survives fallback re-dispatch; the
+generic adapter sends an `X-Session-Id` header whenever a token is
+present and a top-level `session_id` payload field only for entries
+that opt in (`wireSessionId` option ↔ internal `wire_session_id`,
+schema map + `instantiate_adapter` conditional kwarg; fail-closed
+strip otherwise; strict-signature adapters unaffected when unset).
+Basalt is the only bundled opt-in — its monitor retains request bodies
+but not headers, and extra top-level field retention was verified live
+(probe: HTTP 200, `"session_id"` retained verbatim in the monitor
+input). Pins: `tests/unit/test_wire_session_id.py` (token schema,
+adapter gate fail-closed + header channel, call_model injection incl.
+fallback survival + stickiness/isolation, frontier per-turn source,
+config/schema/factory wiring).
+
 [Implementation cards](#implementation-cards) ·
 [Audit crosswalk](#prior-finding-reconciliation) ·
 [Validation commands](#release-and-validation-gate)

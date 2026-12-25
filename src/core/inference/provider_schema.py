@@ -57,6 +57,7 @@ _INTERNAL_TO_NESTED: Dict[str, str] = {
     "thinking_budget_tokens": "thinkingBudgetTokens",
     "temperature_structured": "temperatureStructured",
     "temperature_creative": "temperatureCreative",
+    "wire_session_id": "wireSessionId",
     "policy_tier": "policyTier",
     "model_policy_tiers": "modelPolicyTiers",
 }

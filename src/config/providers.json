@@ -34,6 +34,7 @@
         "thinkingBudgetTokens": 4096,
         "temperatureStructured": 0.0,
         "temperatureCreative": 0.4,
+        "wireSessionId": true,
         "active": true
       },
       "models": {

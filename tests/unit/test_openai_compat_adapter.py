@@ -565,7 +565,7 @@ class TestExecuteWithRetry:
         captured_payloads = []
         ok_resp = _mock_response(_openai_chat_response())
 
-        def _fake_retry(ep, payload, stream, timeout=None):
+        def _fake_retry(ep, payload, stream, timeout=None, headers_extra=None):
             captured_payloads.append(payload)
             return ok_resp
 

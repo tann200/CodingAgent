@@ -27,6 +27,7 @@ import requests
 
 from src.core.inference.llm_client import LLMClient
 from src.core.inference.telemetry import with_telemetry
+from src.core.inference.wire_session import WIRE_SESSION_FIELD, session_field_allowed, session_headers_from_kwargs
 from src.core.utils.retry import is_retryable_status_code
 from src.core.utils.strings import valid_str as _valid_str
 
@@ -50,10 +51,12 @@ class OpenAICompatibleAdapter(LLMClient):
         default_model: Optional[str] = None,
         models: Optional[List[str]] = None,
         name: str = "openai_compat",
+        wire_session_id: bool = False,
         **kwargs,
     ):
         self.base_url = base_url or None
         self.api_key = api_key or None
+        self.wire_session_id = bool(wire_session_id)  # WS-1 opt-in gate (fail-closed)
         # Sanitize default_model and models inputs so test placeholders don't leak.
         raw_default = default_model or kwargs.get("model") or None
         self.default_model = (
@@ -381,6 +384,8 @@ class OpenAICompatibleAdapter(LLMClient):
         """
         _internal_keys = ("num_ctx", "kv_cache_quant", "disable_thinking", "policy_tier", "verification_retries", "reasoning_effort", "correlation_id")
         filtered = {k: v for k, v in kwargs.items() if k not in _internal_keys}
+        if not session_field_allowed(self):  # WS-1 fail-closed payload gate
+            filtered.pop(WIRE_SESSION_FIELD, None)
         if isinstance(messages, (list, tuple)):
             payload: Dict[str, Any] = {"model": model_name, "messages": messages, **filtered}
             ep = self._compose("chat/completions") or self._compose("responses")
@@ -493,6 +498,7 @@ class OpenAICompatibleAdapter(LLMClient):
         payload: Dict[str, Any],
         stream: bool,
         timeout: Optional[float] = None,
+        headers_extra: Optional[Dict[str, str]] = None,
     ) -> Any:
         """POST *payload* to *ep* with exponential-backoff retry on transient errors.
 
@@ -506,9 +512,10 @@ class OpenAICompatibleAdapter(LLMClient):
         last_exc: Optional[Exception] = None
         for _attempt in range(_MAX_RETRIES):
             try:
+                # WS-1: merge here (not in _headers()) — subclass overrides are LSP-divergent.
                 r = self._safe_post(
                     ep,
-                    self._headers(),
+                    {**self._headers(), **(headers_extra or {})},
                     payload,
                     timeout=effective_timeout,
                     stream=stream,
@@ -713,6 +720,7 @@ class OpenAICompatibleAdapter(LLMClient):
         if stream:
             kwargs = {**kwargs, "stream": True}
 
+        _ws_headers = session_headers_from_kwargs(kwargs)  # WS-1 header channel
         payload, ep = self._build_payload(messages, model_name, kwargs)
         if not ep:
             return {"message": {"role": "assistant", "content": "", "parsed": None}}
@@ -733,7 +741,7 @@ class OpenAICompatibleAdapter(LLMClient):
 
             self._apply_provider_flags(payload)
 
-            r = self._execute_with_retry(ep, payload, stream, timeout=timeout)
+            r = self._execute_with_retry(ep, payload, stream, timeout=timeout, headers_extra=_ws_headers)
 
             if r is None:  # pragma: no cover — defensive; satisfies type narrowing
                 raise RuntimeError(

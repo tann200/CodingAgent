@@ -25,7 +25,7 @@ class TestStreamingPayloads:
         fake_resp.status_code = 200
         fake_resp.raise_for_status.return_value = None
 
-        def fake_retry(ep, payload, stream, timeout=None):
+        def fake_retry(ep, payload, stream, timeout=None, headers_extra=None):
             captured["ep"] = ep
             captured["payload"] = dict(payload)
             captured["stream"] = stream
@@ -71,7 +71,7 @@ class TestStreamingPayloads:
         fake_resp.status_code = 200
         fake_resp.raise_for_status.return_value = None
 
-        def fake_retry(ep, payload, stream, timeout=None):
+        def fake_retry(ep, payload, stream, timeout=None, headers_extra=None):
             captured["ep"] = ep
             captured["payload"] = dict(payload)
             captured["stream"] = stream

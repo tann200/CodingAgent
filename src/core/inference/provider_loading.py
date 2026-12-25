@@ -54,6 +54,12 @@ def instantiate_adapter(
                 return adapter_cls.from_provider_config(**provider), None
 
         try:
+            # WS-1: pass the wire-session opt-in only when the entry sets it,
+            # so adapters with strict constructor signatures are unaffected.
+            _wire_sid = provider.get("wire_session_id")
+            _ws_extra = (
+                {"wire_session_id": bool(_wire_sid)} if _wire_sid is not None else {}
+            )
             adapter = adapter_cls(
                 name=provider.get("name"),
                 config_path=str(providers_config_path)
@@ -62,6 +68,7 @@ def instantiate_adapter(
                 base_url=provider.get("base_url") or provider.get("url"),
                 api_key=provider.get("api_key"),
                 models=normalize_models_for_provider(provider),
+                **_ws_extra,
             )
             return adapter, None
         except TypeError:
