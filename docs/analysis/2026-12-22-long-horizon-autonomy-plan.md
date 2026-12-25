@@ -426,6 +426,34 @@ scope, no memory tiers.
 Next: AU-9 fix; AU-1→2→3→4 plugin chain; AU-6→7→8 with a project-agnostic
 quality goal; then Phase E.
 
+## 9. Owner contract addendum (2026-12-25)
+
+Owner decision (TASKLIST AU-10): CodingAgent gets as much detail as it
+needs, then churns away on the task. Tier differentiation:
+
+- **SMALL (9–15B)** — exhaustive front-load via the Phase B grill:
+  interactive sessions ask CONTRA-filtered behavior-changing questions one
+  at a time, each with a recommended answer (ask-when-present decision);
+  unattended runs pre-answer every qualifying question into documented
+  assumptions (`decisions.json` + ticket `assumptions`). Then churn
+  silently: small focused tickets, one at a time, no mid-run stalls,
+  documented defaults for blocking unknowns (§1.5 design consequence).
+- **MEDIUM** — verbal clarification is fine; leaner ceremony, leanness
+  preserved (tier prompt budgets per TG-23).
+- **Cross-cutting goal** — quality raised via smaller tasks with bigger
+  per-task success; multi-part prompts seed per-requirement tickets (S1
+  initializer; TG-34 completion audit over the ledger).
+
+Enforcement grounding: `2026-12-25-harness-task-decomposition-comparison.md`
+— no mainstream harness forces decomposition in default interactive mode;
+the unattended `ticket-loop` already implements the Anthropic initializer
+pattern (E2E-validated 2026-12-23), and the interactive equivalent is the
+next slice. Implementation notes: grill output lands in tickets
+(`acceptance_criteria` + `verify`) and `.codingAgent/decisions.json`
+(redaction-pinned); `submit_plan_for_review` stays reserved; small-tier
+grill invocation is harness-driven (deterministic trigger), because
+catalog-only tools under-fire on small tiers (TG-27 finding).
+
 ## Sources
 
 - Anthropic, *Effective harnesses for long-running agents*, Nov 2025
