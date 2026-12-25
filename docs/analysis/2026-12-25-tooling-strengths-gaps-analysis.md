@@ -105,6 +105,15 @@ Citations below use the catalog documents' internal references (`CA §/O#`, `OC 
 | G6 | `web_search` relies on deprecated `duckduckgo_search` path | Low | CA §4.23; eval F5 | Monitor; the HTML fallback already exists |
 | G7 | Hygiene: dead `WORKDIR_SAFE_TOOLS` constant; `apply_patch`→legacy `edit_file` dual naming | Low | CA O8/O9 | Remove or re-wire the dead constant; add a doc note on the `edit_file` alias duality |
 
+**Backlog mapping** (TASKLIST §Tooling gap tasks (TG), added 2026-12-25):
+G1 → DP-11 (existing, blocked on hosts/policy decision — the catalogue analysis
+confirms the gap, no duplicate card); G2 → TG-1; G3 → TG-2; G5 → TG-3;
+G6 → TG-7 (monitor); G7 → TG-6; G4 deferred until a gateway/proxy exists.
+OpenCode-strength adoptions: behavior-rich descriptions → TG-3; explicit-action
+carve-out + unattended-receipt clarity → TG-4; shell-parsed saved approvals →
+TG-5. Owner decision (2026-12-25): with medium-class models token conservation
+is no longer the dominant constraint, but adoptions stay token-conservative.
+
 ## 4. CodingAgent strengths to preserve (comparative)
 
 1. **Single chokepoint pipeline** with ~14 ordered fail-closed stages and alias normalization before policy (CA O1) — OpenCode's per-tool assert model has no equivalent universal stage list, and its opt-in asserts leave several tools ungated at call time (OC 7.4).
@@ -117,10 +126,17 @@ Citations below use the catalog documents' internal references (`CA §/O#`, `OC 
 
 ## 5. OpenCode strengths worth adopting (candidate list, not commitments)
 
+Owner decision (2026-12-25): adopt these strengths token-conservingly — with
+medium-class models (e.g. qwen4-35b-a3b on Basalt) token conservation is no
+longer the dominant constraint, but the adoptions stay compact: behavior
+contracts as one-liners rather than prose, dependency hiding instead of richer
+schemas, reuse of existing analysis for approval granularity. Backlog:
+TG-3/TG-4/TG-5 (TASKLIST §Tooling gap tasks).
+
 1. **Behavior-rich tool descriptions** (§2.2) — cheapest user-visible quality win.
 2. **Shell parsing for granular saved approvals** (`git push *` instead of exact-command entries) — directly addresses approval fatigue (Anthropic 93%→84% data point).
 3. **Explicit-action carve-out**: high-impact actions require an allow rule that *names* them; blanket allow cannot grant (OC 7.3, `policy.ts:84-90`) — applicable to CodingAgent's `git_commit`/`security` group unlocking.
-4. **Unattended→deny**: asks with nobody present become denials (OC §5.4 step 9) — pairs naturally with CodingAgent's autonomous allowlist.
+4. **Unattended→deny**: asks with nobody present become denials (OC §5.4 step 9). CodingAgent already matches these semantics through three mechanisms — autonomous mode suppresses prompts only for explicit allowlist entries (empty allowlist = fail-closed denial), `ask_user` returns a structured error in autonomous/headless mode, and the interactive gate's 120 s timeout denies by default (CA §6.2). The adoption delta is receipt clarity: OpenCode's denial message names the cause ("nobody is present to give it") so the model adapts instead of retrying — folded into TG-4.
 5. **Model-aware tool surface** (OC 7.8) — tailor tools to model capabilities, not just session tier.
 6. **Sound whole-action hiding**: hide a tool only when denial is *guaranteed* for all resources (OC §5.9) — avoids silent capability loss from narrow deny rules.
 7. **Session lineage affinity** (§2.8) — contingent on a gateway existing.

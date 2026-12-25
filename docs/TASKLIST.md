@@ -465,6 +465,37 @@ minimal file-based artifacts (tickets, sidecar, ledger).
 Dependency order: CP-1 → CP-2/CP-3 → CP-4 → CP-5; CP-6 after CP-3. CP runs
 alongside, never ahead of, the primary AU/E2E sequence.
 
+## Tooling gap tasks (TG) — 2026-12-25 catalogue analysis
+
+Basis: [CodingAgent tool catalog](analysis/2026-12-25-codingagent-tool-catalog.md),
+[OpenCode tool catalog](analysis/2026-12-25-opencode-tool-catalog.md) and the
+[strengths/gaps analysis](analysis/2026-12-25-tooling-strengths-gaps-analysis.md)
+(gap IDs G1-G7 refer to that document, section 3). Owner decision (2026-12-25):
+with medium-class models (e.g. qwen4-35b-a3b on Basalt) token conservation is no
+longer the dominant constraint, but OpenCode strengths are adopted
+token-conservingly — compact behavior contracts, dependency hiding, reuse of
+existing analysis — not prose bloat.
+
+| ID / priority / state | Scope | Acceptance | Depends on |
+| --- | --- | --- | --- |
+| TG-1 / P2 / open | G2 + eval F2: `git_commit(add_all=True)` stages internal `.codingAgent/` artifacts (`src/tools/git_tools.py:184-196`). Exclude the agent context dir (`tools_config.agent_context_path`) from add_all staging; keep the existing secret-path refusal; respect `.gitignore`. | Named test: repo with `.codingAgent/` artifacts + ordinary change → add_all stages only the ordinary change; secret refusal unchanged; F2 closed with evidence. | — |
+| TG-2 / P2 / open | G3: permission-table drift — `security_scan` + `check_background_task` lack `TOOL_PERMISSIONS` entries and silently default to `workspace_write` (`src/tools/tools_config.py:44-45,118-132`). Add explicit read_only entries; contract test that every registered name + alias target has an entry. | Named pin: registry enumeration is a subset of TOOL_PERMISSIONS keys; both levels read_only; no gate behavior change. | — |
+| TG-3 / P2 / open | G5 + OpenCode strength (behavior-rich descriptions): compact behavior-contract descriptions for exposed tools — one line each: return shape, failure/truncation semantics, one caveat. Token-conservative per the owner decision; measure with `scripts/measure_context_overhead.py`. | Schema snapshot pin (return-shape marker per exposed tool); recorded token delta (target <= +1.5k frontier tier); existing schema tests green. | — |
+| TG-4 / P2 / open | OpenCode strength (explicit-action carve-out, `policy.ts:84-90` pattern) + unattended receipt clarity (`permission.ts:322-329` message pattern): high-impact tools (git_commit/git_stash/git_restore) must be named explicitly in the autonomous allowlist — blanket/wildcard entries must not grant them; denial receipts tell the model no approver is present. Trace current autonomous behavior for tool-group tools before changing. | Named tests: blanket entry does not auto-approve git_commit; explicit entry does; receipt-text assertion. | — |
+| TG-5 / P3 / open | OpenCode strength (shell-parsed saved approvals, `shell/parse.ts:33-146,219-222`): approval-reuse granularity via the existing `bash_security.py` analysis (command-prefix patterns, `git push *` style); no new parser; opaque commands never save. Rationale: approval fatigue (Anthropic 93%-to-84%, secondary sourcing). | Named tests: an approved pattern covers safe variants only (`git push --force` stays danger-gated; other programs not covered). | TG-4 |
+| TG-6 / P3 / open | G7 hygiene: dead `WORKDIR_SAFE_TOOLS` constant (`src/tools/constants.py:113-118`, test-only references); doc note on the `edit_file` alias duality (apply_patch delegates to legacy edit_file while the alias targets edit_file_atomic). | Test updates + ruff green; no behavior change. | — |
+| TG-7 / P3 / monitor | G6: `web_search` relies on the deprecated `duckduckgo_search` path; the HTML fallback exists (`src/tools/web_tools.py:393-447`). No code change now. | Revisit if the fallback breaks; record the trigger. | — |
+
+Cross-references (no duplicate cards): G1 (Windows isolation is
+process-tree-only) is DP-11 (open/blocked on hosts + policy decision — the
+catalogue analysis confirms the gap); G4 (session lineage affinity) is deferred
+until a gateway/proxy exists — WS-1 (`722738e`) already delivers wire
+attribution, and the adoption delta is one `x-session-affinity` line in
+`wire_session.py` when needed.
+
+Dependency order: TG-1/2/3/4/6 are independent small slices; TG-5 after TG-4;
+TG-7 is monitoring-only.
+
 ## Implementation cards
 
 Use **one card per change**, in order within a DP. Read the corresponding
