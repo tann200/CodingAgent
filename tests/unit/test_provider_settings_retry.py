@@ -234,7 +234,16 @@ async def test_display_settings_failure_keeps_dialog_open(tmp_path):
         screen = SettingsScreen(store)
         await app.push_screen(screen)
         screen.query_one("#save_btn", Button).press()
-        await pilot.pause()
+        # pilot.pause() is a CPU-idle heuristic, not a message-queue drain
+        # (textual _wait.wait_for_idle returns after one 20 ms window when the
+        # process looks idle): under CPU contention it can return before the
+        # posted Button.Pressed is processed.  Wait for the outcome instead -
+        # the error notification, or the dialog closing, so a real regression
+        # still fails fast.  Assertions below are unchanged.
+        for _ in range(100):
+            await pilot.pause()
+            if seen or app.screen is not screen:
+                break
         assert app.screen is screen
         assert not posted
         assert any("Could not save" in str(args) for args, _ in seen)
