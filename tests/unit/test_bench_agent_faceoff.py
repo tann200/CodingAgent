@@ -32,6 +32,8 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 import scripts.bench_agent_faceoff as bench
 
 _START_MS = 1_000_000_000_000
@@ -385,6 +387,11 @@ class TestOcPromptDelivery:
     instruction BEFORE it (yargs array options consume trailing
     positionals as file arguments).
     """
+
+    @pytest.fixture(autouse=True)
+    def _opencode_is_found(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # The command's shape does not depend on an installed OpenCode (FA26-9).
+        monkeypatch.setattr(bench.shutil, "which", lambda name: f"{name}-bin")
 
     def test_build_cmd_attachment_shape(self, tmp_path: Path) -> None:
         task_md = tmp_path / "TASK.md"

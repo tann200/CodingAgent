@@ -708,7 +708,7 @@ OpenCode downloaded the upstream fix in all four cells and CodingAgent did in on
 | FA26-22 / P1 / done (verify on Windows) | BUG: the TUI hid answer options, had no way to copy text, and `Ctrl+M` acted as Enter. | `tests/unit/test_tui_answers_and_choices.py` | — |
 | FA26-23 / P1 / done (verify on Windows) | BUG: `doctor`, `diff`, `skill validate` and `system-prompt` crashed when piped on a non-UTF-8 Windows; color codes in pipes; no `--version`; unclear error without a model server. | `tests/unit/test_cli_output_everywhere.py` | — |
 | FA26-24 / P2 / open | TEST: three TUI e2e journey tests make bare assertions on UI state right after a state flip; under load the cleanup lags and the gate goes red (gates #3 and #4, 2026-12-26). Each test passes in isolation and in the runs the others failed. | the three named tests pass in repeated runs under load, with the same checks | — |
-| FA26-9 / P3 / open | TEST: two bench tests need OpenCode installed. | the two existing tests pass without it | — |
+| FA26-9 / P0 / done | TEST: two bench tests need OpenCode installed. On GitHub this failed every run on `main` and skipped the integration, end-to-end and acceptance jobs. | the two existing tests pass without it | — |
 
 FA26-8 (optimistic prefix-cache wording) is closed as part of FA26-F4.
 
