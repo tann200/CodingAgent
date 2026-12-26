@@ -9,6 +9,7 @@ import os
 import re
 from typing import Any, Awaitable, Callable, Dict, cast
 
+from src.core.inference.model_output_caps import apply_tier_call_policy
 from src.core.orchestration.graph.completion_contract import _MODIFYING_TOOL_NAMES
 from src.core.orchestration.graph.nodes.frontier_dispatch import (
     append_tool_result_to_history,
@@ -175,8 +176,7 @@ async def call_llm_for_turn_impl(
     if thinking_mode == "off":
         _call_kwargs["disable_thinking"] = True
     _pol_tier = runtime_policy.get("policy_tier") if isinstance(runtime_policy, dict) else getattr(runtime_policy, "policy_tier", None) if runtime_policy else None
-    if _pol_tier:
-        _call_kwargs["policy_tier"] = str(_pol_tier)
+    apply_tier_call_policy(_call_kwargs, _pol_tier)  # FA26-3: tier marker + output cap; configured caps win; net-LOC-neutral per the 600 node ceiling
     _ver_retries = int(getattr(orchestrator, "_last_verification_retries", 0) or 0)
     _retry_idx = max(_ver_retries, int(getattr(orchestrator, "_incomplete_nudge_retries", 0) or 0))
     if _retry_idx > 0:
