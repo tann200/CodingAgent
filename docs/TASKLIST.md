@@ -708,6 +708,7 @@ OpenCode downloaded the upstream fix in all four cells and CodingAgent did in on
 | FA26-22 / P1 / done (verify on Windows) | BUG: the TUI hid answer options, had no way to copy text, and `Ctrl+M` acted as Enter. | `tests/unit/test_tui_answers_and_choices.py` | — |
 | FA26-23 / P1 / done (verify on Windows) | BUG: `doctor`, `diff`, `skill validate` and `system-prompt` crashed when piped on a non-UTF-8 Windows; color codes in pipes; no `--version`; unclear error without a model server. | `tests/unit/test_cli_output_everywhere.py` | — |
 | FA26-24 / P2 / open | TEST: three TUI e2e journey tests make bare assertions on UI state right after a state flip; under load the cleanup lags and the gate goes red (gates #3 and #4, 2026-12-26). Each test passes in isolation and in the runs the others failed. | the three named tests pass in repeated runs under load, with the same checks | — |
+| FA26-25 / P0 / done (verify with a rerun of 4497 and 440) | BUG: 35B runs stopped at 48 turns with 12 of 15 minutes left. Now 120 turns; the hidden limit of 72 tool calls rises with it. Cloud models: 150, to stay above. 9B and 12B stay at 24 (SM-8). | `tests/unit/test_turn_limit_reaches_the_work.py` | FA26-F4 |
 | FA26-9 / P0 / done | TEST: two bench tests need OpenCode installed. On GitHub this failed every run on `main` and skipped the integration, end-to-end and acceptance jobs. | the two existing tests pass without it | — |
 
 FA26-8 (optimistic prefix-cache wording) is closed as part of FA26-F4.
@@ -1331,7 +1332,7 @@ With this few runs, small differences are noise. Write down the numbers, not onl
      next call.
   5. **Fewer tools:** drop tools that these models never used in SM-3.
 - **Where:** `runtime_policy.py` (806 of 810 lines), `src/config/toolsets/compact-flat.yaml`.
-- **Traps:** `test_tier_turn_budget_calibration.py` requires 16 < 24 < 48 < 60; a kept change needs the
+- **Traps:** `test_tier_turn_budget_calibration.py` requires 16 < 24 < 120 < 150; a kept change needs the
   owner's approval to update that number. Do not change the 35B tier here. Never relax a safety rule to
   save turns.
 

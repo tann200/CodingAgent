@@ -108,15 +108,7 @@ def build_initial_state(
 
     tool_limit = int(wf_cfg.tool_limit) if wf_cfg else 30
     max_turns_cfg = int(wf_cfg.max_turns) if wf_cfg else 50
-    # tool_limit caps the number of tool *schemas* exposed in the prompt (e.g. 10-13
-    # for compact local models); max_tool_calls caps total tool *invocations* per run
-    # and must not be starved down to the prompt schema count on multi-file tasks.
-    explicit_max_calls = getattr(wf_cfg, "max_tool_calls", None) if wf_cfg else None
-    max_tool_calls = (
-        int(explicit_max_calls)
-        if explicit_max_calls is not None
-        else max(max_turns_cfg * 2, tool_limit, 30)
-    )
+    max_tool_calls = tool_call_limit(wf_cfg, rt_policy.turn_limit)
     context_limit = int(wf_cfg.context_limit) if wf_cfg else 16384
     use_verification = bool(wf_cfg.use_verification) if wf_cfg else True
     use_replan = bool(wf_cfg.use_replan) if wf_cfg else True
@@ -222,6 +214,21 @@ def prepare_system_prompt(
         pass
 
     return full_system_prompt
+
+
+def tool_call_limit(workflow: Any, policy_turns: int) -> int:
+    """Tool calls allowed in one run: two for every turn the run may take.
+
+    ``tool_limit`` is something else: the number of tool schemas in the prompt.
+    The turns come from the runtime policy, which can allow more than the older
+    workflow setting; otherwise this limit would end the run first (FA26-25).
+    """
+    explicit = getattr(workflow, "max_tool_calls", None) if workflow else None
+    if explicit is not None:
+        return int(explicit)
+    turns = int(workflow.max_turns) if workflow else 50
+    schemas = int(workflow.tool_limit) if workflow else 30
+    return max(max(turns, int(policy_turns or 0)) * 2, schemas, 30)
 
 
 def resolve_max_turns(

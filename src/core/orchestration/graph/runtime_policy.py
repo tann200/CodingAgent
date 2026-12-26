@@ -4,8 +4,8 @@ Maps 2026 model capabilities across four operational profiles while sharing a
 single unified AgentRunner state machine:
 - ``nano``     (<8.5B local, e.g. Gemma 4 4B, Qwen 2.5 7B): 10 tools, 16 turns, verification optional
 - ``compact``  (8.5B–14.9B local, e.g. Qwen3.5-9B, Qwen3-14B, Gemma 4 12B, Phi-4): 10 tools, 24 turns, targeted verification
-- ``standard`` (15B–70B dense & MoE, e.g. Gemma 4 26B-A4B, Qwen3.5-27B/35B-A3B): 14 tools, 48 turns, targeted verification
-- ``frontier`` (>70B & 2026 cloud frontier, e.g. Claude 4.5/4.6, GPT-5/o3/o4, Gemini 2.5/3, DeepSeek R1/V3): 18 tools, 60 turns, full verification
+- ``standard`` (15B–70B dense & MoE, e.g. Gemma 4 26B-A4B, Qwen3.5-27B/35B-A3B): 14 tools, 120 turns, targeted verification
+- ``frontier`` (>70B & 2026 cloud frontier, e.g. Claude 4.5/4.6, GPT-5/o3/o4, Gemini 2.5/3, DeepSeek R1/V3): 18 tools, 150 turns, full verification
 """
 
 from __future__ import annotations
@@ -163,14 +163,14 @@ COMPACT_RUNTIME_POLICY = ModelRuntimePolicy(
     quality_profile="minimal",
 )
 
-# Turn budget calibrated 2026-12-26 (qwen4 faceoff; analysis plan §8): the old
-# 36-turn cap starved mid-task; 48 keeps strict ordering 16/24/48/60.
+# Turn budget 2026-12-26: 48 assumed 9 s per turn; since FA26-F4 a turn takes under
+# 4 s, and two of four runs stopped with 12 of 15 minutes left (FA26-25).
 STANDARD_RUNTIME_POLICY = ModelRuntimePolicy(
     policy_tier="standard",
     target_tier="medium",
     toolset_name="standard-flat",
     tool_limit=14,
-    turn_limit=48,
+    turn_limit=120,
     recovery_limit=2,
     compaction_limit=2,
     verification_mode="targeted",
@@ -190,7 +190,7 @@ FRONTIER_RUNTIME_POLICY = ModelRuntimePolicy(
     target_tier="frontier",
     toolset_name="frontier-flat",
     tool_limit=18,
-    turn_limit=60,
+    turn_limit=150,
     recovery_limit=3,
     compaction_limit=3,
     verification_mode="full",
