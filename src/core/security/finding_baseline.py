@@ -40,7 +40,7 @@ def normalize_rel_key(path: str) -> str:
     return s
 
 
-def _workspace_key(path: str, workdir: Any) -> Optional[str]:
+def workspace_key(path: str, workdir: Any) -> Optional[str]:
     """Journal key for *path*; None when it lies outside *workdir*.
 
     Session files are recorded as resolved ABSOLUTE paths, while the journal
@@ -122,6 +122,30 @@ def _journal_entries(rb: Any, snap_id: str) -> Optional[List[Any]]:
         return None
 
 
+def _active_entries(orch: Any) -> Optional[List[Any]]:
+    """Journal entries of the active step transaction, or None."""
+    snap_id = (getattr(orch, "_step_snapshot_id", None)
+               or getattr(orch, "_current_snapshot_id", None))
+    rb = getattr(orch, "rollback_manager", None)
+    if not isinstance(snap_id, str) or not snap_id or rb is None:
+        return None
+    return _journal_entries(rb, snap_id)
+
+
+def journal_entries_for_session(orch: Any) -> Dict[str, Dict[str, Any]]:
+    """First pre-edit entry per path: ``{key: {exists, content, encoding}}``."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for entry in _active_entries(orch) or []:
+        path = _entry_field(entry, "path")
+        if isinstance(path, str):
+            out.setdefault(normalize_rel_key(path), {
+                "exists": _entry_field(entry, "exists", True) is True,
+                "content": _entry_field(entry, "content"),
+                "encoding": _entry_field(entry, "encoding", "utf-8"),
+            })
+    return out
+
+
 def preimage_texts(orch: Any, paths: Sequence[str]) -> Dict[str, Optional[str]]:
     """Pre-edit content per requested path from the active step journal.
 
@@ -131,18 +155,11 @@ def preimage_texts(orch: Any, paths: Sequence[str]) -> Dict[str, Optional[str]]:
     everything blocks (fail closed).  Absolute paths inside the workspace are
     mapped to journal keys; paths outside it get no baseline.
     """
-    snap_id = (getattr(orch, "_step_snapshot_id", None)
-               or getattr(orch, "_current_snapshot_id", None))
-    if not isinstance(snap_id, str) or not snap_id:
-        return {}
-    rb = getattr(orch, "rollback_manager", None)
-    if rb is None:
-        return {}
-    entries = _journal_entries(rb, snap_id)
+    entries = _active_entries(orch)
     if entries is None:
         return {}
-    root = getattr(rb, "workdir", None)
-    keys = (_workspace_key(p, root) for p in paths if isinstance(p, str) and p)
+    root = getattr(getattr(orch, "rollback_manager", None), "workdir", None)
+    keys = (workspace_key(p, root) for p in paths if isinstance(p, str) and p)
     wanted = {key for key in keys if key is not None}
     out: Dict[str, Optional[str]] = {}
     seen: set[str] = set()
@@ -168,7 +185,9 @@ def preimage_texts(orch: Any, paths: Sequence[str]) -> Dict[str, Optional[str]]:
 __all__ = [
     "DIRECTORY_MARKER",
     "baseline_counts_for_text",
+    "journal_entries_for_session",
     "line_text",
     "normalize_rel_key",
     "preimage_texts",
+    "workspace_key",
 ]

@@ -7,6 +7,7 @@ from typing import Any, Dict, Mapping
 
 from src.core.orchestration.graph.nodes.deletion_verification import verify_deletion
 from src.core.orchestration.graph.nodes.standalone_js import standalone_checks
+from src.core.orchestration.graph.nodes.preexisting_failures import run_targeted_tests
 from src.core.orchestration.graph.nodes.node_utils import _resolve_orchestrator, cancellation_requested
 from src.core.orchestration.graph.nodes.verification_helpers import (
     build_deferred_rollback_feedback,
@@ -316,13 +317,10 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                     _debt = getattr(orch, "_validation_debt_tracker", None) if orch is not None else None
                     if targeted_tests and _debt is not None and hasattr(_debt, "has_confirmed_pytest_pass") and _debt.has_confirmed_pytest_pass(target_files=targeted_tests, workdir=wd):
                         results["tests"] = {"status": "ok", "reused_in_loop_receipt": True, "revision": _debt.revision}
-                    elif targeted_tests:
-                        results["tests"] = verification_tools.run_tests(
-                            str(wd), test_files=targeted_tests
-                        )
-                    elif last_failed_exists:
-                        results["tests"] = verification_tools.run_tests(
-                            str(wd), use_last_failed=True
+                    elif targeted_tests or last_failed_exists:
+                        results["tests"] = run_targeted_tests(
+                            orch, wd, targeted_tests, session_modified=session_modified, task=str(state.get("task") or ""),
+                            recoveries=int((state.get("run") or {}).get("recoveries") or 0), cancelled=_is_cancelled,
                         )
                     else:
                         results["tests"] = {
