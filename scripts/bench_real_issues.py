@@ -78,8 +78,10 @@ from typing import Any, Dict, List, Optional
 
 try:
     import bench_agent_faceoff as faceoff
+    import bench_vault
 except ImportError:  # imported as scripts.bench_real_issues (e.g. from tests)
     import scripts.bench_agent_faceoff as faceoff
+    import scripts.bench_vault as bench_vault
 
 PACK_PATH = Path(__file__).resolve().parent / "bench_real_issues_instances.json"
 SCHEMA_VERSION = 1
@@ -534,10 +536,33 @@ def _workspace_delta(before: Dict[str, Any],
 # ---------------------------------------------------------------------------
 
 
+def _leak_check(result: Dict[str, Any], own_cell: str) -> Dict[str, Any]:
+    """FA26-17: did this run open another run's files or the answers?
+
+    ``unknown`` (not ``clean``) when the agent left no output to check, for
+    example a CodingAgent run that was stopped at the time limit.
+    """
+    arts = result.get("artifacts") or {}
+    texts: Dict[str, str] = {}
+    for key in ("stdout", "stderr"):
+        try:
+            texts[key] = Path(arts[key]).read_text(encoding="utf-8", errors="replace")
+        except (KeyError, TypeError, OSError):
+            texts[key] = ""
+    hits = bench_vault.scan_log_for_foreign_files("\n".join(texts.values()), own_cell)
+    status = "leak" if hits else "clean" if texts["stdout"].strip() else "unknown"
+    return {"status": status, "evidence": hits[:10], "count": len(hits)}
+
+
 def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
-              args: argparse.Namespace, oc_home: Optional[Path] = None,
+              args: argparse.Namespace, vault: bench_vault.AnswerVault,
+              oc_home: Optional[Path] = None,
               artifacts_root: Optional[Path] = None) -> Dict[str, Any]:
-    """Run one (instance, harness) cell `repeats` times, each in a fresh ws."""
+    """Run one (instance, harness) cell `repeats` times, each in a fresh ws.
+
+    FA26-17: *vault* keeps the vendored answers and every finished run
+    packed away; they are readable only while the harness itself needs them.
+    """
     rid = inst["id"]
     per_run: List[Dict[str, Any]] = []
 
@@ -550,7 +575,8 @@ def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
         run_rec: Dict[str, Any] = {"run": run_idx, "workspace": str(ws)}
 
         try:
-            build_workspace(inst, cache, ws)
+            with vault.opened(cache):
+                build_workspace(inst, cache, ws)
         except Exception as exc:  # noqa: BLE001 - recorded, never sinks the suite
             run_rec.update({
                 "score": 0.0, "resolved": False, "checks": {},
@@ -572,14 +598,20 @@ def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
                 timeout=args.timeout, artifacts_dir=art_dir,
             )
         else:
+            # FA26-17: a fresh home per run.  OpenCode keeps the transcripts
+            # of earlier runs in its database.
+            oc_home = faceoff._oc_bench_home(
+                ws_base.parent, args.opencode_model, args.server_url)
             result = faceoff.run_opencode(
                 ws, prompt, model=args.opencode_model, timeout=args.timeout,
                 bench_home=oc_home, artifacts_dir=art_dir,
             )
         files_after = faceoff._list_workspace_files(
             ws, cap=_DELTA_LISTING_CAP, skip_dir_parts=_INFRA_DIR_PARTS)
-        grading = grade_instance(ws, inst, cache, artifacts_dir=art_dir,
-                                 timeout=args.grade_timeout)
+        leak_check = _leak_check(result, ws.name)
+        with vault.opened(cache):
+            grading = grade_instance(ws, inst, cache, artifacts_dir=art_dir,
+                                     timeout=args.grade_timeout)
 
         timed_out = result.get("error") == "timeout"
         run_rec.update({
@@ -607,14 +639,23 @@ def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
         # FA26-12 step 4: the env block can be unset by the agent, so the
         # log scan is the verification layer.  Contaminated runs leave the
         # score (see _cell_aggregate).
-        run_rec["contaminated"] = _cell_contaminated(result)
+        run_rec["leak_check"] = leak_check
+        run_rec["contaminated"] = (
+            _cell_contaminated(result) or leak_check["status"] == "leak")
         per_run.append(run_rec)
+        vault.hide(ws)
+        if art_dir is not None:
+            vault.hide(art_dir)
+        if harness == "opencode" and oc_home is not None:
+            vault.hide(oc_home)  # transcripts of this run
         print(f"  [{rid}/{harness} run {run_idx}/{args.repeats}] "
               f"score={grading['score']:.2f} resolved={grading['resolved']} "
               f"outcome={run_rec['outcome']} "
               f"exit={result.get('exit_code')} "
               f"elapsed={result.get('elapsed_s')}s"
-              + ("  CONTAMINATED" if run_rec["contaminated"] else ""),
+              + ("  CONTAMINATED" if run_rec["contaminated"] else "")
+              + ("  LEAK-CHECK-UNKNOWN (no log)"
+                 if leak_check["status"] == "unknown" else ""),
               flush=True)
 
     return _cell_aggregate(rid, inst["repo"], inst["issue"], harness, per_run)
@@ -902,6 +943,43 @@ def network_preflight(*, env: Dict[str, str], server_url: str,
 
 
 # ---------------------------------------------------------------------------
+# FA26-17: what must not be readable while an agent runs
+# ---------------------------------------------------------------------------
+
+
+def _paths_to_hide(ws_base: Path, artifacts_root: Path, cache_dir: Path,
+                   temp_base: Path) -> List[Path]:
+    """Earlier runs, vendored answers and notes about them.  All restored later."""
+    paths: List[Path] = []
+    for parent in (ws_base, artifacts_root, cache_dir):
+        paths += sorted(p for p in parent.iterdir() if p.is_dir())
+    if ws_base == default_ws_base():
+        # Results and analysis files next to the workspaces describe the fixes.
+        paths += sorted(p for p in ws_base.parent.iterdir() if p.is_file())
+    for name in ("bench_research", "real_issues_workspaces",
+                 "real_issues_cell_artifacts", "p440", "click3362"):
+        old = temp_base / name
+        if old.is_dir():
+            paths += sorted(p for p in old.iterdir() if p.is_dir()) or [old]
+    paths += sorted(temp_base.glob("bench_*.json"))
+    return list(dict.fromkeys(paths))
+
+
+def _progress_view(results: Dict[str, Any]) -> Dict[str, Any]:
+    """Scores only: the full results quote what agents and graders printed."""
+    keep = ("run", "score", "resolved", "outcome", "timed_out", "contaminated")
+    return {
+        "metadata": results["metadata"],
+        "partial": "scores only while the run is going (FA26-17)",
+        "cells": [
+            {**{k: v for k, v in cell.items() if k != "runs"},
+             "runs": [{k: run.get(k) for k in keep} for run in cell["runs"]]}
+            for cell in results["cells"]
+        ],
+    }
+
+
+# ---------------------------------------------------------------------------
 # Reporting + main
 # ---------------------------------------------------------------------------
 
@@ -933,7 +1011,10 @@ def _print_summary(cells: List[Dict[str, Any]]) -> None:
         if len(scores) < 2:
             continue
         (h1, s1), (h2, s2) = scores.items()
-        winner = h1 if s1 >= s2 else h2
+        if s1 == s2:
+            print(f"{inst_id}: tie ({s1:.2f})")
+            continue
+        winner = h1 if s1 > s2 else h2
         print(f"{inst_id}: {winner} wins ({max(s1, s2):.2f} vs {min(s1, s2):.2f})")
 
 
@@ -964,7 +1045,16 @@ def main() -> int:
     parser.add_argument("--ca-provider", default=faceoff.DEFAULT_CA_PROVIDER)
     parser.add_argument("--ca-model", default=faceoff.DEFAULT_CA_MODEL)
     parser.add_argument("--opencode-model", default=faceoff.DEFAULT_OPENCODE_MODEL)
+    parser.add_argument("--restore", action="store_true",
+                        help="put files back that a killed run left packed away, "
+                             "then exit")
     args = parser.parse_args()
+
+    if args.restore:
+        failed = bench_vault.AnswerVault(bench_vault.default_store()).restore_all()
+        for item in failed:
+            print(f"NOT RESTORED: {item}", file=sys.stderr)
+        return 1 if failed else 0
 
     pack = load_instance_pack()
     by_id = {inst["id"]: inst for inst in pack}
@@ -1086,15 +1176,35 @@ def main() -> int:
 
     results: Dict[str, Any] = {"metadata": meta, "cells": []}
     out_path = Path(args.output) if args.output else None
-    for inst in selected:
-        cache = vendor_instance(inst, cache_dir)  # network on first run only
-        for harness in harness_list:
-            cell = _run_cell(inst, harness, ws_base, cache, args,
-                             oc_home=oc_home, artifacts_root=artifacts_root)
-            results["cells"].append(cell)
-            if out_path is not None:
-                # Schema-4 durability: atomic dump after every cell.
-                faceoff._dump_results(out_path, results)
+    # All downloads first: afterwards the answers stay packed away.
+    caches = {inst["id"]: vendor_instance(inst, cache_dir) for inst in selected}
+    vault = bench_vault.AnswerVault(bench_vault.default_store())
+    vault.restore_all()  # leftovers of a killed run
+    try:
+        for path in _paths_to_hide(ws_base, artifacts_root, cache_dir, temp_base):
+            vault.hide(path)
+        if vault.not_hidden:
+            for item in vault.not_hidden:
+                print(f"CANNOT HIDE: {item}", file=sys.stderr)
+            print("other runs or answers stay readable; refusing to run cells "
+                  "(FA26-17)", file=sys.stderr)
+            return 1
+        for inst in selected:
+            for harness in harness_list:
+                cell = _run_cell(inst, harness, ws_base, caches[inst["id"]], args,
+                                 vault, oc_home=oc_home,
+                                 artifacts_root=artifacts_root)
+                results["cells"].append(cell)
+                meta["not_hidden_during_run"] = list(vault.not_hidden)
+                if out_path is not None:
+                    # Schema-4 durability after every cell: scores in the
+                    # open, the full record packed away until the end.
+                    faceoff._dump_results(out_path, _progress_view(results))
+                    vault.put_text(out_path, json.dumps(
+                        results, indent=2, ensure_ascii=False))
+    finally:
+        for item in vault.restore_all():
+            print(f"NOT RESTORED: {item}", file=sys.stderr)
 
     _print_summary(results["cells"])
     return 0
