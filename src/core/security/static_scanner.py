@@ -665,12 +665,21 @@ def scan_files_for_verification(
     file_paths: Iterable[str],
     workdir: Path,
     *,
-    confirmed_deletion: str | None = None,
+    confirmed_deletions: Iterable[str] = (),
     require_complete: bool = False,
 ) -> Dict[str, Any]:
     """Scan eligible changed files and account for exclusions and coverage gaps."""
     root = workdir.resolve()
-    deleted = (root / confirmed_deletion).resolve() if confirmed_deletion else None
+    # FA26-5: audited delete_file paths (resolved, as post_hooks records
+    # them).  A vanished file NOT in this set still lands in gaps["missing"].
+    deleted_paths: set[Path] = set()
+    for raw_del in confirmed_deletions:
+        if not raw_del:
+            continue
+        try:
+            deleted_paths.add((root / str(raw_del)).resolve())
+        except (OSError, RuntimeError, ValueError):
+            continue
     findings: List[SecurityFinding] = []
     blocking: List[SecurityFinding] = []
     excluded: Counter[str] = Counter()
@@ -698,7 +707,7 @@ def scan_files_for_verification(
             continue
         text, reason = _read_verification_text(resolved)
         if text is None:
-            if reason == "missing" and resolved == deleted:
+            if reason == "missing" and resolved in deleted_paths:
                 excluded["confirmed_deletion"] += 1
             else:
                 (excluded if reason in SCAN_EXCLUSIONS else gaps)[reason] += 1

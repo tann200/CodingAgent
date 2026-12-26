@@ -378,9 +378,10 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                 results["revision"] = {"status": "fail", "error": "workspace_changed"}
             sec_targets = all_mod_paths or unverified_paths
             if sec_targets and not _is_cancelled():
+                _dv_path = (results.get("deletion_verification") or {}).get("path")
                 results["security"] = scan_files_for_verification(
                     sec_targets, wd, require_complete=is_autonomous(),
-                    confirmed_deletion=(results.get("deletion_verification") or {}).get("path"),
+                    confirmed_deletions=set(getattr(orch, "_session_deleted_files", None) or ()) | ({_dv_path} if _dv_path else set()),
                 )
         except Exception as e:
             results["error"] = str(e)

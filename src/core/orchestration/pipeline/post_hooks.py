@@ -193,6 +193,17 @@ def _record_file_side_effects(
             resolved_path = str((wd / path_arg).resolve())
             with lock_ctx:
                 orch._session_modified_files.add(resolved_path)
+            # FA26-5: delete_file carries side_effects=["write"], so it lands
+            # HERE; the dedicated elif below is unreachable (FA26-10). Record
+            # only audited deletions -- ones where the file is actually gone;
+            # a delete_file that left the file behind is discarded.
+            if name == "delete_file" and not Path(resolved_path).exists():
+                with lock_ctx:
+                    _del = getattr(orch, "_session_deleted_files", None)
+                    if not isinstance(_del, set):
+                        _del = set()
+                        orch._session_deleted_files = _del
+                    _del.add(resolved_path)
             try:
                 orch.event_bus.publish_typed(
                     FileModified(path=resolved_path, tool=name, workdir=str(orch.working_dir))

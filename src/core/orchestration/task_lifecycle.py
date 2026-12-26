@@ -55,6 +55,7 @@ def start_new_task_impl(orch) -> str:
     # Reset per-task session tracking
     orch._session_read_files = set()
     orch._session_modified_files = set()
+    orch._session_deleted_files = set()  # FA26-5: audited delete_file paths, per task
     orch._validation_debt_tracker = None
 
     # P2-C: Pre-populate _session_read_files with agent-internal files so that
