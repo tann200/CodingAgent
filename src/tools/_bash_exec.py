@@ -84,10 +84,16 @@ _SPAWNED_BG_PIDS: Set[int] = set()
 _SPAWNED_BG_PROCS: Dict[int, tuple[Any, Optional[str]]] = {}
 
 
-def _rewrite_bare_python(cmd_parts: list[str]) -> list[str]:
+def _rewrite_bare_python(cmd_parts: list[str], workdir: object = None) -> list[str]:
     """Resolve a bare ``python``/``python3`` argv[0] to the right interpreter.
 
-    Two failure modes are handled:
+    Three failure modes are handled:
+
+    0. FA26-2 (audit 2026-12-26): *workdir* is given and its virtualenv is
+       usable (trusted workspace, both layouts) -- the workspace interpreter
+       wins, because bare ``python`` typed in the project cwd should mean
+       the project's environment, not CodingAgent's (the faceoff's bare
+       ``python`` advice resolved to CA's interpreter on every cell).
 
     1. CA itself runs inside a virtualenv (``sys.prefix != sys.base_prefix``):
        always spawn ``sys.executable`` (the venv's own python).  On Windows a
@@ -105,6 +111,12 @@ def _rewrite_bare_python(cmd_parts: list[str]) -> list[str]:
     """
     if not cmd_parts or cmd_parts[0] not in ("python", "python3"):
         return cmd_parts
+    if workdir is not None:
+        from src.core.context.workspace_interpreter import workspace_venv_python_abs
+
+        ws_py = workspace_venv_python_abs(workdir)
+        if ws_py is not None:
+            return [ws_py] + list(cmd_parts[1:])
     in_venv = getattr(sys, "prefix", None) != getattr(sys, "base_prefix", None)
     if (in_venv and sys.executable) or shutil.which(cmd_parts[0]) is None:
         return [sys.executable] + list(cmd_parts[1:])
@@ -252,7 +264,7 @@ def bash(
     # trap + PATH-missing fallback).  Runs after every validation/approval
     # gate so those still see the model's original argv[0], and before both
     # spawn paths (background below, foreground further down).
-    cmd_parts = _rewrite_bare_python(cmd_parts)
+    cmd_parts = _rewrite_bare_python(cmd_parts, workdir)
 
     # Background execution: spawn without waiting, return PID as task ID.
     # TW-2: the background path must not silently escape sandbox enforcement —

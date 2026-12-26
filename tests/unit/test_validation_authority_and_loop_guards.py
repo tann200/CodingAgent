@@ -9,6 +9,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import pytest
+
 from src.core.context.workspace_bootstrap import build_workspace_bootstrap_summary
 from src.core.orchestration.graph.completion_contract import evaluate_completion_contract
 from src.core.orchestration.graph.nodes.frontier_dispatch import execute_raw_tool
@@ -112,7 +114,16 @@ def test_validation_debt_tracker_red_to_green_and_completion_contract() -> None:
     assert verdict_ok.is_complete is True
 
 
-def test_workspace_bootstrap_summary_polyglot_and_compact(tmp_path: Path) -> None:
+def test_workspace_bootstrap_summary_polyglot_and_compact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # FA26-2 (audit 2026-12-26): the bootstrap text now goes through the
+    # shared trust-gated resolver -- a workspace venv is repository-
+    # controlled code and is advertised only when the workspace is trusted.
+    # Contract change per the task card; every assertion below is unchanged.
+    monkeypatch.setattr(
+        "src.core.orchestration.deferred_init.is_trusted", lambda *a, **k: True
+    )
     # Python repo with .venv
     py_repo = tmp_path / "py_repo"
     (py_repo / ".venv" / "bin").mkdir(parents=True)

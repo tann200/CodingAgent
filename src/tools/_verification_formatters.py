@@ -405,17 +405,32 @@ def _resolve_pytest_command_and_env(
 ) -> tuple[Optional[List[str]], Dict[str, str]]:
     """Build pytest base command and scrubbed env with workdir on PYTHONPATH.
 
-    Prefers ``sys.executable -m pytest`` over a bare ``pytest`` script so Python
-    always places ``cwd`` on ``sys.path[0]`` (critical in fresh workdirs without
-    ``conftest.py`` / ``pyproject.toml``, especially on Windows) and stays inside
-    the active virtual environment.
+    FA26-2 (audit 2026-12-26): prefer the WORKSPACE's own virtualenv
+    interpreter (trusted workspaces only, both layouts) so project tests run
+    against the project's site-packages instead of CodingAgent's -- a
+    ``src/``-layout workspace would otherwise have its installed copy tested
+    instead of the edit, and scratch tests could crash inside CA's own
+    dependencies (faceoff 440).  A trusted workspace venv without pytest
+    yields ``None``: callers report ``skipped`` -- never a silent fallback
+    to the host pytest.  Without a workspace venv the historical behaviour
+    holds: ``sys.executable -m pytest`` (cwd always on ``sys.path[0]``,
+    critical in fresh workdirs without ``conftest.py`` / ``pyproject.toml``,
+    especially on Windows) with a bare ``pytest`` script as last resort.
     """
     import importlib.util as _ilu
     import shutil as _shutil
     import sys as _sys
 
-    if _ilu.find_spec("pytest") is not None:
-        base_pytest_cmd: Optional[List[str]] = [_sys.executable, "-m", "pytest"]
+    from src.core.context.workspace_interpreter import resolve_test_interpreter
+
+    interp, source = resolve_test_interpreter(workdir)
+    base_pytest_cmd: Optional[List[str]]
+    if source == "workspace_venv" and interp is not None:
+        base_pytest_cmd = [interp, "-m", "pytest"]
+    elif source == "venv_without_pytest":
+        base_pytest_cmd = None
+    elif _ilu.find_spec("pytest") is not None:
+        base_pytest_cmd = [_sys.executable, "-m", "pytest"]
     else:
         pytest_bin = _shutil.which("pytest")
         base_pytest_cmd = [pytest_bin] if pytest_bin else None

@@ -34,8 +34,14 @@ def _detect_python(wd: Path) -> Optional[Tuple[str, str, str]]:
     text = _read_small(pyproject) + "\n" + _read_small(setup_cfg) + "\n" + _read_small(reqs)
     lower = text.lower()
 
-    venv_py = wd / ".venv" / "bin" / "python"
-    py_bin = ".venv/bin/python" if venv_py.is_file() else "python"
+    # FA26-2 (audit 2026-12-26): both venv layouts, trust-gated via the
+    # shared resolver.  The old check only knew ``.venv/bin/python``, so
+    # Windows models were told to use bare ``python`` -- which mapped to
+    # CodingAgent's interpreter, not the workspace's.
+    from src.core.context.workspace_interpreter import find_workspace_venv_python
+
+    venv_rel = find_workspace_venv_python(wd)
+    py_bin = venv_rel if venv_rel else "python"
 
     if (wd / "uv.lock").is_file():
         pm = "uv"

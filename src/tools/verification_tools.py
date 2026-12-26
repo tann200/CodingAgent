@@ -110,6 +110,18 @@ def run_tests(
     try:
         base_pytest_cmd, test_env = _resolve_pytest_command_and_env(workdir)
         if base_pytest_cmd is None:
+            # FA26-2: a trusted workspace venv without pytest must never
+            # silently fall back to the host pytest -- say which one.
+            from src.core.context.workspace_interpreter import (
+                find_workspace_venv_python,
+            )
+
+            venv_rel = find_workspace_venv_python(workdir)
+            if venv_rel is not None:
+                return {
+                    "status": "skipped",
+                    "reason": f"workspace venv ({venv_rel}) lacks pytest",
+                }
             return {"status": "skipped", "reason": "pytest not installed"}
 
         cmd = [*base_pytest_cmd, "-v", "--tb=short"]
@@ -195,6 +207,7 @@ def run_tests(
             "status": status,
             "returncode": proc.returncode,
             "command": shlex.join(cmd),
+            "interpreter": cmd[0],
             "sandbox_enforced": getattr(proc, "sandbox_enforced", False) is True,
             "passed": passed,
             "failed": failed,
