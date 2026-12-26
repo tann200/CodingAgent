@@ -44,6 +44,9 @@ def run_diff(args: Any) -> int:
     return 0
 
 
+# Git prints repository content as raw bytes (UTF-8 by convention here), never in the
+# console code page, so its output is decoded as UTF-8 with replacement: an old code
+# page must not crash the reader or silently drop the diff.
 def _is_git_repo(workdir: str) -> bool:
     try:
         proc = subprocess.run(
@@ -51,6 +54,8 @@ def _is_git_repo(workdir: str) -> bool:
             cwd=workdir,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=5,
             check=False,
         )
@@ -66,6 +71,8 @@ def _has_head_commit(workdir: str) -> bool:
             cwd=workdir,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=5,
             check=False,
         )
@@ -88,6 +95,8 @@ def _git_diff(workdir: str, path: Optional[str], *, has_head: Optional[bool] = N
                 cwd=workdir,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=15,
                 check=False,
             )
@@ -106,6 +115,8 @@ def _git_diff(workdir: str, path: Optional[str], *, has_head: Optional[bool] = N
             cwd=workdir,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=15,
             check=False,
         )
@@ -123,6 +134,8 @@ def _git_diff(workdir: str, path: Optional[str], *, has_head: Optional[bool] = N
             cwd=workdir,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=10,
             check=False,
         )
