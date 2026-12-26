@@ -562,7 +562,7 @@ until FA26-1 to FA26-5 are done **and** the owner confirms that no fixing is in 
 | FA26-1 / P0 / done (b69c4ba) | BUG: on Windows `bash()` runs CodingAgent's own `.venv` when asked for `.venv/Scripts/python.exe`. | `tests/unit/test_bash_relative_executable_resolution.py` | — |
 | FA26-F5 / P1 / done (0372b47) | BUG: `.venv\Scripts\python.exe` loses its backslashes and is denied. | `tests/unit/test_bash_windows_separator_normalization.py` | FA26-1 |
 | FA26-2 / P0 / done (babd963) | BUG: verification runs project tests with CodingAgent's Python (all OSes). | `tests/unit/test_workspace_interpreter_resolution.py` | FA26-1 |
-| FA26-3 / P0 / open | BUG: model calls have no output cap (one call produced 200,919 tokens). | `tests/unit/test_model_call_output_cap.py` | — |
+| FA26-3 / P0 / done (e460fa5) | BUG: model calls have no output cap (one call produced 200,919 tokens). | `tests/unit/test_model_call_output_cap.py` | — |
 | FA26-4 / P0 / open | BUG: one oversized turn erases the whole conversation. | `tests/unit/test_oversized_turn_preserves_history.py` | — |
 | FA26-5 / P0 / open | BUG: deleting a scratch file makes autonomous verification fail for good. | `tests/unit/test_verification_after_scratch_cleanup.py` | — |
 | FA26-F4 / P1 / open | BUG: `<turn_state>` and rolling pruning break prompt-cache reuse. | `tests/unit/test_prompt_append_only_prefix.py` | FA26-4 |
