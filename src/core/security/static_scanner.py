@@ -27,6 +27,11 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from src.core.security.finding_baseline import (
+    baseline_counts_for_text,
+    line_text,
+    normalize_rel_key,
+)
 from src.core.security.redaction import (
     _PRIVATE_KEY_PATTERNS,
     _PROVIDER_SECRET_PATTERNS,
@@ -667,8 +672,16 @@ def scan_files_for_verification(
     *,
     confirmed_deletions: Iterable[str] = (),
     require_complete: bool = False,
+    preimages: Optional[Dict[str, Optional[str]]] = None,
 ) -> Dict[str, Any]:
-    """Scan eligible changed files and account for exclusions and coverage gaps."""
+    """Scan eligible changed files and account for exclusions and coverage gaps.
+
+    FA26-13: ``preimages`` maps normalized rel paths to the pre-edit
+    content from the step journal.  A SAST finding whose (rule, line
+    content) already occurred in that content counts as old -- reported
+    but not blocking (a second identical copy is new).  Secrets always
+    block; a file without usable baseline content blocks everything.
+    """
     root = workdir.resolve()
     # FA26-5: audited delete_file paths (resolved, as post_hooks records
     # them).  A vanished file NOT in this set still lands in gaps["missing"].
@@ -682,6 +695,7 @@ def scan_files_for_verification(
             continue
     findings: List[SecurityFinding] = []
     blocking: List[SecurityFinding] = []
+    old_findings: List[SecurityFinding] = []  # FA26-13: reported, never block
     excluded: Counter[str] = Counter()
     gaps: Counter[str] = Counter()
     seen: set[Path] = set()
@@ -714,6 +728,12 @@ def scan_files_for_verification(
             continue
         rel = str(resolved.relative_to(root))
         is_test = _is_test_path(rel)
+        # FA26-13: baseline counts from the pre-edit content (secrets always block).
+        baseline_counts = None
+        if preimages is not None:
+            base_text = preimages.get(normalize_rel_key(rel))
+            if base_text is not None:
+                baseline_counts = baseline_counts_for_text(base_text, rel, resolved.suffix.lower())
 
         sec_hits = _scan_secrets_in_text(text, rel)
         try:
@@ -732,8 +752,16 @@ def scan_files_for_verification(
                 blocking.append(hit)
         for hit in sast_hits:
             findings.append(hit)
-            if not is_test and hit.severity in ("critical", "high"):
-                blocking.append(hit)
+            if is_test or hit.severity not in ("critical", "high"):
+                continue
+            if baseline_counts is not None:
+                key = (hit.rule_id, line_text(text, hit.line))
+                if baseline_counts[key] > 0:
+                    # Consume the count: a second identical copy is new.
+                    baseline_counts[key] -= 1
+                    old_findings.append(hit)
+                    continue
+            blocking.append(hit)
 
     out: Dict[str, Any] = {
         "status": "fail" if blocking else "ok" if checked else "skipped",
@@ -741,6 +769,8 @@ def scan_files_for_verification(
         "blocking_count": len(blocking),
         "total_findings": len(findings),
         "findings": [f.to_dict() for f in (blocking or findings)[:20]],
+        "baseline_old_count": len(old_findings),
+        "baseline_old_findings": [f.to_dict() for f in old_findings[:20]],
         "excluded": dict(excluded),
         "unverified": dict(gaps),
     }

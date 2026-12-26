@@ -21,6 +21,7 @@ from src.core.orchestration.graph.nodes.verification_helpers import (
     run_targeted_ruff,
 )
 from src.core.orchestration.graph.state import RunnerConfig, StateLike, replace_state_list
+from src.core.security.finding_baseline import preimage_texts
 from src.core.security.redaction import redact_secrets
 from src.core.security.static_scanner import scan_files_for_verification
 from src.tools import verification_tools
@@ -380,7 +381,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
             if sec_targets and not _is_cancelled():
                 _dv_path = (results.get("deletion_verification") or {}).get("path")
                 results["security"] = scan_files_for_verification(
-                    sec_targets, wd, require_complete=is_autonomous(),
+                    sec_targets, wd, require_complete=is_autonomous(), preimages=preimage_texts(orch, sec_targets),
                     confirmed_deletions=set(getattr(orch, "_session_deleted_files", None) or ()) | ({_dv_path} if _dv_path else set()),
                 )
         except Exception as e:
