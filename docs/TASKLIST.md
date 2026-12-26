@@ -559,7 +559,7 @@ until FA26-1 to FA26-5 are done **and** the owner confirms that no fixing is in 
 
 | ID / priority / state | Scope | Acceptance | Depends on |
 | --- | --- | --- | --- |
-| FA26-1 / P0 / open | BUG: on Windows `bash()` runs CodingAgent's own `.venv` when asked for `.venv/Scripts/python.exe`. | `tests/unit/test_bash_relative_executable_resolution.py` | — |
+| FA26-1 / P0 / done (b69c4ba) | BUG: on Windows `bash()` runs CodingAgent's own `.venv` when asked for `.venv/Scripts/python.exe`. | `tests/unit/test_bash_relative_executable_resolution.py` | — |
 | FA26-F5 / P1 / open | BUG: `.venv\Scripts\python.exe` loses its backslashes and is denied. | `tests/unit/test_bash_windows_separator_normalization.py` | FA26-1 |
 | FA26-2 / P0 / open | BUG: verification runs project tests with CodingAgent's Python (all OSes). | `tests/unit/test_workspace_interpreter_resolution.py` | FA26-1 |
 | FA26-3 / P0 / open | BUG: model calls have no output cap (one call produced 200,919 tokens). | `tests/unit/test_model_call_output_cap.py` | — |
