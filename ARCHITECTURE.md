@@ -178,7 +178,9 @@ before clipboard access or atomic file replacement.
 ## Model-controlled tool pipeline
 
 `tool_execution_pipeline.py` coordinates `pipeline/preflight.py`,
-`permissions.py`, `dispatch.py`, and `post_hooks.py`:
+`permissions.py`, `dispatch.py`, and `post_hooks.py`; the interactive
+approval-gate wait (register, announce, wait, reconcile) lives in
+`pipeline/interactive_gate.py`:
 
 1. Validate input and normalize aliases before policy.
 2. Enforce role/mode, read-before-write, scope and workspace confinement.
