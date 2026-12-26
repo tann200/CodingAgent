@@ -236,6 +236,14 @@ These fixed checks use the network-disabled sandbox with a minimal environment.
 Missing tools, unchecked execution and edits during validation block success.
 They do not grant approval to model-submitted shell commands.
 
+When targeted Python tests fail, `preexisting_failures.py` reruns the same files
+against a temporary copy with the pre-edit content from the step journal.
+Failures that are identical there are reported as `skipped` and do not block,
+after the agent was told once. New, changed or incomparable failures, tests that
+the session changed or the task names, and open validation debt still block.
+Code findings of the security scan use the same journal: a finding already
+present before the edit is reported without blocking. Secrets always block.
+
 The fast security scanner distinguishes checked files, intentional exclusions
 and unverified coverage; it is bounded heuristic scanning, not SAST/dependency
 certification. Quality cards from the installed lifecycle skill are advisory,

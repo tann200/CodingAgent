@@ -570,7 +570,7 @@ OpenCode downloaded the upstream fix in all four cells and CodingAgent did in on
 | FA26-5 / P0 / done (b9007c5) | BUG: deleting a scratch file makes autonomous verification fail for good. | `tests/unit/test_verification_after_scratch_cleanup.py` | — |
 | FA26-11 / P0 / done (cd30f87) | BUG: a stale pytest "last failed" entry makes verification fail and rolls back good work. | `tests/unit/test_last_failed_verification_scope.py` | FA26-2 |
 | FA26-12 / P0 / done (f80c430) | BENCH: both agents can download the upstream fix. Block internet access and flag leaks. | `tests/unit/test_bench_network_isolation.py` | — |
-| FA26-13 / P1 / done (6625b69) | BUG: security verification blocks on code that was in the file before the agent touched it. | `tests/unit/test_security_baseline_findings.py` | — |
+| FA26-13 / P1 / done (6625b69, live fix 380fdd6) | BUG: security verification blocks on code that was in the file before the agent touched it. | `tests/unit/test_security_baseline_findings.py`, `tests/unit/test_security_baseline_live_paths.py` | — |
 | FA26-F4 / P1 / open | BUG: `<turn_state>` and rolling pruning break prompt-cache reuse. | `tests/unit/test_prompt_append_only_prefix.py` | FA26-4 |
 | FA26-6 / P1 / open | BUG: the "review" phase card tells a fixing agent not to edit. | `tests/unit/test_review_phase_card_scope.py` | — |
 | FA26-F3 / P1 / open | GAP: lint-only failures are not repaired. | `tests/unit/test_lint_only_repair_gate.py` | FA26-2, FA26-5 |
@@ -582,6 +582,8 @@ OpenCode downloaded the upstream fix in all four cells and CodingAgent did in on
 | FA26-10 / P3 / open | BUG: `FileDeleted` is never published; the delete branch is unreachable. | `tests/unit/test_file_deleted_event.py` | FA26-5 |
 | FA26-7 / P3 / open | BUG: failed tools return `ok: true` around `status: error`. | `tests/unit/test_tool_result_ok_consistency.py` | — |
 | FA26-14 / P3 / open | BUG: a deleted file stays marked as deleted after it is re-created (FA26-5 follow-up). | new case in `tests/unit/test_verification_after_scratch_cleanup.py` | FA26-5 |
+| FA26-15 / P0 / done (455bf94) | BUG: tests that already failed before the edit make verification fail and roll back a good fix. | `tests/unit/test_preexisting_test_failures.py` | FA26-11 |
+| FA26-16 / P2 / open | BENCH: a CodingAgent run that hits the time limit leaves no record of what it did. | new test in `tests/unit/test_bench_network_isolation.py` | FA26-12 |
 | FA26-9 / P3 / open | TEST: two bench tests need OpenCode installed. | the two existing tests pass without it | — |
 
 FA26-8 (optimistic prefix-cache wording) is closed as part of FA26-F4.
@@ -744,6 +746,39 @@ code also has on that host. It was not run on Windows.
   (new file, missing snapshot), everything blocks. Never compare by line number.
 - **Test:** old `eval()` passes with a report; a new one blocks; a second identical one
   blocks; no snapshot blocks; a secret always blocks.
+- **Correction (rerun 2, cell 15471):** the first version never worked in a real run. Session
+  files are absolute paths, the journal uses relative ones, so no baseline was ever found. All
+  tests used relative paths. Fixed in 380fdd6. **Lesson:** test through `verification_node` with
+  the path form that production uses.
+- **Decision:** `# nosec` is not honored. An agent could use it to hide its own new finding.
+  Comments are also not ignored when comparing lines: cutting at ` #` makes different code
+  inside strings look equal.
+
+### FA26-15 — Accept test failures that existed before the edit
+
+- **Seen:** reproduced during the FA26-11 review. The benchmark task pytest-440 has 29 tests that
+  fail on Windows with the correct fix too.
+- **Rule change:** proposed to the owner on 2026-12-26. Merging the branch accepts it.
+- **How:** `graph/nodes/preexisting_failures.py`. When targeted tests fail, run the same files in
+  the workspace and in a copy with the pre-edit content. Accept only if every failing test
+  failed there with the same error.
+- **Still blocks:** a new or changed failure; a test that the session changed or the task names; a
+  file without pre-edit content (for example, changed by a shell command); a copy that imports
+  the edited code; symbolic links; open red-to-green debt; the first failure of a run, so that the
+  agent is told once.
+- **Reported as** `skipped`, never as passed.
+- **Known limits:** only the current step has pre-edit content. The frontier tier runs the full suite
+  and does not use this.
+
+### FA26-16 — Keep evidence from runs that time out
+
+- **Seen:** rerun 2, both 4497 cells. The CodingAgent `stdout.log` was empty, so the leak check had
+  nothing to read and nobody can see what the agent tried.
+- **Cause:** with `--output-format json`, the result is one line printed at the very end.
+  `PYTHONUNBUFFERED=1` does not help: there is nothing to flush.
+- **Fix:** record tool calls while the run is going, for example with `stream-json`, and read the
+  final result from its last event. Check that the scores and the leak check still work.
+- **Trap:** a leak check without any log must say "unknown", not "clean".
 
 ### FA26-F4 — Make the prompt append-only
 
@@ -848,7 +883,7 @@ held-out results.
 
 FA26 tasks keep their cards above. Work through this list, one task per session:
 
-1. FA26-11, FA26-12, FA26-13
+1. FA26-11, FA26-12, FA26-13, FA26-15, then FA26-16
 2. SM-1, SM-2, then **stop:** the owner starts SM-3
 3. SM-4
 4. FA26-F3, FA26-F4, FA26-6, FA26-F1
