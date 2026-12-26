@@ -1179,7 +1179,14 @@ def main() -> int:
     # All downloads first: afterwards the answers stay packed away.
     caches = {inst["id"]: vendor_instance(inst, cache_dir) for inst in selected}
     vault = bench_vault.AnswerVault(bench_vault.default_store())
-    vault.restore_all()  # leftovers of a killed run
+    leftovers = vault.restore_all()  # of a killed run
+    if leftovers:
+        # Hiding the same paths again would replace the only good copy.
+        for item in leftovers:
+            print(f"NOT RESTORED: {item}", file=sys.stderr)
+        print("files of an earlier run are still packed away; refusing to run "
+              "cells (FA26-17)", file=sys.stderr)
+        return 1
     try:
         for path in _paths_to_hide(ws_base, artifacts_root, cache_dir, temp_base):
             vault.hide(path)

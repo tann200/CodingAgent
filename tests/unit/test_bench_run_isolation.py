@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
+import tarfile
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -97,6 +100,95 @@ class TestVault:
             vault.hide(log)
         vault.restore_all()
         assert (log / "a.log").read_text(encoding="utf-8") == "new run"
+
+
+class TestVaultOnRealTrees:
+    """Failed click check, 2026-12-26 on Windows: restore died half way."""
+
+    def test_hard_links_between_nested_venvs(self, tmp_path: Path) -> None:
+        # uv links the same file into every venv it creates.
+        tree = tmp_path / "instances"
+        for name in ("click", "pytest"):
+            (tree / name / ".venv").mkdir(parents=True)
+            (tree / name / "tests.py").write_text(name, encoding="utf-8")
+        first = tree / "click" / ".venv" / "lib.py"
+        first.write_text("lib", encoding="utf-8")
+        os.link(first, tree / "pytest" / ".venv" / "lib.py")
+        os.link(first, tree / "pytest" / "linked.py")
+        os.link(first, tree / "pytest" / "linked2.py")
+        vault = bv.AnswerVault(tmp_path / "store")
+        vault.hide(tree)
+
+        assert vault.not_hidden == []
+        left = sorted(p.relative_to(tree).as_posix() for p in tree.rglob("*") if p.is_file())
+        assert left == ["click/.venv/lib.py", "pytest/.venv/lib.py"]
+        assert vault.restore_all() == []
+        assert (tree / "pytest" / "tests.py").read_text(encoding="utf-8") == "pytest"
+        for name in ("linked.py", "linked2.py"):
+            assert (tree / "pytest" / name).read_text(encoding="utf-8") == "lib"
+
+    def test_one_bad_archive_does_not_strand_the_others(self, tmp_path: Path) -> None:
+        vault = bv.AnswerVault(tmp_path / "store")
+        for name in ("a", "b", "c"):
+            (tmp_path / name).write_text(name * 5000, encoding="utf-8")
+            vault.hide(tmp_path / name)
+        packed = tmp_path / "store" / vault._index[str(tmp_path / "a")]
+        packed.write_bytes(packed.read_bytes()[:30])  # cut off: EOFError
+
+        failed = vault.restore_all()
+        assert len(failed) == 1 and str(tmp_path / "a") in failed[0]
+        assert (tmp_path / "b").is_file() and (tmp_path / "c").is_file()
+        assert packed.is_file() and vault.hidden() == [str(tmp_path / "a")]
+
+    def test_archive_written_by_the_first_version(self, tmp_path: Path) -> None:
+        target = tmp_path / "ws"
+        (target / "one").mkdir(parents=True)
+        (target / "one" / "a.py").write_text("x", encoding="utf-8")
+        os.link(target / "one" / "a.py", target / "one" / "b.py")
+        vault = bv.AnswerVault(tmp_path / "store")
+        with tarfile.open(tmp_path / "store" / "old.bin", "w:gz") as tar:
+            tar.add(target / "one", arcname="d/one")
+        vault._record(target, "old.bin")
+        shutil.rmtree(target)
+        assert vault.restore_all() == []
+        assert (target / "one" / "b.py").read_text(encoding="utf-8") == "x"
+
+    @pytest.mark.parametrize("name", ["nul", "con", "aux.txt", "trailing."])
+    def test_device_names_are_ordinary_files(self, tmp_path: Path, name: str) -> None:
+        # An agent wrote "> nul" in a POSIX shell.  On Windows only the
+        # extended path form reaches that file.
+        ws = tmp_path / "ws"
+        ws.mkdir()
+        odd = os.path.join(bv._os_path(ws), name)
+        with open(odd, "wb") as handle:
+            handle.write(b"text")
+        vault = bv.AnswerVault(tmp_path / "store")
+        vault.hide(ws)
+        assert vault.not_hidden == [] and not ws.exists()
+        assert vault.restore_all() == []
+        with open(odd, "rb") as handle:
+            assert handle.read() == b"text"
+        assert not bv._remove(bv._os_path(ws))  # pytest cannot delete it
+
+    def test_read_only_files_and_times_survive(self, tmp_path: Path) -> None:
+        ws = tmp_path / "ws"
+        (ws / ".git").mkdir(parents=True)
+        item = ws / ".git" / "object"
+        item.write_bytes(b"blob")
+        os.utime(item, (1_700_000_000, 1_700_000_000))
+        item.chmod(0o444)
+        vault = bv.AnswerVault(tmp_path / "store")
+        vault.hide(ws)
+        assert vault.not_hidden == [] and not ws.exists()
+        assert vault.restore_all() == []
+        assert item.read_bytes() == b"blob"
+        assert int(item.stat().st_mtime) == 1_700_000_000
+        assert not item.stat().st_mode & 0o200
+
+    def test_member_names_cannot_leave_the_folder(self, tmp_path: Path) -> None:
+        for name in ("d/../x", "d//x", "x", "f/x"):
+            with pytest.raises(ValueError):
+                bv._member_target(str(tmp_path), name)
 
 
 def test_agents_see_no_answers_while_they_run(

@@ -584,7 +584,7 @@ OpenCode downloaded the upstream fix in all four cells and CodingAgent did in on
 | FA26-14 / P3 / open | BUG: a deleted file stays marked as deleted after it is re-created (FA26-5 follow-up). | new case in `tests/unit/test_verification_after_scratch_cleanup.py` | FA26-5 |
 | FA26-15 / P0 / done (455bf94) | BUG: tests that already failed before the edit make verification fail and roll back a good fix. | `tests/unit/test_preexisting_test_failures.py` | FA26-11 |
 | FA26-16 / P2 / open | BENCH: a CodingAgent run that hits the time limit leaves no record of what it did. | new test in `tests/unit/test_bench_network_isolation.py` | FA26-12 |
-| FA26-17 / P0 / done (de005d3) | BENCH: an agent can read the answers in another run's files. | `tests/unit/test_bench_run_isolation.py` | FA26-12 |
+| FA26-17 / P0 / done (de005d3; Windows fix: verify there) | BENCH: an agent can read the answers in another run's files. | `tests/unit/test_bench_run_isolation.py` | FA26-12 |
 | FA26-18 / P1 / done (3f2b003) | BUG: the history limit counts reasoning that is never sent. | `tests/unit/test_quota_counts_sent_tokens.py` | FA26-4 |
 | FA26-19 / P2 / done (109c11d), **off by default** | GAP: `&&`, `;`, `2>&1` and `\| tail` are refused on Windows. The owner decides whether to turn it on. | `tests/unit/test_bash_steps_without_shell.py` | — |
 | FA26-9 / P3 / open | TEST: two bench tests need OpenCode installed. | the two existing tests pass without it | — |
@@ -795,6 +795,11 @@ code also has on that host. It was not run on Windows.
   `--output` file shows scores only until then; the printed log is unchanged.
 - **Known limits:** `scripts/bench_real_issues_instances.json` and the documents in this repository
   stay readable. The scan flags access to the former.
+- **Windows fix (2026-12-26):** the first check on Windows failed safely, without benchmark data. Hard links
+  between nested `.venv` folders stopped the restore half way, and a file named `nul` could not be deleted.
+  Now venvs stay in place at any depth, hard links are packed as full copies, all paths use the Windows form
+  that accepts any name, and one bad file or archive never stops the others. If files of an earlier run cannot
+  be restored, the benchmark refuses to start, because hiding them again would replace the only good copy.
 
 ### FA26-18 — Count only what is sent
 
