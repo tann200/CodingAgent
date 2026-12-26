@@ -100,6 +100,7 @@ def _make_orchestrator(
         trusted=trusted,
         plugin_dir=plugin_dir,
         defer_provider_probe=True,
+        answers_possible=True,  # HL-2: the TUI listener can answer.
     )
 
 

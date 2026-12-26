@@ -54,6 +54,16 @@ def _run_interactive_gate(
     tool_call_id: str,
 ) -> Optional[Dict[str, Any]]:
     """Run the interactive approval gate; ``None`` means the call may proceed."""
+    # HL-2: the caller declared that nobody can answer this run.  Refuse at
+    # once with the true reason instead of waiting for an answer that cannot
+    # come and blaming the user for it.  The policy and autonomous rules in
+    # permissions.py already had their say before this module is reached;
+    # this stays a refusal, never an allowance.
+    if not getattr(orch, "answers_possible", True):
+        from src.tools.command_approval import format_no_listener_denial
+
+        return {"ok": False, "error": format_no_listener_denial(name)}
+
     _pipe_mod = sys.modules.get("src.core.orchestration.tool_execution_pipeline")
     _reg_gate = getattr(_pipe_mod, "register_tool_gate", register_tool_gate)
     _is_denied = getattr(_pipe_mod, "is_tool_denied", is_tool_denied)
@@ -92,12 +102,12 @@ def _run_interactive_gate(
         return {"ok": False, "error": f"Permission gate unavailable for '{name}'."}
 
     granted = False
+    gate_ran = gate_event is not None and hasattr(gate_event, "wait")
     try:
-        if gate_event is not None and hasattr(gate_event, "wait"):
+        if gate_ran:
             granted = bool(gate_event.wait(timeout=_timeout))
         else:
             guilogger.error(f"Permission gate event unavailable for '{name}' (fail-closed)")
-            granted = False
     except Exception:
         granted = False
 
@@ -116,7 +126,19 @@ def _run_interactive_gate(
         pass
 
     if not granted or denied:
-        return {"ok": False, "error": f"Tool '{name}' was denied by the user."}
+        # HL-2: "denied by the user" stays reserved for a real denial.  A
+        # wait that ended without a decision is nobody-answered, not a
+        # user denial.
+        if denied:
+            error = f"Tool '{name}' was denied by the user."
+        elif gate_ran:
+            error = (
+                f"Tool '{name}' was not approved: nobody answered within the "
+                "approval time limit."
+            )
+        else:
+            error = f"Tool '{name}' was not approved (permission gate unavailable)."
+        return {"ok": False, "error": error}
 
     # Interactive Allow for this exact bash command: record the digest so the
     # tool dispatch honors it (Gate 3 `-c` relaxation). Only this path writes.

@@ -130,6 +130,7 @@ class Orchestrator:
         workflow_config: Optional[Any] = None,
         defer_provider_probe: bool = False,
         private: bool = False,
+        answers_possible: bool = True,
     ):
         import os as _os
 
@@ -139,6 +140,11 @@ class Orchestrator:
             _os.environ.get("CODINGAGENT_PRIVATE", "").strip().lower()
             in ("1", "true", "yes")
         )
+        # HL-2: can anyone answer this run?  The caller declares it: the TUI
+        # and the worker say yes; --task headless says no.  A run without a
+        # listener refuses approval gates and questions at once with the true
+        # reason instead of waiting for an answer that cannot come.
+        self.answers_possible = bool(answers_possible)
         self._adapter = adapter
         self.workflow_config = workflow_config
         self._provider_name = ""  # set during provider resolution

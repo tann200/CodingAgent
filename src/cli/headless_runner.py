@@ -345,6 +345,10 @@ def run_headless(
             "dry_run": dry_run,
             "trusted": trusted,
             "plugin_dir": plugin_dir,
+            # HL-2: a --task headless run has no listener; declare it so the
+            # approval gate and ask_user refuse at once with the true reason
+            # instead of waiting for an answer that cannot come.
+            "answers_possible": False,
         }
         if private:
             _orch_kwargs["private"] = True

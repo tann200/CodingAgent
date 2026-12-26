@@ -33,6 +33,26 @@ def _is_active_run_cancelled() -> bool:
         return False
 
 
+def _run_declares_answers_possible() -> bool:
+    """HL-2: True unless the active run's caller declared nobody can answer.
+
+    The caller declares it on the orchestrator (``answers_possible``): the
+    TUI and the worker say yes, ``--task`` headless says no.  Guessing from
+    event-bus subscribers is NOT the mechanism — the HL-2 trap: the guess
+    still waited wherever a subscriber existed but nobody could answer.
+    An undeclared context keeps the legacy wait.
+    """
+    try:
+        from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
+
+        orch = _ACTIVE_ORCHESTRATOR_VAR.get(None)
+        if orch is not None:
+            return bool(getattr(orch, "answers_possible", True))
+    except Exception:
+        pass
+    return True
+
+
 @tool(tags=["coding", "planning", "debug", "review"], permission_kind=PermissionKind.NONE)
 def ask_user(question: str, choices: Optional[List[str]] = None) -> Dict[str, Any]:
     """Pause and ask the user a clarifying question.
@@ -89,14 +109,17 @@ def ask_user(question: str, choices: Optional[List[str]] = None) -> Dict[str, An
                 "answer": "",
                 "error": "ask_user is unavailable in autonomous/headless mode; proceed with best-effort assumptions.",
             }
-        bus = _event_bus_module.get_event_bus()
-        if hasattr(bus, "has_subscribers") and not bus.has_subscribers("agent.waiting_for_user"):
+        if not _run_declares_answers_possible():
             return {
                 "status": "error",
                 "question": question,
                 "answer": "",
-                "error": "ask_user has no interactive UI responder attached; proceed without waiting.",
+                "error": (
+                    "Nobody can answer questions in this run: no listener is "
+                    "attached. Proceed with best-effort assumptions."
+                ),
             }
+        bus = _event_bus_module.get_event_bus()
         bus.subscribe("user.response", _on_user_response)
         bus.publish(
             "agent.waiting_for_user",

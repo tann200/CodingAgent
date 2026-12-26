@@ -503,7 +503,20 @@ class TestStep5OrchestrationAndToolSchemaCriticals:
             assert "run_tests(" not in msg_allowed
             assert "--autonomous-approve-bash" in msg_allowed or "verification flow" in msg_allowed
 
-        res = ask_user("Proceed?")
+        # HL-2: fail-fast is now the caller's declaration, not a guess from
+        # bus subscribers — declare "nobody can answer" explicitly.
+        import threading as _threading
+        from types import SimpleNamespace as _SimpleNamespace
+
+        from src.tools import guardrails as _guardrails_mod
+
+        _tok = _guardrails_mod._ACTIVE_ORCHESTRATOR_VAR.set(
+            _SimpleNamespace(answers_possible=False, cancel_event=_threading.Event())
+        )
+        try:
+            res = ask_user("Proceed?")
+        finally:
+            _guardrails_mod._ACTIVE_ORCHESTRATOR_VAR.reset(_tok)
         assert res["status"] == "error"
 
     def test_compact_dedup_hit_bypasses_when_history_pruned(self) -> None:

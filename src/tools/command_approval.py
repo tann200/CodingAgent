@@ -235,3 +235,22 @@ def format_autonomous_bash_denial(
             "via --autonomous-approve-bash or run verification through the normal verification flow."
         )
     return msg
+
+
+def format_no_listener_denial(name: str) -> str:
+    """HL-2: the true reason when a gate fires but nobody can answer the run.
+
+    Names the missing listener and the option that would allow the action.
+    Refusal wording only — the gate still refuses, never allows (HL-2 trap).
+    """
+    if name == "bash":
+        return (
+            "Bash requires approval, but nobody can answer in this run: no "
+            "listener is attached. To allow exact commands without a "
+            "listener, re-run with --autonomous-approve-bash."
+        )
+    return (
+        f"Tool '{name}' requires approval, but nobody can answer in this run: "
+        "no listener is attached. To auto-approve it without a listener, "
+        f"re-run with --autonomous-approve {name}."
+    )
