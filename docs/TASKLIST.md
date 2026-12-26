@@ -486,7 +486,7 @@ One task per commit, with the named test failing first.
 
 | ID / priority / state | Scope | Test | Depends on |
 | --- | --- | --- | --- |
-| HL-1 / P0 / open | BUG: a stopped headless run leaves unverified changes. | `tests/integration/test_headless_stop.py` | baseline benchmark |
+| HL-1 / P0 / done | BUG: a stopped headless run leaves unverified changes. — DELIVERED (commit `061538d`): `run_headless` installs a two-stage stop (first SIGINT/SIGTERM/SIGBREAK: cancel event + the engine's stop bridge → unwind, settle unverified edits, print the envelope, rc 130; second: hard exit); once the stop handler has fired the runner flushes and exits instead of returning to interpreter shutdown, where a cancelled mid-flight model call's executor worker (blocked in `requests.post`, adapter retries) would be joined for minutes. The json envelope speaks the documented CLI vocabulary (`complete|failed|aborted`), so a stopped run says `aborted` on its last line. Ticket loop: asks a timed-out run to stop (Windows: targeted `CTRL_BREAK_EVENT` to the child's own process group; POSIX: `SIGINT` to the pid) with a 30 s grace before the tree kill; after a hard kill, leftover `step_*` journals are restored with the engine's own rollback code before the next attempt — on restore failure the loop stops and names the files. | `tests/integration/test_headless_stop.py` (named card test: scripted model edits then stalls; stop ends the child ≤10 s, rc 130, `aborted` envelope, file restored — also during a shell command; plus ticket-loop contract tests) | baseline benchmark |
 | HL-2 / P1 / open | BUG: a headless run waits for an answer that cannot come, then says "denied by the user". | `tests/unit/test_headless_without_listener.py` | baseline benchmark |
 | HL-3 / P0 / open | BUG: the ticket loop accepts a ticket because the model ticked it off. | `tests/unit/test_ticket_loop_checks_work.py` | baseline benchmark |
 | HL-4 / P1 / open | REFACTOR: one `AgentSession` for headless mode and TUI. | `tests/integration/test_agent_session_parity.py` | HL-1, HL-2, FA26-21 |
@@ -494,7 +494,7 @@ One task per commit, with the named test failing first.
 | HL-6 / P2 / open | FEATURE: story cards from the command line, each in its own copy, with review. | `tests/integration/test_cards.py` | HL-3, HL-5 |
 | HL-7 / P1 / open | GAP: undone work is saved, but nobody is told and nothing can bring it back. | `tests/integration/test_undone_work.py` | baseline benchmark |
 
-### HL-1 — Stop cleanly
+### HL-1 — Stop cleanly — DELIVERED (commit `061538d`, 2026-12-26)
 
 - **Fix, part A:** `run_headless` creates a `threading.Event` and passes it to `run_agent_once(cancel_event=...)`. The
   first SIGINT, SIGTERM or, on Windows, SIGBREAK sets it. A second one ends the process at once. Restore the old
