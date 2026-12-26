@@ -568,7 +568,7 @@ OpenCode downloaded the upstream fix in all four cells and CodingAgent did in on
 | FA26-3 / P0 / done (e460fa5) | BUG: model calls have no output cap (one call produced 200,919 tokens). | `tests/unit/test_model_call_output_cap.py` | — |
 | FA26-4 / P0 / done (cbb4a71) | BUG: one oversized turn erases the whole conversation. | `tests/unit/test_oversized_turn_preserves_history.py` | — |
 | FA26-5 / P0 / done (b9007c5) | BUG: deleting a scratch file makes autonomous verification fail for good. | `tests/unit/test_verification_after_scratch_cleanup.py` | — |
-| FA26-11 / P0 / open | BUG: a stale pytest "last failed" entry makes verification fail and rolls back good work. | `tests/unit/test_last_failed_verification_scope.py` | FA26-2 |
+| FA26-11 / P0 / done (cd30f87) | BUG: a stale pytest "last failed" entry makes verification fail and rolls back good work. | `tests/unit/test_last_failed_verification_scope.py` | FA26-2 |
 | FA26-12 / P0 / open | BENCH: both agents can download the upstream fix. Block internet access and flag leaks. | `tests/unit/test_bench_network_isolation.py` | — |
 | FA26-13 / P1 / open (owner approved 2026-12-26) | BUG: security verification blocks on code that was in the file before the agent touched it. | `tests/unit/test_security_baseline_findings.py` | — |
 | FA26-F4 / P1 / open | BUG: `<turn_state>` and rolling pruning break prompt-cache reuse. | `tests/unit/test_prompt_append_only_prefix.py` | FA26-4 |
