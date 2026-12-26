@@ -119,6 +119,20 @@ def _group_token_count(
     return sum(token_estimator(json.dumps(m, default=str)) for m in grp)
 
 
+def _sent_token_count(
+    grp: Sequence[Mapping[str, Any]], token_estimator: Callable[[str], int]
+) -> int:
+    """Tokens that reach the model (FA26-18).
+
+    Both adapters remove ``reasoning_content`` from earlier turns, so counting
+    it dropped old steps although the prompt was far below the limit.
+    """
+    return _group_token_count(
+        [{k: v for k, v in m.items() if k != "reasoning_content"} for m in grp],
+        token_estimator,
+    )
+
+
 #: FA26-4 step 2: never shrink a message body below this many chars, and
 #: mark every shortened body so the model (and auditors) can tell.
 _SHRINK_FLOOR_CHARS: int = 128
@@ -206,7 +220,7 @@ def truncate_conversation_to_quota(
 
     if groups:
         newest = groups[-1]
-        if _group_token_count(newest, token_estimator) > conversation_quota and any(
+        if _sent_token_count(newest, token_estimator) > conversation_quota and any(
             m.get("tool_calls") for m in newest
         ):
             _shrink_group_contents(newest, conversation_quota, token_estimator)
@@ -215,7 +229,7 @@ def truncate_conversation_to_quota(
     dropped_groups = 0
     for idx in range(len(groups) - 1, -1, -1):
         grp = groups[idx]
-        grp_tokens = _group_token_count(grp, token_estimator)
+        grp_tokens = _sent_token_count(grp, token_estimator)
         if total_tokens + grp_tokens <= conversation_quota:
             truncated = grp + truncated
             total_tokens += grp_tokens
