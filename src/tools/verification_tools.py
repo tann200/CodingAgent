@@ -99,7 +99,9 @@ def run_tests(
     Args:
         workdir: Working directory for tests
         test_files: Specific test files to run (optional)
-        use_last_failed: If True, run only tests that failed in previous run (--lf)
+        use_last_failed: If True, run only the test files named by the previous
+            run's lastfailed cache, with the pytest cache provider disabled
+            (FA26-11); never collect the whole repository.
         changed_files: If provided, run tests that are in or depend on these files
     """
     # P2-5: Reject path-traversal attempts
@@ -127,31 +129,29 @@ def run_tests(
         cmd = [*base_pytest_cmd, "-v", "--tb=short"]
 
         if use_last_failed:
-            cmd.append("--lf")
-            cmd.append("--co")
-            proc = _run_subprocess(
-                cmd,
-                cwd=workdir,
-                env=test_env,
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=30,
-            )
-            if proc.returncode not in (0, 5):
-                return {
-                    "status": "error",
-                    "error": f"Failed to collect last-failed tests: {proc.stdout}",
-                }
-            output = proc.stdout
-            test_ids = _extract_collected_test_ids(output)
-            if test_ids:
-                cmd = [*base_pytest_cmd, "-v", "--tb=short", "--lf"]
-            else:
-                use_last_failed = False
-                cmd = [*base_pytest_cmd, "-v", "--tb=short"]
+            # FA26-11: run only the test files pytest's own cache names.  The
+            # old --lf --co pass collected the WHOLE repository (any
+            # unimportable test file errored the run and rolled back good
+            # work) and rewrote the tracked lastfailed cache (tripping
+            # workspace_changed).  -p no:cacheprovider leaves it untouched.
+            from src.tools._last_failed import last_failed_test_files
 
-        if changed_files:
+            lf_files = last_failed_test_files(workdir)
+            if not lf_files:
+                return {
+                    "status": "skipped",
+                    "reason": "last-failed cache names no existing test files",
+                }
+            cmd = [
+                *base_pytest_cmd,
+                "-v",
+                "--tb=short",
+                "-p",
+                "no:cacheprovider",
+                "--",
+                *lf_files,
+            ]
+        elif changed_files:
             test_ids = _get_tests_for_files(workdir, changed_files)
             if test_ids:
                 cmd.extend(test_ids)
