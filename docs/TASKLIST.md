@@ -472,6 +472,11 @@ minimal file-based artifacts (tickets, sidecar, ledger).
 Dependency order: CP-1 → CP-2/CP-3 → CP-4 → CP-5; CP-6 after CP-3. CP runs
 alongside, never ahead of, the primary AU/E2E sequence.
 
+### App, chat first (proposed 2026-12-26)
+
+Specification: [app-spec](analysis/2026-12-26-app-spec.md). **Draft: do not start.** If the owner approves
+it, APP-0 to APP-8 there replace CP-1 to CP-6. The security checklist stays binding. APP-1 needs FA26-21.
+
 ## Tooling gap tasks (TG) — 2026-12-25 catalogue analysis
 
 Basis: [CodingAgent tool catalog](analysis/2026-12-25-codingagent-tool-catalog.md),
