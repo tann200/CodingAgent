@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -353,6 +354,56 @@ def absolute_workdir_executable(cmd_parts: list[str], workdir: object) -> list[s
     if p.is_absolute() or p.root or p.drive:
         return cmd_parts
     return [os.path.abspath(os.path.join(str(workdir), exe))] + list(cmd_parts[1:])
+
+# ---------------------------------------------------------------------------
+# FA26-F5 (audit 2026-12-26): Windows backslash-separator normalisation
+# ---------------------------------------------------------------------------
+# POSIX-mode ``shlex.split`` treats backslashes as escape characters, so a
+# model-written ``.venv\Scripts\python.exe`` reached the gates (and the
+# spawn) as ``.venvScriptspython.exe``: a workspace-venv interpreter that
+# Gate 5 would approve was denied as an unknown command, burning turns on a
+# corruption the model could not see (faceoff evidence: click-3362 CA cell
+# denial).  The pre-Gate-1 rewrite converts the FIRST token only, and only
+# when its forward-slash form names an existing file confined to the
+# workdir; arguments are never rewritten and the shlex mode is unchanged.
+
+_IS_WINDOWS = sys.platform == "win32"
+
+
+def normalize_windows_backslash_token(command: str, workdir: object) -> str:
+    """Return *command* with the first token's ``\\`` separators as ``/``.
+
+    Applies only when all of these hold: running on Windows, the first
+    token is unquoted, contains a backslash, and the converted token names
+    an existing file confined to *workdir* (lexical containment; a symlink
+    escape or traversal fails closed and leaves the command untouched).
+    Everything else -- escaped separators such as ``\\;``, quoted tokens,
+    backslashes inside arguments -- is returned unchanged.
+    """
+    if not _IS_WINDOWS:
+        return command
+    stripped = command.lstrip()
+    if not stripped or stripped[0] in ("\"", "'"):
+        return command
+    end = 0
+    while end < len(stripped) and not stripped[end].isspace():
+        end += 1
+    token = stripped[:end]
+    if "\\" not in token:
+        return command
+    converted = token.replace("\\", "/")
+    if workdir is None:
+        return command
+    try:
+        wd = Path(str(workdir))
+        candidate = Path(converted)
+        target = candidate if candidate.is_absolute() else wd / candidate
+        if not target.is_file():
+            return command
+        target.resolve().relative_to(wd.resolve())
+    except (OSError, ValueError):
+        return command
+    return converted + stripped[end:]
 
 # ---------------------------------------------------------------------------
 # Tier 3 — Restricted commands (return requires_approval=True)

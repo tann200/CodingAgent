@@ -62,6 +62,7 @@ from src.tools._security import (
     BASH_STRICT_ALLOWLIST,  # noqa: F401
     DANGEROUS_PATTERNS,  # noqa: F401 (re-exported for backward compatibility)
     GIT_SAFE_SUBCOMMANDS,
+    normalize_windows_backslash_token,
     SAFE_COMMANDS,  # noqa: F401
     SED_WRITE_FLAGS,
 )
@@ -137,6 +138,14 @@ def bash(
     # Pre-Gate: Unicode normalization — NFKC normalises homoglyphs and strips
     # control/format characters (null bytes, zero-width spaces, etc.).
     command = _normalize_command(command)
+
+    # FA26-F5 (audit 2026-12-26): Windows-only first-token separator
+    # normalisation BEFORE Gate 1 — POSIX-mode shlex.split otherwise eats
+    # backslashes as escapes, and the gates then deny the corrupted form of a
+    # workspace-venv interpreter they would have approved.  Every downstream
+    # command-string check (Gate 1 operator blocking, segment parsing) sees
+    # the same normalised string.
+    command = normalize_windows_backslash_token(command, workdir)
 
     sandbox_enforced = _is_os_sandbox_enforced()
 
