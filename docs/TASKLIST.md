@@ -707,6 +707,7 @@ OpenCode downloaded the upstream fix in all four cells and CodingAgent did in on
 | FA26-21 / P1 / open | GAP: a run cannot be traced step by step, and a stopped run leaves almost nothing. Includes FA26-16. | `tests/unit/test_run_journal.py` | FA26-17 |
 | FA26-22 / P1 / done (verify on Windows) | BUG: the TUI hid answer options, had no way to copy text, and `Ctrl+M` acted as Enter. | `tests/unit/test_tui_answers_and_choices.py` | — |
 | FA26-23 / P1 / done (verify on Windows) | BUG: `doctor`, `diff`, `skill validate` and `system-prompt` crashed when piped on a non-UTF-8 Windows; color codes in pipes; no `--version`; unclear error without a model server. | `tests/unit/test_cli_output_everywhere.py` | — |
+| FA26-24 / P2 / open | TEST: three TUI e2e journey tests make bare assertions on UI state right after a state flip; under load the cleanup lags and the gate goes red (gates #3 and #4, 2026-12-26). Each test passes in isolation and in the runs the others failed. | the three named tests pass in repeated runs under load, with the same checks | — |
 | FA26-9 / P3 / open | TEST: two bench tests need OpenCode installed. | the two existing tests pass without it | — |
 
 FA26-8 (optimistic prefix-cache wording) is closed as part of FA26-F4.
@@ -1005,6 +1006,41 @@ code also has on that host. It was not run on Windows.
 - **Test:** kill a run halfway, then every finished step is readable; a refused command shows its reason;
   a changed file leads back to its tool call; a secret never reaches the file; a private run writes nothing.
 - **Docs:** update the trace paragraph in `ARCHITECTURE.md` and the command list in `README.md`.
+
+### FA26-24 — Harden the load-flaky TUI e2e journey tests
+
+- **Owner-approved 2026-12-26**, after the CA baseline benchmark. This is test hygiene, not a
+  rule 4 violation: the checks stay exactly the same and only the wait mechanism changes. The
+  product code is not at fault: every test passes in isolation and in the runs where the others
+  failed.
+- **Evidence** (gates #2 to #4, 2026-12-26, logs in `%TEMP%\opencode\`):
+  - `gates_2026-12-26-fixes_venv2.log` (826 s): `test_model_menu_empty_and_missing_provider`
+    and `test_invalid_endpoint_and_failed_route_save_keep_active_adapter` failed. Both passed
+    in gate #2 and in isolation (2 passed, 10 s).
+  - `gates_2026-12-26-fixes_venv3.log` (683 s): `test_pending_gate_interrupt_and_other_session[escape]`
+    failed (`assert not first.query(".approval_row")`). It passed in gates #2 and #3 and 2/2 in
+    isolation (2 passed, 10 s).
+  - Three consecutive runs, three different tests, every one a timing-race assertion. Gate
+    durations moved with load (622 s, 826 s, 683 s); the flakes track load, not code.
+- **Race pattern:** the tests wait robustly for the *state* flip (`_wait_until` on
+  `agent_running` or a receipt), then make **bare** assertions on the *UI cleanup*
+  (`first.query(".approval_row")`, screen text). Under load the cleanup lags behind the state
+  flip and the bare assertion fires too early. FA26-22 added per-answer render work, which can
+  raise the probability, but the pattern is pre-existing.
+- **Fix:** wrap each bare assertion in `_wait_until` with the same predicate. The settlement
+  journey file already has the helper; use the same approach as the existing state waits. Same
+  checks, same order, no softened expectations.
+- **Tests:** `tests/e2e/test_tui_user_journeys.py::test_model_menu_empty_and_missing_provider`,
+  `tests/e2e/test_tui_user_journeys.py::test_invalid_endpoint_and_failed_route_save_keep_active_adapter`,
+  `tests/e2e/test_tui_settlement_journeys.py::test_pending_gate_interrupt_and_other_session`.
+- **Traps:**
+  1. Rule 4: never change an assertion's meaning. A wrapped check must fail exactly when the
+     unwrapped one did.
+  2. Do not run this while a benchmark is running (rule 6).
+  3. If a test still fails in isolation after the fix, the cause is real: stop and report it,
+     do not paper over it.
+- **Acceptance:** the three named tests pass in repeated runs under load, and `scripts/gates.py`
+  is green for the commit (rule 3).
 
 ### FA26-F4 — Make the prompt append-only
 
