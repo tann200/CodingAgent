@@ -333,6 +333,11 @@ def run_ca_cell(ws: Path, prompt: str, *, provider: str, model: str,
         "CODINGAGENT_SANDBOX_ALLOW_UNENFORCED": os.environ.get(
             "CODINGAGENT_SANDBOX_ALLOW_UNENFORCED", "0"
         ),
+        # Owner decision 2026-12-26 (handoff §5): FA26-2's workspace-venv
+        # verification is trust-gated and bench cells are untrusted by
+        # default -- without this the fix is a no-op in every cell.
+        # Overridable from the outside.
+        "CODINGAGENT_TRUSTED": os.environ.get("CODINGAGENT_TRUSTED", "1"),
         "LLM_MANAGER_ENABLE_MODEL_FALLBACK": "0",
         "LLM_PROVIDER_FALLBACK_ENABLED": "0",
     }
