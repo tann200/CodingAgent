@@ -113,6 +113,52 @@ def _group_for_quota_truncation(
     return groups
 
 
+def _group_token_count(
+    grp: Sequence[Mapping[str, Any]], token_estimator: Callable[[str], int]
+) -> int:
+    return sum(token_estimator(json.dumps(m, default=str)) for m in grp)
+
+
+#: FA26-4 step 2: never shrink a message body below this many chars, and
+#: mark every shortened body so the model (and auditors) can tell.
+_SHRINK_FLOOR_CHARS: int = 128
+_SHRINK_MARKER: str = "\n…[FA26-4: content truncated to fit the conversation quota]"
+
+
+def _shrink_group_contents(
+    grp: List[Dict[str, Any]],
+    conversation_quota: int,
+    token_estimator: Callable[[str], int],
+) -> None:
+    """FA26-4 step 2: shorten message contents until *grp* fits the quota.
+
+    Messages are never removed: an assistant ``tool_calls`` entry must keep
+    its result message (pair integrity) and the model must still see that
+    the call happened.  Only ``content`` strings are shortened, halving the
+    longest body each round down to :data:`_SHRINK_FLOOR_CHARS` (strictly
+    decreasing, so the loop terminates).  ``thinking_blocks`` are left
+    alone (card trap).
+    """
+
+    def _body_len(content: str) -> int:
+        if content.endswith(_SHRINK_MARKER):
+            return len(content) - len(_SHRINK_MARKER)
+        return len(content)
+
+    while _group_token_count(grp, token_estimator) > conversation_quota:
+        candidates = [m for m in grp if isinstance(m.get("content"), str)]
+        if not candidates:
+            break
+        longest = max(candidates, key=lambda m: _body_len(str(m["content"])))
+        body = _body_len(str(longest["content"]))
+        if body <= _SHRINK_FLOOR_CHARS:
+            break  # everything is at the floor; shrinking cannot converge
+        target = max(_SHRINK_FLOOR_CHARS, body // 2)
+        # target < body always, so the slice never reaches into a marker
+        # appended by an earlier round (markers sit at position >= body).
+        longest["content"] = str(longest["content"])[:target] + _SHRINK_MARKER
+
+
 def truncate_conversation_to_quota(
     *,
     conversation: Sequence[Mapping[str, Any]],
@@ -134,16 +180,58 @@ def truncate_conversation_to_quota(
         return truncated
 
     groups = _group_for_quota_truncation(conversation)
+
+    # FA26-4 (audit 2026-12-26): one oversized turn used to erase the whole
+    # conversation -- the fit loop below breaks at the first group that does
+    # not fit, even when that group is the newest one.  Two shrink steps run
+    # before the loop:
+    #
+    # 1. any group larger than quota // 4 sheds its ``reasoning_content``
+    #    (the faceoff's 200,919-token reasoning generation was re-sent on
+    #    every turn); ``thinking_blocks`` are left alone (card trap).
+    # 2. if the NEWEST group still exceeds the quota and carries
+    #    ``tool_calls``, its contents are shortened.  Only tool_calls groups
+    #    are shrunk: shrinking an arbitrary oversized message would keep
+    #    text the prompt-cache budget pin expects dropped entirely.
+    shed_threshold = conversation_quota // 4
+    for grp in groups:
+        if _group_token_count(grp, token_estimator) > shed_threshold:
+            for msg in grp:
+                if msg.get("reasoning_content"):
+                    msg.pop("reasoning_content")
+                    logger.info(
+                        "message_assembly: shed reasoning_content from an "
+                        "oversized conversation group (FA26-4)"
+                    )
+
+    if groups:
+        newest = groups[-1]
+        if _group_token_count(newest, token_estimator) > conversation_quota and any(
+            m.get("tool_calls") for m in newest
+        ):
+            _shrink_group_contents(newest, conversation_quota, token_estimator)
+
     total_tokens = 0
-    for grp in reversed(groups):
-        grp_tokens = sum(
-            token_estimator(json.dumps(m, default=str)) for m in grp
-        )
+    dropped_groups = 0
+    for idx in range(len(groups) - 1, -1, -1):
+        grp = groups[idx]
+        grp_tokens = _group_token_count(grp, token_estimator)
         if total_tokens + grp_tokens <= conversation_quota:
             truncated = grp + truncated
             total_tokens += grp_tokens
         else:
+            dropped_groups = idx + 1
             break
+    if dropped_groups:
+        # FA26-4 card rule: drops are never silent.
+        logger.warning(
+            "message_assembly: FA26-4 dropped %d of %d conversation group(s) "
+            "that did not fit quota %d (kept %d message(s))",
+            dropped_groups,
+            len(groups),
+            conversation_quota,
+            len(truncated),
+        )
     return truncated
 
 
