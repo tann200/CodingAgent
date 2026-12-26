@@ -58,6 +58,7 @@ from src.core.orchestration.graph.nodes.repo_context import (
     build_repo_context_block,
     refresh_index_after_write,
 )
+from src.core.orchestration.loop_guards import augment_turn_messages, remind_turn_limit
 from src.core.orchestration.graph.nodes.tool_output_truncation import (
     TOOL_LARGE_TEXT_FIELDS,
     TOOL_OUTPUT_MAX_BYTES,
@@ -304,7 +305,8 @@ async def frontier_loop_node(
         turns_taken += 1
         if orchestrator is not None and hasattr(orchestrator, "_read_dedup_cache") and hasattr(orchestrator._read_dedup_cache, "begin_turn"):
             orchestrator._read_dedup_cache.begin_turn(prev_run_turns + turns_taken)
-        history = drain_operator_injections(state, orchestrator, history)
+        history = remind_turn_limit(
+            drain_operator_injections(state, orchestrator, history), prev_run_turns + turns_taken, effective_max_turns)
 
         if tool_call_count >= max_tool_calls:
             logger.warning(
@@ -362,7 +364,6 @@ async def frontier_loop_node(
                         model_tier=model_tier, turns_taken=turns_taken,
                     )
             from src.core.context.prompt_ledger import keep_sent_notes
-            from src.core.orchestration.loop_guards import augment_turn_messages
             messages = keep_sent_notes(orchestrator, history, augment_turn_messages(messages, state, turns_taken - 1))
             next_phase = ordinary
             if _loop_cancelled():

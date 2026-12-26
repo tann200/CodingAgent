@@ -693,7 +693,7 @@ OpenCode downloaded the upstream fix in all four cells and CodingAgent did in on
 | FA26-F2 / P1 / open | BUG: read-before-write credits files that only a bash command changed; the exit reason hides budget exhaustion. | `tests/unit/test_authored_content_credit.py` | — |
 | FA26-F6 / P2 / open | GAP: a killed run leaves no receipt. | `tests/integration/test_progress_receipt_survives_kill.py` | — |
 | FA26-F7 / P2 / open | OWNER DECISION 2026-12-26: score final disk state, keep timeouts in the total, add a second pre-rollback score. | `tests/unit/test_bench_real_issues.py` (new cases) | — |
-| FA26-F1 / P2 / open | GAP: no nudge to finish as the turn budget runs out. | `tests/unit/test_turn_budget_convergence_nudge.py` | FA26-F4 |
+| FA26-F1 / P2 / done | GAP: no nudge to finish as the turn budget runs out. | `tests/unit/test_turn_budget_convergence_nudge.py` | FA26-F4 |
 | FA26-F8 / P3 / open | BUG: the `write_file` diff shows the text before formatting. | `tests/unit/test_write_receipt_matches_disk.py` | — |
 | FA26-10 / P3 / open | BUG: `FileDeleted` is never published; the delete branch is unreachable. | `tests/unit/test_file_deleted_event.py` | FA26-5 |
 | FA26-7 / P3 / open | BUG: failed tools return `ok: true` around `status: error`. | `tests/unit/test_tool_result_ok_consistency.py` | — |
