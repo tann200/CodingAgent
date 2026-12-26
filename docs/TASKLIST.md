@@ -711,6 +711,7 @@ OpenCode downloaded the upstream fix in all four cells and CodingAgent did in on
 | FA26-25 / P0 / done (verify with a rerun of 4497 and 440) | BUG: 35B runs stopped at 48 turns with 12 of 15 minutes left. Now 120 turns; the hidden limit of 72 tool calls rises with it. Cloud models: 150, to stay above. 9B and 12B stay at 24 (SM-8). | `tests/unit/test_turn_limit_reaches_the_work.py` | FA26-F4 |
 | FA26-26 / P1 / done | BUG: a run that hit its limit reported only `settlement_deferred` and printed old tool output as its answer. | `tests/unit/test_run_stop_reason.py` | — |
 | FA26-27 / P2 / open | BUG: a run that ends without a final text prints tool output as its answer, also when it succeeded (click-3362, baseline 2026-12-26). Say what changed instead, from the receipt. | `tests/unit/test_final_answer_without_text.py` | — |
+| FA26-28 / P2 / open, after the FA26-25 rerun | GAP: two ideas from OpenCode 1.19.5 (`session/processor.ts`, `session/prompt.ts`). (a) Three identical calls in a row are stopped even when they succeed; CA stops only failing ones. (b) When the turns run out, one last answer without tools says what was done and what is open. Never count it as success. | `tests/unit/test_identical_call_guard.py` | FA26-25 |
 | FA26-9 / P0 / done | TEST: two bench tests need OpenCode installed. On GitHub this failed every run on `main` and skipped the integration, end-to-end and acceptance jobs. | the two existing tests pass without it | — |
 
 FA26-8 (optimistic prefix-cache wording) is closed as part of FA26-F4.
