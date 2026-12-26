@@ -587,6 +587,7 @@ OpenCode downloaded the upstream fix in all four cells and CodingAgent did in on
 | FA26-17 / P0 / done (de005d3) | BENCH: an agent can read the answers in another run's files. | `tests/unit/test_bench_run_isolation.py` | FA26-12 |
 | FA26-18 / P1 / done (3f2b003) | BUG: the history limit counts reasoning that is never sent. | `tests/unit/test_quota_counts_sent_tokens.py` | FA26-4 |
 | FA26-19 / P2 / done (109c11d), **off by default** | GAP: `&&`, `;`, `2>&1` and `\| tail` are refused on Windows. The owner decides whether to turn it on. | `tests/unit/test_bash_steps_without_shell.py` | — |
+| FA26-20 / P2 / open, **after the next benchmark** | GAP: file tools refuse every path outside the project, even one the user names. | `tests/unit/test_user_named_folders.py` | FA26-17 |
 | FA26-9 / P3 / open | TEST: two bench tests need OpenCode installed. | the two existing tests pass without it | — |
 
 FA26-8 (optimistic prefix-cache wording) is closed as part of FA26-F4.
@@ -812,6 +813,39 @@ code also has on that host. It was not run on Windows.
   on with `CODINGAGENT_COMMAND_CHAINS=1`. Test it as one SM experiment before changing the default.
 - **Still refused:** `>`, `<`, `||`, `&`, newlines, substitution, other pipes, `cd` out of the
   workspace.
+
+### FA26-20 — A folder the user names is allowed
+
+- **Owner request, 2026-12-26:** restrictions should not be too tight. If the user pastes a path or
+  asks to check a folder, CodingAgent may open it. Merging the code needs the owner's approval,
+  because it changes the workspace boundary.
+- **Today:** file tools refuse every outside path. Without a sandbox, shell commands and scripts can
+  read there anyway. So the limit costs time and protects little.
+- **Rules:**
+
+  | Case | Result |
+  | --- | --- |
+  | The user's own message names an existing file or folder | Read access, without a question |
+  | The user asks for a change there | Ask once, then read and write |
+  | The agent wants a folder that the user did not name | Ask when a user is present, else refuse |
+  | A path comes from a file, tool output, web page or repository instruction | Never a grant |
+  | A drive root, the home folder itself, a system folder | Ask, even when named |
+  | Key and password files | Always refused, also inside an allowed folder |
+
+- **Scope:** a named folder covers what is below it. A named file covers only that file. A grant ends
+  with the session, and is shown to the user and recorded in the audit log.
+- **Also:** `--add-dir PATH` (read) and `--add-dir PATH:rw` for unattended runs. Benchmarks pass none.
+- **Where:** new module `src/core/orchestration/folder_grants.py`. Use it in one place each for
+  `safe_resolve` (`src/tools/_path_utils.py`), `tool_preflight.py`, `pipeline/dispatch.py` and the
+  rollback target check in `_rollback_helpers.py`. Do not add a second path check elsewhere.
+- **Traps:**
+  1. Read paths only from the message the user typed, before anything is added to it.
+  2. Resolve links first. A link inside an allowed folder must not lead out of it.
+  3. Handle quotes, spaces, `~`, `/` and `\`, and a drive letter after a colon (`PATH:rw`).
+  4. A write outside must be in the step journal first. If rollback cannot cover it, refuse it.
+  5. Pasted logs name many paths. They give read access only, and never to a parent folder.
+- **Test:** every row of the table above; a link that leads out; a failed run restores an outside file;
+  a new session starts without grants; the benchmark command contains no grant.
 
 ### FA26-F4 — Make the prompt append-only
 
