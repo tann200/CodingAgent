@@ -7,7 +7,7 @@ Performs TurnGroup-atomic 2-stage deterministic history reduction:
   compact provenance stubs while preserving tool_call_id 1:1.
 - Stage B: Folds older middle TurnGroups into a structured <context_checkpoint>
   summary when message count exceeds the window threshold.
-- Monotonically bounded by policy.compaction_limit (0 for nano, 1 for compact, 2 for standard/frontier).
+- Monotonically bounded by policy.compaction_limit (per tier, see runtime_policy.py).
 """
 
 from __future__ import annotations
@@ -252,6 +252,9 @@ async def _compact_node_impl(state: StateLike, config: RunnerConfig) -> Dict[str
         )
         run_state["status"] = "failed"
         run_state["outcome"] = "failed"
+        run_state["stopped_at"] = (
+            f"the context was full again after making room {compaction_limit} times"
+        )
         errors = list(state.get("errors") or [])
         errors.append("context_overflow_exhausted")
         return {
