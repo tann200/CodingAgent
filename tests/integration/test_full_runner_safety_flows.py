@@ -261,7 +261,9 @@ def test_cli_resume_session_happy_path(tmp_path: Path, monkeypatch, capsys):
     assert "Resumed session sess-resume-42" in captured.err
     assert any("ALPHA_RESUME_TOKEN" in p for p in seen_prompts)
     payload = json.loads(captured.out.strip().splitlines()[-1])
-    assert payload.get("status") == "completed"
+    # HL-1: the CLI json envelope speaks the documented headless vocabulary
+    # (complete|failed|aborted — headless_stream.py), not the engine's words.
+    assert payload.get("status") == "complete"
     assert "ALPHA_RESUME_TOKEN" in str(payload.get("result") or "")
 
 
@@ -318,4 +320,6 @@ def test_cli_parallel_worktree_squash_merge_happy_path(tmp_path: Path, monkeypat
     wt_list = subprocess.run(["git", "worktree", "list"], cwd=str(repo), capture_output=True, text=True, check=True)
     assert "codingagent-parallel-" not in wt_list.stdout
     payload = json.loads(captured.out.strip().splitlines()[-1])
-    assert payload.get("status") == "completed"
+    # HL-1: the CLI json envelope speaks the documented headless vocabulary
+    # (complete|failed|aborted — headless_stream.py), not the engine's words.
+    assert payload.get("status") == "complete"

@@ -680,7 +680,9 @@ def test_default_spawn_timeout_terminates_tree_and_reraises(tmp_path, monkeypatc
     run_calls = []
 
     class FakePopen:
-        def __init__(self, cmd, cwd=None, env=None):
+        def __init__(self, cmd, cwd=None, env=None, creationflags=0):
+            # HL-1: Windows spawns in a fresh process group so the targeted
+            # stop request cannot reach the driver — the stub mirrors Popen.
             self.pid = 4321
             self._timed_out = False
 
@@ -694,6 +696,10 @@ def test_default_spawn_timeout_terminates_tree_and_reraises(tmp_path, monkeypatc
             killed.append(self.pid)
 
     monkeypatch.setattr(subprocess, "Popen", FakePopen)
+    # HL-1: a timed-out run is first *asked* to stop (the child pid gets a
+    # stop signal before any kill); record nothing here — never fire a real
+    # signal at the fake pid.
+    monkeypatch.setattr(os, "kill", lambda pid, sig: None)
 
     def fake_run(cmd, **kwargs):
         run_calls.append(cmd)

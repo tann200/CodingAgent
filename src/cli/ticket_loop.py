@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -270,6 +271,15 @@ def _run_planning(
                 f"planning run (attempt {attempt}) timed out after {timeout:.0f}s; "
                 "child tree terminated; attempt failed."
             )
+            # HL-1: a hard kill skips the engine's settlement — restore the
+            # leftover step files before the correction retry runs.
+            restore_error = _restore_after_hard_kill(workdir)
+            if restore_error is not None:
+                log(
+                    "planning run's killed leftovers could not be restored — "
+                    f"aborting: {restore_error}"
+                )
+                return None
             continue
         # FU23-M8: judge the artifact strictly — a corrupt/unreadable artifact
         # must not masquerade as "nothing planned" nor as a valid plan.
@@ -342,7 +352,39 @@ def _kill_process_tree(proc: subprocess.Popen) -> None:
         pass
 
 
-def _default_spawn(cmd: List[str], cwd: str, timeout: float) -> int:
+_GRACEFUL_STOP_S = 30.0
+"""HL-1: window a timed-out run gets to stop cooperatively before a kill."""
+
+
+def _request_stop(proc: subprocess.Popen) -> None:
+    """HL-1: ask a timed-out run to stop before any hard kill.
+
+    Windows: ``CTRL_BREAK_EVENT`` targeted at the child's own process group
+    — the child is spawned with ``CREATE_NEW_PROCESS_GROUP`` so the event
+    cannot reach the driver or sibling runs.  POSIX: ``SIGINT`` to the
+    child pid only; the child deliberately shares the terminal's process
+    group, so signalling the group would hit the driver too.
+
+    Delivery is best-effort: a context without a usable console cannot
+    deliver ctrl events at all; the caller then falls back to the hard kill
+    after the grace window.
+    """
+    try:
+        if os.name == "nt":
+            os.kill(proc.pid, signal.CTRL_BREAK_EVENT)
+        else:
+            os.kill(proc.pid, signal.SIGINT)
+    except (OSError, ValueError):
+        pass
+
+
+def _default_spawn(
+    cmd: List[str],
+    cwd: str,
+    timeout: float,
+    *,
+    graceful_timeout: float = _GRACEFUL_STOP_S,
+) -> int:
     """Spawn one headless run in a fresh process; stream output, return rc.
 
     The process cwd stays the target workspace so bash tool commands inherit
@@ -351,9 +393,14 @@ def _default_spawn(cmd: List[str], cwd: str, timeout: float) -> int:
     unconditionally so the child's console I/O is UTF-8 even when the parent
     console runs on a legacy codepage (e.g. cp1257 on Windows).
 
-    FU23-M9: on timeout the child's process tree is terminated and
-    ``subprocess.TimeoutExpired`` is re-raised so the caller can count the
-    attempt as failed instead of crashing the driver.
+    FU23-M9/HL-1: on timeout the driver first *asks* the run to stop
+    (``_request_stop``) and gives it *graceful_timeout* seconds to wind down
+    cooperatively — a compliant run settles its unverified edits and prints
+    its envelope before the kill lands.  Afterwards the tree is killed
+    (``_kill_process_tree``; a no-op when the run already exited) and
+    ``subprocess.TimeoutExpired`` is re-raised so the caller counts the
+    attempt as failed instead of crashing the driver: the run hit its time
+    limit either way.
 
     SEC23-M5: child stdio is intentionally inherited, not captured — the
     child runs ``--output json`` and headless_runner passes that envelope
@@ -367,16 +414,71 @@ def _default_spawn(cmd: List[str], cwd: str, timeout: float) -> int:
     env["PYTHONPATH"] = root if not existing else os.pathsep.join([root, existing])
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
-    proc = subprocess.Popen(cmd, cwd=cwd, env=env)
+    popen_kwargs: Dict[str, Any] = {}
+    if os.name == "nt":
+        # HL-1: own process group so the targeted CTRL_BREAK_EVENT stop
+        # request reaches only this run — never the driver or siblings.
+        popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    proc = subprocess.Popen(cmd, cwd=cwd, env=env, **popen_kwargs)
     try:
         return int(proc.wait(timeout=timeout))
     except subprocess.TimeoutExpired:
+        _request_stop(proc)
+        try:
+            proc.wait(timeout=graceful_timeout)
+        except subprocess.TimeoutExpired:
+            pass  # the run ignored the stop request — kill it below
         _kill_process_tree(proc)
         try:
             proc.wait(timeout=30)  # reap; ignore a stuck reaper
         except subprocess.TimeoutExpired:
             pass
         raise
+
+
+def _restore_after_hard_kill(workdir: str) -> Optional[str]:
+    """HL-1: restore the step files a hard-killed run left unverified.
+
+    A timed-out run that ignores the stop request is killed without the
+    engine's graceful settlement, so ``snapshots/`` can hold ``step_*``
+    journals whose edits never verified.  Before the next attempt starts on
+    a dirty workspace, each leftover journal is rolled back with the same
+    persisted rollback code the engine uses (preimages, DP-7a conflict
+    checks — fail closed on corruption or conflicts).  A journal whose
+    restore succeeds is removed: the engine only deletes journals at
+    settlement, and a re-restorable journal would otherwise refuse the next
+    restore as a conflict.
+
+    Returns ``None`` when every leftover was restored (or none remained);
+    otherwise an error message naming the files that could not be restored.
+    """
+    from src.core.orchestration.rollback_manager import create_rollback_manager
+
+    rb = create_rollback_manager(workdir)
+    snapshot_dir = rb.snapshot_dir
+    if not snapshot_dir.is_dir():
+        return None
+    journals = sorted(snapshot_dir.glob("step_*.json"))
+    if not journals:
+        return None
+    errors: List[str] = []
+    for journal in journals:
+        snap_id = journal.stem
+        try:
+            outcome = rb.rollback(snapshot_id=snap_id)
+        except Exception as exc:
+            errors.append(f"{journal.name}: {exc}")
+            continue
+        if outcome.get("ok"):
+            try:
+                journal.unlink()
+            except OSError as exc:
+                errors.append(f"{journal.name}: restored but journal not removed: {exc}")
+        else:
+            errors.append(f"{journal.name}: {outcome.get('error', 'rollback failed')}")
+    if errors:
+        return "; ".join(errors)
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -501,6 +603,17 @@ def run_ticket_loop(args: Any, *, spawn_fn: Optional[SpawnFn] = None) -> int:
                 f"{tid}: run timed out after {timeout:.0f}s; child tree "
                 f"terminated; attempt {used + 1}/{retries} counted as failed."
             )
+            # HL-1: a hard kill skips the engine's settlement — restore the
+            # leftover step files before the next attempt starts, and stop
+            # the loop when they cannot be restored (naming the files).
+            restore_error = _restore_after_hard_kill(workdir)
+            if restore_error is not None:
+                log(
+                    f"{tid}: stopping — the killed run's files could not be "
+                    f"restored: {restore_error}"
+                )
+                return 1
+            log(f"{tid}: killed run's leftovers restored; workspace clean for retry.")
             continue
         log(f"{tid}: run exited {rc}")
 

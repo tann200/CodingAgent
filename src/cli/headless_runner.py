@@ -95,6 +95,103 @@ def maybe_skip_provider_probes_for_explicit_routing(
     return False
 
 
+def _install_headless_stop_handlers(
+    cancel_event: Any,
+    orch: Any,
+    stop_state: Optional[dict] = None,
+) -> Optional[list]:
+    """HL-1: wire console stop signals to a cooperative headless stop.
+
+    SIGINT/SIGTERM (plus SIGBREAK on Windows) become a two-stage stop: the
+    first signal sets *cancel_event* and trips the engine stop bridge —
+    pending approval gates for this run are denied and in-flight sandboxed
+    tool processes owned by this run are killed (the same bridge
+    ``Orchestrator.close`` uses) — so the run unwinds, its unverified edits
+    are settled, and the final envelope still prints.  A second signal
+    means the cooperative path is stuck: flush and hard-exit with the
+    conventional 130 status.
+
+    *stop_state* is an optional ``{"fired": bool}`` dict owned by the
+    caller: the handler marks it when a stop signal is received.  The
+    event itself is NOT a stop indicator — ``Orchestrator.close`` sets it
+    during every normal shutdown — so callers that must tell "the user
+    asked to stop" from "the run ended" read this flag.
+
+    Returns the ``(signum, previous_handler)`` pairs to pass to
+    :func:`_restore_headless_stop_handlers`, or ``None`` when no handler
+    could be installed (non-main thread, or platform without the signal).
+    """
+    import signal as _signal
+    import threading as _threading
+
+    try:
+        if _threading.current_thread() is not _threading.main_thread():
+            return None
+    except Exception:
+        return None
+
+    signums: list = [_signal.SIGINT, _signal.SIGTERM]
+    _sigbreak = getattr(_signal, "SIGBREAK", None)
+    if _sigbreak is not None:
+        signums.append(_sigbreak)
+
+    state = stop_state if stop_state is not None else {"fired": False}
+
+    def _handler(signum: int, frame: Any) -> None:
+        if state["fired"]:
+            # Second stop signal: cooperative cleanup is stuck — hard exit.
+            for _stream in (sys.stdout, sys.stderr):
+                try:
+                    _stream.flush()
+                except Exception:
+                    pass
+            os._exit(130)
+        state["fired"] = True
+        cancel_event.set()
+        try:
+            print(
+                "\n[headless] stop signal received — winding down; "
+                "send it again to force-exit",
+                file=sys.stderr,
+                flush=True,
+            )
+        except Exception:
+            pass
+        try:
+            from src.core.orchestration.approval_gate import cancel_owner_gates
+            from src.core.orchestration.pipeline.dispatch import (
+                cancel_owner_processes,
+            )
+
+            owner = getattr(orch, "_gate_closed", None)
+            if owner is not None:
+                cancel_owner_gates(owner)
+                cancel_owner_processes(owner)
+        except Exception:
+            pass
+
+    installed: list = []
+    for _sig in signums:
+        try:
+            installed.append((_sig, _signal.signal(_sig, _handler)))
+        except (ValueError, OSError, RuntimeError):
+            continue
+    return installed or None
+
+
+def _restore_headless_stop_handlers(installed: Optional[list]) -> None:
+    """Put the previous signal handlers back (best effort)."""
+    if not installed:
+        return
+    import signal as _signal
+
+    for signum, previous in installed:
+        try:
+            _signal.signal(signum, previous)
+        except (ValueError, OSError, RuntimeError):
+            pass
+
+
 def run_headless(
     task: str,
     output_format: str,
@@ -201,6 +298,34 @@ def run_headless(
         else:
             print(f"Error: {_msg}", file=_sys.stderr)
         return 1
+
+    # HL-1: stop-signal state.  ``fired`` is set by the stop handler when a
+    # console stop signal is received — that flag, NOT the cancel event, is
+    # the stop indicator: ``Orchestrator.close`` sets the event during every
+    # normal shutdown, so ``is_set()`` cannot tell a stop from a finish.
+    _stop_state = {"fired": False}
+
+    def _finish(rc: int) -> int:
+        """Return *rc*, or hard-exit with it when a stop signal was received.
+
+        HL-1: once the stop handler has fired, the cooperative unwind is
+        done (settlement, envelope).  Returning control to interpreter
+        shutdown would then be a trap: a model call cancelled mid-flight
+        leaves its executor worker blocked in ``requests.post`` (the adapter
+        retries with a long timeout), and ``concurrent.futures`` joins
+        worker threads at exit — the process would live on for minutes,
+        past the card's 10-second window.  Flush the output streams and exit
+        with the computed status code instead.  A normal run (no stop signal)
+        returns as before.
+        """
+        if _stop_state["fired"]:
+            for _stream in (_sys.stdout, _sys.stderr):
+                try:
+                    _stream.flush()
+                except Exception:
+                    pass
+            os._exit(rc)
+        return rc
 
     try:
         from src.core.orchestration.orchestrator import Orchestrator
@@ -397,13 +522,22 @@ def run_headless(
         else:
             _run_messages = [{"role": "user", "content": task}]
 
+        # HL-1: a stopped headless run cleans up — console stop signals wind
+        # the run down cooperatively (settle unverified edits, print the
+        # envelope) instead of orphaning engine state or sandboxed commands.
+        import threading as _threading
+
+        _cancel_event = _threading.Event()
+        _stop_handlers = _install_headless_stop_handlers(_cancel_event, orch, _stop_state)
         try:
             result = orch.run_agent_once(
                 system_prompt_name="operational",
                 messages=_run_messages,
                 tools={},
+                cancel_event=_cancel_event,
             )
         finally:
+            _restore_headless_stop_handlers(_stop_handlers)
             _flush_stream_buffer(final=True)
             try:
                 if hasattr(orch, "_model_escalation_run_override"):
@@ -548,11 +682,16 @@ def run_headless(
                 outcome=_terminal_outcome or None,
                 receipt=_receipt if isinstance(_receipt, dict) else None,
             )
-            return exit_code_for_status(_headless_status)
+            return _finish(exit_code_for_status(_headless_status))
         if output_format == "json":
             out_payload = dict(result)
             out_payload.setdefault("type", "result")
-            out_payload.setdefault("status", _headless_status)
+            # HL-1: the CLI envelope speaks the documented headless vocabulary
+            # (``complete|failed|aborted``, shared with --output stream-json);
+            # the engine's own status words (``completed``/``cancelled``) stay
+            # visible in ``outcome``/``receipt``.  A stopped run must say
+            # ``aborted`` on its last output line.
+            out_payload["status"] = _headless_status
             if _terminal_outcome:
                 out_payload.setdefault("outcome", _terminal_outcome)
             if isinstance(_receipt, dict):
@@ -560,7 +699,7 @@ def run_headless(
             out_payload.setdefault("result", result.get("assistant_message", ""))
             out_payload.setdefault("usage", _usage_summary)
             print(_json.dumps(redact_data(out_payload), ensure_ascii=False, default=str))
-            return exit_code_for_status(_headless_status)
+            return _finish(exit_code_for_status(_headless_status))
         elif output_format == "raw":
             print(redact_secrets(str(result.get("assistant_message", "") or "")))
         elif output_format == "stream":
@@ -582,7 +721,7 @@ def run_headless(
                 print(summary)
             if isinstance(_receipt, dict) and _receipt.get("summary_line"):
                 print(f"\n[{redact_secrets(str(_receipt['summary_line']))}]")
-        return exit_code_for_status(_headless_status)
+        return _finish(exit_code_for_status(_headless_status))
     except Exception as exc:
         try:
             from src.core.security.redaction import redact_secrets as _redact_exc
@@ -606,4 +745,6 @@ def run_headless(
             print(_json.dumps({"type": "result", "status": "failed", "result": "", "usage": {}, "error": safe_exc}))
         else:
             print(f"Error: {safe_exc}", file=_sys.stderr)
-        return 1
+        # HL-1: a stop signal may already be in flight; never hand a stopped
+        # run back to interpreter shutdown (see ``_finish``).
+        return _finish(1)
