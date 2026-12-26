@@ -249,7 +249,7 @@ def _write_child_script(
             "        except Exception:\n"
             "            pass\n"
             "        time.sleep(0.2)\n"
-            "    signal.raise_signal(signal.SIGINT)\n"
+            "    _stop_main_thread()\n"
         )
     else:
         watcher = (
@@ -259,11 +259,18 @@ def _write_child_script(
             "    while time.monotonic() < deadline and not os.path.exists(flag):\n"
             "        time.sleep(0.2)\n"
             "    time.sleep(1.0)  # let the command settle into its long sleep\n"
-            "    signal.raise_signal(signal.SIGINT)\n"
+            "    _stop_main_thread()\n"
         )
     script = (
         "import json, os, runpy, signal, sys, threading, time, urllib.request\n"
         f"sys.path.insert(0, {json.dumps(str(REPO_ROOT))})\n"
+        # On POSIX a signal raised by this helper thread does not wake the
+        # main thread; a real Ctrl+C or kill does.  Windows has no pthread_kill.
+        "def _stop_main_thread():\n"
+        "    if hasattr(signal, 'pthread_kill'):\n"
+        "        signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)\n"
+        "    else:\n"
+        "        signal.raise_signal(signal.SIGINT)\n"
         + watcher
         + "\nsys.argv = [\n"
         '    "src.main",\n'
@@ -589,21 +596,22 @@ def test_ticket_loop_asks_a_timed_out_run_to_stop_before_killing_it(tmp_path):
     if _is_nt():
         child = (
             "import signal, sys, time\n"
-            "signal.signal(signal.SIGBREAK, lambda s, f: sys.exit(0))\n"
+            "signal.signal(signal.SIGBREAK, lambda s, f: (open('stopped', 'w').close(), sys.exit(0)))\n"
             "time.sleep(300)\n"
         )
     else:
         child = (
             "import signal, sys, time\n"
-            "signal.signal(signal.SIGINT, lambda s, f: sys.exit(0))\n"
+            "signal.signal(signal.SIGINT, lambda s, f: (open('stopped', 'w').close(), sys.exit(0)))\n"
             "time.sleep(300)\n"
         )
     t0 = time.monotonic()
-    rc = _default_spawn([sys.executable, "-c", child], str(tmp_path), timeout=1)
+    # The attempt counts as timed out either way; the marker proves that the
+    # child stopped by itself and was not killed.
+    with pytest.raises(subprocess.TimeoutExpired):
+        _default_spawn([sys.executable, "-c", child], str(tmp_path), timeout=1)
     elapsed = time.monotonic() - t0
-    # The cooperative child exited on its own after the stop signal: the
-    # driver got its exit code back instead of a hard-kill TimeoutExpired.
-    assert rc == 0
+    assert (tmp_path / "stopped").exists()
     assert elapsed < 25, "the graceful window degenerated into a hard kill"
 
 
