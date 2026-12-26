@@ -350,6 +350,12 @@ class AppToolHandlersMixin(AgentAppProtocol):
     async def handle_question_answered(
         self: AgentAppProtocol, event: QuestionPromptBar.Answered
     ) -> None:
+        if event.request_id.startswith("reply:"):
+            # The model asked in plain text: the pick is the next message.
+            if not event.cancelled:
+                await self._send_reply_option(event.answer)
+            self.query_one("#user_input").focus()
+            return
         if event.cancelled:
             msg = Static("[dim]Question dismissed.[/]", classes="retry_msg", markup=True)
         else:

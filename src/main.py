@@ -25,6 +25,7 @@ from src.cli.headless_runner import (  # noqa: E402
     load_last_user_task as _load_last_user_task_impl,
     run_headless as _run_headless_impl,
 )
+from src.cli.terminal_output import prepare_output  # noqa: E402
 from src.cli.init_cmd import (  # noqa: E402
     run_init as _run_init_impl,
     run_system_prompt as _run_system_prompt,
@@ -158,6 +159,7 @@ def _finalize_parallel_session(session: Any) -> int:
 
 def main(argv: Optional[list] = None) -> int:
     argv = argv or sys.argv[1:]
+    prepare_output()
     _dbg(f"[src.main] main() starting; argv={argv}")
 
     args = _parse_args(argv)

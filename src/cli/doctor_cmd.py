@@ -29,6 +29,7 @@ from src.cli._helpers import (
     runtime_os,
 )
 from src.core.inference.hardware_capability_profile import detect_hardware
+from src.cli.terminal_output import colors
 from src.core.orchestration.graph.runtime_policy import (
     ModelRuntimePolicy,
     resolve_runtime_policy,
@@ -48,15 +49,16 @@ from src.tools.sandbox import (
 logger = logging.getLogger(__name__)
 
 # ANSI color codes for pretty terminal output
-_C_RESET = "\033[0m"
-_C_BOLD = "\033[1m"
-_C_DIM = "\033[2m"
-_C_GREEN = "\033[32m"
-_C_YELLOW = "\033[33m"
-_C_RED = "\033[31m"
-_C_CYAN = "\033[36m"
-_C_BLUE = "\033[34m"
-_C_MAGENTA = "\033[35m"
+_C = colors()
+_C_RESET = _C["reset"]
+_C_BOLD = _C["bold"]
+_C_DIM = _C["dim"]
+_C_GREEN = _C["green"]
+_C_YELLOW = _C["yellow"]
+_C_RED = _C["red"]
+_C_CYAN = _C["cyan"]
+_C_BLUE = _C["blue"]
+_C_MAGENTA = _C["magenta"]
 
 
 def check_endpoint_reachability(url: str, timeout: float = 2.0) -> Tuple[bool, Optional[float], Optional[str]]:

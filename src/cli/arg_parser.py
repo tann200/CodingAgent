@@ -25,6 +25,13 @@ def parse_args(argv: list) -> argparse.Namespace:
         allow_abbrev=False,
     )
 
+    from src.cli._helpers import cli_version
+
+    parser.add_argument(
+        "--version", action="version", version=f"codingagent {cli_version()}",
+        help="Print the version and exit.",
+    )
+
     subparsers = parser.add_subparsers(dest="subcommand")
 
     # TASK-10: `init` subcommand — scaffold .codingAgent/ workspace

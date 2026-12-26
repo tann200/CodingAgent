@@ -8,13 +8,16 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-_C_RESET = "\033[0m"
-_C_BOLD = "\033[1m"
-_C_DIM = "\033[2m"
-_C_GREEN = "\033[32m"
-_C_YELLOW = "\033[33m"
-_C_RED = "\033[31m"
-_C_CYAN = "\033[36m"
+from src.cli.terminal_output import colors
+
+_C = colors()
+_C_RESET = _C["reset"]
+_C_BOLD = _C["bold"]
+_C_DIM = _C["dim"]
+_C_GREEN = _C["green"]
+_C_YELLOW = _C["yellow"]
+_C_RED = _C["red"]
+_C_CYAN = _C["cyan"]
 
 
 def print_doctor_report(payload: Dict[str, Any]) -> None:

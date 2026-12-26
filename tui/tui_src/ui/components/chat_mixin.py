@@ -482,6 +482,7 @@ class ChatDisplayMixin(AgentAppProtocol):
             except Exception:
                 pass
             logger.info("Agent final response finalized in-place via MarkdownStream")
+            await self._add_answer_actions(event.content)
             return
 
         self._finalize_stream()
@@ -490,6 +491,7 @@ class ChatDisplayMixin(AgentAppProtocol):
             content=event.content, title="Response", kind="markdown"
         )
         await self._mount_chat_widget(artifact)
+        await self._add_answer_actions(event.content)
 
     async def _chat_handle_error(self: AgentAppProtocol, event) -> None:
         self._finalize_stream(detach=True)

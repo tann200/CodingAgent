@@ -31,6 +31,12 @@ class AgentAppProtocol:
     def post_message(self, message: Any) -> bool:
         raise NotImplementedError
 
+    # ── AppAnswerActionsMixin ─────────────────────────────────────────────
+
+    async def _add_answer_actions(self, content: str) -> None: ...
+    async def _send_reply_option(self, answer: str) -> None: ...
+    def _drop_reply_options(self) -> None: ...
+
     # ── Textual reactive attributes ───────────────────────────────────────
 
     active_role: str

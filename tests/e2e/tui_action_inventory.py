@@ -97,6 +97,10 @@ BINDING_COVERAGE: dict[str, Coverage] = {
         test=f"{_SELF}::test_binding_key_dispatches_once",
         error=f"{_JOURNEYS}::test_settings_write_failure_cancel_and_retry",
     ),
+    "copy_answer": Coverage(
+        test="tests/unit/test_tui_answers_and_choices.py::test_copy_commands",
+        error_na="Without an answer it only shows a notice (same test).",
+    ),
     "open_model_picker": Coverage(
         test=f"{_SELF}::test_binding_key_dispatches_once",
         error=f"{_JOURNEYS}::test_model_menu_empty_and_missing_provider",
@@ -275,6 +279,10 @@ SLASH_COVERAGE: dict[str, Coverage] = {
     "fork": Coverage(
         test=f"{_SYSTEM}::test_tui_e2e_real_session_screen_timeline_fork_and_git_revert",
         error=f"{_FORK_ISOLATION}::test_fork_session_assigns_new_unique_session_id",
+    ),
+    "copy": Coverage(
+        test="tests/unit/test_tui_answers_and_choices.py::test_copy_commands",
+        error="tests/unit/test_tui_answers_and_choices.py::test_missing_clipboard_program_is_no_error",
     ),
     "share": Coverage(
         test=f"{_SYSTEM}::test_tui_e2e_slash_commands_diff_status_doctor_share_redaction_and_new",
