@@ -2,6 +2,7 @@
 
 This is the only backlog. Update status in the [task table](#ordered-implementation-tasks)
 and keep implementation instructions and closure evidence here.
+**Fix first (2026-12-26):** the [FA26 faceoff audit fixes](#faceoff-audit-fixes-fa26--2026-12-26-assigned-to-qwen), assigned to qwen.
 **Next:** DP-6 complete (durable SQLite step/revision/evidence authority plus
 true cross-process crash durability: real OS-process kills at six boundaries with
 WAL-replay recovery, stale-evidence rejection, retained redacted residual state
@@ -548,6 +549,217 @@ and TG-19; TG-35 must respect the TG-23 ceiling ratchet; TG-34's option
 decision is recorded in its row (2026-12-25: (c) both, (a) as enforcement).
 TG-36 derives from the 2026-12-25 schema-4 faceoff diagnosis
 (`analysis/2026-12-25-schema4-gemma-faceoff-diagnosis.md` §5).
+
+## Faceoff audit fixes (FA26) — 2026-12-26, assigned to qwen
+
+Basis: [FA26 audit](audit/2026-12-26-qwen4-faceoff-full-audit.md), which holds the
+evidence. Assignee: the qwen4 OpenCode session. State values: `open`, `partial`, `done`.
+**Work from top to bottom, one task per commit.** The benchmark rerun stays blocked
+until FA26-1 to FA26-5 are done **and** the owner confirms that no fixing is in flight.
+
+| ID / priority / state | Scope | Acceptance | Depends on |
+| --- | --- | --- | --- |
+| FA26-1 / P0 / open | BUG: on Windows `bash()` runs CodingAgent's own `.venv` when asked for `.venv/Scripts/python.exe`. | `tests/unit/test_bash_relative_executable_resolution.py` | — |
+| FA26-F5 / P1 / open | BUG: `.venv\Scripts\python.exe` loses its backslashes and is denied. | `tests/unit/test_bash_windows_separator_normalization.py` | FA26-1 |
+| FA26-2 / P0 / open | BUG: verification runs project tests with CodingAgent's Python (all OSes). | `tests/unit/test_workspace_interpreter_resolution.py` | FA26-1 |
+| FA26-3 / P0 / open | BUG: model calls have no output cap (one call produced 200,919 tokens). | `tests/unit/test_model_call_output_cap.py` | — |
+| FA26-4 / P0 / open | BUG: one oversized turn erases the whole conversation. | `tests/unit/test_oversized_turn_preserves_history.py` | — |
+| FA26-5 / P0 / open | BUG: deleting a scratch file makes autonomous verification fail for good. | `tests/unit/test_verification_after_scratch_cleanup.py` | — |
+| FA26-F4 / P1 / open | BUG: `<turn_state>` and rolling pruning break prompt-cache reuse. | `tests/unit/test_prompt_append_only_prefix.py` | FA26-4 |
+| FA26-6 / P1 / open | BUG: the "review" phase card tells a fixing agent not to edit. | `tests/unit/test_review_phase_card_scope.py` | — |
+| FA26-F3 / P1 / open | GAP: lint-only failures are not repaired. | `tests/unit/test_lint_only_repair_gate.py` | FA26-2, FA26-5 |
+| FA26-F2 / P1 / open | BUG: read-before-write credits files that only a bash command changed; the exit reason hides budget exhaustion. | `tests/unit/test_authored_content_credit.py` | — |
+| FA26-F6 / P2 / open | GAP: a killed run leaves no receipt. | `tests/integration/test_progress_receipt_survives_kill.py` | — |
+| FA26-F7 / P2 / open | OWNER DECISION 2026-12-26: score final disk state, keep timeouts in the total, add a second pre-rollback score. | `tests/unit/test_bench_real_issues.py` (new cases) | — |
+| FA26-F1 / P2 / open | GAP: no nudge to finish as the turn budget runs out. | `tests/unit/test_turn_budget_convergence_nudge.py` | FA26-F4 |
+| FA26-F8 / P3 / open | BUG: the `write_file` diff shows the text before formatting. | `tests/unit/test_write_receipt_matches_disk.py` | — |
+| FA26-10 / P3 / open | BUG: `FileDeleted` is never published; the delete branch is unreachable. | `tests/unit/test_file_deleted_event.py` | FA26-5 |
+| FA26-7 / P3 / open | BUG: failed tools return `ok: true` around `status: error`. | `tests/unit/test_tool_result_ok_consistency.py` | — |
+| FA26-9 / P3 / open | TEST: two bench tests need OpenCode installed. | the two existing tests pass without it | — |
+
+FA26-8 (optimistic prefix-cache wording) is closed as part of FA26-F4.
+
+### Rules for every FA26 task
+
+1. Read the card, then the named code. If the code no longer matches the card, stop and report it.
+2. Write the named test first and confirm that it **fails**. Then fix. Then confirm that it passes.
+3. Run `python scripts/gates.py`. Commit only when it is green, then run
+   `pre-commit run --all-files` and push. Set the row to `done` with the commit SHA.
+4. **Never** change settlement or rollback rules, raise a module-size limit, widen ruff
+   ignores, weaken a fail-closed default, or edit an existing test to make it pass.
+5. Several files are at their size limit: `frontier_loop_node.py` 599/600,
+   `frontier_turn_helpers.py` 599/600, `verification_node.py` 598/600,
+   `orchestrator_helpers.py` 823/825, `runtime_policy.py` 806/810. Put new logic in a new
+   module and add only the call there.
+6. Do not start the benchmark. Do not work on two tasks at once.
+
+"Prototyped" below means that the auditor tried the change in a scratch copy at `f70eb1e`:
+5,578 unit and integration tests passed, with only the 5 failures that the unmodified
+code also has on that host. It was not run on Windows.
+
+### FA26-1 — Run the interpreter that was validated (prototyped)
+
+- **Cause:** Windows resolves a relative program path against the parent process's
+  directory, not `cwd=`. The bench starts CodingAgent from this repo.
+- **Fix:** add this to `src/tools/_security.py` (add `import os`):
+
+  ```python
+  def absolute_workdir_executable(cmd_parts: list[str], workdir: object) -> list[str]:
+      if not cmd_parts:
+          return cmd_parts
+      exe = cmd_parts[0]
+      if ("/" not in exe and "\\" not in exe) or os.path.isabs(exe):
+          return cmd_parts
+      return [os.path.abspath(os.path.join(str(workdir), exe)), *cmd_parts[1:]]
+  ```
+
+  In `src/tools/_bash_exec.py`, call it on the line **before**
+  `cmd_parts = _rewrite_bare_python(cmd_parts)`.
+- **Traps:** calling it after `_rewrite_bare_python` breaks
+  `test_bash_venv_python_resolution.py`. Do not use `Path.resolve()`: following the
+  symlink loses the venv.
+- **Test:** the process directory and the workdir both contain a `.venv`. The argv given to
+  the runner must be absolute and inside the workdir, in foreground and background. Bare
+  names and absolute paths stay unchanged. Add one Windows-only test that really starts Python.
+
+### FA26-F5 — Accept backslash interpreter paths
+
+- **Cause:** `shlex.split` in `_bash_exec.py` treats `\` as an escape.
+- **Fix:** a helper in `_security.py`. On `win32` only, if the first unquoted token contains
+  `\` and names an existing file inside the workdir, replace `\` with `/` in **that token
+  only**. Call it in `bash()` before Gate 1. The preflight check must see the same string.
+- **Traps:** do not use `posix=False`. Do not touch arguments. Keep blocking `&&`.
+- **Test:** backslash path accepted; a path outside the workdir, a missing file and `\;`
+  behave as before; no change on other systems.
+
+### FA26-2 — Verify with the project's Python
+
+- **Cause:** `_resolve_pytest_command_and_env` in `src/tools/_verification_formatters.py`
+  always returns `sys.executable`.
+- **Fix:** one shared resolver. Order: workspace venv (`.venv/Scripts/python.exe`, then
+  `.venv/bin/python`, checked with `is_workspace_venv_python`), then `sys.executable`. Use it
+  for verification, for bare `python` in `bash()`, and in
+  `src/core/context/workspace_bootstrap.py:37`, which knows only the Linux path. Record the
+  interpreter in the result.
+- **Traps:** a workspace venv is code from the repository. Use it only when the workspace is
+  trusted (`deferred_init.is_trusted`). If that venv has no pytest, return `skipped` with a
+  reason; do not fall back silently.
+- **Test:** both layouts, no venv, venv without pytest, untrusted workspace, symlink escape.
+
+### FA26-3 — Cap the output of each model call (prototyped)
+
+- **Fix:** in `call_llm_for_turn_impl` (`frontier_turn_helpers.py`), set
+  `_call_kwargs["max_tokens"]` from the tier. Use 16,384 for `standard`; choose no more than
+  that for smaller tiers. The adapter already forwards the value and clamps it.
+- **Traps:** do not override an operator's configured cap. `finish_reason == "length"` must
+  reach the existing truncated-turn handling, also when only reasoning was produced.
+- **Test:** every tier sends a cap; a configured cap wins; a `length` response leads to the
+  nudge, not to a completed run.
+- Stopping repetition while streaming is a later, separate task.
+
+### FA26-4 — Keep history when one turn is too big (prototyped)
+
+- **Cause:** `truncate_conversation_to_quota` in `src/core/context/message_assembly.py`
+  stops at the first group that does not fit, even if it is the newest one.
+- **Fix:** before the loop, shrink each group larger than `quota // 4` by removing
+  `reasoning_content`. If the **newest** group has `tool_calls` and is still larger than the
+  quota, shorten its message contents. Log a warning whenever groups are dropped.
+- **Traps:** shrink only groups with `tool_calls` in the second step, or
+  `test_prompt_cache_and_context_budget.py` fails. Leave `thinking_blocks` alone. Never
+  separate a tool call from its result.
+- **Test:** 5 normal turns plus one with about 120,000 reasoning tokens, quota 90,000:
+  all turns stay. Repeat with a huge tool result.
+
+### FA26-5 — Accept confirmed deletions (prototyped)
+
+- **Cause:** `scan_files_for_verification` accepts one deleted file; others count as `missing`.
+- **Fix:**
+  1. `task_lifecycle.py`: reset `orch._session_deleted_files = set()` per task.
+  2. `post_hooks.py`, `_record_file_side_effects`, in the **`"write" in side_effects`**
+     branch: add the path for `delete_file` when the file is gone; otherwise discard it.
+  3. `static_scanner.py`: accept `confirmed_deletions: Iterable[str] = ()`.
+  4. `verification_node.py`: pass the set.
+- **Traps:** do not use the `elif name == "delete_file"` branch; it never runs (FA26-10).
+  A file that vanished without `delete_file` must still fail.
+- **Test:** two audited deletions pass; an unaudited one fails; a re-created file is scanned.
+
+### FA26-F4 — Make the prompt append-only
+
+- **Fix, part A:** store the `<turn_state>` message in history when it is sent. Send a new
+  one only when its text changes, and state that the latest one applies. Do the same for the
+  plan anchor in `loop_guards.py`.
+- **Fix, part B:** `prune_tool_outputs` rewrites one more old message every turn after about
+  40,000 tokens. Prune to a lower mark in one step and save the result in history. Treat
+  `condense_stale_large_tool_outputs` the same way.
+- **Fix, part C:** offer `check_background_task` from the first turn.
+- **Docs:** correct `ARCHITECTURE.md:256-261` and the `turn_state_reminder.py` docstring.
+- **Trap:** TG-9 tests expect the reminder to be last in the **new** request. That stays true.
+- **Test:** capture consecutive requests from the real loop. Each request up to its last
+  assistant turn must be an exact prefix of the next one. Continue past 40,000 tokens; allow
+  one break per pruning step.
+
+### FA26-6 — Limit the review card
+
+- **Cause:** any file edit sets `next_phase = "review"`, and that card says to "report
+  findings without editing".
+- **Fix:** show that sentence only when `ordinary_phase` is `review`. Card text:
+  `src/config/skills/engineering-lifecycle/SKILL.md`; selection: `quality_cards.py`.
+- **Test:** a bug-fix task gets a review card without the sentence; a review task keeps it.
+
+### FA26-F3 — Repair lint-only failures
+
+- **Fix:** new module `src/core/orchestration/graph/nodes/lint_repair.py`.
+  1. Continue only if the failing checks are **exactly** `{linter}` and security is `ok`
+     with nothing unverified.
+  2. Run `ruff check --fix` (safe fixes only) on session-modified files inside the open transaction.
+  3. Rerun **all** checks. Only the new result counts.
+  4. Remaining findings in session-created files that the task did not name become advisory.
+- **Traps:** never repair or downgrade when security is `fail`, `error` or incomplete. Always
+  include scratch files in the security scan. Lint errors in source files still fail.
+- **Test:** include lint plus security error, which must stay failed.
+
+### FA26-F2 — Credit only what the agent wrote
+
+- **Fix:** keep `_session_authored_files` (path to content hash), written only by successful
+  file tools. Both guards (`read_before_write.py`, `guardrails.py`) accept a file only if its
+  current hash matches. In `frontier_exit.py`, report "Turn budget exhausted" first and the
+  last tool error as detail.
+- **Test:** a file rewritten by a bash script is blocked; create-then-edit still works; an
+  outside change blocks the write.
+
+### FA26-F6 — Leave a progress receipt
+
+- **Fix:** after each turn, atomically rewrite a small file in the agent context directory:
+  turn, last tool, modified files, elapsed time, start of the current model call, and
+  `terminal: false`. Redact it. Never include prompts or tool output. Skip it in private mode.
+- **Trap:** a signal handler will not work; the bench uses `taskkill /F`.
+- **Test:** kill a child process during a model call; the file is valid and current.
+
+### FA26-F7 — Bench scoring (owner decision)
+
+- **Headline:** unchanged. Grade what is on disk at the end, count timeouts in the total, and
+  label them.
+- **Second score:** add `attempted_score` for CodingAgent. When
+  `CODINGAGENT_PRE_ROLLBACK_EXPORT` names a directory **outside** the workspace, copy the
+  transaction's files there just before rollback. Hook: `rollback_step_transaction_impl`
+  in `orchestrator_helpers.py`, with the logic in a new module. The bench applies the copy
+  to a fresh workspace and grades that.
+- **Traps:** off by default. An export error must never stop or change the rollback. Skip
+  secret paths. Do not change what is restored.
+- **Test:** rollback result is identical with export on, off and failing; both scores are
+  reported; a timeout stays in the total.
+
+### FA26-F1, F8, 7, 9, 10 — Small tasks
+
+- **F1:** at 80% of the turn budget, send one reminder: finish, verify, declare. Send it once,
+  through the append-only path from FA26-F4.
+- **F8:** in `src/tools/_file_io.py`, build the diff from the file **after** formatting.
+- **10:** `delete_file` has `side_effects=["write"]`, so the write branch in `post_hooks.py`
+  catches it first. Publish `FileDeleted` for deletions there and remove the dead branch.
+  The TUI already listens for this event.
+- **7:** set `ok` to false when the inner `status` is `error` or `failed`, in one place in the
+  pipeline. Check all readers of `ok` first; stop and report if many depend on the old form.
+- **9:** in `TestOcPromptDelivery`, stub the OpenCode lookup.
 
 ## Implementation cards
 

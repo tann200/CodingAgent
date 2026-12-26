@@ -1,6 +1,6 @@
 # Full Engineering Audit: qwen4 Faceoff Findings F1-F8 and Delta Since DE26 (FA26)
 
-**Date:** 2026-12-26. **Auditor:** Claude. **Code changes:** none (read-only; this report is the only file written).
+**Date:** 2026-12-26. **Auditor:** Claude. **Code changes:** none (read-only on code; this report and the FA26 tasks in `docs/TASKLIST.md` were written).
 **Spec:** `docs/audit/audit-instructions.md`. **Handoff:** `docs/audit/2026-12-26-claude-audit-handoff.md`.
 **New finding prefix:** `FA26-*`. F1-F8 keep their feedstock ids.
 
@@ -185,7 +185,7 @@ individual timings include some contention.
 - **Safety angle:** the confinement check approves one file and another is executed.
 - **Grading is not affected:** the grader uses an absolute path (`bench_real_issues.py`, `venv_py = ws / ...`).
 - **Fix:** after all gates, if `argv[0]` contains a separator and is relative, replace it with the absolute path that
-  Gate 5 validated. Apply before both spawn paths. Do not resolve symlinks in the final path, or the venv is lost.
+  Gate 5 validated. Apply before both spawn paths and before `_rewrite_bare_python`. Do not resolve symlinks in the final path, or the venv is lost.
 - *Test:* `tests/unit/test_bash_relative_executable_resolution.py` asserts the argv handed to the runner is absolute
   and inside the workdir when the process cwd differs and also has a `.venv`. Add one Windows-only real spawn.
 - *Complexity:* S. *Impact:* very high.
@@ -226,8 +226,8 @@ individual timings include some contention.
 - **Probe P3:** 10 of 10 messages kept normally; **0 of 12** once one large reasoning turn is newest.
 - **Measured:** after the runaway call, 15471 went from `msgs=70` to `msgs=3`. The agent then wrote "I haven't made any
   edits" although its fix was on disk.
-- **Fix:** trim reasoning first in the oversized group, then the tool output. Always keep the newest group, and
-  continue past a group that does not fit without breaking call/result pairs. Log a warning on any drop.
+- **Fix:** remove reasoning from any group larger than a quarter of the quota. If the newest tool turn still does not
+  fit, shorten its contents. Never break call/result pairs. Log a warning on any drop.
 - *Test:* `tests/unit/test_oversized_turn_preserves_history.py`. *Complexity:* S-M. *Impact:* high.
 
 ### FA26-5: deleting a scratch file blocks verification for the rest of an autonomous run
@@ -261,7 +261,7 @@ individual timings include some contention.
 | F4 | Confirmed; hypothesis refuted | **High** | Section 4 |
 | F5 | Confirmed, exact line found | **Medium** | POSIX `shlex.split` removes the backslashes |
 | F6 | Confirmed | **Medium** | SIGTERM handling cannot work on Windows |
-| F7 | Decision needed | - | Options in section 8 |
+| F7 | Decided by the owner | - | Two scores, see section 8 |
 | F8 | Confirmed and slightly worse | **Low** | The receipt diff contradicts the file on disk |
 
 ### F1: turn budget (shipped)
@@ -324,7 +324,7 @@ individual timings include some contention.
 - **Offer A:** after each turn, atomically rewrite a small redacted progress file: turn, last tool, modified files,
   elapsed time, current call start. Marked `terminal: false`. No prompt or tool output.
 - **Offer B:** `--max-wall-seconds`: CA stops itself shortly before the limit and finalizes normally. This changes F7
-  behaviour, so it needs the owner's decision.
+  behaviour. Not chosen (section 8).
 - *Test:* `tests/integration/test_progress_receipt_survives_kill.py`. *Complexity:* S (A), M (B). *Impact:* medium.
 
 ### F8: formatter and receipt
@@ -348,6 +348,10 @@ individual timings include some contention.
   *Offer:* normalise at the pipeline boundary. *Test:* `tests/unit/test_tool_result_ok_consistency.py`. *Complexity:* M.
 - **FA26-8 (Low): documentation is optimistic.** `ARCHITECTURE.md:256-261` and the `turn_state_reminder.py` docstring
   say the cacheable prefix survives every turn. Correct them together with F4. *Complexity:* S.
+- **FA26-10 (Low): `FileDeleted` is never published.** `delete_file` is registered with `side_effects=["write"]`, so the
+  write branch of `_record_file_side_effects` (`post_hooks.py`) catches it and the later delete branch is unreachable.
+  The TUI subscribes to this event (`_bridge_subscriptions.py:80`) and gets `FileModified` instead.
+  *Test:* `tests/unit/test_file_deleted_event.py`. *Complexity:* S.
 - **FA26-9 (Low): two bench tests need OpenCode installed.** `build_opencode_cmd` returns `None` without it.
   *Offer:* stub the binary lookup in `test_bench_agent_faceoff.py`. *Complexity:* S.
 
@@ -355,19 +359,24 @@ individual timings include some contention.
 `_workspace_guard.py:53`), DE26-16 (`inference_loop_rounds.py:140`), DE26-17 (`except TypeError` retry around dispatch,
 `frontier_loop_node.py:516`).
 
-## 8. F7: Options for the Owner
+## 8. F7: Owner Decision (2026-12-26)
 
-Killed cells keep their work; settled-but-failed cells lose it. Settlement semantics stay pinned in every option.
+Killed cells keep their work; settled-but-failed cells lose it. The owner chose a version of option B:
 
-| Option | What changes | For | Against |
-|---|---|---|---|
-| **A. Separate bucket** | `timeout` is reported apart and left out of the headline score | Bench only, smallest change, honest | Drops OC's click success and CA's 15471 success from the headline |
-| **B. Two scores** | Report disk state at stop **and** settled result for both tools | Shows capability and delivery separately | Needs a pre-rollback snapshot; two numbers to explain |
-| **C. CA self-deadline** | CA finalizes before the kill (F6-B) | Closest to real unattended use | Changes CA behaviour; OC has no equivalent, so CA is likely to score lower |
-| **D. Keep as is, annotate** | Mark kill-survived scores | No work | Asymmetry remains |
+1. **Headline score:** grade the final disk state, keep timeouts in the total, and label them. This is the current
+   scoring (OC 4/4, CA 1/4) and matches usual practice: public Harbor job data shows timed-out Terminal-Bench runs
+   being graded.
+2. **Second score for CA:** also grade a copy of the work taken just before rollback. This separates "could not solve
+   it" from "solved it but did not deliver it".
 
-**Suggestion:** A now, B when F6-A exists. Under A, the recorded run reads OC 3/3 settled plus 1 timeout, and CA 0/3
-settled plus 1 timeout.
+The rollback rule is unchanged. 440 would score 0 on both, because it had no fix.
+
+| Option considered | Result |
+|---|---|
+| A. Leave timeouts out of the headline | Rejected. This was the audit's first suggestion; it goes against usual practice |
+| **B. Two scores** | **Chosen**, task FA26-F7 |
+| C. CA stops itself before the limit | Not chosen |
+| D. Keep as is, only annotate | Covered by the headline rule |
 
 ## 9. Category Coverage
 
@@ -454,15 +463,22 @@ Each fix needs its named test, a green `python scripts/gates.py`, clean pre-comm
 | 11 | Streaming repetition stop | adapter, `loop_guards.py` | 3 | M | Medium |
 | 12 | F1 convergence nudge | loop helper | 6 | S | Medium |
 | 13 | F8 receipt after formatting | `_file_io.py` | - | S | Low |
-| 14 | FA26-7/8/9, DE26-8/16/17 | as listed in section 7 | FA26-8 with 6 | S-M | Low |
+| 14 | FA26-7/8/9/10, DE26-8/16/17 | as listed in section 7 | FA26-8 with 6 | S-M | Low |
 
 ### Phase 4: advanced
 
 | Order | Task | Location | Prerequisite | Complexity | Impact |
 |---|---|---|---|---|---|
-| 15 | F7 scoring per owner decision; F6-B if chosen | `bench_real_issues.py`, CLI | 10 | S-M | Medium |
+| 15 | F7 two-score bench (owner decision, section 8) | `bench_real_issues.py`, pre-rollback export | - | M | Medium |
 | 16 | Windows CI job with a real spawn from a different cwd | `.github/workflows/ci.yml` | 1 | M | Medium |
 | 17 | Repeats (`--repeats 2` or more) for variance | bench run | Phase 1 | S | Medium |
+
+**Tracking:** all tasks are in `docs/TASKLIST.md`, section "Faceoff audit fixes (FA26)", assigned to qwen. That table
+holds the current status and order.
+
+**Design check:** four Phase 1 designs (FA26-1, -3, -4 and -5) were tried in a scratch copy of `B:`.
+Unit and integration suites: 5,578 passed, 5 failed; those 5 also fail on unmodified `B:` on that host. Lint and type
+gates passed. Nothing was run on Windows, and the scratch copy is not part of the repository.
 
 ## 13. Benchmark Rerun
 
@@ -478,7 +494,8 @@ After the rerun, check: (1) no `CodingAgent\.venv` in any CA cell output; (2) no
 
 ## 14. Changed Versus Documented
 
-- **Changed:** this report was added. No source, test, configuration or existing document was modified.
+- **Changed:** this report was added, and `docs/TASKLIST.md` gained the FA26 section. No source, test or configuration
+  file was modified.
 - **Documented only:** every fix offer above; none is implemented.
 - **Corrections to earlier records**, left unedited: feedstock 2.1 ("one completion-declaration away"), 2.2
   (attribution impossible), 2.3 (F2 terminal), 2.4 and F3 ("verified-good fix"), F4 hypothesis; and small-model plan
