@@ -202,6 +202,19 @@ Follow `docs/audit/audit-instructions.md` **in full**. Operational summary:
   directives only, never fix-strategy leaks; test files hidden from agents
   (SWE-bench convention). Do not edit `PROMPT_VARIANT` mid-comparison.
 
+**Owner decisions (2026-12-26, recorded while Phase 1 fixing was in flight):**
+
+* **Timing:** rerun only after Phase 1 (FA26-1..FA26-5) is committed and the
+  owner gives the final go. This rerun uses **headline scoring only** — the
+  FA26-F7 two-score machinery (pre-rollback export) is deferred to Phase 4,
+  i.e. after this rerun.
+* **Trust env:** the CA-cell env gains `CODINGAGENT_TRUSTED=1` (small dedicated
+  commit to `scripts/bench_real_issues.py::run_ca_cell` right before the rerun,
+  defaulting via `os.environ.get("CODINGAGENT_TRUSTED", "1")` so it stays
+  overridable). Rationale: bench cells are untrusted by default, and FA26-2's
+  workspace-venv verification is trust-gated per its task card — without this
+  the fix would be a no-op in every bench cell. OC cells are unaffected.
+
 **Prerequisites:**
 
 1. Tree clean and quiescent (`git status --short` empty; no gate running).
