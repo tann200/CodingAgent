@@ -27,6 +27,10 @@ cross-checked against the measured values.
 
 ## 1. Executive Summary
 
+> **Correction (2026-12-26, after the rerun started):** the first run's scores (OC 4/4, CA 1/4) are not a valid
+> comparison. OpenCode downloaded the upstream fix in all four cells, and CodingAgent did in 4497. This audit first
+> missed that. See section 15.
+
 **The faceoff result is dominated by defects the feedstock did not identify.** F1 (turn cap) and F2
 (read-before-write) are real, but they were mostly symptoms. If the benchmark is rerun on `B:` as it stands, the
 main causes are still present.
@@ -364,7 +368,7 @@ individual timings include some contention.
 Killed cells keep their work; settled-but-failed cells lose it. The owner chose a version of option B:
 
 1. **Headline score:** grade the final disk state, keep timeouts in the total, and label them. This is the current
-   scoring (OC 4/4, CA 1/4) and matches usual practice: public Harbor job data shows timed-out Terminal-Bench runs
+   scoring (recorded as OC 4/4, CA 1/4; see section 15 for why those scores are not valid) and matches usual practice: public Harbor job data shows timed-out Terminal-Bench runs
    being graded.
 2. **Second score for CA:** also grade a copy of the work taken just before rollback. This separates "could not solve
    it" from "solved it but did not deliver it".
@@ -500,3 +504,50 @@ After the rerun, check: (1) no `CodingAgent\.venv` in any CA cell output; (2) no
 - **Corrections to earlier records**, left unedited: feedstock 2.1 ("one completion-declaration away"), 2.2
   (attribution impossible), 2.3 (F2 terminal), 2.4 and F3 ("verified-good fix"), F4 hypothesis; and small-model plan
   8.2(a) ("fixed 4 files": the receipt shows one source file and three scratch files).
+
+## 15. Addendum: Phase 1 Review and Partial Rerun (2026-12-26)
+
+**Revision:** `f378dc95`. **Rerun:** started 03:49, 5 of 8 cells finished when this was written.
+
+### Phase 1 review
+
+- FA26-1, -F5, -2, -3, -4 and -5 match their cards. Lint and type gates pass. Unit and integration suites on the Linux
+  audit host: 5,624 passed, 3 failed; all 3 are known failures of that host.
+- In the live run, CA used the workspace interpreter in 4497 and every CA request there carried the 16,384-token cap.
+- One existing test was edited (`test_validation_authority_and_loop_guards.py`). Only its setup changed, to mark the
+  workspace as trusted; the assertions are the same. Acceptable.
+- Gap: FA26-14 (deletion marker is not cleared when a file is re-created).
+
+### The benchmark leaks the answer (FA26-12)
+
+| Cell | OpenCode, first run | OpenCode, rerun | CodingAgent |
+|---|---|---|---|
+| 4497 | PR 15056 and fix commit | current `main` source with the fix | PR 15056, both runs |
+| 15471 | PR 15474 | PR 15474 | no fix fetched in the first run; base-commit file only in the rerun |
+| click-3362 | PR 3902 and its updated tests | not finished | none seen |
+| 440 | fix commit `dd9510d` | not finished | none seen in the first run |
+
+*Evidence:* OpenCode `stderr.log` per cell (`WebFetch` and `curl` lines) and raw model output in `basalt_facoff3.log`.
+
+### Partial rerun results
+
+| Cell | CA | OC | Why CA did not score 1.0 |
+|---|---|---|---|
+| 4497 | 0.0 | 1.0 (leaked) | FA26-11: stale "last failed" entry; fix rolled back |
+| 15471 | 0.0 | 1.0 (leaked) | FA26-11 and FA26-13: also blocked by an `eval()` already in pytest; fix rolled back |
+| click-3362 | 0.2 | not finished | Settled and committed normally. 2 of 10 target tests passed, 187 of 187 others passed. A real miss |
+
+### New findings
+
+- **FA26-11 (High): stale "last failed" entries fail verification.** `run_tests(use_last_failed=True)` collects the
+  whole repository, so one test file that cannot be imported is an error. The run also rewrites the tracked `lastfailed`
+  file, which then fails the revision check. Reproduced with the real `verification_node`. A prototype fixed all four
+  test cases with no new functional failures; it exceeded a module-size limit, which the card addresses.
+- **FA26-12 (High, benchmark validity):** see above. With a dead proxy, CA's web tool failed and a local endpoint stayed
+  reachable. OpenCode was not tested.
+- **FA26-13 (High): existing code blocks verification.** Any high-severity finding in a touched file blocks, even if
+  it was there before the edit. This also pushes the agent to change unrelated code. The fix changes a security rule
+  and needs the owner's approval.
+- **FA26-14 (Low):** see the Phase 1 review.
+
+**Next run:** only after FA26-11 and FA26-12, with FA26-13 done or declined, and for both agents.

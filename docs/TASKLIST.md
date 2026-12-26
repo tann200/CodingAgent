@@ -3,6 +3,7 @@
 This is the only backlog. Update status in the [task table](#ordered-implementation-tasks)
 and keep implementation instructions and closure evidence here.
 **Fix first (2026-12-26):** the [FA26 faceoff audit fixes](#faceoff-audit-fixes-fa26--2026-12-26-assigned-to-qwen), assigned to qwen.
+Then follow the [small-model goal](#small-model-goal-sm--2026-12-26-assigned-to-qwen); its "Working order" list is the order for both.
 **Next:** DP-6 complete (durable SQLite step/revision/evidence authority plus
 true cross-process crash durability: real OS-process kills at six boundaries with
 WAL-replay recovery, stale-evidence rejection, retained redacted residual state
@@ -554,8 +555,10 @@ TG-36 derives from the 2026-12-25 schema-4 faceoff diagnosis
 
 Basis: [FA26 audit](audit/2026-12-26-qwen4-faceoff-full-audit.md), which holds the
 evidence. Assignee: the qwen4 OpenCode session. State values: `open`, `partial`, `done`.
-**Work from top to bottom, one task per commit.** The benchmark rerun stays blocked
-until FA26-1 to FA26-5 are done **and** the owner confirms that no fixing is in flight.
+**One task per commit, in the "Working order" of the [small-model goal](#small-model-goal-sm--2026-12-26-assigned-to-qwen).** Phase 1 (FA26-1 to FA26-5) is done.
+The next benchmark run stays blocked until FA26-11, FA26-12 and FA26-13 are done **and** the owner confirms that no fixing is in flight. Both agents
+must be run again: the first baseline (OpenCode 4/4, CodingAgent 1/4) is not valid, because
+OpenCode downloaded the upstream fix in all four cells and CodingAgent did in one.
 
 | ID / priority / state | Scope | Acceptance | Depends on |
 | --- | --- | --- | --- |
@@ -565,6 +568,9 @@ until FA26-1 to FA26-5 are done **and** the owner confirms that no fixing is in 
 | FA26-3 / P0 / done (e460fa5) | BUG: model calls have no output cap (one call produced 200,919 tokens). | `tests/unit/test_model_call_output_cap.py` | — |
 | FA26-4 / P0 / done (cbb4a71) | BUG: one oversized turn erases the whole conversation. | `tests/unit/test_oversized_turn_preserves_history.py` | — |
 | FA26-5 / P0 / done (b9007c5) | BUG: deleting a scratch file makes autonomous verification fail for good. | `tests/unit/test_verification_after_scratch_cleanup.py` | — |
+| FA26-11 / P0 / open | BUG: a stale pytest "last failed" entry makes verification fail and rolls back good work. | `tests/unit/test_last_failed_verification_scope.py` | FA26-2 |
+| FA26-12 / P0 / open | BENCH: both agents can download the upstream fix. Block internet access and flag leaks. | `tests/unit/test_bench_network_isolation.py` | — |
+| FA26-13 / P1 / open (owner approved 2026-12-26) | BUG: security verification blocks on code that was in the file before the agent touched it. | `tests/unit/test_security_baseline_findings.py` | — |
 | FA26-F4 / P1 / open | BUG: `<turn_state>` and rolling pruning break prompt-cache reuse. | `tests/unit/test_prompt_append_only_prefix.py` | FA26-4 |
 | FA26-6 / P1 / open | BUG: the "review" phase card tells a fixing agent not to edit. | `tests/unit/test_review_phase_card_scope.py` | — |
 | FA26-F3 / P1 / open | GAP: lint-only failures are not repaired. | `tests/unit/test_lint_only_repair_gate.py` | FA26-2, FA26-5 |
@@ -575,6 +581,7 @@ until FA26-1 to FA26-5 are done **and** the owner confirms that no fixing is in 
 | FA26-F8 / P3 / open | BUG: the `write_file` diff shows the text before formatting. | `tests/unit/test_write_receipt_matches_disk.py` | — |
 | FA26-10 / P3 / open | BUG: `FileDeleted` is never published; the delete branch is unreachable. | `tests/unit/test_file_deleted_event.py` | FA26-5 |
 | FA26-7 / P3 / open | BUG: failed tools return `ok: true` around `status: error`. | `tests/unit/test_tool_result_ok_consistency.py` | — |
+| FA26-14 / P3 / open | BUG: a deleted file stays marked as deleted after it is re-created (FA26-5 follow-up). | new case in `tests/unit/test_verification_after_scratch_cleanup.py` | FA26-5 |
 | FA26-9 / P3 / open | TEST: two bench tests need OpenCode installed. | the two existing tests pass without it | — |
 
 FA26-8 (optimistic prefix-cache wording) is closed as part of FA26-F4.
@@ -683,6 +690,61 @@ code also has on that host. It was not run on Windows.
   A file that vanished without `delete_file` must still fail.
 - **Test:** two audited deletions pass; an unaudited one fails; a re-created file is scanned.
 
+### FA26-11 — Do not fail on stale "last failed" entries (prototyped)
+
+- **Seen:** rerun cells 4497 and 15471. The fix was in place, but verification reported
+  "Failed to collect last-failed tests" and the work was rolled back.
+- **Cause:** with no matching test file, `verification_node.py` calls
+  `run_tests(use_last_failed=True)`. That runs `pytest --lf --co` on the **whole repository**.
+  Any test file that cannot be imported (a missing optional package) becomes an error. The
+  same pytest run also rewrites `lastfailed`, which is a tracked file, so the revision check
+  then fails with `workspace_changed`.
+- **Fix:** new module `src/tools/_last_failed.py`. Read `.pytest_cache/v/cache/lastfailed` as
+  JSON and return the test **files** named there that still exist inside the workspace. In
+  `run_tests`, replace the whole `--lf --co` block: run only those files with
+  `-p no:cacheprovider`. If none are left, return `skipped` with a reason.
+- **Traps:** `verification_tools.py` is close to its size limit; remove the old block, do not
+  add beside it. If a named file exists but cannot be imported, still report an error.
+- **Test:** run the real `verification_node` in autonomous mode in a workspace with one
+  test file that cannot be imported. Cases: entry for a deleted file (passes, tests skipped);
+  entry for an existing passing test (passes, no `workspace_changed`); entry for an existing
+  failing test (fails).
+
+### FA26-12 — Keep the benchmark offline (proxy part checked for CodingAgent)
+
+- **Seen:** OpenCode fetched the fix PR or commit in all four cells of the first run, and in
+  4497 and 15471 of the rerun. CodingAgent did so in 4497 in both runs.
+- **Fix, in `bench_real_issues.py` and `_oc_bench_env` in `bench_agent_faceoff.py`:**
+  1. Give **both** agents the same environment: `HTTP_PROXY` and `HTTPS_PROXY` (also in lower
+     case) set to `http://127.0.0.1:9`, and `NO_PROXY=127.0.0.1,localhost`. This blocks web
+     tools and `curl` but keeps the local model reachable.
+  2. Deny `webfetch` and `websearch` in the bench OpenCode config. Check the exact syntax for
+     the installed version (1.19.5) first; it has changed between versions.
+  3. Before the first cell, check for **each** agent that a web fetch and a shell `curl` fail
+     and that the model answers. Stop the run if not.
+  4. After each cell, search its logs for successful access to outside hosts. Set
+     `contaminated: true` and leave the cell out of the score.
+  5. Before a run, delete leftovers that contain answers: old workspaces, and the folders
+     `p440` and `click3362` in `%TEMP%\opencode`. List them and ask the owner first.
+- **Traps:** an agent can unset the proxy, so step 4 is required. Do not add a "do not search"
+  line to the prompt instead. Grading and workspace setup may still need the network.
+- **Test:** both environments contain the block; the preflight stops on a reachable outside
+  host; a log with a GitHub fetch is flagged; a log with only a failed fetch is not.
+
+### FA26-13 — Block only new security findings (owner approved 2026-12-26)
+
+- **Approved by the owner on 2026-12-26, with the limits below.** It changes a security rule,
+  so do not go beyond this card.
+- **Seen:** rerun cell 15471. The scan blocked on an `eval()` at `pytester.py:297` that is part
+  of pytest itself. The agent rightly refused to change it, and its work was rolled back.
+- **Fix:** scan the content from before the edit (transaction snapshot) with the same
+  rules. A finding counts as old only if the same rule and the same code line were already
+  there; compare counts, so a second copy is new. Old findings are reported but do not block.
+- **Traps:** use this for code findings only; secrets always block. With no earlier content
+  (new file, missing snapshot), everything blocks. Never compare by line number.
+- **Test:** old `eval()` passes with a report; a new one blocks; a second identical one
+  blocks; no snapshot blocks; a secret always blocks.
+
 ### FA26-F4 — Make the prompt append-only
 
 - **Fix, part A:** store the `<turn_state>` message in history when it is sent. Send a new
@@ -749,7 +811,7 @@ code also has on that host. It was not run on Windows.
 - **Test:** rollback result is identical with export on, off and failing; both scores are
   reported; a timeout stays in the total.
 
-### FA26-F1, F8, 7, 9, 10 — Small tasks
+### FA26-F1, F8, 7, 9, 10, 14 — Small tasks
 
 - **F1:** at 80% of the turn budget, send one reminder: finish, verify, declare. Send it once,
   through the append-only path from FA26-F4.
@@ -760,6 +822,225 @@ code also has on that host. It was not run on Windows.
 - **7:** set `ok` to false when the inner `status` is `error` or `failed`, in one place in the
   pipeline. Check all readers of `ok` first; stop and report if many depend on the old form.
 - **9:** in `TestOcPromptDelivery`, stub the OpenCode lookup.
+- **14:** in `_record_file_side_effects`, remove the path from `_session_deleted_files` on any
+  other successful write. Today a file that is deleted, re-created and then lost outside
+  `delete_file` would be accepted as an audited deletion.
+
+## Small-model goal (SM) — 2026-12-26, assigned to qwen
+
+**Owner goal:** CodingAgent (CA) works better than OpenCode (OC) with 35B and smaller models.
+
+**Models:** `qwen4-35b-a3b`, `gemma-4-12b`, `qwen3.5-9b`, all on the local Basalt server.
+
+**The goal is met for a model when all of these hold on the held-out tasks (SM-10):**
+
+| Measure | Target |
+| --- | --- |
+| Solved runs (`resolved`), main score | CA solves more runs than OC, by at least 3 of 24 |
+| False success (reported success, but not solved) | CA has no more than OC |
+| Time per solved run (median) | CA is at most 1.25 × OC |
+| Valid runs | Offline, same model, server, prompt and time limit; no contaminated cell |
+
+These targets are a starting proposal. Only the owner changes them, and never after seeing the
+held-out results.
+
+### Working order
+
+FA26 tasks keep their cards above. Work through this list, one task per session:
+
+1. FA26-11, FA26-12, FA26-13
+2. SM-1, SM-2, then **stop:** the owner starts SM-3
+3. SM-4
+4. FA26-F3, FA26-F4, FA26-6, FA26-F1
+5. SM-5, SM-6, SM-7, SM-8 (SM-4 may change this order)
+6. **Stop:** the owner starts SM-9 when wanted, and SM-10 at the end
+
+All other open FA26 tasks: do them in table order while waiting for the owner, but never while a
+benchmark is running. Finish them before SM-9, so that the code does not change during SM-9 and SM-10.
+
+| ID / priority / state | Scope | Acceptance | Depends on |
+| --- | --- | --- | --- |
+| SM-1 / P0 / open | Bench reports solved runs, false success, time and tokens for both agents; a tie is no longer counted as a win. | `tests/unit/test_bench_summary_metrics.py` | FA26-12 |
+| SM-2 / P0 / open | Benchmark pack grows from 4 to 20 verified tasks, split into 12 development and 8 held-out. | `tests/unit/test_bench_instance_pack.py` | FA26-12 |
+| SM-3 / P0 / open, **owner starts the run** | Fair offline baseline, CA against OC, three models. | Record in `docs/measurements/` | SM-1, SM-2, FA26-11, FA26-13 |
+| SM-4 / P0 / open | Give every failed baseline run one cause; rank the causes. | Record in `docs/analysis/` | SM-3 |
+| SM-5 / P1 / open | Block success when a numbered requirement was not done. Implements TG-34. | `tests/unit/test_requirement_completion_audit.py` | SM-3 |
+| SM-6 / P1 / open | One "what else does this affect?" check before finishing. Experiment, off by default. | `tests/unit/test_finish_check.py` | SM-4, FA26-F1 |
+| SM-7 / P1 / open | Write less output per task. Implements TG-35. | Named prompt test plus record | SM-4 |
+| SM-8 / P1 / open | Tune the compact tier for 9B and 12B, one setting at a time. | Record per experiment | SM-4, FA26-F4 |
+| SM-9 / P2 / open, **owner starts the run** | Repeat the development set after the kept changes. | Record in `docs/measurements/` | SM-5 to SM-8 |
+| SM-10 / P1 / open, **owner starts the run** | Final comparison on the held-out tasks against the targets above. | Record in `docs/measurements/` | SM-9 |
+
+FA26-F4 also covers TG-12 and TG-33. When it is done, update those two rows as well.
+
+### Rules for every SM task
+
+1. The "Rules for every FA26 task" apply here too.
+2. **Never start a benchmark.** Prepare the exact command, then stop and ask the owner.
+3. **Never open the logs, workspaces or results of held-out tasks**, and never change code because
+   of them. If you see one by accident, report it; that task then moves to the development set.
+4. **One change per experiment.** Keep a change only by the rule below. Otherwise remove it and
+   record the result, so that nobody tries it again blindly.
+5. Do not add a tool, a prompt section or an extra model call without an experiment. Small models
+   get worse when they have more to read.
+6. Never tune by special-casing a benchmark repository, file or issue.
+
+**Rule for keeping a change** (development set, 3 runs per task, same model and server):
+keep it if CA solves at least 3 more of 36 runs on the model it targets, false successes do not
+rise, and no other tested model loses more than 1 run. For a change that only aims at speed or
+output size: solved runs drop by at most 1, and the target measure improves by at least 15%.
+With this few runs, small differences are noise. Write down the numbers, not only the verdict.
+
+### SM-1 — Measure what the goal needs
+
+- **Where:** `scripts/bench_real_issues.py` (880 lines). Put the new logic in
+  `scripts/bench_summary.py`.
+- **Do:**
+  1. Add to every run: `resolved`, `claimed_success`, `false_success`, `elapsed_s`,
+     `output_tokens`, `model_calls`, `timed_out`, `contaminated`.
+  2. `claimed_success` for CA is `result_outcome == "success"`. OC has no such field: use exit code
+     0 without a timeout, and name that difference in the output.
+  3. OC currently reports no token usage in the results. Read it from the bench OpenCode database if
+     it is there; otherwise write `null`, never 0.
+  4. Print one table per model: solved runs, false successes, median time per solved run, output
+     tokens per run, timeouts, contaminated cells.
+  5. Report results for the development and held-out sets separately.
+- **Bug to fix:** `_print_summary` uses `s1 >= s2`, so the agent listed first (CA) wins every tie.
+  Print "tie".
+- **Trap:** keep `score` and the results format readable for old files. A contaminated cell is left
+  out of all totals and shown as such.
+- **Test:** made-up results with a tie, a false success, a timeout, a missing token count and a
+  contaminated cell.
+
+### SM-2 — Build a 20-task pack
+
+- **Where:** `scripts/bench_real_issues_instances.json` and a new `scripts/verify_instances.py`. The
+  earlier verifier was a temporary file and is not in the repo. Read
+  `docs/analysis/2026-12-25-real-issues-pack.md` section 2 first: it lists four bugs to avoid.
+- **Choose 16 more tasks:**
+  - real bug-fix issues with a merged fix and tests that fail before and pass after it;
+  - Python projects that install and test on Windows in under 5 minutes, without services;
+  - at least 6 different projects, and at most 5 tasks from one project in total;
+  - fixes merged as recently as possible, so that models are less likely to know them;
+  - a mix: about 6 small (one place), 7 medium (several places), 3 large (several files);
+  - the issue text does not contain the fix.
+- **Verify each one** twice from a fresh workspace. Both runs must give the same lists. Leave out
+  unstable tests.
+- **Split:** the 4 existing tasks go to `development`, because we have already studied them. Assign
+  the other 16 at random with a fixed, recorded seed: 8 `development`, 8 `held_out`. Balance by size.
+  Add a `split` field and a `--split` option.
+- **Traps:** collecting tasks needs the internet, but agent cells must not have it. Do not run an
+  agent on a task to decide whether to include it. Pin all dependency versions.
+- **Test:** 20 unique tasks, all verified, 12/8 split, project limits kept, all SHAs complete.
+- **Stop and show the owner** the task list before SM-3.
+
+### SM-3 — Fair baseline (owner starts it)
+
+- **Prepare** one command per model, development set only, `--repeats 3`, both agents, and check:
+  clean tree, no other session using the model server, offline check passes, new output file name.
+- **Order:** first a pilot with 1 repeat on `qwen4-35b-a3b`. Continue only when every cell is valid
+  and no CA run was lost to a harness bug. Then 35B, 12B and 9B with 3 repeats.
+- **Time:** 12 tasks × 3 runs × 2 agents is 72 runs per model. The five finished cells of the stopped
+  rerun averaged about 4.5 minutes, so expect 5 to 6 hours per model, or up to 18 if many runs hit the
+  15-minute limit.
+- **Same for both:** temperature, output limit, context size. Record them. If they differ, say so.
+- **Record:** `docs/measurements/` with revision, versions, settings, the SM-1 tables and every
+  invalid cell.
+- Do **not** run the held-out set.
+
+### SM-4 — Find out why runs fail
+
+- **Read** every CA run that was not solved, and the matching OC runs. Give each exactly one main
+  cause:
+
+  | Label | Meaning |
+  | --- | --- |
+  | `harness_lost` | A working fix was rolled back or blocked |
+  | `wrong_place` | Changed the wrong code |
+  | `too_narrow` | Fixed the reported case, missed related ones |
+  | `broke_other` | Fixed it, but broke other tests |
+  | `edit_failed` | Edits kept failing to apply |
+  | `gave_up` | Ran out of turns or time, or looped |
+  | `no_attempt` | No source change |
+
+- **Also count** per model: failed edits, blocked commands, turns spent on each, and turns after the
+  last useful edit.
+- **Start with** the known case: click-3362 scored 0.2 after 12 calls. Which 8 tests failed, and
+  what would have revealed it?
+- **Output:** a table of causes per model, what OC did differently, and a proposed order for SM-5 to
+  SM-8. Fix `harness_lost` cases first, as new tasks.
+- **Trap:** quote evidence (file and line) for every label. If unsure, write `unclear`.
+
+### SM-5 — Do every numbered requirement (TG-34)
+
+- The owner has already decided the design; follow the TG-34 row above.
+- **Where:** new module `src/core/orchestration/graph/requirement_audit.py`, called from
+  `evaluate_completion_contract` in `completion_contract.py`. Return a new error code that names the
+  open item and file, and add it to `_TRANSIENT_CONTRACT_ERRORS` in `frontier_completion.py`.
+- **First step:** log only, no blocking. Check it on the development set for wrong alarms, then enable
+  blocking.
+- **Traps:** a file that is only mentioned as background is not a requirement. Without a clear
+  numbered list, do nothing.
+- **Test:** 2 of 3 items done is not a success; 3 of 3 is; prose without a list is unaffected; a
+  background mention does not block.
+
+### SM-6 — One check before finishing (experiment)
+
+- **Idea:** small models often fix the reported case and stop. Ask once, with facts, before accepting
+  "done".
+- **Where:** new module `src/core/orchestration/graph/nodes/finish_check.py`, called from
+  `frontier_completion.py` (468 lines) after the completion contract has passed.
+- **When:** only for tasks that change code, only if a source file changed, only **once** per run, and
+  only if at least 4 turns are left.
+- **Message** (under 120 tokens), filled in by code, not by another model call:
+  - the changed functions;
+  - up to 5 other places that use them;
+  - test files that mention them and were not run yet;
+  - "Check whether the same bug affects these. Run the listed tests. Then finish."
+- **Switch:** `CODINGAGENT_FINISH_CHECK=1`, off by default until the rule for keeping a change is met.
+- **Traps:** it must never turn a finished run into a failed one: if the model simply finishes again,
+  accept it. Add the message at the end of history (see FA26-F4). If nothing else uses the code and no
+  test is open, send nothing.
+- **Test:** sent once; not sent for read-only tasks, without source changes or with few turns left;
+  finishing again is accepted.
+
+### SM-7 — Write less (TG-35)
+
+- **Why:** in the earlier multi-file tests, CA wrote 5.7 × as many output tokens as OC (TG-35).
+- **Measure first** on the SM-3 data: split CA output into reasoning, full-file writes, edits and
+  prose. Work only on the largest part.
+- **Likely changes, one at a time:** ask for small edits instead of full-file writes on existing files;
+  shorten the final report; for full rewrites of a large existing file, return a hint to use an edit.
+- **Where:** `src/config/agent-brain/roles/operational*.md`. Which file a model gets is decided in
+  `context_builder.py` around line 345; check it for each model.
+- **Traps:** prompt size limits stay as they are, so remove words when you add some. Never block a
+  full-file write that the model needs.
+
+### SM-8 — Tune the compact tier (9B and 12B)
+
+- **Now:** both models get `compact-flat` (10 tools), 24 turns, thinking off, 2 recoveries, and
+  verification on. `model_tiers.py` says `verification=False` for this size, but `runtime_profile.py`
+  and the compact policy turn it on. Correct that misleading table entry, without changing behaviour.
+- **Experiments, in this order, each on its own:**
+  1. **Turns:** 24 → 32. The 35B tier was already raised from 36 to 48.
+  2. **Thinking:** off → on, with a limit, for models that support it.
+  3. **Edits:** if SM-4 shows many failed edits, compare simpler edit forms, such as line ranges.
+  4. **Error messages:** rewrite the three most common tool errors so that each one shows the exact
+     next call.
+  5. **Fewer tools:** drop tools that these models never used in SM-3.
+- **Where:** `runtime_policy.py` (806 of 810 lines), `src/config/toolsets/compact-flat.yaml`.
+- **Traps:** `test_tier_turn_budget_calibration.py` requires 16 < 24 < 48 < 60; a kept change needs the
+  owner's approval to update that number. Do not change the 35B tier here. Never relax a safety rule to
+  save turns.
+
+### SM-9 and SM-10 — Check progress, then decide
+
+- **SM-9:** same command and settings as SM-3 on the development set, after the kept changes. Compare
+  with SM-3 per model.
+- **SM-10:** held-out set, 3 runs per task, both agents. Fix the code revision before the start. Run it
+  **once**. Report every target in the table at the top as met or not met, per model.
+- If a target is missed, go back to SM-4 with development data. A second held-out run needs new
+  held-out tasks.
 
 ## Implementation cards
 
