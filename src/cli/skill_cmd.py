@@ -15,15 +15,17 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.cli._helpers import print_json, resolve_workdir
+from src.cli.terminal_output import colors
 from src.tools.skill_tools import _find_skill_file, _list_skill_names, load_skill
 
-_C_RESET = "\033[0m"
-_C_BOLD = "\033[1m"
-_C_DIM = "\033[2m"
-_C_GREEN = "\033[32m"
-_C_YELLOW = "\033[33m"
-_C_RED = "\033[31m"
-_C_CYAN = "\033[36m"
+_C = colors()
+_C_RESET = _C["reset"]
+_C_BOLD = _C["bold"]
+_C_DIM = _C["dim"]
+_C_GREEN = _C["green"]
+_C_YELLOW = _C["yellow"]
+_C_RED = _C["red"]
+_C_CYAN = _C["cyan"]
 
 
 def extract_skill_metadata(content: str, default_name: str) -> Tuple[str, str, str]:

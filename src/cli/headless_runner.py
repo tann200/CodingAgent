@@ -515,6 +515,18 @@ def run_headless(
 
         from src.core.security.redaction import redact_data, redact_secrets
 
+        if _headless_status != "complete" and not _usage_summary["llm_calls"] and not _output_tokens:
+            # No answer at all: say so when the server is simply not running,
+            # instead of "Model returned empty response".
+            from src.cli.terminal_output import unreachable_server
+
+            _provider = getattr(getattr(orch, "adapter", None), "provider", None)
+            _provider = _provider if isinstance(_provider, dict) else {}
+            _hint = unreachable_server(_provider.get("base_url"), _provider.get("name"))
+            if _hint:
+                result["error"] = _hint
+                print(f"Error: {_hint}", file=_sys.stderr)
+
         if dry_run and output_format not in ("json", "stream-json"):
             dry_calls = result.get("dry_run_intercepted", [])
             if dry_calls:
