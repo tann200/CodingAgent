@@ -123,7 +123,7 @@ class TestModelTiersAndRuntimePolicy2026:
         assert standard.policy_tier == "standard"
         assert standard.toolset_name == "standard-flat"
         assert standard.tool_limit == 14
-        assert standard.turn_limit == 48  # 2026-12-26 faceoff calibration (§8)
+        assert standard.turn_limit == 120  # recalibrated after FA26-F4 (FA26-25)
         assert standard.max_parallel_reads == 5
 
         frontier = resolve_runtime_policy(
@@ -132,7 +132,7 @@ class TestModelTiersAndRuntimePolicy2026:
         assert frontier.policy_tier == "frontier"
         assert frontier.toolset_name == "frontier-flat"
         assert frontier.tool_limit == 18
-        assert frontier.turn_limit == 60
+        assert frontier.turn_limit == 150
         assert frontier.max_parallel_reads == 6
         assert frontier.verification_mode == "full"
 

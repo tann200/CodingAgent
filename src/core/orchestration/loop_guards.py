@@ -362,6 +362,20 @@ def build_incomplete_turn_nudge(
     )
 
 
+def remind_turn_limit(history: List[Dict[str, Any]], turn: int, limit: int) -> List[Dict[str, Any]]:
+    """At four fifths of the turns, ask once to finish (FA26-F1).
+
+    Appended to the history, so everything sent before stays in the prompt cache.
+    """
+    if limit < 10 or turn != -(-limit * 4 // 5):
+        return history
+    return [*history, {"role": "user", "content": (
+        f"<system_reminder>\n{limit - turn + 1} of {limit} turns are left. Stop exploring and finish "
+        "the task. If you changed code, run the related tests and delete your temporary files. "
+        "Then say what you did and what is still open.\n</system_reminder>"
+    )}]
+
+
 def augment_turn_messages(
     messages: List[Dict[str, Any]],
     state: Mapping[str, Any],

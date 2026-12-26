@@ -371,7 +371,7 @@ def _request_stop(proc: subprocess.Popen) -> None:
     """
     try:
         if os.name == "nt":
-            os.kill(proc.pid, signal.CTRL_BREAK_EVENT)
+            os.kill(proc.pid, getattr(signal, "CTRL_BREAK_EVENT", 1))
         else:
             os.kill(proc.pid, signal.SIGINT)
     except (OSError, ValueError):
@@ -418,7 +418,7 @@ def _default_spawn(
     if os.name == "nt":
         # HL-1: own process group so the targeted CTRL_BREAK_EVENT stop
         # request reaches only this run — never the driver or siblings.
-        popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, **popen_kwargs)
     try:
         return int(proc.wait(timeout=timeout))

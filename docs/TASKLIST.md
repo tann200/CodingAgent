@@ -693,7 +693,7 @@ OpenCode downloaded the upstream fix in all four cells and CodingAgent did in on
 | FA26-F2 / P1 / open | BUG: read-before-write credits files that only a bash command changed; the exit reason hides budget exhaustion. | `tests/unit/test_authored_content_credit.py` | — |
 | FA26-F6 / P2 / open | GAP: a killed run leaves no receipt. | `tests/integration/test_progress_receipt_survives_kill.py` | — |
 | FA26-F7 / P2 / open | OWNER DECISION 2026-12-26: score final disk state, keep timeouts in the total, add a second pre-rollback score. | `tests/unit/test_bench_real_issues.py` (new cases) | — |
-| FA26-F1 / P2 / open | GAP: no nudge to finish as the turn budget runs out. | `tests/unit/test_turn_budget_convergence_nudge.py` | FA26-F4 |
+| FA26-F1 / P2 / done | GAP: no nudge to finish as the turn budget runs out. | `tests/unit/test_turn_budget_convergence_nudge.py` | FA26-F4 |
 | FA26-F8 / P3 / open | BUG: the `write_file` diff shows the text before formatting. | `tests/unit/test_write_receipt_matches_disk.py` | — |
 | FA26-10 / P3 / open | BUG: `FileDeleted` is never published; the delete branch is unreachable. | `tests/unit/test_file_deleted_event.py` | FA26-5 |
 | FA26-7 / P3 / open | BUG: failed tools return `ok: true` around `status: error`. | `tests/unit/test_tool_result_ok_consistency.py` | — |
@@ -708,7 +708,11 @@ OpenCode downloaded the upstream fix in all four cells and CodingAgent did in on
 | FA26-22 / P1 / done (verify on Windows) | BUG: the TUI hid answer options, had no way to copy text, and `Ctrl+M` acted as Enter. | `tests/unit/test_tui_answers_and_choices.py` | — |
 | FA26-23 / P1 / done (verify on Windows) | BUG: `doctor`, `diff`, `skill validate` and `system-prompt` crashed when piped on a non-UTF-8 Windows; color codes in pipes; no `--version`; unclear error without a model server. | `tests/unit/test_cli_output_everywhere.py` | — |
 | FA26-24 / P2 / open | TEST: three TUI e2e journey tests make bare assertions on UI state right after a state flip; under load the cleanup lags and the gate goes red (gates #3 and #4, 2026-12-26). Each test passes in isolation and in the runs the others failed. | the three named tests pass in repeated runs under load, with the same checks | — |
-| FA26-9 / P3 / open | TEST: two bench tests need OpenCode installed. | the two existing tests pass without it | — |
+| FA26-25 / P0 / done (verify with a rerun of 4497 and 440) | BUG: 35B runs stopped at 48 turns with 12 of 15 minutes left. Now 120 turns; the hidden limit of 72 tool calls rises with it. Cloud models: 150, to stay above. 9B and 12B stay at 24 (SM-8). | `tests/unit/test_turn_limit_reaches_the_work.py` | FA26-F4 |
+| FA26-26 / P1 / done | BUG: a run that hit its limit reported only `settlement_deferred` and printed old tool output as its answer. | `tests/unit/test_run_stop_reason.py` | — |
+| FA26-27 / P2 / open | BUG: a run that ends without a final text prints tool output as its answer, also when it succeeded (click-3362, baseline 2026-12-26). Say what changed instead, from the receipt. | `tests/unit/test_final_answer_without_text.py` | — |
+| FA26-28 / P2 / open, after the FA26-25 rerun | GAP: two ideas from OpenCode 1.19.5 (`session/processor.ts`, `session/prompt.ts`). (a) Three identical calls in a row are stopped even when they succeed; CA stops only failing ones. (b) When the turns run out, one last answer without tools says what was done and what is open. Never count it as success. | `tests/unit/test_identical_call_guard.py` | FA26-25 |
+| FA26-9 / P0 / done | TEST: two bench tests need OpenCode installed. On GitHub this failed every run on `main` and skipped the integration, end-to-end and acceptance jobs. | the two existing tests pass without it | — |
 
 FA26-8 (optimistic prefix-cache wording) is closed as part of FA26-F4.
 
@@ -1331,7 +1335,7 @@ With this few runs, small differences are noise. Write down the numbers, not onl
      next call.
   5. **Fewer tools:** drop tools that these models never used in SM-3.
 - **Where:** `runtime_policy.py` (806 of 810 lines), `src/config/toolsets/compact-flat.yaml`.
-- **Traps:** `test_tier_turn_budget_calibration.py` requires 16 < 24 < 48 < 60; a kept change needs the
+- **Traps:** `test_tier_turn_budget_calibration.py` requires 16 < 24 < 120 < 150; a kept change needs the
   owner's approval to update that number. Do not change the 35B tier here. Never relax a safety rule to
   save turns.
 

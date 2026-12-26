@@ -213,6 +213,29 @@ def _safe_error_text(value: Any) -> str:
         return "[redaction unavailable]"
 
 
+_UNSETTLED = ("rollback_failed", "commit_unconfirmed", "rollback_unconfirmed")
+
+
+def _limit_reason(final_state: Any) -> str:
+    """Why a run stopped at its limit, or "" (FA26-26).  A failed undo comes first."""
+    state = final_state if isinstance(final_state, dict) else {}
+    run = state.get("run")
+    stopped_at = str(run.get("stopped_at") or "") if isinstance(run, dict) else ""
+    settled = [
+        block.get("settlement") for block in (state.get("quality_report"), state.get("verification"))
+        if isinstance(block, dict)
+    ]
+    if not stopped_at or any(value in _UNSETTLED for value in settled):
+        return ""
+    undone = " Unverified changes were undone." if "rolled_back" in settled else ""
+    return f"Stopped before the task was finished: {stopped_at}.{undone}"
+
+
+def _final_message(final_state: Any, message: str) -> str:
+    """The stop reason instead of the last tool output or an unfinished thought."""
+    return _limit_reason(final_state) or message
+
+
 def _derive_run_status(final_state: Any) -> tuple[str, str | None, list[str], bool]:
     """Derive a fail-closed status/error pair from authoritative graph state."""
     errors: list[str] = []
@@ -238,6 +261,9 @@ def _derive_run_status(final_state: Any) -> tuple[str, str | None, list[str], bo
     settlement = report.get("settlement") if isinstance(report, dict) else None
     if settlement not in ("rollback_failed", "commit_unconfirmed", "rollback_unconfirmed", "deferred") and isinstance(verification, dict):
         settlement = verification.get("settlement")
+    limit = _limit_reason(final_state)
+    if limit and status == "failed":
+        return "failed", limit, errors, False
     if settlement in ("rollback_failed", "commit_unconfirmed", "rollback_unconfirmed", "deferred"):
         return "failed", f"settlement_{settlement}", errors, False
     if status in _CANCEL_STATUSES or outcome in _CANCEL_STATUSES:
@@ -401,8 +427,8 @@ def _build_success_response(orch: Any, final_state: Dict[str, Any]) -> Dict[str,
 
     history = final_state.get("history", []) if final_state else []
     work_summary = _generate_work_summary(final_state, history)
-    assistant_message = _build_assistant_message(
-        assistant_msgs, tool_results, last_tool_name
+    assistant_message = _final_message(
+        final_state, _build_assistant_message(assistant_msgs, tool_results, last_tool_name)
     )
 
     from src.core.orchestration.task_receipt import (
