@@ -574,15 +574,16 @@ One task per commit, with the named test failing first.
 ### HL-7 — Undone work is not lost
 
 - **Seen:** rerun 2, pytest-15471: a correct fix was undone because of a wrong check. A rollback copies the undone files
-  to `.codingAgent/snapshots/backups/<snapshot>/`, but nothing reads them.
+  to `.codingAgent/snapshots/backups/<snapshot>/`, but nothing reads them. **New files that the agent created are deleted without a copy**
+  (`rollback_manager.py`, "removed newly created file").
 - **Fix, part A:** after a rollback, the final message names the undone files and the command to see them. JSON output gets
   a new field for it.
 - **Fix, part B:** `codingagent undone list|show|apply`. `show` prints the difference. `apply` puts the changes back as
   ordinary, unchecked changes, and only if the files have not changed since.
 - **Fix, part C:** the ticket loop gives the next attempt a short version of the undone change and the output of the failed
   check, so that it does not start from nothing or repeat the mistake.
-- **Traps:** do not change when or what is undone. Undone work never counts as done. New files and deletions need the
-  same treatment as edits; check first what the backup covers. Redact secrets in all output. `--private` keeps no copies.
+- **Traps:** do not change when or what is undone. Undone work never counts as done. Copy a new file before it
+  is deleted; if the copy fails, still undo, and say so. Record deletions too. Redact secrets in all output. `--private` keeps no copies.
   Keep the last 20 and delete older ones. Never put undone work into the prompt of a normal run, only of a loop retry.
 - **Test:** a failed check undoes an edit, a new file and a deletion; `show` lists all three; `apply` restores them; a file
   changed in the meantime is refused.

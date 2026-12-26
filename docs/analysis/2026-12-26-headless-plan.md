@@ -40,7 +40,8 @@ Undoing edits does not make the work better. It only keeps unchecked changes out
    to find, look at and apply again (HL-7).
 
 Today rule 3 is half built. A rollback writes the undone version of a file to `.codingAgent/snapshots/backups/`, but
-nothing else in the program uses that copy: no message, no command and not the next attempt.
+nothing else in the program uses that copy: no message, no command and not the next attempt. Files that the agent
+created are deleted without any copy.
 
 ## Target
 
