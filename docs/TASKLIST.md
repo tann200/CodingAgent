@@ -825,6 +825,9 @@ code also has on that host. It was not run on Windows.
   at most once per run, while the extra tool would cost every request about 100 tokens.
 - **Result:** replay with the qwen4 encoder and the Basalt cache rule: reuse 23% → 86% on a short
   run, 8% → 72% on a long one. Confirm it in the next benchmark (`cache_hit_rate`).
+- **Existing test changed:** `test_behavioral_failure_drives_repair_and_evidence` read the first phase
+  note in the prompt. Earlier notes now stay, so it reads the last one. Its expected phases are
+  unchanged.
 - **Docs:** correct `ARCHITECTURE.md:256-261` and the `turn_state_reminder.py` docstring.
 - **Trap:** TG-9 tests expect the reminder to be last in the **new** request. That stays true.
 - **Test:** capture consecutive requests from the real loop. Each request up to its last

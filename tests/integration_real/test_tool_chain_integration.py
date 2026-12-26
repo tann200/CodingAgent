@@ -105,7 +105,8 @@ def test_behavioral_failure_drives_repair_and_evidence(tmp_path, monkeypatch):
         result = orch.run_agent_once(None, [{"role": "user", "content": "Set VALUE to 2 in app.py"}], {})
     finally:
         orch.close()
-    phases = [m.group(1) if (m := re.search(r'<engineering_phase name="(\w+)">', p)) else None for p in prompts]
+    # FA26-F4: earlier phase notes stay in the prompt; the last one is current.
+    phases = [(re.findall(r'<engineering_phase name="(\w+)">', p) or [None])[-1] for p in prompts]
     assert phases == ["scope", "implement", "review", "repair", "implement", "review"]
     assert result["status"] == "completed"
     assert (tmp_path / "app.py").read_text().strip() == "VALUE = 2"
