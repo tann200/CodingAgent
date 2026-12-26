@@ -361,9 +361,9 @@ async def frontier_loop_node(
                         orchestrator=orchestrator, task=task, history=history,
                         model_tier=model_tier, turns_taken=turns_taken,
                     )
+            from src.core.context.prompt_ledger import keep_sent_notes
             from src.core.orchestration.loop_guards import augment_turn_messages
-
-            messages = augment_turn_messages(messages, state, turns_taken - 1)
+            messages = keep_sent_notes(orchestrator, history, augment_turn_messages(messages, state, turns_taken - 1))
             next_phase = ordinary
             if _loop_cancelled():
                 cancelled = True

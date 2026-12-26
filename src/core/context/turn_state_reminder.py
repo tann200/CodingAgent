@@ -16,8 +16,10 @@ This module splits the assembled dynamic prompt parts into:
   appended AFTER the full conversation history.
 
 The split keeps msg[0] (system) and msg[1] (task + workspace bootstrap)
-byte-stable across turns, so the cacheable prefix survives every turn and
-only the small trailing reminder plus the new turn are prefilled.
+byte-stable across turns.  That alone is not enough: a reminder that moves to
+the new end on every turn still changes text that was already sent.
+``prompt_ledger.keep_sent_notes`` therefore leaves each reminder where it was
+sent and adds a new one only when its text changes (FA26-F4).
 
 Security: relocated blocks are sanitized at fetch
 (``context_memory_mixin._sanitize_context_block``: ``scan_memory_content`` +

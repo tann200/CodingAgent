@@ -65,6 +65,7 @@ async def prepare_turn_messages_impl(
     """Build the messages list for one LLM turn while preserving the KV-cache prefix."""
     try:
         from src.core.context.context_builder import ContextBuilder
+        from src.core.context.prompt_ledger import shorten_old_outputs
         from src.core.context.quality_profiles import quality_profile_from_runtime_policy
         from src.core.context.tool_output_pruning import condense_stale_large_tool_outputs
         from src.core.inference.provider_context import get_context_budget
@@ -76,8 +77,7 @@ async def prepare_turn_messages_impl(
         cb = ContextBuilder(working_dir=getattr(orchestrator, "working_dir", None))
         prompt_tier = str(runtime_policy.get("policy_tier") or model_tier).lower() if isinstance(runtime_policy, dict) else model_tier
         token_budget = get_context_budget(model_tier=prompt_tier)
-        history = condense_stale_large_tool_outputs(history, token_budget=token_budget)
-        history = prune_tool_outputs(history, protect_tokens=min(40_000, max(4_000, int(token_budget * 0.60))))
+        history = shorten_old_outputs(orchestrator, history, token_budget=token_budget, shorten=lambda msgs, keep: prune_tool_outputs(condense_stale_large_tool_outputs(msgs, token_budget=token_budget), protect_tokens=keep))
         if tools_schema is None:
             tools_schema = resolve_effective_tool_schemas(
                 orchestrator, runtime_policy, active_role=role

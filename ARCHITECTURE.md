@@ -272,6 +272,12 @@ nonce envelopes. Nested instructions load lazily; compaction preserves
 tool-call/result groups. Static-prefix and output-budget logic reduce pressure
 but do not establish live KV-cache hit rates or general latency savings.
 
+Requests are append-only (`context/prompt_ledger.py`). A reminder or plan anchor
+stays where it was sent; a new one is added only when its text changes and says
+that it replaces the earlier one. Old tool outputs are shortened in steps (from
+46% to 38% of the budget, at most 40,000 tokens kept) and stay shortened. The
+ledger lives on the orchestrator and starts over when the history is compacted.
+
 `src/core/indexing/` supplies lexical/symbol/import ranking and optional LSP.
 Index refresh occurs after mutations; a failed parse may retain last-good
 symbols until parsing succeeds. Cached prompt snippets and current file reads
