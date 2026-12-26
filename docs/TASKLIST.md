@@ -476,6 +476,85 @@ alongside, never ahead of, the primary AU/E2E sequence.
 
 Specification: [app-spec](analysis/2026-12-26-app-spec.md). **Draft: do not start.** If the owner approves
 it, APP-0 to APP-8 there replace CP-1 to CP-6. The security checklist stays binding. APP-1 needs FA26-21.
+If the headless plan below is approved, HL-4 replaces APP-1 and HL-5 replaces APP-2.
+
+## Headless tasks (HL) — proposed 2026-12-26
+
+Plan and evidence: [headless-plan](analysis/2026-12-26-headless-plan.md). **Start only after the owner has approved
+the plan and the baseline benchmark has finished.** Never change prompts, settlement, rollback or approval rules.
+One task per commit, with the named test failing first.
+
+| ID / priority / state | Scope | Test | Depends on |
+| --- | --- | --- | --- |
+| HL-1 / P0 / open | BUG: a stopped headless run leaves unverified changes. | `tests/integration/test_headless_stop.py` | baseline benchmark |
+| HL-2 / P1 / open | BUG: a headless run waits for an answer that cannot come, then says "denied by the user". | `tests/unit/test_headless_without_listener.py` | baseline benchmark |
+| HL-3 / P0 / open | BUG: the ticket loop accepts a ticket because the model ticked it off. | `tests/unit/test_ticket_loop_checks_work.py` | baseline benchmark |
+| HL-4 / P1 / open | REFACTOR: one `AgentSession` for headless mode and TUI. | `tests/integration/test_agent_session_parity.py` | HL-1, HL-2, FA26-21 |
+| HL-5 / P1 / open | FEATURE: `codingagent worker`, two-way JSON lines. | `tests/integration/test_worker_protocol.py` | HL-4 |
+| HL-6 / P2 / open | FEATURE: story cards from the command line. | `tests/integration/test_cards.py` | HL-3, HL-5 |
+
+### HL-1 — Stop cleanly
+
+- **Fix, part A:** `run_headless` creates a `threading.Event` and passes it to `run_agent_once(cancel_event=...)`. The
+  first SIGINT, SIGTERM or, on Windows, SIGBREAK sets it. A second one ends the process at once. Restore the old
+  handlers afterwards. Install handlers only in the main thread.
+- **Fix, part B:** at its time limit, the ticket loop first asks the run to stop and waits up to 30 s. Only then it
+  calls `_kill_process_tree`. On Windows, start the run in a new process group and send `CTRL_BREAK_EVENT`.
+- **Fix, part C:** after a hard kill, restore the run's files with the existing rollback code before the next
+  attempt. If that fails, stop the loop and name the files.
+- **Traps:** the exit code of a stopped run stays 130. Use the engine's stop; do not write a second cleanup. A stop
+  during a shell command must also end that command. SIGINT today does not end the run while a model call is open.
+- **Test:** a scripted model server changes a file and then does not answer. Stop the run. Within 10 s the process has
+  ended, the file is as before and the last output line says `aborted`. Also during a shell command.
+
+### HL-2 — Do not wait for nobody
+
+- **Fix:** when nobody can answer, refuse the approval or question at once. The reason says that no one was there and
+  which option would allow it, for example `--autonomous-approve-bash`. Let the caller say whether answers are
+  possible: the TUI yes, `--task` no, the worker (HL-5) yes.
+- **Traps:** still refuse, never allow. Do not guess from the event bus subscribers: `ask_user` does that today and
+  still waited. "Denied by the user" stays only for a real denial.
+- **Test:** a refused command and a question each return in under 2 s with the true reason. The TUI still waits.
+
+### HL-3 — The ticket loop checks the work
+
+- **Fix:** after a run, the loop itself runs the ticket's `verify` commands, through the same checks and the same
+  exact allowlist as the agent. All pass: done. One fails: the ticket is open again, and the next attempt gets the
+  command and the end of its output.
+- **Without `verify` commands:** done only if the model ticked it off **and** the run exited with 0.
+- **Trap:** a run may exit with an error although the work already existed before (AU-9). So with `verify` commands,
+  their result decides, not the exit code. Record both.
+- **Test:** ticked off, but the command fails: not done. Exit code 1, but all commands pass: done. No commands and exit
+  code 1: not done.
+
+### HL-4 — One session for all interfaces
+
+- **Before:** write the parity test. Scripted tasks (edit, failed check with rollback, refused command, resumed
+  session) store tool calls, final files and receipts of the current headless mode.
+- **Commit 1:** `src/session/agent_session.py` with the run code of `headless_runner.py`. `--task` uses it.
+- **Commit 2:** the TUI bridge uses it for send, stop, notes during a run, answers and approvals.
+- **Commit 3:** sessions, undo, and provider and model choice.
+- **Traps:** `src/session/` never imports `tui/` or `src/cli/`; add this to `test_tui_boundary_guard.py`. It gets no
+  `app` object. Keep the TUI's locks and its order when closing. Autonomy settings must not become looser for
+  anyone: today only the TUI reads them from the configuration. Ask the owner before headless mode does so too.
+
+### HL-5 — Worker
+
+- **Commands in:** `send`, `stop`, `answer`, `decide`, `set_model`, `close`. **Events out:** section 5 of the
+  [app spec](analysis/2026-12-26-app-spec.md). Both as Pydantic models in `src/session/protocol.py`.
+- **Traps:** only protocol lines on stdout; logs go to stderr. Closed stdin means: refuse open approvals, stop,
+  clean up, exit. An approval is valid once, for its id and digest. Redact before writing. A bad line gives an
+  error event and never ends the worker.
+- **Test:** a script holds a full conversation: task, question, answer, approval, stop, second task.
+
+### HL-6 — Story cards
+
+- **Commands:** `codingagent card add|list|show|start|stop|retry`, each with `--json`. `ticket-loop --watch` keeps
+  running and takes new cards.
+- **Store:** the existing `.codingAgent/todo.json` through `todo_tools`. No second store.
+- **Traps:** a card added during a run must not change the number of the running one. Two loops in one workspace: the
+  second refuses to start. A card without `verify` commands is allowed, but shown as "not checked".
+- **Test:** add a second card while the first runs; both finish. Stop and restart the loop; it continues.
 
 ## Tooling gap tasks (TG) — 2026-12-25 catalogue analysis
 
