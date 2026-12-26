@@ -472,6 +472,11 @@ minimal file-based artifacts (tickets, sidecar, ledger).
 Dependency order: CP-1 → CP-2/CP-3 → CP-4 → CP-5; CP-6 after CP-3. CP runs
 alongside, never ahead of, the primary AU/E2E sequence.
 
+### App, chat first (proposed 2026-12-26)
+
+Specification: [app-spec](analysis/2026-12-26-app-spec.md). **Draft: do not start.** If the owner approves
+it, APP-0 to APP-8 there replace CP-1 to CP-6. The security checklist stays binding. APP-1 needs FA26-21.
+
 ## Tooling gap tasks (TG) — 2026-12-25 catalogue analysis
 
 Basis: [CodingAgent tool catalog](analysis/2026-12-25-codingagent-tool-catalog.md),
@@ -583,10 +588,12 @@ OpenCode downloaded the upstream fix in all four cells and CodingAgent did in on
 | FA26-7 / P3 / open | BUG: failed tools return `ok: true` around `status: error`. | `tests/unit/test_tool_result_ok_consistency.py` | — |
 | FA26-14 / P3 / open | BUG: a deleted file stays marked as deleted after it is re-created (FA26-5 follow-up). | new case in `tests/unit/test_verification_after_scratch_cleanup.py` | FA26-5 |
 | FA26-15 / P0 / done (455bf94) | BUG: tests that already failed before the edit make verification fail and roll back a good fix. | `tests/unit/test_preexisting_test_failures.py` | FA26-11 |
-| FA26-16 / P2 / open | BENCH: a CodingAgent run that hits the time limit leaves no record of what it did. | new test in `tests/unit/test_bench_network_isolation.py` | FA26-12 |
+| FA26-16 / P2 / open, part of FA26-21 | BENCH: a CodingAgent run that hits the time limit leaves no record of what it did. | new test in `tests/unit/test_bench_network_isolation.py` | FA26-12 |
 | FA26-17 / P0 / done (de005d3; Windows fix: verify there) | BENCH: an agent can read the answers in another run's files. | `tests/unit/test_bench_run_isolation.py` | FA26-12 |
 | FA26-18 / P1 / done (3f2b003) | BUG: the history limit counts reasoning that is never sent. | `tests/unit/test_quota_counts_sent_tokens.py` | FA26-4 |
 | FA26-19 / P2 / done (109c11d), **off by default** | GAP: `&&`, `;`, `2>&1` and `\| tail` are refused on Windows. The owner decides whether to turn it on. | `tests/unit/test_bash_steps_without_shell.py` | — |
+| FA26-20 / P2 / open, **after the next benchmark** | GAP: file tools refuse every path outside the project, even one the user names. | `tests/unit/test_user_named_folders.py` | FA26-17 |
+| FA26-21 / P1 / open | GAP: a run cannot be traced step by step, and a stopped run leaves almost nothing. Includes FA26-16. | `tests/unit/test_run_journal.py` | FA26-17 |
 | FA26-22 / P1 / done (verify on Windows) | BUG: the TUI hid answer options, had no way to copy text, and `Ctrl+M` acted as Enter. | `tests/unit/test_tui_answers_and_choices.py` | — |
 | FA26-23 / P1 / done (verify on Windows) | BUG: `doctor`, `diff`, `skill validate` and `system-prompt` crashed when piped on a non-UTF-8 Windows; color codes in pipes; no `--version`; unclear error without a model server. | `tests/unit/test_cli_output_everywhere.py` | — |
 | FA26-9 / P3 / open | TEST: two bench tests need OpenCode installed. | the two existing tests pass without it | — |
@@ -820,6 +827,74 @@ code also has on that host. It was not run on Windows.
 - **Still refused:** `>`, `<`, `||`, `&`, newlines, substitution, other pipes, `cd` out of the
   workspace.
 
+### FA26-20 — A folder the user names is allowed
+
+- **Owner request, 2026-12-26:** restrictions should not be too tight. If the user pastes a path or
+  asks to check a folder, CodingAgent may open it. Merging the code needs the owner's approval,
+  because it changes the workspace boundary.
+- **Today:** file tools refuse every outside path. Without a sandbox, shell commands and scripts can
+  read there anyway. So the limit costs time and protects little.
+- **Rules:**
+
+  | Case | Result |
+  | --- | --- |
+  | The user's own message names an existing file or folder | Read access, without a question |
+  | The user asks for a change there | Ask once, then read and write |
+  | The agent wants a folder that the user did not name | Ask when a user is present, else refuse |
+  | A path comes from a file, tool output, web page or repository instruction | Never a grant |
+  | A drive root, the home folder itself, a system folder | Ask, even when named |
+  | Key and password files | Always refused, also inside an allowed folder |
+
+- **Scope:** a named folder covers what is below it. A named file covers only that file. A grant ends
+  with the session, and is shown to the user and recorded in the audit log.
+- **Also:** `--add-dir PATH` (read) and `--add-dir PATH:rw` for unattended runs. Benchmarks pass none.
+- **Where:** new module `src/core/orchestration/folder_grants.py`. Use it in one place each for
+  `safe_resolve` (`src/tools/_path_utils.py`), `tool_preflight.py`, `pipeline/dispatch.py` and the
+  rollback target check in `_rollback_helpers.py`. Do not add a second path check elsewhere.
+- **Traps:**
+  1. Read paths only from the message the user typed, before anything is added to it.
+  2. Resolve links first. A link inside an allowed folder must not lead out of it.
+  3. Handle quotes, spaces, `~`, `/` and `\`, and a drive letter after a colon (`PATH:rw`).
+  4. A write outside must be in the step journal first. If rollback cannot cover it, refuse it.
+  5. Pasted logs name many paths. They give read access only, and never to a parent folder.
+- **Test:** every row of the table above; a link that leads out; a failed run restores an outside file;
+  a new session starts without grants; the benchmark command contains no grant.
+
+### FA26-21 — Make every run traceable
+
+- **Owner request, 2026-12-26.** Goal: after any run, also a stopped one, answer "what did it do, why,
+  and what came of it?" without guessing.
+- **Today:** `permission_audit.jsonl` has the tool name and the decision, but no file, command or result.
+  `execution_trace.json` has the arguments, but is written once at the end of a task. Rerun 2,
+  pytest-4497, was stopped at the time limit and left only the first file.
+- **Fix, part A, the journal:** new module `src/core/orchestration/run_journal.py`. Append one JSON line
+  per event to `.codingAgent/runs/<run id>.jsonl`, and flush it at once. Events:
+
+  | Event | Content |
+  | --- | --- |
+  | start | user request, model, settings, git revision |
+  | model call | step number, time taken, tokens read, reused and written |
+  | tool call | tool, arguments, decision, result status, time taken, link to its model call |
+  | file change | path, content hash before and after, link to its tool call |
+  | verification | every check with its result, and what blocked |
+  | rollback or commit | which files, and why |
+  | end | outcome and reason; missing when the run was stopped |
+
+- **Fix, part B, reading it:** `codingagent trace [RUN]` prints the steps in order. `--file PATH` shows every
+  step that touched a file. `--failed` shows only what failed or was refused. `--json` for scripts.
+- **Fix, part C, the benchmark:** use the journal as evidence in the leak check. This closes FA26-16.
+- **Traps:**
+  1. Redact secrets before writing, and fail closed: if redaction fails, write only tool and time.
+  2. Store hashes and sizes, not file contents. Cut long outputs and say so.
+  3. `--private` runs write no journal.
+  4. A journal error must never stop or fail a run. Report it once.
+  5. Keep the last 50 runs. Never delete the current one.
+  6. Do not let the agent's file tools change the journal. Exclude it from verification and rollback.
+  7. Do not add a second source of truth: receipts and session data stay as they are.
+- **Test:** kill a run halfway, then every finished step is readable; a refused command shows its reason;
+  a changed file leads back to its tool call; a secret never reaches the file; a private run writes nothing.
+- **Docs:** update the trace paragraph in `ARCHITECTURE.md` and the command list in `README.md`.
+
 ### FA26-F4 — Make the prompt append-only
 
 - **Fix, part A:** store the `<turn_state>` message in history when it is sent. Send a new
@@ -929,7 +1004,7 @@ held-out results.
 
 FA26 tasks keep their cards above. Work through this list, one task per session:
 
-1. FA26-11 to 13, 15, 17, 18 and F4 (all done), then FA26-16
+1. FA26-11 to 13, 15, 17, 18 and F4 (all done), then FA26-21 (includes FA26-16)
 2. SM-1, SM-2, then **stop:** the owner starts SM-3
 3. SM-4
 4. FA26-F3, FA26-6, FA26-F1
