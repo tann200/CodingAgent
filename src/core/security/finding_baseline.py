@@ -40,6 +40,21 @@ def normalize_rel_key(path: str) -> str:
     return s
 
 
+def _workspace_key(path: str, workdir: Any) -> Optional[str]:
+    """Journal key for *path*; None when it lies outside *workdir*.
+
+    Session files are recorded as resolved ABSOLUTE paths, while the journal
+    and the scanner use workspace-relative keys.
+    """
+    if not Path(path).is_absolute() or workdir is None:
+        return normalize_rel_key(path)
+    try:
+        relative = Path(path).resolve().relative_to(Path(workdir).resolve())
+    except (OSError, ValueError):
+        return None
+    return normalize_rel_key(str(relative))
+
+
 def line_text(text: str, line_no: int) -> str:
     """Stripped content of 1-based line *line_no*; "" when out of range.
 
@@ -113,7 +128,8 @@ def preimage_texts(orch: Any, paths: Sequence[str]) -> Dict[str, Optional[str]]:
     Returns ``{normalized_rel_path: text_or_None}``.  ``None`` (or a
     missing key) means "no earlier content": the caller must block every
     finding for that file.  No active transaction -> empty dict ->
-    everything blocks (fail closed).
+    everything blocks (fail closed).  Absolute paths inside the workspace are
+    mapped to journal keys; paths outside it get no baseline.
     """
     snap_id = (getattr(orch, "_step_snapshot_id", None)
                or getattr(orch, "_current_snapshot_id", None))
@@ -125,7 +141,9 @@ def preimage_texts(orch: Any, paths: Sequence[str]) -> Dict[str, Optional[str]]:
     entries = _journal_entries(rb, snap_id)
     if entries is None:
         return {}
-    wanted = {normalize_rel_key(p) for p in paths if isinstance(p, str) and p}
+    root = getattr(rb, "workdir", None)
+    keys = (_workspace_key(p, root) for p in paths if isinstance(p, str) and p)
+    wanted = {key for key in keys if key is not None}
     out: Dict[str, Optional[str]] = {}
     seen: set[str] = set()
     for entry in entries:
