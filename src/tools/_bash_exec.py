@@ -66,6 +66,7 @@ from src.tools._security import (
     SAFE_COMMANDS,  # noqa: F401
     SED_WRITE_FLAGS,
 )
+from src.tools._bash_steps import enabled_steps, run_steps
 from src.tools._tool import PermissionKind, tool
 from src.tools.bash_security import (
     BashRiskLevel,
@@ -123,6 +124,21 @@ def _rewrite_bare_python(cmd_parts: list[str], workdir: object = None) -> list[s
     return cmd_parts
 
 
+def _refuse_unsandboxed(command: str, workdir: Path) -> Optional[Dict[str, Any]]:
+    """The checks ``bash()`` applies to one command without a sandbox (FA26-19)."""
+    hit = _check_gate1_dangerous_patterns(command)
+    if hit is not None:
+        return {"status": "error", "error": f"Command contains dangerous pattern '{hit}'."}
+    level, reasons = analyze_bash_command(command, working_dir=str(workdir))
+    if level in (BashRiskLevel.BLOCKED, BashRiskLevel.DANGEROUS):
+        return {"status": "error", "error": f"Command blocked: {'; '.join(reasons)}"}
+    try:
+        parts = shlex.split(normalize_windows_backslash_token(command, workdir))
+    except ValueError as exc:
+        return {"status": "error", "error": f"Invalid command: {exc}"}
+    return _validate_bash_segment(parts, command, workdir, sandbox_enforced=False)
+
+
 @tool(side_effects=["execute"], tags=["coding"], permission_kind=PermissionKind.EXECUTE_BASH)
 def bash(
     command: str,
@@ -160,6 +176,19 @@ def bash(
     command = normalize_windows_backslash_token(command, workdir)
 
     sandbox_enforced = _is_os_sandbox_enforced()
+
+    # FA26-19 (opt-in): simple chains run command by command, without a shell.  Each
+    # command goes through every gate below, before the first one starts.
+    if not sandbox_enforced and not run_in_background:
+        _steps = enabled_steps(command)
+        if _steps is not None:
+            _level, _why = analyze_bash_command(command, working_dir=str(workdir))
+            if _level in (BashRiskLevel.BLOCKED, BashRiskLevel.DANGEROUS):
+                return {"status": "error", "error": f"Command blocked by security analysis: {'; '.join(_why)}"}
+            return run_steps(
+                command, _steps, workdir, timeout_secs, refuse=_refuse_unsandboxed,
+                run_one=lambda cmd, cwd, limit: bash(cmd, workdir=cwd, timeout_secs=limit),
+            )
 
     # Gate 1: Strict operator blocking when OS sandbox is NOT enforced
     # (unconfined host fallback). When an OS sandbox IS actively enforced,

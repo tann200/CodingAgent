@@ -190,6 +190,11 @@ block startup.
   confinement) and audit recording remain in force, and untrusted workspaces
   cannot enable the policy. The TUI switches persist to the user `config.json`
   and render live `[auto]` / `[permissive]` markers in the status bar.
+- Without an enforcing OS sandbox (always on native Windows) shell operators
+  are refused. `CODINGAGENT_COMMAND_CHAINS=1` opts in to simple chains:
+  `a && b`, `a ; b`, `2>&1` and `| head/tail/grep/wc -l`. No shell is started;
+  each command passes the same checks as a separate call, all before the first
+  one runs. Redirection to files, `||`, `&` and other pipes stay refused.
 - Shell sandboxing fails closed by default. Linux bwrap and enforcing macOS
   sandbox-exec provide OS containment. Windows Job Objects limit processes/UI/
   temp resources, **not kernel filesystem/network access**. Opt-in WSL2 bwrap

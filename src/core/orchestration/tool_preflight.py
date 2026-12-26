@@ -13,6 +13,10 @@ from typing import Any, Dict
 # Actionable guidance for operator-block messages (s2 bench: a small model
 # retried the identical heredoc command 6 times when the block named the
 # operator but not the way around it).
+_ALLOWED_CHAINS = (
+    "'a && b', 'a ; b', '2>&1' and '| head/tail/grep/wc -l' (output is captured, "
+    "so no '>' is needed)"
+)
 _OPERATOR_BLOCK_HINT = (
     "To run multi-line content, write it to a file with the write_file tool "
     "and execute that file, or pass it as a quoted single-line argument."
@@ -125,6 +129,7 @@ def preflight_check_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]
                 split_shell_segments,
             )
             from src.tools._bash_exec import _is_os_sandbox_enforced
+            from src.tools._bash_steps import chains_enabled, enabled_steps
 
             cmd_str = str(command)
             risk_level, risk_reasons = analyze_bash_command(
@@ -145,7 +150,8 @@ def preflight_check_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]
                     "ok": False,
                     "error": f"Preflight: malformed bash command: {exc}",
                 }
-            if operators:
+            # FA26-19 (opt-in): chains that bash() runs command by command, without a shell.
+            if operators and (_is_os_sandbox_enforced() or enabled_steps(cmd_str) is None):
                 if _is_os_sandbox_enforced():
                     bad_ops = [op for op in operators if op not in SAFE_SANDBOX_OPERATORS]
                     if bad_ops:
@@ -163,7 +169,9 @@ def preflight_check_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]
                         "error": (
                             f"Preflight: bash command contains dangerous shell operator "
                             f"'{operators[0]}'. No unquoted shell operators allowed without "
-                            f"an enforced OS sandbox. {_OPERATOR_BLOCK_HINT}"
+                            f"an enforced OS sandbox"
+                            f"{f', except {_ALLOWED_CHAINS}' if chains_enabled() else ''}. "
+                            f"{_OPERATOR_BLOCK_HINT}"
                         ),
                     }
 

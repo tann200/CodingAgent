@@ -389,6 +389,9 @@ receipts or pay validation debt, and background tasks spawn confined with the
 job handle held open until the task is reaped. Opt-in WSL2 bwrap reports
 availability after a version probe; equivalent policy enforcement still
 requires the deferred Windows/WSL2 acceptance lane.
+With `CODINGAGENT_COMMAND_CHAINS=1`, `tools/_bash_steps.py` splits simple chains
+and runs each command separately through all `bash` gates; it never starts a
+shell, and results without a sandbox still confirm nothing.
 
 Logs are redacted; execution traces are a bounded JSON array rewritten atomically,
 and timing diagnostics are bounded sidecars. Do not describe them as append-only
