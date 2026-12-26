@@ -423,6 +423,36 @@ def apply_reasoning_to_payload(
     return payload
 
 
+#: Thinking tokens per answer for Basalt when the provider entry sets none.  In
+#: solved runs qwen4-35b needed up to 1,400; runaway answers used 12,000 (FA26-29).
+DEFAULT_BASALT_THINKING_TOKENS = 4096
+
+
+def limit_basalt_thinking(provider: dict, payload: dict, model_name: str, kwargs: dict) -> None:
+    """Send Basalt a thinking limit: ``--reasoning`` if set, else the configured one.
+
+    Only the token limit is sent, never an effort level: Qwen4's template writes the
+    level before the system message, and a change would cost the whole prompt cache.
+    The small tiers keep their present behaviour until SM-8 has tested a change.
+    """
+    chosen = resolve_reasoning_effort(
+        session_effort=kwargs.get("reasoning_effort"),
+        model_id=model_name,
+        verification_retries=int(kwargs.get("verification_retries", 0) or 0),
+    )
+    if chosen == ReasoningEffort.OFF:
+        payload["reasoning_effort"] = "none"
+        return
+    tokens = reasoning_budget_tokens(chosen)
+    if tokens is None:
+        if kwargs.get("disable_thinking") or kwargs.get("policy_tier") in ("nano", "compact"):
+            return
+        configured = provider.get("thinking_budget_tokens")
+        tokens = DEFAULT_BASALT_THINKING_TOKENS if configured is None else int(configured)
+    if tokens > 0:
+        payload["reasoning_budget_tokens"] = tokens
+
+
 def wire_adapter_reasoning(
     adapter: object,
     payload: dict,
@@ -436,6 +466,9 @@ def wire_adapter_reasoning(
     disable_thinking = bool(kwargs.get("disable_thinking", False))
     provider_kind = provider_kind_override
     if isinstance(prov_cfg, dict):
+        if str(prov_cfg.get("name") or "").strip().lower() == "basalt":
+            limit_basalt_thinking(prov_cfg, payload, model_name, kwargs)
+            return payload
         if not provider_kind:
             provider_kind = str(prov_cfg.get("type") or prov_cfg.get("name") or "")
         if not disable_thinking:
