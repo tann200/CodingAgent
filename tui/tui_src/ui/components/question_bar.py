@@ -16,10 +16,13 @@ from typing import List, Literal, Optional
 from rich.markup import escape
 from textual import on
 from textual.app import ComposeResult
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.content import Content
 from textual.events import Key
 from textual.message import Message
 from textual.widgets import Button, Input, Static
+
+from ..terminal_sanitize import strip_terminal_controls
 
 
 @dataclass
@@ -29,6 +32,18 @@ class PendingQuestion:
     request_id: str
     question: str
     choices: List[str] = field(default_factory=list)
+
+
+class _AnswerInput(Input):
+    """An empty field gives 1-9 to the options instead of typing the number."""
+
+    async def _on_key(self, event: Key) -> None:
+        bar = next((node for node in self.ancestors if isinstance(node, QuestionPromptBar)), None)
+        if not self.value and bar is not None and bar.pick(event.character):
+            event.stop()
+            event.prevent_default()
+            return
+        await super()._on_key(event)
 
 
 class QuestionPromptBar(Vertical):
@@ -55,15 +70,19 @@ class QuestionPromptBar(Vertical):
     }
     #question_bar_choices {
         height: auto;
+        max-height: 12;
         margin-top: 0;
     }
     #question_bar_choices Button {
         border: none;
-        height: 1;
-        width: auto;
-        min-width: 12;
-        padding: 0 2;
-        margin: 0 1 0 0;
+        height: auto;
+        min-height: 1;
+        width: 100%;
+        padding: 0 1;
+        margin: 0;
+        content-align: left middle;
+        text-align: left;
+        text-wrap: wrap;
     }
     #question_bar_input_row {
         height: auto;
@@ -109,9 +128,9 @@ class QuestionPromptBar(Vertical):
 
     def compose(self) -> ComposeResult:
         yield Static("", id="question_bar_title", markup=True)
-        yield Horizontal(id="question_bar_choices")
+        yield VerticalScroll(id="question_bar_choices", can_focus=False)
         with Horizontal(id="question_bar_input_row"):
-            yield Input(
+            yield _AnswerInput(
                 placeholder="Type an answer (or custom response) and press Enter…",
                 id="question_bar_input",
             )
@@ -155,6 +174,22 @@ class QuestionPromptBar(Vertical):
         )
         return True
 
+    def discard(self, prefix: str) -> None:
+        """Remove questions whose id starts with *prefix*; nobody is told."""
+        kept = [item for item in self._queue if not item.request_id.startswith(prefix)]
+        if len(kept) != len(self._queue):
+            self._queue = deque(kept)
+            self._selected_index = 0
+            self._refresh_view()
+
+    def pick(self, character: Optional[str]) -> bool:
+        """Answer with option 1-9.  False when *character* is not an option."""
+        item = self.active_item
+        if item is None or not character or character not in "123456789":
+            return False
+        index = int(character) - 1
+        return index < len(item.choices) and self.submit_answer(item.choices[index])
+
     def cancel_all(self) -> None:
         """Cancel every queued question (e.g. on TUI shutdown)."""
         while self._queue:
@@ -180,7 +215,7 @@ class QuestionPromptBar(Vertical):
             self.query_one("#question_bar_title", Static).update(
                 f"[bold $accent]? Question{queue_tag}:[/] {escape(display_q)}"
             )
-            choices_box = self.query_one("#question_bar_choices", Horizontal)
+            choices_box = self.query_one("#question_bar_choices", VerticalScroll)
             existing_ids = {w.id for w in choices_box.children if w.id}
             choices_box.remove_children()
             self._render_seq += 1
@@ -192,14 +227,17 @@ class QuestionPromptBar(Vertical):
                     )
                     base_id = f"question_choice_{idx}"
                     btn_id = f"{base_id}_r{self._render_seq}" if base_id in existing_ids else base_id
-                    choices_box.mount(
-                        Button(
-                            f"{idx + 1}. {label}",
-                            id=btn_id,
-                            variant=variant,
-                        )
+                    button = Button(
+                        # Content: the model's text must not be read as markup.
+                        Content(f"{idx + 1}. {strip_terminal_controls(label)}"),
+                        id=btn_id,
+                        variant=variant,
                     )
-                hint = "[dim]1–9 or click to pick · Enter submits text/highlighted · Esc cancel[/]"
+                    button.can_focus = False  # keys stay in the text field
+                    choices_box.mount(button)
+                    if idx == self._selected_index:
+                        self.call_after_refresh(button.scroll_visible, animate=False)
+                hint = "[dim]1–9 or click to pick · ↑/↓ then Enter · or type your own · Esc cancel[/]"
                 self.query_one("#question_bar_input", Input).placeholder = (
                     "Or type a custom answer and press Enter…"
                 )
@@ -265,17 +303,9 @@ class QuestionPromptBar(Vertical):
             return
         if not item.choices:
             return
-        # Only intercept number keys when the text input is empty
-        try:
-            inp_val = self.query_one("#question_bar_input", Input).value
-        except Exception:
-            inp_val = ""
-        if not inp_val and event.character and event.character.isdigit():
-            idx = int(event.character) - 1
-            if 0 <= idx < len(item.choices):
-                event.stop()
-                self.submit_answer(item.choices[idx])
-                return
+        if self.pick(event.character):
+            event.stop()
+            return
         if event.key in ("left", "up"):
             event.stop()
             self._selected_index = (self._selected_index - 1) % len(item.choices)

@@ -55,6 +55,7 @@ SLASH_COMMANDS: list[str] = [
     "/revert",
     "/fork",
     "/rename",
+    "/copy",
     "/export",
     "/share",
     "/worktree",
@@ -64,6 +65,7 @@ SLASH_COMMANDS: list[str] = [
 
 SLASH_COMMAND_DESCRIPTIONS: dict[str, str] = {
     "/help": "show this list",
+    "/copy": "copy the last answer (or: code, all)",
     "/clear": "clear chat output",
     "/new": "start a new session",
     "/reset": "reset session (alias for /new)",

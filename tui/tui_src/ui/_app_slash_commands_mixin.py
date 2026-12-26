@@ -7,6 +7,7 @@ AgentApp to a ≤400-line core.
 from __future__ import annotations
 
 import asyncio
+from difflib import get_close_matches
 from typing import Any
 
 from rich.markup import escape
@@ -19,6 +20,7 @@ from .logging import get_logger
 from ._app_protocol import AgentAppProtocol
 from ._slash_model_commands_mixin import _SlashModelCommandsMixin
 from ._slash_session_commands_mixin import _SlashSessionCommandsMixin
+from .components.chat_input import SLASH_COMMANDS
 from .slash_command_registry import resolve_simple_slash_handler
 
 logger = get_logger("app_slash")
@@ -49,7 +51,8 @@ Available commands:
   /timeline      — view session message timeline
   /diff          — show working-directory diff since last snapshot
   /fork          — fork current session to a new independent copy
-  /share  /export — export conversation to a Markdown file (and clipboard if pyperclip is installed)
+  /copy [code [N]|all] — copy the last answer, a code block, or the whole conversation
+  /share  /export — copy the conversation as Markdown, or save it to a file
   /rename <name> — rename the current session
   /worktree [list|create|remove <id>] — manage git worktree isolation
   /mcp [list|add <name> <cmd…>|status] — manage MCP servers
@@ -305,6 +308,10 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
                             self._bridge.send_prompt(prompt_text)
                         else:
                             await self._slash_skills(_skill_meta.name)
+                elif close := get_close_matches(f"/{cmd}", SLASH_COMMANDS, n=1, cutoff=0.75):
+                    # A typing mistake must not start a run.  Other unknown
+                    # words after a slash are still sent as a message.
+                    self.notify(f"Unknown command /{cmd}. Did you mean {close[0]}?", severity="warning")
                 elif not self.agent_running:
                     val = (
                         event.command if not event.args else f"{event.command} {event.args}"

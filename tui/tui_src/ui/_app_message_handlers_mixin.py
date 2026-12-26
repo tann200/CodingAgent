@@ -283,6 +283,7 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         self._palette_active = False
         self._palette_matches: list[str] = []
         self._at_picker_hide()
+        self._drop_reply_options()
 
         if raw_val.startswith("/"):
             parts = raw_val[1:].split(" ", 1)

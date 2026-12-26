@@ -32,6 +32,7 @@ from .bus import (
 from .components import ChatTextArea
 from .components.status_bar import StatusBarMixin, ROLE_LABELS as _SB_ROLE_LABELS, ROLE_COLORS as _SB_ROLE_COLORS
 from .components.chat_mixin import ChatDisplayMixin
+from ._app_answer_actions_mixin import AppAnswerActionsMixin
 from ._app_session_mixin import AppSessionMixin
 from ._app_tool_handlers_mixin import AppToolHandlersMixin
 from ._app_message_handlers_mixin import AppMessageHandlersMixin
@@ -56,6 +57,8 @@ logger = get_logger("app")
 ROLE_LABELS = _SB_ROLE_LABELS
 ROLE_COLORS = _SB_ROLE_COLORS
 _SIDEBAR_MIN_COLS = 110
+_FOOTER_NARROW = "ctrl+p [b]palette[/b]  alt+c [b]copy[/b]  esc×2 [b]stop[/b]  ctrl+q [b]quit[/b]"
+_FOOTER_WIDE = f"shift+tab [b]plan[/b]  ctrl+b [b]sidebar[/b]  ctrl+s [b]settings[/b]  f2 [b]model[/b]  {_FOOTER_NARROW}"
 
 
 class AgentApp(
@@ -67,6 +70,7 @@ class AgentApp(
     AppMessageHandlersMixin,
     AppSlashCommandsMixin,
     AppStatusHandlersMixin,
+    AppAnswerActionsMixin,
 ):
     ENABLE_COMMAND_PALETTE = True
     COMMANDS = App.COMMANDS | {CodingAgentCommands}
@@ -79,7 +83,9 @@ class AgentApp(
         ("ctrl+l", "toggle_console", "console"),
         ("ctrl+o", "show_commands", "commands"),
         ("ctrl+s", "open_settings", "settings"),
-        ("ctrl+m", "open_model_picker", "model"),
+        ("ctrl+m", "open_model_picker", "model"),  # many terminals send Enter for it
+        ("f2", "open_model_picker", "model"),
+        Binding("alt+c", "copy_answer", "copy", priority=True),
         ("ctrl+q", "quit_app", "quit"),
         ("ctrl+r", "open_sessions", "sessions"),
     ]
@@ -200,13 +206,7 @@ class AgentApp(
                 yield Static("None", id="sb_files")
         with Horizontal(id="coding_footer"):
             yield Static(id="status_left", markup=True)
-            yield Static(
-                "shift+tab [b]plan[/b]  ctrl+b [b]sidebar[/b]  "
-                "ctrl+p [b]palette[/b]  ctrl+s [b]settings[/b]  "
-                "esc×2 [b]stop[/b]  ctrl+q [b]quit[/b]",
-                id="status_right",
-                markup=True,
-            )
+            yield Static(_FOOTER_WIDE, id="status_right", markup=True)
             yield Static("", id="perm_count_chip", markup=True)
             yield Static("", id="mcp_status_chip", markup=True)
 
@@ -264,6 +264,11 @@ class AgentApp(
     def _apply_responsive_sidebar(self, width: int) -> None:
         if getattr(self, "_sidebar_user_override", None) is None:
             self._set_panel_hidden(self.query_one("#right_sidebar"), width < _SIDEBAR_MIN_COLS)
+        self.query_one("#status_right", Static).update(_FOOTER_WIDE if width >= 105 else _FOOTER_NARROW)
+
+    def copy_to_clipboard(self, text: str) -> None:
+        super().copy_to_clipboard(text)  # also Ctrl+C on text selected with the mouse
+        self._copy_with_system_tool("" if self.is_headless else text)
 
     def _set_panel_hidden(self, panel, hidden: bool) -> None:
         if hidden and panel.has_focus_within:

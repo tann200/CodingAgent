@@ -355,7 +355,8 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
             self.notify(f"fork failed: {exc}", severity="error")
 
     async def _slash_share(self: AgentAppProtocol) -> None:
-        """GAP-CMD-2: export conversation to markdown; copy to clipboard if pyperclip available."""
+        """GAP-CMD-2: copy the conversation as Markdown; save it to a file if that fails."""
+        import asyncio
         import datetime as _dt
 
         if getattr(self._bridge, "private_session", lambda: False)():
@@ -393,13 +394,10 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
             return
 
         copied = False
-        try:
-            import pyperclip
+        if not self.is_headless:  # type: ignore[attr-defined]
+            from .clipboard import copy_with_system_tool
 
-            pyperclip.copy(md_text)
-            copied = True
-        except Exception:
-            pass
+            copied = await asyncio.to_thread(copy_with_system_tool, md_text)
 
         if copied:
             w = Static(

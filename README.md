@@ -91,6 +91,9 @@ provider tokenization or a throughput benchmark. `local-launch` generates
 local-model launch recommendations; it does not certify external runtime flags,
 hardware capacity or current model performance.
 
+`--version` prints the version. Output sent to a file or a pipe is UTF-8 without
+color codes; `NO_COLOR=1` turns colors off in a terminal too.
+
 The TUI supports streaming chat, settings/setup, sessions, diff review,
 questions, approvals, a command palette and a responsive sidebar.
 For an `openai_compat` endpoint that supports server-sent events, set
@@ -116,6 +119,9 @@ conversation from the current workspace. `/rename NAME` sets its listing
 title. Ctrl+F forks the selected session. Ctrl+D asks before deleting its
 stored history and moving its snapshot to trash; switch away from an active
 session first. This does not erase prompt recall or previous exports.
+Each answer has links to copy it or its code. `/copy`, `/copy code [N]` and
+`/copy all` do the same. When an answer ends with a question and a numbered
+list, the options appear above the input; `1`–`9` sends one as your reply.
 `/share` and `/export` copy redacted Markdown to the clipboard or save a
 file if the clipboard is unavailable. `CODINGAGENT_PRIVATE=1` disables
 saved sessions, persisted prompt recall and transcript exports.
@@ -123,6 +129,8 @@ saved sessions, persisted prompt recall and transcript exports.
 | Key | Action |
 | --- | --- |
 | `Ctrl+P` / `Ctrl+O` | Command palette |
+| `F2` | List models (`Ctrl+M` is sent as Enter by many terminals) |
+| `Alt+C` | Copy the last answer |
 | `Ctrl+S` | Settings |
 | `Ctrl+B` | Toggle sidebar |
 | `Ctrl+L` | Console drawer |
