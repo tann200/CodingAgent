@@ -491,7 +491,8 @@ One task per commit, with the named test failing first.
 | HL-3 / P0 / open | BUG: the ticket loop accepts a ticket because the model ticked it off. | `tests/unit/test_ticket_loop_checks_work.py` | baseline benchmark |
 | HL-4 / P1 / open | REFACTOR: one `AgentSession` for headless mode and TUI. | `tests/integration/test_agent_session_parity.py` | HL-1, HL-2, FA26-21 |
 | HL-5 / P1 / open | FEATURE: `codingagent worker`, two-way JSON lines. | `tests/integration/test_worker_protocol.py` | HL-4 |
-| HL-6 / P2 / open | FEATURE: story cards from the command line. | `tests/integration/test_cards.py` | HL-3, HL-5 |
+| HL-6 / P2 / open | FEATURE: story cards from the command line, each in its own copy, with review. | `tests/integration/test_cards.py` | HL-3, HL-5 |
+| HL-7 / P1 / open | GAP: undone work is saved, but nobody is told and nothing can bring it back. | `tests/integration/test_undone_work.py` | baseline benchmark |
 
 ### HL-1 — Stop cleanly
 
@@ -549,12 +550,42 @@ One task per commit, with the named test failing first.
 
 ### HL-6 — Story cards
 
-- **Commands:** `codingagent card add|list|show|start|stop|retry`, each with `--json`. `ticket-loop --watch` keeps
-  running and takes new cards.
-- **Store:** the existing `.codingAgent/todo.json` through `todo_tools`. No second store.
-- **Traps:** a card added during a run must not change the number of the running one. Two loops in one workspace: the
-  second refuses to start. A card without `verify` commands is allowed, but shown as "not checked".
-- **Test:** add a second card while the first runs; both finish. Stop and restart the loop; it continues.
+- **Commit 1, commands:** `codingagent card add|list|show|start|stop|retry`, each with `--json`. `ticket-loop --watch`
+  keeps running and takes new cards. Store: the existing `.codingAgent/todo.json` through `todo_tools`. No second store.
+- **Commit 2, own copy:** every card runs in a git worktree on its own branch. Move the worktree code out of
+  `ParallelWorktreeSession` and use it for both; `--parallel` keeps its behaviour. A retry starts from a fresh copy.
+- **Commit 3, review:** when the checks pass, the card goes to Review. `card accept` merges the changes into the
+  project without pushing, `card return --comment TEXT` starts another attempt with the comment, `card reject` removes
+  the copy. `--no-review` accepts automatically, but never a card without `verify` commands.
+- **Traps:**
+  1. A card added during a run must not change the number of the running one.
+  2. Two loops in one project: the second refuses to start.
+  3. The card list stays in the project folder. A run inside a copy must not write to its own list.
+  4. A copy has no `.venv`. Use the project's environment, but make sure that an editable install does not make the
+     checks test the original folder. Prove this with a test.
+  5. A copy starts from the last commit. If the project has uncommitted changes, stop and say so.
+  6. After the merge, run the `verify` commands again in the project. If they fail or the merge conflicts, undo the merge
+     and set the card to Needs you. Never touch changes that the owner made.
+  7. Windows: a copy with open files cannot be deleted. Keep it, report it, and clean up at the next start.
+  8. No git: run in the folder, one card at a time, and say so.
+- **Test:** a failed card leaves the project unchanged; an accepted one arrives once. A dependent card waits for
+  review. Add a second card while the first runs. Stop and restart the loop; it continues.
+
+### HL-7 — Undone work is not lost
+
+- **Seen:** rerun 2, pytest-15471: a correct fix was undone because of a wrong check. A rollback copies the undone files
+  to `.codingAgent/snapshots/backups/<snapshot>/`, but nothing reads them.
+- **Fix, part A:** after a rollback, the final message names the undone files and the command to see them. JSON output gets
+  a new field for it.
+- **Fix, part B:** `codingagent undone list|show|apply`. `show` prints the difference. `apply` puts the changes back as
+  ordinary, unchecked changes, and only if the files have not changed since.
+- **Fix, part C:** the ticket loop gives the next attempt a short version of the undone change and the output of the failed
+  check, so that it does not start from nothing or repeat the mistake.
+- **Traps:** do not change when or what is undone. Undone work never counts as done. New files and deletions need the
+  same treatment as edits; check first what the backup covers. Redact secrets in all output. `--private` keeps no copies.
+  Keep the last 20 and delete older ones. Never put undone work into the prompt of a normal run, only of a loop retry.
+- **Test:** a failed check undoes an edit, a new file and a deletion; `show` lists all three; `apply` restores them; a file
+  changed in the meantime is refused.
 
 ## Tooling gap tasks (TG) — 2026-12-25 catalogue analysis
 
