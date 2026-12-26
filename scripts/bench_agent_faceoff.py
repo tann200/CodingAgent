@@ -101,6 +101,25 @@ DEFAULT_CA_PROVIDER = "basalt"
 DEFAULT_CA_MODEL = "qwen4-35b-a3b"
 DEFAULT_SERVER_URL = "http://127.0.0.1:8080/v1"
 
+# FA26-12: network isolation for bench cells.  Both agents get the same
+# block env: a dead-end proxy (port 9 = discard) blocks web tools and curl
+# while NO_PROXY keeps the local model server reachable.  The preflight and
+# the post-cell contamination scan in bench_real_issues.py are the
+# verification layers (an agent can unset the proxy env -- see the card).
+NET_BLOCK_PROXY = "http://127.0.0.1:9"
+NET_BLOCK_NO_PROXY = "127.0.0.1,localhost"
+
+
+def _net_block_vars() -> Dict[str, str]:
+    """The FA26-12 proxy-block env keys (upper- and lower-case forms)."""
+    return {
+        "HTTP_PROXY": NET_BLOCK_PROXY,
+        "HTTPS_PROXY": NET_BLOCK_PROXY,
+        "http_proxy": NET_BLOCK_PROXY,
+        "https_proxy": NET_BLOCK_PROXY,
+        "NO_PROXY": NET_BLOCK_NO_PROXY,
+    }
+
 # Schema-4: OpenCode bench isolation.  The fake home carries a minimal
 # basalt-only config; these context limits MUST mirror the live server's
 # per-model --max-context (facoff 2026-12-25: gemma 98304, qwen4 300000) or
@@ -877,6 +896,11 @@ def _oc_minimal_config(opencode_model: str, server_url: str) -> Dict[str, Any]:
         "$schema": "https://opencode.ai/config.json",
         "model": opencode_model,
         "share": "disabled",
+        # FA26-12: deny the web tools in the bench config.  Syntax for the
+        # installed 1.19.5 verified live on 2026-12-26: fake home + this
+        # config + ``--auto`` -> the model received DENIED when asked to
+        # webfetch (deny outranks --auto).
+        "permission": {"webfetch": "deny", "websearch": "deny"},
         "compaction": {"auto": True, "buffer": OC_COMPACTION_BUFFER},
         "provider": {
             provider: {
@@ -916,13 +940,18 @@ def _oc_bench_home(base_dir: Path, opencode_model: str,
 
 
 def _oc_bench_env(bench_home: Path) -> Dict[str, str]:
-    """Env pointing OpenCode's home resolution at the fake home."""
+    """Env pointing OpenCode's home resolution at the fake home.
+
+    Carries the FA26-12 network block last so an inherited proxy from the
+    operator's own environment can never leak into a cell.
+    """
     return {
         **os.environ,
         "HOME": str(bench_home),
         "USERPROFILE": str(bench_home),
         "APPDATA": str(bench_home / "AppData" / "Roaming"),
         "LOCALAPPDATA": str(bench_home / "AppData" / "Local"),
+        **_net_block_vars(),
     }
 
 

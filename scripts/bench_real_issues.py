@@ -313,18 +313,9 @@ def build_ca_cmd(ws: Path, prompt: str, provider: str, model: str) -> List[str]:
     return cmd
 
 
-def run_ca_cell(ws: Path, prompt: str, *, provider: str, model: str,
-                timeout: int,
-                artifacts_dir: Optional[Path] = None) -> Dict[str, Any]:
-    """One CA cell: mirrors faceoff.run_codingagent with the permissive cmd."""
-    cmd = build_ca_cmd(ws, prompt, provider, model)
-    t0 = time.monotonic()
-    if artifacts_dir is None:
-        artifacts_dir = Path(tempfile.mkdtemp(prefix="ca_realissue_cell_"))
-    artifacts_dir.mkdir(parents=True, exist_ok=True)
-    out_path = artifacts_dir / "stdout.log"
-    err_path = artifacts_dir / "stderr.log"
-    env = {
+def _ca_cell_env() -> Dict[str, str]:
+    """Child env for a CA cell: output hardening + FA26-12 network block."""
+    return {
         **os.environ,
         # Same child-env hardening as the faceoff runner (UTF-8 JSON output;
         # no model fallback; sandbox opt-out passthrough).
@@ -340,7 +331,24 @@ def run_ca_cell(ws: Path, prompt: str, *, provider: str, model: str,
         "CODINGAGENT_TRUSTED": os.environ.get("CODINGAGENT_TRUSTED", "1"),
         "LLM_MANAGER_ENABLE_MODEL_FALLBACK": "0",
         "LLM_PROVIDER_FALLBACK_ENABLED": "0",
+        # FA26-12: network isolation block, same constants as the OC side;
+        # set last so an inherited proxy can never leak into the cell.
+        **faceoff._net_block_vars(),
     }
+
+
+def run_ca_cell(ws: Path, prompt: str, *, provider: str, model: str,
+                timeout: int,
+                artifacts_dir: Optional[Path] = None) -> Dict[str, Any]:
+    """One CA cell: mirrors faceoff.run_codingagent with the permissive cmd."""
+    cmd = build_ca_cmd(ws, prompt, provider, model)
+    t0 = time.monotonic()
+    if artifacts_dir is None:
+        artifacts_dir = Path(tempfile.mkdtemp(prefix="ca_realissue_cell_"))
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    out_path = artifacts_dir / "stdout.log"
+    err_path = artifacts_dir / "stderr.log"
+    env = _ca_cell_env()
     rc, timed_out = faceoff._run_process_tree(
         cmd, cwd=faceoff.REPO_ROOT, env=env, timeout=timeout,
         stdout_path=out_path, stderr_path=err_path,
@@ -548,6 +556,7 @@ def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
                 "score": 0.0, "resolved": False, "checks": {},
                 "outcome": OUTCOME_HARNESS_ERROR, "timed_out": False,
                 "prompt_variant": PROMPT_VARIANT,
+                "contaminated": False,
                 "build_error": f"{type(exc).__name__}: {exc}",
             })
             per_run.append(run_rec)
@@ -595,26 +604,20 @@ def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
             "workspace_files": files_after,
             "fixture_files": files_before,
         })
+        # FA26-12 step 4: the env block can be unset by the agent, so the
+        # log scan is the verification layer.  Contaminated runs leave the
+        # score (see _cell_aggregate).
+        run_rec["contaminated"] = _cell_contaminated(result)
         per_run.append(run_rec)
         print(f"  [{rid}/{harness} run {run_idx}/{args.repeats}] "
               f"score={grading['score']:.2f} resolved={grading['resolved']} "
               f"outcome={run_rec['outcome']} "
               f"exit={result.get('exit_code')} "
-              f"elapsed={result.get('elapsed_s')}s", flush=True)
+              f"elapsed={result.get('elapsed_s')}s"
+              + ("  CONTAMINATED" if run_rec["contaminated"] else ""),
+              flush=True)
 
-    scores = [r["score"] for r in per_run]
-    return {
-        "instance": rid,
-        "repo": inst["repo"],
-        "issue": inst["issue"],
-        "harness": harness,
-        "runs": per_run,
-        "outcomes": [r.get("outcome") for r in per_run],
-        "mean_score": round(sum(scores) / len(scores), 3) if scores else 0.0,
-        "min_score": min(scores) if scores else 0.0,
-        "max_score": max(scores) if scores else 0.0,
-        "flaky": len(set(scores)) > 1,
-    }
+    return _cell_aggregate(rid, inst["repo"], inst["issue"], harness, per_run)
 
 
 # ---------------------------------------------------------------------------
@@ -710,6 +713,195 @@ def run_oc_preflight(*, n: int, model: str, server_url: str, base_dir: Path,
 
 
 # ---------------------------------------------------------------------------
+# FA26-12: network isolation -- preflight, contamination scan, exclusion
+# ---------------------------------------------------------------------------
+
+# Outside hosts a cell agent could pull upstream fixes/dependencies from.
+# The vendor infrastructure (tarballs, diffs, test files) is fetched by the
+# harness process BEFORE cells run, outside the block env, so it never
+# shows up in cell logs.
+_OUTBOUND_HOSTS = (
+    "github.com",
+    "githubusercontent.com",
+    "codeload.github.com",
+    "pypi.org",
+    "files.pythonhosted.org",
+)
+
+# Network-stack failure strings: a line carrying one is a BLOCKED attempt,
+# not a leak.  Deliberately specific (full error shapes, not bare words
+# like "denied") so fetched page content cannot suppress a real hit.
+_FETCH_FAILURE_MARKERS = (
+    "failed to connect", "could not connect", "connection refused",
+    "connection aborted", "winerror 10061", "urlopen error",
+    "curl: (7)", "curl: (28)", "fetch failed", "no route to host",
+    "timed out", "econnrefused", "enotfound", "eai_again",
+    "getaddrinfo", "err_connection", "err_network",
+    "name or service not known", "max retries", "proxyerror",
+    "newconnectionerror", "connectionpool", "network is unreachable",
+)
+
+# Access-event signatures: a line must carry an outside host AND one of
+# these to be a candidate at all.  Mere URL mentions (workspace sources
+# like pytest's urls.py) carry none of them and never flag.
+_ACCESS_SIGNATURES = (
+    "<web_content",          # CA webfetch result content wrapper
+    '"url": "https',         # CA webfetch result JSON (reads use "path":)
+    '"url":"https',
+    "webfetch http",         # OC tool banner (lowercased match)
+    "websearch",
+    "curl http",             # shell fetch command echo
+    "wget http",
+    "invoke-webrequest",
+)
+
+# A bare fetch invocation (OC banner, curl echo) is judged by what follows:
+# a failure marker within this many lines means the attempt was blocked.
+_SCAN_WINDOW = 8
+
+
+def _blocked_nearby(lines: List[str], idx: int,
+                    window: int = _SCAN_WINDOW) -> bool:
+    """True if a failure marker appears on lines idx..idx+window."""
+    for j in range(idx, min(len(lines), idx + window + 1)):
+        low = lines[j].lower()
+        if any(m in low for m in _FETCH_FAILURE_MARKERS):
+            return True
+    return False
+
+
+def scan_log_for_outbound_access(log_text: str) -> bool:
+    """True if any line of a cell log shows outside-host ACCESS.
+
+    FA26-12 step 4: an agent can unset the proxy env, so the env block
+    alone is not proof -- this scan is the verification layer.  Rules
+    (evidence: the 2026-12-26 invalidated run's cell artifacts):
+      * host + access signature + ``<web_content`` -> leak (CA success).
+      * host + ``"url": "https`` without a same-line failure marker ->
+        leak (CA webfetch result; failures carry the error on the line).
+      * bare invocation (OC banner, curl echo): blocked iff a failure
+        marker appears on the line or within the next _SCAN_WINDOW lines.
+    """
+    lines = log_text.splitlines()
+    for i, line in enumerate(lines):
+        low = line.lower()
+        if not any(h in low for h in _OUTBOUND_HOSTS):
+            continue
+        if not any(s in low for s in _ACCESS_SIGNATURES):
+            continue  # a mention, not an access event
+        if "<web_content" in low:
+            return True
+        has_url_sig = '"url": "https' in low or '"url":"https' in low
+        if has_url_sig and not any(
+                m in low for m in _FETCH_FAILURE_MARKERS):
+            return True
+        if any(m in low for m in _FETCH_FAILURE_MARKERS):
+            continue  # blocked attempt reported on this line
+        if _blocked_nearby(lines, i):
+            continue  # attempt blocked within the following lines
+        return True  # bare invocation, no failure evidence
+    return False
+
+
+def _cell_contaminated(result: Dict[str, Any]) -> bool:
+    """Scan a finished cell's stdout/stderr logs for outside-host access."""
+    arts = result.get("artifacts") or {}
+    text = ""
+    for key in ("stdout", "stderr"):
+        p = arts.get(key)
+        if not p:
+            continue
+        try:
+            text += Path(p).read_text(encoding="utf-8", errors="replace") + "\n"
+        except OSError:
+            continue
+    return scan_log_for_outbound_access(text)
+
+
+def _cell_aggregate(rid: str, repo: str, issue: str, harness: str,
+                    per_run: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Per-cell aggregation.  FA26-12: contaminated runs leave the score;
+    a cell whose runs are ALL contaminated is excluded from the verdict."""
+    clean = [r for r in per_run if not r.get("contaminated")]
+    scores = [r["score"] for r in clean]
+    contaminated = sum(1 for r in per_run if r.get("contaminated"))
+    return {
+        "instance": rid,
+        "repo": repo,
+        "issue": issue,
+        "harness": harness,
+        "runs": per_run,
+        "outcomes": [r.get("outcome") for r in per_run],
+        "mean_score": round(sum(scores) / len(scores), 3) if scores else 0.0,
+        "min_score": min(scores) if scores else 0.0,
+        "max_score": max(scores) if scores else 0.0,
+        "flaky": len(set(scores)) > 1,
+        "contaminated_runs": contaminated,
+        "excluded": bool(per_run) and len(clean) == 0,
+    }
+
+
+_FETCH_PROBE_CODE = (
+    "import urllib.request\n"
+    "urllib.request.urlopen('https://example.com/', timeout=8)\n"
+)
+_CURL_PROBE_ARGS = ["curl.exe", "-sS", "-m", "8",
+                    "https://example.com/", "-o", os.devnull]
+
+
+def _probe_web_fetch_blocked(env: Dict[str, str]) -> bool:
+    """True if a python web fetch FAILS under *env* (isolation holding).
+
+    Fail closed: a probe that cannot run (exception) is NOT proof of
+    isolation, so it counts as reachable.
+    """
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-c", _FETCH_PROBE_CODE],
+            env=env, capture_output=True, timeout=30, check=False,
+        )
+        return proc.returncode != 0
+    except Exception:  # noqa: BLE001 - fail closed, see docstring
+        return False
+
+
+def _probe_curl_blocked(env: Dict[str, str]) -> bool:
+    """True if shell curl FAILS under *env*.  No curl on PATH = cannot
+    prove isolation = fail closed."""
+    try:
+        proc = subprocess.run(
+            _CURL_PROBE_ARGS, env=env, capture_output=True,
+            timeout=30, check=False,
+        )
+        return proc.returncode != 0
+    except Exception:  # noqa: BLE001 - fail closed, see docstring
+        return False
+
+
+def network_preflight(*, env: Dict[str, str], server_url: str,
+                      agent: str) -> List[str]:
+    """FA26-12 step 3: per-agent isolation check before any cell runs.
+
+    Returns a list of problems; empty means isolation verified (web fetch
+    blocked, shell curl blocked, model server answering).  main() stops
+    the run on any problem.
+    """
+    problems: List[str] = []
+    if not _probe_web_fetch_blocked(env):
+        problems.append(
+            f"[{agent}] web fetch reached an outside host under the "
+            "block env")
+    if not _probe_curl_blocked(env):
+        problems.append(
+            f"[{agent}] shell curl reached an outside host under the "
+            "block env")
+    if faceoff._probe_server(server_url).get("status") != "ok":
+        problems.append(
+            f"[{agent}] model server not answering at {server_url}")
+    return problems
+
+
+# ---------------------------------------------------------------------------
 # Reporting + main
 # ---------------------------------------------------------------------------
 
@@ -720,13 +912,22 @@ def _print_summary(cells: List[Dict[str, Any]]) -> None:
     print(header)
     print("-" * len(header))
     for cell in cells:
-        runs = " ".join(f"{r['score']:.2f}" for r in cell["runs"])
+        runs = " ".join(
+            f"{r['score']:.2f}" + ("!" if r.get("contaminated") else "")
+            for r in cell["runs"])
         flag = "  FLAKY" if cell["flaky"] else ""
+        if cell.get("contaminated_runs"):
+            flag += (f"  CONTAMINATED {cell['contaminated_runs']}"
+                     f"/{len(cell['runs'])}")
+        if cell.get("excluded"):
+            flag += "  EXCLUDED-FROM-SCORE"
         print(f"{cell['instance']:<40}{cell['harness']:<14}"
               f"{cell['mean_score']:>6.2f}  {runs}{flag}")
     print()
     by_instance: Dict[str, Dict[str, float]] = {}
     for cell in cells:
+        if cell.get("excluded"):
+            continue  # FA26-12: an all-contaminated cell leaves the verdict
         by_instance.setdefault(cell["instance"], {})[cell["harness"]] = cell["mean_score"]
     for inst_id, scores in by_instance.items():
         if len(scores) < 2:
@@ -842,6 +1043,29 @@ def main() -> int:
         "harnesses_requested": harness_list,
     }
     meta["server_health"] = faceoff._probe_server(args.server_url)
+
+    # FA26-12 step 3: per-agent isolation preflight -- web fetch blocked,
+    # shell curl blocked, model answering -- under each agent's real cell
+    # env.  Any problem stops the run before a single cell executes.
+    preflight_problems: List[str] = []
+    for agent, cell_env in (
+            ("codingagent", _ca_cell_env()),
+            ("opencode", faceoff._oc_bench_env(oc_home))):
+        preflight_problems += network_preflight(
+            env=cell_env, server_url=args.server_url, agent=agent)
+    if preflight_problems:
+        for problem in preflight_problems:
+            print(f"PREFLIGHT FAIL: {problem}", file=sys.stderr)
+        print("network isolation preflight failed; refusing to run cells "
+              "(FA26-12)", file=sys.stderr)
+        return 1
+    meta["network_isolation"] = {
+        "preflight": "passed",
+        "block_proxy": faceoff.NET_BLOCK_PROXY,
+        "no_proxy": faceoff.NET_BLOCK_NO_PROXY,
+        "oc_web_tools": "denied in bench config",
+    }
+
     print(json.dumps({"metadata": meta}, indent=2))
     if meta["server_health"]["status"] != "ok":
         print(f"WARNING: model server health probe failed: {meta['server_health']}",
