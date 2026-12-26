@@ -128,6 +128,10 @@ def finalize_frontier_exit(
             msg = "Tool budget exhausted before task completion." if budget_exhausted else "Turn budget exhausted before task completion."
             result["last_result"] = {"ok": False, "error": msg}
         run_state["budget_exhausted"] = True
+        run_state["stopped_at"] = (
+            f"tool call limit reached ({tool_call_count} calls)" if budget_exhausted
+            else f"turn limit reached ({run_state['turns']} turns)"
+        )
         run_state["status"], run_state["outcome"] = "failed", "failed"
     elif replan_required or (last_result and last_result.get("ok") is False) or ("inline_verification_failed" in (errors or [])):
         prev_recoveries = int(run_state.get("recoveries") or 0)

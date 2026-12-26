@@ -709,6 +709,8 @@ OpenCode downloaded the upstream fix in all four cells and CodingAgent did in on
 | FA26-23 / P1 / done (verify on Windows) | BUG: `doctor`, `diff`, `skill validate` and `system-prompt` crashed when piped on a non-UTF-8 Windows; color codes in pipes; no `--version`; unclear error without a model server. | `tests/unit/test_cli_output_everywhere.py` | — |
 | FA26-24 / P2 / open | TEST: three TUI e2e journey tests make bare assertions on UI state right after a state flip; under load the cleanup lags and the gate goes red (gates #3 and #4, 2026-12-26). Each test passes in isolation and in the runs the others failed. | the three named tests pass in repeated runs under load, with the same checks | — |
 | FA26-25 / P0 / done (verify with a rerun of 4497 and 440) | BUG: 35B runs stopped at 48 turns with 12 of 15 minutes left. Now 120 turns; the hidden limit of 72 tool calls rises with it. Cloud models: 150, to stay above. 9B and 12B stay at 24 (SM-8). | `tests/unit/test_turn_limit_reaches_the_work.py` | FA26-F4 |
+| FA26-26 / P1 / done | BUG: a run that hit its limit reported only `settlement_deferred` and printed old tool output as its answer. | `tests/unit/test_run_stop_reason.py` | — |
+| FA26-27 / P2 / open | BUG: a run that ends without a final text prints tool output as its answer, also when it succeeded (click-3362, baseline 2026-12-26). Say what changed instead, from the receipt. | `tests/unit/test_final_answer_without_text.py` | — |
 | FA26-9 / P0 / done | TEST: two bench tests need OpenCode installed. On GitHub this failed every run on `main` and skipped the integration, end-to-end and acceptance jobs. | the two existing tests pass without it | — |
 
 FA26-8 (optimistic prefix-cache wording) is closed as part of FA26-F4.
