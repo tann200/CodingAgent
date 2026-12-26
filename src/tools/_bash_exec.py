@@ -58,6 +58,7 @@ from src.tools.command_approval import (  # noqa: F401
     compute_bash_action_digest as _compute_bash_action_digest,
 )
 from src.tools._security import (
+    absolute_workdir_executable,
     BASH_STRICT_ALLOWLIST,  # noqa: F401
     DANGEROUS_PATTERNS,  # noqa: F401 (re-exported for backward compatibility)
     GIT_SAFE_SUBCOMMANDS,
@@ -230,6 +231,13 @@ def bash(
         )
         if seg_err is not None:
             return seg_err
+
+    # FA26-1 (audit 2026-12-26): absolutise a relative separator-bearing
+    # argv[0] against the workdir — Windows CreateProcess resolves relative
+    # executables against the PARENT cwd, not the spawn cwd.  Runs after
+    # every validation gate (the gates see the model's original argv[0])
+    # and before both spawn paths.
+    cmd_parts = absolute_workdir_executable(cmd_parts, workdir)
 
     # Interpreter resolution for bare python/python3 (Windows venv app-dir
     # trap + PATH-missing fallback).  Runs after every validation/approval

@@ -322,6 +322,39 @@ GATE5_DENY_HINT = (
 )
 
 # ---------------------------------------------------------------------------
+# FA26-1 (audit 2026-12-26): absolutise a relative executable vs workdir
+# ---------------------------------------------------------------------------
+# Windows ``CreateProcess`` resolves a relative executable path against the
+# PARENT process's current directory, not the spawn's ``cwd=`` argument, so a
+# Gate-5-approved ``.venv/Scripts/python.exe`` would silently execute
+# CodingAgent's own interpreter whenever CA runs from a different cwd (the
+# bench starts CA with cwd=REPO_ROOT; observed in all four faceoff CA cells).
+# The join is lexical: never resolve symlinks, because a venv ``python.exe``
+# trampoline must stay a trampoline (resolving it would drop the venv
+# environment).  Called after every validation gate and before both spawn
+# paths; the gates still see the model's original argv[0].
+
+def absolute_workdir_executable(cmd_parts: list[str], workdir: object) -> list[str]:
+    """Return *cmd_parts* with a relative, separator-bearing argv[0] made
+    absolute against *workdir*.
+
+    Bare names (no path separator) and already-absolute paths pass through
+    unchanged.  Root-/drive-relative paths also pass through: on Windows
+    ``os.path.isabs("/bin/sh")`` is False (no drive letter), and the
+    sandbox-enforced branch produces exactly that POSIX-style absolute path
+    -- joining it with the workdir would corrupt it into ``C:\\bin\\sh``.
+    """
+    if not cmd_parts:
+        return cmd_parts
+    exe = cmd_parts[0]
+    if ("/" not in exe) and ("\\" not in exe):
+        return cmd_parts
+    p = Path(exe)
+    if p.is_absolute() or p.root or p.drive:
+        return cmd_parts
+    return [os.path.abspath(os.path.join(str(workdir), exe))] + list(cmd_parts[1:])
+
+# ---------------------------------------------------------------------------
 # Tier 3 — Restricted commands (return requires_approval=True)
 # ---------------------------------------------------------------------------
 
