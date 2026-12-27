@@ -33,7 +33,7 @@ from src.core.orchestration.graph.nodes.frontier_messages import (
     _extract_tool_call_from_text,
     _normalize_messages_for_native_tools,
 )
-from src.core.orchestration.graph.nodes.frontier_repeat_guard import repeat_replan_trigger
+from src.core.orchestration.progress import note_progress, repeat_or_stuck
 from src.core.orchestration.graph.nodes.frontier_toolcalls import (
     _append_tool_call_history,
     _normalize_tool_call,
@@ -532,7 +532,7 @@ async def frontier_loop_node(
             if lifecycle_clock is not None and batch_tool in _FILE_MUTATING_TOOL_NAMES and isinstance(batch_result, dict) and batch_result.get("ok") is not False:
                 lifecycle_clock.mark_edit(str(last_tool_args.get("path") or last_tool_args.get("file_path") or ""))
         # TG-15: drain patch-spiral steering notices into history (course correction after tool results).
-        history = drain_patch_spiral_notices(orchestrator, history)
+        history = note_progress(orchestrator, drain_patch_spiral_notices(orchestrator, history))
         inline_verifications.extend(batch_iv)
         next_phase = phase_after_tools(next_phase, batch_tool, batch_result, failed_check=any(r.get("status") == "failed" for r in batch_iv))
 
@@ -557,7 +557,7 @@ async def frontier_loop_node(
             replan_required = _replan_trigger.get("replan_required")
             break
 
-        replan_required = repeat_replan_trigger(last_failed_sig, last_tool_name)
+        replan_required = repeat_or_stuck(orchestrator, last_failed_sig, last_tool_name)
         if replan_required:
             break
 

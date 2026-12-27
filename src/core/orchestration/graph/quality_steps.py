@@ -233,17 +233,24 @@ def _not_finished(request: str) -> str:
     return f"Not finished yet. {request}\nThen give your complete final answer."
 
 
-async def _review_once(orchestrator: Any, task: str) -> Optional[str]:
-    """The request that follows from a review; ``None`` when there is nothing to do."""
+async def _review(orchestrator: Any, task: str) -> Optional[str]:
+    """The request that follows from a review; ``None`` when there is nothing to do.
+
+    The reviewer looks again after a round with problems, until its rounds are used up.
+    """
     from src.core.orchestration.graph.reviewer import request_for, review_change, reviewer_settings
 
+    settings = reviewer_settings()
     step = getattr(orchestrator, "_step_snapshot_id", None)
-    if getattr(orchestrator, _REVIEWED, None) == step or not _switched_on() or not reviewer_settings().enabled:
+    known = getattr(orchestrator, _REVIEWED, None)
+    rounds, earlier = known[1:] if isinstance(known, tuple) and known[0] == step else (0, None)
+    if not _switched_on() or not settings.enabled or rounds >= settings.rounds:
         return None
-    setattr(orchestrator, _REVIEWED, step)
-    review = await review_change(orchestrator, task)
+    review = await review_change(orchestrator, task, earlier)
+    again = review is not None and bool(review.problems)
+    setattr(orchestrator, _REVIEWED, (step, rounds + 1 if again else settings.rounds, review))
     if review is None:
-        return missing_steps(orchestrator, [], 0, 1, task, steps=("conditions",))
+        return missing_steps(orchestrator, [], 0, 1, task, steps=("conditions",)) if rounds == 0 else None
     return _not_finished(request_for(review)) if review.problems else None
 
 
@@ -266,7 +273,7 @@ async def accept_or_ask(
     request = missing_steps(orchestrator, history, turns_taken, turn_limit, task, steps=("check",))
     if request is None and getattr(orchestrator, "_step_snapshot_id", None) and turns_taken <= turn_limit * 3 // 4:
         try:
-            request = await _review_once(orchestrator, task)
+            request = await _review(orchestrator, task)
         except Exception as exc:  # never stop a finished run over this
             logger.warning("quality_steps: no review: %s", type(exc).__name__)
     request = request or missing_steps(orchestrator, history, turns_taken, turn_limit, task)

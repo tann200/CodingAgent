@@ -97,7 +97,11 @@ class TestModelTiersAndRuntimePolicy2026:
         )
         assert tier != ModelTier.FRONTIER
 
-    def test_four_profile_runtime_policy_resolution(self):
+    def test_four_profile_runtime_policy_resolution(self, monkeypatch):
+        # The limits per tier are those of "effort": "fast" (FA26-52, owner decision).
+        from src.core.orchestration import effort
+
+        monkeypatch.setattr(effort, "current_effort", lambda: effort._LEVELS["fast"])
         nano = resolve_runtime_policy(
             model="qwen3-4b", provider="llama_server", context_window=16384
         )

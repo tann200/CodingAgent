@@ -3,10 +3,11 @@
 It is one model call with a clean context, not another agent: it gets the task and the
 change, has no tools, and returns at most a few concrete problems.  The agent that made
 the change has to reproduce a problem before it may fix it, because a reviewer can be
-wrong.  ``config.json`` chooses the model; without a choice it is the model of the run::
+wrong.  ``config.json`` chooses the model; without a choice it is the model of the run.
+``effort`` sets the limits, and each can be set by hand::
 
     "reviewer": {"enabled": true, "provider": "basalt", "model": "another-model",
-                 "timeout_s": 180}
+                 "timeout_s": 900, "max_tokens": 24000, "rounds": 2}
 """
 
 from __future__ import annotations
@@ -15,10 +16,11 @@ import difflib
 import logging
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, List, Mapping, Optional, Tuple
+from typing import Any, List, Mapping, Optional, Sequence, Tuple
 
+from src.core.orchestration.effort import current_effort
 from src.core.orchestration.graph.untried_conditions import (
     added_lines,
     changed_conditions,
@@ -30,13 +32,8 @@ from src.core.security.redaction import redact_secrets
 logger = logging.getLogger(__name__)
 
 _MOST_PROBLEMS = 3
-_MOST_CHANGE_CHARS = 40_000
 _MOST_TASK_CHARS = 12_000
 _MOST_PROBLEM_CHARS = 900
-_MAX_TOKENS = 8_000
-_TIMEOUT_S = 180.0
-#: A change of a few lines without a new condition is not worth a second look.
-_SMALL_CHANGE = 10
 
 _PROMPT = """\
 You review a code change that another developer calls finished. You see only the task and
@@ -59,37 +56,54 @@ If you find none, answer only: NO PROBLEMS
 
 @dataclass(frozen=True)
 class ReviewerSettings:
+    timeout_s: float
+    max_tokens: int
+    rounds: int
     enabled: bool = True
     provider: Optional[str] = None
     model: Optional[str] = None
-    timeout_s: float = _TIMEOUT_S
 
 
 @dataclass(frozen=True)
 class Review:
-    """``problems`` is empty when the reviewer found none."""
+    """``problems`` is empty when the reviewer found none; ``change`` is what it saw."""
 
     problems: Tuple[str, ...] = ()
+    change: str = ""
 
 
 def reviewer_settings() -> ReviewerSettings:
     from src.core import config_loader
 
+    effort = current_effort()
     value = config_loader.get("reviewer", None)
-    if isinstance(value, bool):
-        return ReviewerSettings(enabled=value)
-    if not isinstance(value, Mapping):
-        return ReviewerSettings()
+    chosen: Mapping[str, Any] = value if isinstance(value, Mapping) else {}
 
     def text(key: str) -> Optional[str]:
-        item = value.get(key)
+        item = chosen.get(key)
         return item.strip() if isinstance(item, str) and item.strip() else None
 
-    seconds = value.get("timeout_s")
-    limit = _TIMEOUT_S
-    if isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and seconds > 0:
-        limit = float(seconds)
-    return ReviewerSettings(value.get("enabled", True) is not False, text("provider"), text("model"), limit)
+    def number(key: str, default: float) -> float:
+        item = chosen.get(key)
+        return item if isinstance(item, (int, float)) and not isinstance(item, bool) and item >= 1 else default
+
+    return ReviewerSettings(
+        timeout_s=float(number("timeout_s", effort.review_seconds)),
+        max_tokens=int(number("max_tokens", effort.review_tokens)),
+        rounds=int(number("rounds", effort.review_rounds)),
+        enabled=value is not False and chosen.get("enabled", True) is not False,
+        provider=text("provider"),
+        model=text("model"),
+    )
+
+
+def _context_window(settings: ReviewerSettings) -> int:
+    """Context of the model that reviews; 0 when it is unknown, as for another model."""
+    if settings.provider or settings.model:
+        return 0
+    from src.core.inference.provider_context import get_live_context_window
+
+    return int(get_live_context_window() or 0)
 
 
 def describe_change(orchestrator: Any) -> Tuple[str, int]:
@@ -107,14 +121,23 @@ def describe_change(orchestrator: Any) -> Tuple[str, int]:
         size += len(added_lines(before or "", after))
         parts.append("\n".join(difflib.unified_diff(old, new, f"a/{name}", f"b/{name}", lineterm="", n=12)))
     text = redact_secrets("\n".join(parts))
-    if len(text) > _MOST_CHANGE_CHARS:
-        text = text[:_MOST_CHANGE_CHARS] + "\n[the rest of the change is left out]"
+    most = current_effort().review_chars
+    window = _context_window(reviewer_settings())
+    if window:
+        most = min(most, window * 3 // 2)  # about half of the context
+    if len(text) > most:
+        text = text[:most] + "\n[the rest of the change is left out]"
     return text, size
 
 
-def build_review_prompt(task: str, change: str, places: List[str]) -> str:
+def build_review_prompt(task: str, change: str, places: List[str], before: Sequence[str] = ()) -> str:
     listed = "\n".join(places)
     hint = f"Places in the change where the code does less or stops:\n{listed}\n\n" if listed else ""
+    if before:
+        hint += (
+            "An earlier version was reviewed and changed since. These problems were reported then. "
+            "Report one again only if the code still has it:\n" + "\n\n".join(before) + "\n\n"
+        )
     return (
         f"{_PROMPT.format(most=_MOST_PROBLEMS)}\n<task>\n{redact_secrets(task[:_MOST_TASK_CHARS])}\n</task>\n\n"
         f"<change>\n{change}\n</change>\n\n{hint}Write your review now."
@@ -145,12 +168,13 @@ async def _ask(prompt: str, settings: ReviewerSettings, orchestrator: Any) -> st
     provider = settings.provider or context.get("provider")
     if not model:
         return ""
+    window = _context_window(settings)
     response = await await_with_cancel(
         llm_manager.call_model(
             messages=[{"role": "user", "content": prompt}],
             provider=provider,
             model=model,
-            max_tokens=_MAX_TOKENS,
+            max_tokens=min(settings.max_tokens, window // 3) if window else settings.max_tokens,
             timeout=settings.timeout_s,
         ),
         timeout=settings.timeout_s,
@@ -162,21 +186,27 @@ async def _ask(prompt: str, settings: ReviewerSettings, orchestrator: Any) -> st
     return redact_secrets(strip_thinking(_extract_content_text(response)).strip())
 
 
-async def review_change(orchestrator: Any, task: str) -> Optional[Review]:
-    """Have the change reviewed; ``None`` when no review could be made."""
+async def review_change(orchestrator: Any, task: str, earlier: Optional[Review] = None) -> Optional[Review]:
+    """Have the change reviewed; ``None`` when no review could be made.
+
+    After an *earlier* review there is only something to look at when the change differs.
+    """
     change, size = describe_change(orchestrator)
     places = [condition.describe() for condition in changed_conditions(orchestrator)]
-    if not change or (size <= _SMALL_CHANGE and not places):
+    if not change or (size <= current_effort().review_from_lines and not places):
         return Review()
+    if earlier is not None and earlier.change == change:
+        return Review(change=change)
+    prompt = build_review_prompt(task, change, places, earlier.problems if earlier else ())
     started = time.perf_counter()
     try:
-        review = parse_review(await _ask(build_review_prompt(task, change, places), reviewer_settings(), orchestrator))
+        review = parse_review(await _ask(prompt, reviewer_settings(), orchestrator))
     except Exception as exc:  # a missing review never stops a finished run
         logger.warning("reviewer: no review: %s", type(exc).__name__)
         return None
     found = "no usable answer" if review is None else f"{len(review.problems)} problem(s)"
     logger.info("reviewer: %s in %.1f s", found, time.perf_counter() - started)
-    return review
+    return None if review is None else replace(review, change=change)
 
 
 def request_for(review: Review) -> str:

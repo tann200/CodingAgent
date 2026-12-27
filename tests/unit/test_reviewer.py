@@ -77,7 +77,17 @@ def test_a_problem_goes_back_and_has_to_be_reproduced(settings: Any, monkeypatch
     assert "total must sum the items" in prompt and "+    if items is None:" in prompt
     assert "tools" not in model.calls[0]
     again, model, _run = _finish(monkeypatch, tmp_path, PROBLEM, run=run)
-    assert again["ok"] and not model.calls, "one review per run"
+    assert again["ok"] and not model.calls, "nothing changed, so the model did not agree"
+
+
+def test_a_fix_is_looked_at_again_but_not_for_ever(settings: Any, monkeypatch: Any, tmp_path: Path) -> None:
+    _verdict, _model, run = _finish(monkeypatch, tmp_path, PROBLEM)
+    (tmp_path / "src/shop.py").write_text(AFTER.replace("return None", "return -1"), encoding="utf-8")
+    verdict, model, _run = _finish(monkeypatch, tmp_path, PROBLEM, run=run)
+    assert not verdict["ok"] and "These problems were reported then" in model.calls[0]["messages"][0]["content"]
+    (tmp_path / "src/shop.py").write_text(AFTER.replace("return None", "return -2"), encoding="utf-8")
+    verdict, model, _run = _finish(monkeypatch, tmp_path, PROBLEM, run=run)
+    assert verdict["ok"] and not model.calls, "two rounds"
 
 
 def test_a_change_without_problems_is_accepted(settings: Any, monkeypatch: Any, tmp_path: Path) -> None:
@@ -114,6 +124,9 @@ def test_an_unchecked_change_is_not_reviewed_yet(settings: Any, monkeypatch: Any
 def test_a_small_plain_change_needs_no_review(settings: Any, monkeypatch: Any, tmp_path: Path) -> None:
     verdict, model, _run = _finish(monkeypatch, tmp_path, PROBLEM, after=BEFORE.replace("0", "1"))
     assert verdict["ok"] and not model.calls
+    settings["effort"] = "thorough"
+    _verdict, model, _run = _finish(monkeypatch, tmp_path, PROBLEM, after=BEFORE.replace("0", "1"))
+    assert model.calls, "with more effort every change is reviewed"
 
 
 def test_not_when_the_turns_run_out(settings: Any, monkeypatch: Any, tmp_path: Path) -> None:
@@ -135,6 +148,7 @@ def test_a_project_cannot_choose_the_reviewer() -> None:
 def test_wrong_settings_fall_back(settings: Any) -> None:
     settings["reviewer"] = {"model": 5, "provider": " "}
     assert reviewer_settings().enabled and reviewer_settings().model is None
-    assert reviewer_settings().timeout_s == 180
-    settings["reviewer"] = {"timeout_s": 60}
-    assert reviewer_settings().timeout_s == 60
+    assert reviewer_settings().timeout_s == 900
+    settings["reviewer"] = {"timeout_s": 60, "max_tokens": 5000, "rounds": 1}
+    chosen = reviewer_settings()
+    assert (chosen.timeout_s, chosen.max_tokens, chosen.rounds) == (60, 5000, 1)

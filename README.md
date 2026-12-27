@@ -208,20 +208,38 @@ of the turns. A step that is already done is not mentioned. `"quality_steps": fa
 the user `config.json` turns this off, for example to measure its effect.
 
 The reviewer is one separate model call that sees only the task and the change, and has
-no tools. It reports at most three problems, once per run, and the model that made the
-change must reproduce a problem before fixing it. Changes of up to ten lines without a
-new condition are not reviewed. If the reviewer does not answer, the model is asked to
+no tools. It reports at most three problems, and the model that made the change must
+reproduce a problem before fixing it. After a fix the reviewer looks once more. Changes
+of up to ten lines without a new condition are not reviewed. If the reviewer does not answer, the model is asked to
 try its new conditions itself. By default the reviewer is the model of the run. The user
 `config.json` can choose another one or turn it off:
 
 ```json
-{"reviewer": {"enabled": true, "provider": "basalt", "model": "another-model", "timeout_s": 180}}
+{"reviewer": {"enabled": true, "provider": "basalt", "model": "another-model"}}
 ```
+
+`timeout_s`, `max_tokens` and `rounds` can be added there. Without them `effort` decides.
 
 In a project with more than 25 test files, a command that runs the whole suite is refused
 with the names of the related tests, unless the task asks for the whole suite or the
 command is on the list of approved commands. After a small change, the final check of
 Go and Rust projects covers only the changed packages.
+
+### Effort
+
+`"effort"` in the user `config.json` says how much time a run may spend on quality:
+
+| | `fast` | `normal` (default) | `thorough` |
+|---|---|---|---|
+| Turns, as a safety net | 24 to 150 by model size | 500 | 2000 |
+| One review may take | 3 minutes | 15 minutes | 60 minutes |
+| Reviews per run | 1 | 2 | 3 |
+| Reviewed changes | over 10 lines or new conditions | the same | all |
+
+Models below 8.5B get 16, 100 or 300 turns. The number of turns should not end a run
+that is getting somewhere. A run is stopped when it makes no progress: after 6 turns in
+a row without a new result the model gets a hint, and after 15 a new attempt starts. When
+the attempts are used up, the run ends as failed.
 
 ### Skills
 

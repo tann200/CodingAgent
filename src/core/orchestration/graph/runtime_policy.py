@@ -1,7 +1,7 @@
 """Model-aware runtime policy resolution and flat toolset schema filtering.
 
 Maps 2026 model capabilities across four operational profiles while sharing a
-single unified AgentRunner state machine:
+single unified AgentRunner state machine (turns: ``effort: fast``, see effort.py):
 - ``nano``     (<8.5B local, e.g. Gemma 4 4B, Qwen 2.5 7B): 10 tools, 16 turns, verification optional
 - ``compact``  (8.5B–14.9B local, e.g. Qwen3.5-9B, Qwen3-14B, Gemma 4 12B, Phi-4): 10 tools, 24 turns, targeted verification
 - ``standard`` (15B–70B dense & MoE, e.g. Gemma 4 26B-A4B, Qwen3.5-27B/35B-A3B): 14 tools, 120 turns, targeted verification
@@ -20,6 +20,7 @@ from src.core.context.quality_profiles import (
     resolve_quality_profile,
 )
 from src.core.inference.model_tiers import ModelTier, classify_model, is_nano_model
+from src.core.orchestration.effort import with_effort
 from src.core.orchestration.graph.tool_budget import (
     effective_tool_limit,
     is_model_visible_mcp,
@@ -521,7 +522,7 @@ def resolve_runtime_policy(
         except Exception as exc:
             logger.debug("resolve_runtime_policy: workflow_config check skipped: %s", exc)
 
-    return base
+    return with_effort(base)
 
 
 def _is_tool_permitted_for_context(
