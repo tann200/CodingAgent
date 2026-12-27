@@ -124,8 +124,9 @@ def _sent_token_count(
 ) -> int:
     """Tokens that reach the model (FA26-18).
 
-    Both adapters remove ``reasoning_content`` from earlier turns, so counting
-    it dropped old steps although the prompt was far below the limit.
+    Except on Basalt (FA26-35), ``reasoning_content`` is removed from earlier
+    turns; there the server's own count starts the compaction.
+    Counting it dropped old steps although the prompt was far below the limit.
     """
     return _group_token_count(
         [{k: v for k, v in m.items() if k != "reasoning_content"} for m in grp],

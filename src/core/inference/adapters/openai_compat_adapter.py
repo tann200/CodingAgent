@@ -27,6 +27,7 @@ import requests
 
 from src.core.inference.llm_client import LLMClient
 from src.core.inference.server_context import ServerContextMixin
+from src.core.inference.thinking_utils import sends_thinking_back
 from src.core.inference.telemetry import with_telemetry
 from src.core.inference.wire_session import WIRE_SESSION_FIELD, session_field_allowed, session_headers_from_kwargs
 from src.core.utils.retry import is_retryable_status_code
@@ -717,7 +718,7 @@ class OpenAICompatibleAdapter(ServerContextMixin, LLMClient):
 
         # CP-12: Strip the dynamic-boundary sentinel from message content.
         if isinstance(messages, (list, tuple)):
-            messages = self._preprocess_messages(list(messages))
+            messages = self._preprocess_messages(list(messages), preserve_reasoning_content=sends_thinking_back(getattr(self, "provider", None), kwargs))
 
         kwargs = self._sanitize_kwargs(kwargs)
         if stream:

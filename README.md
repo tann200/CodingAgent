@@ -96,6 +96,9 @@ with a 35B model and 32,768 with 9B and 12B, but never more than the server has.
 Change it for one model with `"modelContextLimits": {"qwen4-35b-a3b": 200000}` in
 the provider's `options`; `codingagent doctor` shows both numbers.
 
+On Basalt, a 35B model also gets its own earlier thinking back with each request.
+`"keepThinking": false` in the provider entry turns that off.
+
 `--version` prints the version. Output sent to a file or a pipe is UTF-8 without
 color codes; `NO_COLOR=1` turns colors off in a terminal too.
 

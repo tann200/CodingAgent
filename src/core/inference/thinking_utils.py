@@ -453,6 +453,20 @@ def limit_basalt_thinking(provider: dict, payload: dict, model_name: str, kwargs
         payload["reasoning_budget_tokens"] = tokens
 
 
+def sends_thinking_back(provider: object, kwargs: dict) -> bool:
+    """Whether earlier turns are sent with the model's thinking (FA26-35).
+
+    Basalt puts ``reasoning_content`` back into the prompt; without it, the Qwen
+    template shows the model an empty thought for each earlier step.  Internet APIs
+    may refuse the field.  Off with ``keepThinking: false`` in the provider entry.
+    """
+    if not isinstance(provider, dict) or str(provider.get("name") or "").strip().lower() != "basalt":
+        return False
+    if kwargs.get("policy_tier") in ("nano", "compact"):
+        return False
+    return provider.get("keep_thinking") is not False
+
+
 def wire_adapter_reasoning(
     adapter: object,
     payload: dict,

@@ -55,6 +55,7 @@ _INTERNAL_TO_NESTED: Dict[str, str] = {
     "provider_supports_parallel_tools": "providerSupportsParallelTools",
     "disable_thinking": "disableThinking",
     "thinking_budget_tokens": "thinkingBudgetTokens",
+    "keep_thinking": "keepThinking",
     "temperature_structured": "temperatureStructured",
     "temperature_creative": "temperatureCreative",
     "wire_session_id": "wireSessionId",
