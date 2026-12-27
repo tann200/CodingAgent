@@ -18,16 +18,10 @@ def _normalize_host(host: str) -> str:
 
 
 def flatten_mcp_content(raw_content: Any) -> Any:
-    """Flatten MCP ``tools/call`` content block lists into newline-joined text."""
-    if isinstance(raw_content, list):
-        parts: List[str] = []
-        for block in raw_content:
-            if isinstance(block, dict):
-                parts.append(str(block.get("text") or block.get("data") or ""))
-            else:
-                parts.append(str(block))
-        return "\n".join(parts)
-    return raw_content
+    """The text of MCP ``tools/call`` content; see :mod:`src.core.mcp.mcp_content`."""
+    from src.core.mcp.mcp_content import split_content
+
+    return split_content(raw_content)[0]
 
 
 class _PinnedAsyncNetworkBackend:

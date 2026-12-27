@@ -40,6 +40,8 @@ import signal
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
+from src.core.mcp.mcp_content import Picture, split_content, with_pictures
+
 logger = logging.getLogger(__name__)
 
 _JSONRPC_VERSION = "2.0"
@@ -64,6 +66,7 @@ class McpToolResult:
     ok: bool
     content: Any = None
     error: str = ""
+    pictures: List[Picture] = field(default_factory=list)
 
 
 class McpStdioClient:
@@ -272,16 +275,8 @@ class McpStdioClient:
             resp = await self._request("tools/call", {"name": name, "arguments": arguments}, timeout=_CALL_TIMEOUT)
             # MCP spec: result has a "content" list of content blocks
             content = resp.get("content", resp)
-            # Flatten text blocks to a single string for convenience
-            if isinstance(content, list):
-                parts = []
-                for block in content:
-                    if isinstance(block, dict):
-                        parts.append(str(block.get("text") or block.get("data") or ""))
-                    else:
-                        parts.append(str(block))
-                content = "\n".join(p for p in parts if p)
-            return McpToolResult(ok=True, content=content)
+            text, pictures = split_content(content)
+            return McpToolResult(ok=True, content=text, pictures=pictures)
         except asyncio.TimeoutError:
             return McpToolResult(ok=False, error=f"Tool call '{name}' timed out")
         except Exception as exc:
@@ -312,9 +307,7 @@ class McpStdioClient:
                 _tool_def=tool_def, _client=client, **kwargs
             ) -> Dict[str, Any]:
                 result = await _client.call_tool(_tool_def.name, kwargs)
-                if result.ok:
-                    return {"ok": True, "output": result.content}
-                return {"ok": False, "error": result.error}
+                return with_pictures(result)
 
             try:
                 register_mcp_tool(

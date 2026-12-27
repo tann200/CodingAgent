@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     pass  # type: ignore
 
 from src.core.mcp.mcp_client import McpToolDefinition, McpToolResult
+from src.core.mcp.mcp_content import split_content, with_pictures
 
 logger = logging.getLogger(__name__)
 
@@ -355,10 +356,9 @@ class McpSseClient:
                 "tools/call",
                 {"name": tool_name, "arguments": arguments or {}},
             )
-            from src.core.mcp._pinned_transport import flatten_mcp_content
-
             content = result.get("content") if isinstance(result, dict) else result
-            return McpToolResult(ok=True, content=flatten_mcp_content(content))
+            text, pictures = split_content(content)
+            return McpToolResult(ok=True, content=text, pictures=pictures)
         except Exception as exc:
             from src.core.mcp.mcp_http_client import _safe_mcp_err
 
@@ -377,9 +377,7 @@ class McpSseClient:
             def _make_fn(c: "McpSseClient", tn: str, desc: str):
                 async def _fn(**kwargs: Any) -> Dict[str, Any]:
                     result = await c.call_tool(tn, kwargs)
-                    if result.ok:
-                        return {"ok": True, "output": result.content}
-                    return {"ok": False, "error": result.error}
+                    return with_pictures(result)
 
                 _fn.__name__ = tn
                 _fn.__doc__ = desc

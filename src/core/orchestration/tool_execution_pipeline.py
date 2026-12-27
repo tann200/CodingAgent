@@ -13,6 +13,7 @@ import logging
 import uuid
 from typing import Any, Dict
 
+from src.core.mcp.mcp_content import store_pictures
 from src.core.messaging.event_types import ToolExecuteStart, UiNotification
 from src.core.orchestration.pipeline.dispatch import (
     TOOL_EXECUTOR_MAX_WORKERS,
@@ -294,6 +295,7 @@ def execute_tool_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
         return _timeout_result(name, timeout_seconds)
     except Exception as exc:
         return _handle_tool_execution_error(orch, name, args, tool_call_id, exc)
+    res = store_pictures(orch, res)
     if is_current_tool_cancelled():
         return {"ok": False, "cancelled": True, "outcome_unknown": True, "error": "Cancelled during dispatch"}
     _duration_ms = round((_time.monotonic() - _dispatch_t0) * 1000.0, 2)

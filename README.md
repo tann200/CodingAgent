@@ -251,6 +251,13 @@ start of its result, the answers of the model, what the harness asked for and wh
 reviewer said. Secrets are removed and the content of written files is left out. The
 file stays on your computer. `"run_log": false` in the user `config.json` turns it off.
 
+### Pictures from tools
+
+A picture that an MCP tool returns, such as a Blender render, is stored in
+`.codingAgent/images/` of the project. The model gets one line with its size and path
+instead of the data. The folder keeps the newest 200 files, up to 200 MB. Models do not
+see the pictures themselves yet.
+
 ### Skills
 
 A skill is a folder with a `SKILL.md`, as in Claude Code, OpenCode and other agents

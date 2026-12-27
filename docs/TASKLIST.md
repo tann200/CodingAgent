@@ -491,7 +491,7 @@ Plan, rules and tickets: [packs plan](plans/packs/PLAN.md). Not while a benchmar
 | PK-5 / P1 / open | Stage A: The final check uses packs; Go and Rust become packs. Review before the merge. | `tests/unit/test_packs_in_final_check.py` | PK-4 |
 | PK-6 / P1 / open | Stage A: Pack: .NET. | `tests/unit/test_pack_dotnet.py` | PK-5 |
 | PK-7 / P1 / open | Stage A: Pack: Godot, without pictures. | `tests/unit/test_pack_godot.py` | PK-6 |
-| PK-8 / P0 / open | Stage B: A picture from a tool no longer floods the context. | `tests/unit/test_mcp_pictures.py` | — |
+| PK-8 / P0 / done | Stage B: A picture from a tool no longer floods the context. — DELIVERED on `feat/pk-8-pictures`: `mcp_content.py` splits text and pictures for all four transports; the tool pipeline stores pictures under `.codingAgent/images/` (200 files, 200 MB) and returns `images` with path, type and size. | `tests/unit/test_mcp_pictures.py` | — |
 | PK-9 / P1 / open | Stage B: Know whether a model can see. | `tests/unit/test_image_support.py` | — |
 | PK-10 / P1 / open | Stage B: Send pictures with a request. Review before the merge. | `tests/unit/test_image_messages.py` | PK-8, PK-9 |
 | PK-11 / P1 / open | Stage B: Look at a picture file. | `tests/unit/test_view_image.py` | PK-10 |

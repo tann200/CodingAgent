@@ -37,6 +37,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from src.core.mcp.mcp_client import McpToolDefinition, McpToolResult
+from src.core.mcp.mcp_content import split_content, with_pictures
 
 logger = logging.getLogger(__name__)
 
@@ -192,15 +193,8 @@ class McpHttpClient:
                 timeout=self.timeout,
             )
             content = resp.get("content", resp)
-            if isinstance(content, list):
-                parts = []
-                for block in content:
-                    if isinstance(block, dict):
-                        parts.append(str(block.get("text") or block.get("data") or ""))
-                    else:
-                        parts.append(str(block))
-                return McpToolResult(ok=True, content="\n".join(parts))
-            return McpToolResult(ok=True, content=content)
+            text, pictures = split_content(content)
+            return McpToolResult(ok=True, content=text, pictures=pictures)
         except asyncio.TimeoutError:
             return McpToolResult(ok=False, error=f"Tool '{name}' timed out")
         except Exception as exc:
@@ -215,9 +209,7 @@ class McpHttpClient:
         for tool_def in tools:
             async def _call(tool_def=tool_def, **kwargs):
                 result = await self.call_tool(tool_def.name, kwargs)
-                if result.ok:
-                    return {"ok": True, "output": result.content}
-                return {"ok": False, "error": result.error}
+                return with_pictures(result)
 
             try:
                 register_mcp_tool(
