@@ -147,7 +147,11 @@ class _ContextPromptSectionsMixin:
         raise NotImplementedError
 
     def _prune_stale_tool_outputs(
-        self, conversation: List[Dict], current_step_hint: Optional[str] = None
+        self,
+        conversation: List[Dict],
+        current_step_hint: Optional[str] = None,
+        stale_after_turns: int = 3,
+        token_budget: Optional[int] = None,
     ) -> List[Dict]:  # pragma: no cover
         raise NotImplementedError
 
@@ -419,6 +423,7 @@ class _ContextPromptSectionsMixin:
             pruned_conversation = self._prune_stale_tool_outputs(
                 list(conversation),
                 current_step_hint=task_description[:120] if task_description else None,
+                token_budget=conversation_quota,
             )
 
         filtered_conv = sanitize_conversation_messages(

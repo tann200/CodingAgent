@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import json
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
+from src.core.context.token_truncation import estimate_text_tokens
+
+
+# Loaded skills get a tenth of the context; without a known size, of a small one.
+_DEFAULT_BUDGET = 32_768
 
 _EARLY_CONDENSE_TOOLS: frozenset[str] = frozenset(
     {
@@ -20,6 +25,30 @@ _EARLY_CONDENSE_TOOLS: frozenset[str] = frozenset(
         "read_tool_output",
     }
 )
+
+
+def skills_to_keep(messages: Sequence[Mapping[str, Any]], room_tokens: int) -> set[int]:
+    """Indexes of the loaded skills that stay when old outputs are cleared.
+
+    A skill guides the rest of the work, but several large ones would fill a small
+    context.  The newest stay within *room_tokens*; of a skill loaded twice only the
+    newest text counts.  A cleared one can be loaded again.
+    """
+    keep: set[int] = set()
+    seen: set[str] = set()
+    for index in range(len(messages) - 1, -1, -1):
+        message = messages[index]
+        if message.get("role") != "tool" or message.get("name") != "load_skill":
+            continue
+        text = str(message.get("content") or "")
+        if text in seen:
+            continue
+        seen.add(text)
+        room_tokens -= estimate_text_tokens(text)
+        if room_tokens < 0:
+            break
+        keep.add(index)
+    return keep
 
 
 def condense_stale_large_tool_outputs(
@@ -123,10 +152,12 @@ def prune_stale_tool_outputs(
     *,
     current_step_hint: Optional[str] = None,
     stale_after_turns: int = 3,
+    token_budget: Optional[int] = None,
 ) -> List[Dict]:
     """Replace stale tool-result messages with compact stubs."""
     if not messages:
         return messages
+    kept_skills = skills_to_keep(messages, (token_budget or _DEFAULT_BUDGET) // 10)
 
     native_tool_indices: List[int] = []
     legacy_tool_indices: List[int] = []
@@ -157,7 +188,7 @@ def prune_stale_tool_outputs(
             and i not in recent_native
         ):
             content_str = str(content_raw)
-            if msg.get("name") == "load_skill" or len(content_str) <= 400 or (
+            if i in kept_skills or len(content_str) <= 400 or (
                 current_step_hint and current_step_hint.lower() in content_str.lower()
             ):
                 pruned.append(msg)

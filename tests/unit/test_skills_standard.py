@@ -14,6 +14,7 @@ from src.core.context.agent_brain_loading import (
     render_skill_catalog,
 )
 from src.core.context.skill_sources import MAX_SKILL_BYTES, USER_SKILL_DIRS, find_skill_files
+from src.core.context.token_truncation import estimate_text_tokens
 from src.core.context.tool_output_pruning import prune_stale_tool_outputs
 from src.core.orchestration.graph.nodes.tool_output_truncation import prune_tool_outputs
 from src.tools._registry import build_registry
@@ -159,9 +160,29 @@ def test_a_loaded_skill_survives_the_clearing_of_old_outputs() -> None:
     for number in range(12):
         name = "load_skill" if number == 0 else "read_file"
         history.append({"role": "tool", "tool_call_id": f"c{number}", "name": name, "content": "word " * 900})
-    for cleared in (prune_tool_outputs(history, protect_tokens=1_000), prune_stale_tool_outputs(history)):
+    for cleared in (prune_tool_outputs(history, protect_tokens=6_000), prune_stale_tool_outputs(history)):
         assert cleared[1]["content"] == history[1]["content"]
         assert cleared[2]["content"] != history[2]["content"]
+
+
+@pytest.mark.parametrize("context", [32_768, 100_000, 128_000])
+def test_loaded_skills_stay_only_within_a_share_of_the_context(context: int) -> None:
+    history = [
+        {"role": "tool", "tool_call_id": f"c{n}", "name": "load_skill", "content": f"skill {n} " + "word " * 1_000}
+        for n in range(20)
+    ]
+    cleared = prune_stale_tool_outputs(history, token_budget=context, stale_after_turns=0)
+    kept = [n for n, message in enumerate(cleared) if message["content"] == history[n]["content"]]
+    assert kept == list(range(20 - len(kept), 20)), "the newest ones stay"
+    size = estimate_text_tokens(history[0]["content"])
+    assert context // 10 - size < len(kept) * size <= context // 10
+
+
+def test_a_skill_loaded_twice_takes_its_room_once() -> None:
+    skill = {"role": "tool", "name": "load_skill", "content": "word " * 1_000}
+    history = [{**skill, "tool_call_id": f"c{n}"} for n in range(5)]
+    cleared = prune_stale_tool_outputs(history, token_budget=100_000, stale_after_turns=0)
+    assert [m["content"] == skill["content"] for m in cleared] == [False] * 4 + [True]
 
 
 def test_the_search_is_bounded(tmp_path: Path) -> None:

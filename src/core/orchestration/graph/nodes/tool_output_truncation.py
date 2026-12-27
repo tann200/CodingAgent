@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Literal, Mapping, Sequence, overload
 # tokenizer import); it now imports the one canonical implementation so
 # pruning and truncation cannot drift apart.
 from src.core.context.token_truncation import estimate_text_tokens  # noqa: E402
+from src.core.context.tool_output_pruning import skills_to_keep  # noqa: E402
 
 _pi_logger = logging.getLogger(__name__)
 
@@ -77,6 +78,8 @@ def prune_tool_outputs(
         return False
 
     result = list(history)
+    # The protected part is about 40% of the context, so this is about a tenth of it.
+    kept_skills = skills_to_keep(history, protect_tokens // 4)
     total = len(result)
     running_tokens = 0
     pruned_count = 0
@@ -89,8 +92,7 @@ def prune_tool_outputs(
             continue
         # A2.4: Never prune messages tagged with preserve=True metadata.
         meta = msg.get("metadata")
-        # A skill holds instructions for the rest of the work, so it stays as well.
-        if msg.get("name") == "load_skill" or (isinstance(meta, dict) and meta.get("preserve")):
+        if i in kept_skills or (isinstance(meta, dict) and meta.get("preserve")):
             running_tokens += estimate_text_tokens(str(msg.get("content") or ""))
             continue
         running_tokens += estimate_text_tokens(str(msg.get("content") or ""))

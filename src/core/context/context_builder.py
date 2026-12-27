@@ -762,11 +762,13 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
         messages: List[Dict],
         current_step_hint: Optional[str] = None,
         stale_after_turns: int = 3,
+        token_budget: Optional[int] = None,
     ) -> List[Dict]:
         return prune_stale_tool_outputs(
             messages,
             current_step_hint=current_step_hint,
             stale_after_turns=stale_after_turns,
+            token_budget=token_budget,
         )
 
     def _truncate_to_token_budget(self, text: str, budget: int) -> str:
