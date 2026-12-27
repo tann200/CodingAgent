@@ -192,6 +192,21 @@ provider's models endpoint with the bundled catalog (sanitized, TTL-cached in
 memory); the bundled catalog is never rewritten and discovery failures never
 block startup.
 
+### Quality steps
+
+A model can say "done" too early. CodingAgent looks at what really happened and sends it
+back, one missing step at a time:
+
+1. a test or script ran successfully after the last edit
+2. the conditions, error handlers and loops that the change added were tried
+3. the change has tests, when the project has tests and the task does not forbid it
+4. no hidden errors, debug code, open TODOs or functions over 80 lines in the change
+5. scratch files are gone
+
+Each step is asked for once, the first one twice at most, and never in the last quarter
+of the turns. A step that is already done is not mentioned. `"quality_steps": false` in
+the user `config.json` turns this off, for example to measure its effect.
+
 ### Skills
 
 A skill is a folder with a `SKILL.md`, as in Claude Code, OpenCode and other agents

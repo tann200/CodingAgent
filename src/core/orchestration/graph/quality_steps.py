@@ -1,0 +1,195 @@
+"""Steps that every change needs, whatever the model (FA26-49).
+
+A prompt can ask for these steps, but a model may skip them and still say "done".
+Here the harness looks at what really happened and does not accept the answer while a
+step is missing.  Each request names facts from this run; what is done is not
+mentioned, so a careful model never sees any of it.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from pathlib import Path
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+from src.core.orchestration.graph.code_findings import code_problems
+from src.core.orchestration.graph.untried_conditions import (
+    added_lines,
+    changed_conditions,
+    files_of_the_run,
+    is_scratch,
+    is_source,
+    is_test,
+)
+
+logger = logging.getLogger(__name__)
+
+ERROR_CODE = "quality_steps_missing"
+_ATTR = "_quality_steps_asked"
+#: How often one run is asked for a step.  An unchecked edit may happen again.
+_MOST_REQUESTS = {"check": 2, "conditions": 1, "tests": 1, "code": 1, "scratch": 1}
+_TINY_LINES = 3
+_NO_NEW_TESTS = re.compile(
+    r"\b(?:do not|don't|never|no need to|without)\b[^.\n]{0,40}\btests?\b", re.IGNORECASE
+)
+_EDITS = frozenset({"write_file", "edit_file", "edit_file_atomic", "apply_patch", "create_file", "lsp_rename"})
+_SHELLS = frozenset({"bash", "run_bash", "execute_bash", "run_command", "execute_command"})
+_RUNS_CODE = re.compile(
+    r"\b(pytest|unittest|tox|nox|python[\d.]*|py|node|deno|bun|npm|pnpm|yarn|npx|jest|vitest|go|cargo|dotnet|mvn|gradlew?"
+    r"|make|ctest|ruby|rspec|rake|php|phpunit|swift|godot|bash|sh)\b",
+    re.IGNORECASE,
+)
+
+
+def _tool_calls(history: Sequence[Mapping[str, Any]]) -> List[Tuple[str, Dict[str, Any], Dict[str, Any]]]:
+    """``(tool, arguments, reply)`` of each finished call, in order."""
+    asked: Dict[str, Tuple[str, Dict[str, Any]]] = {}
+    calls: List[Tuple[str, Dict[str, Any], Dict[str, Any]]] = []
+    for message in history:
+        for call in message.get("tool_calls") or []:
+            function = call.get("function") or {}
+            try:
+                arguments = json.loads(function.get("arguments") or "{}")
+            except (TypeError, ValueError):
+                arguments = {}
+            asked[str(call.get("id"))] = (str(function.get("name")), arguments if isinstance(arguments, dict) else {})
+        if message.get("role") == "tool":
+            name, arguments = asked.get(str(message.get("tool_call_id")), (str(message.get("name")), {}))
+            try:
+                reply = json.loads(str(message.get("content") or ""))
+            except ValueError:
+                reply = {}
+            calls.append((name, arguments, reply if isinstance(reply, dict) else {}))
+    return calls
+
+
+def _passed(name: str, arguments: Mapping[str, Any], reply: Mapping[str, Any]) -> bool:
+    """Whether this call ran code successfully: a test, a script or a build."""
+    inner = reply.get("result")
+    result: Mapping[str, Any] = inner if isinstance(inner, Mapping) else reply
+    if reply.get("ok") is False:
+        return False
+    if name in _SHELLS:
+        return result.get("returncode") == 0 and bool(_RUNS_CODE.search(str(arguments.get("command") or "")))
+    return name in ("run_tests", "run_js_tests") and result.get("status") in ("ok", "passed", "success")
+
+
+def unchecked_edit(history: Sequence[Mapping[str, Any]]) -> Optional[str]:
+    """The source file edited last, if no code ran successfully after that edit."""
+    last: Optional[str] = None
+    for name, arguments, reply in _tool_calls(history):
+        path = str(arguments.get("path") or arguments.get("file_path") or "")
+        if name in _EDITS and reply.get("ok") is not False and is_source(path):
+            last = path
+        elif last is not None and _passed(name, arguments, reply):
+            last = None
+    return last
+
+
+def scratch_files(orchestrator: Any) -> List[str]:
+    """Scratch files that this run made and that are still there."""
+    root = Path(str(getattr(orchestrator, "working_dir", "") or "."))
+    return [n for n, before in files_of_the_run(orchestrator) if before is None and is_scratch(n) and (root / n).is_file()]
+
+
+def _has_tests(root: Path) -> bool:
+    return any((root / folder).is_dir() for folder in ("tests", "test", "testing", "__tests__", "spec"))
+
+
+def _is_tiny(orchestrator: Any) -> bool:
+    """A few lines in a project without tests: the checks after the run are enough."""
+    root = Path(str(getattr(orchestrator, "working_dir", "") or "."))
+    if _has_tests(root):
+        return False
+    size = 0
+    for name, before in files_of_the_run(orchestrator):
+        if is_source(name) and (root / name).is_file():
+            size += len(added_lines(before or "", (root / name).read_text(encoding="utf-8", errors="replace")))
+    return size <= _TINY_LINES
+
+
+def untested_change(orchestrator: Any, task: str) -> List[str]:
+    """Changed source files, if the project has tests but this run touched none."""
+    if _NO_NEW_TESTS.search(task):
+        return []
+    changed = files_of_the_run(orchestrator)
+    root = Path(str(getattr(orchestrator, "working_dir", "") or "."))
+    if any(is_test(name) and not is_scratch(name) and (root / name).is_file() for name, _before in changed):
+        return []
+    if not _has_tests(root):
+        return []
+    return [name for name, _before in changed if is_source(name) and (root / name).is_file()]
+
+
+def _missing(orchestrator: Any, history: Sequence[Mapping[str, Any]], task: str) -> Dict[str, str]:
+    """Every missing step with its request, in the order in which they make sense."""
+    missing: Dict[str, str] = {}
+    edited = unchecked_edit(history)
+    if edited and not _is_tiny(orchestrator):
+        missing["check"] = (
+            f"No test or script has run successfully since your last edit of {edited}. "
+            "Run the related tests now, or a small script that shows the result."
+        )
+    conditions = changed_conditions(orchestrator)
+    if conditions:
+        missing["conditions"] = (
+            "Your change added these places where the code does less or stops:\n"
+            + "\n".join(condition.describe() for condition in conditions)
+            + "\nFor each one, think of a realistic situation that gets there, and what must happen then "
+            "according to the task, not according to your code. Run the situations that you have not run yet, "
+            "together in one small script. Fix what is wrong and run the related tests again."
+        )
+    untested = untested_change(orchestrator, task)
+    if untested:
+        missing["tests"] = (
+            f"No test covers your change in {', '.join(untested[:5])}. Add tests next to the project's existing ones, "
+            "in their style: one for each behavior that you added or fixed, and one for a case at its edge. "
+            "Check that they would fail without your change, then run them."
+        )
+    problems = code_problems(orchestrator)
+    if problems:
+        missing["code"] = "Improve these places in your change, then run the related tests again:\n" + "\n".join(problems)
+    left = scratch_files(orchestrator)
+    if left:
+        missing["scratch"] = "Delete the scratch files that you made: " + ", ".join(left[:10]) + "."
+    return missing
+
+
+def _switched_on() -> bool:
+    from src.core import config_loader
+
+    return config_loader.get("quality_steps", True) is not False
+
+
+def missing_steps(
+    orchestrator: Any, history: Sequence[Mapping[str, Any]], turns_taken: int, turn_limit: int, task: str = ""
+) -> Optional[str]:
+    """The next missing step, or ``None`` when the answer of the model can be accepted.
+
+    One step at a time: a small model does one clear thing better than a list.
+
+    Nothing is asked in the last quarter of the turns: a run that reaches the limit
+    loses its changes, and that would cost more than a skipped step.
+    """
+    step = getattr(orchestrator, "_step_snapshot_id", None)
+    if not step or turns_taken > turn_limit * 3 // 4:
+        return None
+    try:
+        missing = _missing(orchestrator, history, task) if _switched_on() else {}
+    except Exception as exc:  # never stop a finished run over this
+        logger.warning("quality_steps: could not look at the run: %s", exc)
+        return None
+    known = getattr(orchestrator, _ATTR, None)
+    asked: Dict[str, int] = known[1] if isinstance(known, tuple) and known[0] == step else {}
+    wanted = next((name for name in missing if asked.get(name, 0) < _MOST_REQUESTS[name]), None)
+    if wanted is None:
+        return None
+    asked[wanted] = asked.get(wanted, 0) + 1
+    setattr(orchestrator, _ATTR, (step, asked))
+    logger.info("quality_steps: missing: %s", wanted)
+    return f"Not finished yet. {missing[wanted]}\nThen give your complete final answer."
+
+
+__all__ = ["ERROR_CODE", "missing_steps", "scratch_files", "unchecked_edit", "untested_change"]

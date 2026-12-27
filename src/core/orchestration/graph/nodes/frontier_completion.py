@@ -246,6 +246,8 @@ def handle_no_tool_completion(
     mutating_tool_calls_count: int = 0,
     errors: Optional[List[str]] = None,
     may_nudge: bool = False,
+    turn_limit: int = 0,
+    history: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Evaluate completion contracts when the model returns no tool calls.
 
@@ -297,6 +299,13 @@ def handle_no_tool_completion(
         working_dir=str(getattr(orchestrator, "working_dir", "") or "") or None,
         unpaid_validation_debt=unpaid_debt or None,
     )
+
+    if contract.is_complete and may_nudge and contract.task_type.value == "mutating":
+        from src.core.orchestration.graph.quality_steps import ERROR_CODE, missing_steps
+
+        request = missing_steps(orchestrator, history or [], turns_taken, turn_limit, task)
+        if request:
+            return {"ok": False, "error": request, "error_code": ERROR_CODE, "_completion_detected": False}
 
     if contract.is_complete:
         content_preview = redact_secrets((content_text or "")[:200])

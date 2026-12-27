@@ -445,9 +445,9 @@ async def frontier_loop_node(
                 last_result=last_result,
                 last_tool_name=last_tool_name,
                 mutating_tool_calls_count=mutating_tool_calls_count,
-                errors=errors, may_nudge=use_native_tools and orchestrator is not None and turns_taken < effective_max_turns,
+                errors=errors, may_nudge=use_native_tools and orchestrator is not None and turns_taken < effective_max_turns, turn_limit=effective_max_turns, history=history,
             )
-            if verdict.get("error_code") in ("announced_next_step", "no_final_answer"):  # keeps last_result: the work is fine
+            if verdict.get("error_code") in ("announced_next_step", "no_final_answer", "quality_steps_missing"):  # keeps last_result: the work is fine
                 history = append_incomplete_turn_nudge(history, str(verdict["error_code"]), verdict, response=response, content_text=content_text, tool_calls_made=True)
                 continue
             last_result = verdict
