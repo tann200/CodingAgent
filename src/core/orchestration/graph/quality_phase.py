@@ -3,7 +3,7 @@
 import re
 from typing import Any, Mapping
 
-from src.core.orchestration.graph.completion_contract import _FILE_MUTATING_TOOL_NAMES
+from src.core.orchestration.graph.completion_contract import _FILE_MUTATING_TOOL_NAMES, without_background
 
 _SECURITY_REQUEST = re.compile(
     r"\b(?:security\s+(?:audit|review|scan|test|testing|hardening|check)|"
@@ -19,6 +19,7 @@ _REVIEW_REQUEST = re.compile(
 
 
 def ordinary_phase(role: str, request: str) -> str:
+    request = without_background(request)
     if _SECURITY_REQUEST.search(request or ""):
         return "security"
     if role in {"review", "reviewer", "tester", "scout"} or _REVIEW_REQUEST.match(request.lstrip()):

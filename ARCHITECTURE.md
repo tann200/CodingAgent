@@ -56,7 +56,8 @@ behavioral parity evidence, not merely the absence of LangGraph.
 ## CLI and Textual client
 
 `src/cli/` provides task execution and status/doctor/setup/session/security/
-MCP/skill/evaluation commands, plus `ticket-loop` (`src/cli/ticket_loop.py`),
+MCP/skill/evaluation commands, plus `ticket-loop` (`src/cli/ticket_loop.py`; `ticket_plan.py` splits and hands over,
+`ticket_checks.py` runs the checks, `ticket_progress.py` judges a run),
 a process-level unattended driver that spawns one headless autonomous run per
 TODO ticket. The driver is a CLI service, not a graph node: it re-reads the
 durable todo artifact at every boundary, derives each child's bash allowlist

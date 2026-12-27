@@ -76,14 +76,24 @@ codingagent ticket-loop --goal-file goal.md --workdir /path/to/workspace
 codingagent --help
 ```
 
-`ticket-loop` is an unattended outer driver: it reads the workspace TODO
-tickets (`.codingAgent/todo.json`), runs one fresh headless autonomous agent
-per ticket and re-checks status after each run. Bash approvals per run come
-only from the ticket's declared `verify` commands (exact match, canonicalized)
-plus any explicit `--approve`/`--approve-bash` passthrough; per-ticket
-retries and a blocked-step budget bound the loop, and attempts persist in a
-ledger for crash-resume. It never asks the user questions and never widens
-sandboxing. Use `--dry-run` to print the planned child commands first.
+`ticket-loop` splits a big goal into tickets and works through them unattended, each
+in a fresh run with its own context:
+
+1. A planning run reads the project and writes 1-8 tickets (`.codingAgent/todo.json`),
+   each with the commands that prove it is done.
+2. Each run gets its ticket, what earlier runs changed and decided, and what its
+   checks say now.
+3. The loop runs the checks itself. They decide, not the word of the model; a failed
+   check goes to the next attempt with its output.
+4. A ticket that is not finished after `--retries` attempts is split once into 2-5
+   smaller ones. The last of them keeps the checks of the whole ticket.
+5. At the end all checks run once more on the finished project. If the parts break
+   each other, one more ticket repairs that.
+
+Shell approvals per run come only from the ticket's `verify` commands (exact match)
+plus `--approve`/`--approve-bash`. Progress is kept, so a stopped loop continues where
+it was. It never asks questions and never widens sandboxing. Use `--dry-run` to print
+the first command only.
 
 `doctor` may probe configured endpoints; tool-schema validation is an explicit
 diagnostic. `context-report` is an offline character-based token estimate, not

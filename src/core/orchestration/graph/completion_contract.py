@@ -21,6 +21,30 @@ from typing import Any, Dict, List, Mapping, Optional, Set
 from src.tools.constants import MODIFYING_TOOLS
 
 
+#: A planning run of the ticket loop writes tickets, not the files that they name.
+PLANNING_MARK = "[TICKET-LOOP PLANNING]"
+_BACKGROUND_RE = re.compile(r"<task_background>.*?</task_background>", re.DOTALL)
+
+
+def as_background(text: str) -> str:
+    """Mark text that a run needs to know but is not asked to do.
+
+    The ticket loop tells each run the whole goal and the other tickets.  Without the
+    mark the files named there counted as deliverables of this run, which then failed
+    and lost its correct edits.
+    """
+    inner = re.sub(r"(?i)<(/?)task_background>", r"[\1task_background]", text)
+    return f"<task_background>\n{inner}\n</task_background>"
+
+
+def without_background(task: str) -> str:
+    """Return the part of *task* that is the request itself."""
+    text = (task or "").strip()
+    if text.startswith(PLANNING_MARK):
+        return text.split("\n", 1)[0]
+    return _BACKGROUND_RE.sub("", text).strip() or text
+
+
 class TaskType(str, Enum):
     MUTATING = "mutating"
     READ_ONLY = "read_only"
@@ -239,7 +263,7 @@ def evaluate_completion_contract(
     unpaid_validation_debt: Optional[List[str]] = None,
 ) -> CompletionContractVerdict:
     """Evaluate whether completion criteria are genuinely satisfied by concrete evidence."""
-    cleaned_task = (task or "").strip()
+    cleaned_task = without_background(task)
     if not cleaned_task:
         return CompletionContractVerdict(
             is_complete=True,
@@ -452,7 +476,7 @@ def classify_no_tool_response(
     ):
         return NoToolClassification.CLARIFICATION
 
-    cleaned_task = (task or "").strip()
+    cleaned_task = without_background(task)
     task_type = classify_task(cleaned_task)
     if task_type == TaskType.MUTATING:
         mod_files = []

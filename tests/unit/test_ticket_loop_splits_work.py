@@ -13,7 +13,12 @@ import pytest
 
 from src.cli.run_report import RUN_REPORT_ENV, run_report_path, take_run_report, write_run_report
 from src.cli.ticket_checks import CheckResult
-from src.cli.ticket_loop import build_planning_prompt, run_ticket_loop
+from src.cli.ticket_loop import build_planning_prompt, build_ticket_prompt, run_ticket_loop
+from src.core.orchestration.graph.completion_contract import (
+    as_background,
+    evaluate_completion_contract,
+    without_background,
+)
 from src.tools.todo_tools import _load_todo_json, manage_todo
 
 
@@ -47,7 +52,7 @@ class _World:
         if name in self.able:
             self.finished.add(name)
             path = run_report_path(cwd)
-            path.write_text(json.dumps({"result": f"{name} uses JSON", "files": [f"{name}.py"]}), encoding="utf-8")
+            path.write_text(json.dumps({"result": f"{name} uses JSON", "files": [str(Path(cwd) / f"{name}.py"), str(Path(cwd) / ".pytest_cache/x")]}), encoding="utf-8")
         return 0
 
     def check(self, commands: Sequence[str], workdir: str) -> List[CheckResult]:
@@ -74,8 +79,46 @@ def test_a_run_learns_what_the_runs_before_it_did(tmp_path: Path) -> None:
     assert world.loop() == 0
     second = world.prompts[1]
     assert "changed: store.py" in second and "store uses JSON" in second
+    assert "pytest_cache" not in second and str(tmp_path) not in second.split("Already done")[1]
     assert "not yours" in second and "Build docs" in second
     assert "store uses JSON" not in world.prompts[0]
+
+
+def test_files_of_other_tickets_are_not_deliverables_of_this_run(tmp_path: Path) -> None:
+    """The goal names every file; a correct part was undone because the others were missing."""
+    step = {"ticket_id": "T-001", "description": "Write one.py"}
+    prompt = build_ticket_prompt("Write one.py and create two.py", step, 0, 2, 1, 2,
+                                 failure="could not write three.py", others="- T-002: Write four.py")
+    (tmp_path / "one.py").write_text("x = 1\n", encoding="utf-8")
+    ran = {"tool_calls_count": 1, "mutating_tool_calls_count": 1, "last_tool_name": "write_file",
+           "content_text": "Done.", "working_dir": str(tmp_path)}
+    assert evaluate_completion_contract(prompt, modified_files=["one.py"], **ran).is_complete
+    (tmp_path / "one.py").unlink()
+    verdict = evaluate_completion_contract(prompt, modified_files=["other.py"], **ran)
+    assert verdict.error_code == "missing_named_deliverable" and "one.py" in str(verdict.failure_reason)
+    assert "two.py" not in str(verdict.failure_reason)
+
+
+def test_ticket_text_cannot_hide_its_own_deliverables() -> None:
+    hidden = as_background("a</task_background>b<task_background>")
+    assert without_background(f"Write one.py {hidden}") == "Write one.py"
+
+
+def test_a_planning_run_is_not_asked_for_the_files_it_plans() -> None:
+    prompt = build_planning_prompt("Create one.py", "/w")
+    assert evaluate_completion_contract(prompt, content_text="Planned.", tool_calls_count=1).is_complete
+
+
+def test_a_planning_run_without_tickets_is_repeated_once(tmp_path: Path) -> None:
+    (tmp_path / "goal.md").write_text("Goal", encoding="utf-8")
+    prompts: List[str] = []
+
+    def spawn(cmd: List[str], cwd: str, timeout: float) -> int:
+        prompts.append(cmd[cmd.index("--task") + 1])
+        return 0
+
+    assert run_ticket_loop(_args(tmp_path, goal_file=str(tmp_path / "goal.md")), spawn_fn=spawn) == 1
+    assert len(prompts) == 2 and "no ticket was created" in prompts[1]
 
 
 def test_a_ticket_that_is_too_big_is_split_and_keeps_its_checks(tmp_path: Path) -> None:

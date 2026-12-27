@@ -52,7 +52,8 @@ def _to_result(command: str, reply: Any) -> CheckResult:
     data: Dict[str, Any] = inner if isinstance(inner, dict) else {}
     # Only a command that ran and returned 0 has passed; a refused one has not.
     passed = reply.get("ok") is True and data.get("status") == "ok" and data.get("returncode") == 0
-    parts = [data.get("stdout"), data.get("stderr"), data.get("error"), reply.get("error")]
+    # The end is kept, and what matters most stands at the end of the normal output.
+    parts = [data.get("stderr"), data.get("error"), reply.get("error"), data.get("stdout")]
     text = "\n".join(str(part).strip() for part in parts if part and str(part).strip())
     return CheckResult(command, passed, redact_secrets(text)[-_OUTPUT_TAIL_CHARS:])
 

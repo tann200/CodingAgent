@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from src.cli.ticket_checks import CheckFn, all_passed, describe_failures
 from src.cli.ticket_progress import Ledger, section, step_status
+from src.core.orchestration.graph.completion_contract import PLANNING_MARK
 from src.core.security.redaction import redact_secrets
 from src.tools._todo_tickets import TODO_ARTIFACT_OK, load_todo_json_strict, validate_ticket_schema
 from src.tools.todo_tools import _save_todo
@@ -35,13 +37,27 @@ How to split:
 # --- Handing over ----------------------------------------------------------------
 
 
-def note_handover(ledger: Ledger, step: Mapping[str, Any], report: Mapping[str, Any]) -> None:
+def _project_files(names: Any, workdir: str) -> List[str]:
+    """Paths inside the project, without caches and other hidden folders."""
+    root = Path(workdir).resolve()
+    found: List[str] = []
+    for name in names if isinstance(names, list) else []:
+        path = Path(str(name))
+        if path.is_absolute():
+            if not path.is_relative_to(root):
+                continue
+            path = path.relative_to(root)
+        if not any(part.startswith(".") or part == "__pycache__" for part in path.parts[:-1]):
+            found.append(path.as_posix())
+    return found[:20]
+
+
+def note_handover(ledger: Ledger, step: Mapping[str, Any], report: Mapping[str, Any], workdir: str) -> None:
     """Remember what a finished ticket changed, for the runs after it."""
     summary = " ".join(redact_secrets(str(report.get("result") or "")).split())
-    files = report.get("files")
     section(ledger, "handover")[str(step.get("ticket_id"))] = {
         "summary": summary[:_SUMMARY_CHARS],
-        "files": [str(name) for name in files][:20] if isinstance(files, list) else [],
+        "files": _project_files(report.get("files"), workdir),
     }
 
 
@@ -92,7 +108,7 @@ def build_split_prompt(step: Mapping[str, Any], failure: str, workdir: str, sche
     listed = "\n".join(f"  - {c}" for c in step.get("acceptance_criteria") or [])
     checks = "\n".join(f"  - `{c}`" for c in step.get("verify") or [])
     return (
-        "[TICKET-LOOP PLANNING] There is no user available during this run.\n"
+        f"{PLANNING_MARK} There is no user available during this run.\n"
         f"Working directory: {workdir}\n\n"
         f"The ticket below was too big: several attempts did not finish it. Split it into\n"
         f"2-{_MAX_PARTS} smaller tickets with manage_todo(action=\"create\", workdir=..., steps=[...],\n"
