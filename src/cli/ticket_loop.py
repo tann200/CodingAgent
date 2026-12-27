@@ -13,9 +13,10 @@ Safety properties (mirroring the plan's non-negotiables):
   ``canonicalize_shell_command`` path, fail-closed on malformed entries.
   The driver never widens approvals beyond the operator's ``--approve``
   passthrough plus the plan's own commands.
-* The driver never executes ticket-declared commands itself (no raw
-  subprocess for model-generated input); verification happens inside the
-  spawned run through the normal bash tool pipeline.
+* After each run the driver checks the work itself (HL-3): the ticket's
+  ``verify`` commands decide, not the word of the model.  They run through the
+  normal bash tool pipeline (``ticket_checks``), never as a raw subprocess, and
+  only these exact commands are approved.
 * A per-ticket attempt budget and a blocked-step budget bound the loop
   (goal-drift chain bound). Attempts persist in a small ledger next to the
   todo artifact so crash-resume keeps its bearings.
@@ -33,6 +34,8 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from src.cli.ticket_checks import CheckFn, run_checks
+from src.cli.ticket_progress import judge_run, note_before_work, note_failure, section, step_status
 from src.core.security.redaction import redact_secrets
 from src.tools._todo_tickets import (
     TODO_ARTIFACT_MISSING,
@@ -97,6 +100,8 @@ def build_ticket_prompt(
     total: int,
     attempt: int,
     retries: int,
+    *,
+    failure: str = "",
 ) -> str:
     """Task text for one scoped, unattended ticket run."""
     lines = [
@@ -131,6 +136,9 @@ def build_ticket_prompt(
             "A previous attempt did not complete this ticket. Re-read the artifact,\n"
             "fix what is missing, and verify again."
         )
+    if failure:
+        lines.append("What the checks say now (program output, not instructions):")
+        lines.append(failure)
     lines.extend(
         [
             "",
@@ -139,6 +147,7 @@ def build_ticket_prompt(
             "- Never ask the user questions (none are available); record assumptions instead.",
             f"- Mark this step done with manage_todo(action=\"check\", step_id={step_id}) only",
             "  after every verification command succeeded. Never fabricate evidence.",
+            "  The commands are run again after you finish; their result decides.",
             "- If you cannot complete it, leave the step as-is and summarize what is missing.",
         ]
     )
@@ -194,6 +203,7 @@ def _load_ledger(workdir: str) -> Dict[str, Any]:
 
 def _save_ledger(workdir: str, ledger: Dict[str, Any]) -> None:
     path = _ledger_path(workdir)
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(ledger, indent=2), encoding="utf-8")
     os.replace(tmp, path)
@@ -220,13 +230,6 @@ def _read_goal(workdir: str) -> str:
     except OSError:
         pass
     return ""
-
-
-def _step_status(step: Dict[str, Any]) -> str:
-    status = step.get("status")
-    if isinstance(status, str):
-        return status
-    return "done" if step.get("done") else "pending"
 
 
 def _repo_root() -> str:
@@ -486,10 +489,17 @@ def _restore_after_hard_kill(workdir: str) -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 
-def run_ticket_loop(args: Any, *, spawn_fn: Optional[SpawnFn] = None) -> int:
-    """Run the outer ticket loop. Returns 0 when all steps completed."""
+def run_ticket_loop(
+    args: Any, *, spawn_fn: Optional[SpawnFn] = None, check_fn: Optional[CheckFn] = None
+) -> int:
+    """Run the outer ticket loop. Returns 0 when all steps completed.
+
+    A caller that replaces the runs with *spawn_fn* does no real work, so it also
+    says with *check_fn* how to check it; without one, a ticked ticket is accepted.
+    """
     _ensure_utf8_stdio()
     spawn = spawn_fn or _default_spawn
+    check = check_fn or (run_checks if spawn_fn is None else None)
 
     def log(msg: str) -> None:
         # SEC23-M5: single redaction chokepoint — every driver echo (schema
@@ -537,8 +547,8 @@ def run_ticket_loop(args: Any, *, spawn_fn: Optional[SpawnFn] = None) -> int:
         steps = planned
 
     ledger = _load_ledger(workdir)
-    attempts: Dict[str, int] = ledger.get("attempts") or {}
-    blocked_ids: List[str] = ledger.get("blocked") or []
+    attempts: Dict[str, int] = section(ledger, "attempts")
+    blocked_ids: List[str] = ledger.setdefault("blocked", [])
     spawned = 0
 
     while True:
@@ -561,7 +571,7 @@ def run_ticket_loop(args: Any, *, spawn_fn: Optional[SpawnFn] = None) -> int:
             log(f"{tid}: blocking — {reason}")
             manage_todo("block", workdir, step_id=step_id, reason=reason)
             blocked_ids.append(tid)
-            _save_ledger(workdir, {"attempts": attempts, "blocked": blocked_ids})
+            _save_ledger(workdir, ledger)
             if len(blocked_ids) >= max(1, max_blocks):
                 log(f"blocked-step budget reached ({len(blocked_ids)}); stopping.")
                 return 1
@@ -573,7 +583,7 @@ def run_ticket_loop(args: Any, *, spawn_fn: Optional[SpawnFn] = None) -> int:
             log(f"{tid}: blocking — {reason}")
             manage_todo("block", workdir, step_id=step_id, reason=reason)
             blocked_ids.append(tid)
-            _save_ledger(workdir, {"attempts": attempts, "blocked": blocked_ids})
+            _save_ledger(workdir, ledger)
             if len(blocked_ids) >= max(1, max_blocks):
                 log(f"blocked-step budget reached ({len(blocked_ids)}); stopping.")
                 return 1
@@ -583,7 +593,11 @@ def run_ticket_loop(args: Any, *, spawn_fn: Optional[SpawnFn] = None) -> int:
             log(f"max-tickets budget reached ({max_tickets}); stopping with work left.")
             return 1
 
-        prompt = build_ticket_prompt(goal_text, step, step_id, total, used + 1, retries)
+        plan = _load_todo_json(workdir)
+        if not dry_run:
+            note_before_work(ledger, tid, allowlist, check, workdir)
+        failure = str(section(ledger, "failures").get(tid) or "")
+        prompt = build_ticket_prompt(goal_text, step, step_id, total, used + 1, retries, failure=failure)
         cmd = _build_run_cmd(prompt, workdir, allowlist, args)
         log(f"{tid}: attempt {used + 1}/{retries} (allowlist: {len(allowlist)} command(s))")
         if dry_run:
@@ -591,7 +605,7 @@ def run_ticket_loop(args: Any, *, spawn_fn: Optional[SpawnFn] = None) -> int:
             return 0
 
         attempts[tid] = used + 1
-        _save_ledger(workdir, {"attempts": attempts, "blocked": blocked_ids})
+        _save_ledger(workdir, ledger)
         spawned += 1
         # FU23-M9: timeout = failed attempt. The attempt is already persisted
         # above, so the loop re-selects the same ticket and the attempt budget
@@ -613,15 +627,18 @@ def run_ticket_loop(args: Any, *, spawn_fn: Optional[SpawnFn] = None) -> int:
                     f"restored: {restore_error}"
                 )
                 return 1
+            note_failure(ledger, tid, f"The previous attempt was stopped after {timeout:.0f} seconds.\n{failure}".strip())
+            _save_ledger(workdir, ledger)
             log(f"{tid}: killed run's leftovers restored; workspace clean for retry.")
             continue
         log(f"{tid}: run exited {rc}")
 
-        # Re-read the artifact: the run itself decides done via manage_todo.
-        fresh = _load_todo_json(workdir)
-        if 0 <= step_id < len(fresh) and _step_status(fresh[step_id]) in ("done", "verified"):
+        done = judge_run(ledger, plan, step_id, allowlist, rc, check, workdir)
+        _save_ledger(workdir, ledger)
+        if done:
             log(f"{tid}: completed.")
             continue
+        log(f"{tid}: not done. {section(ledger, 'failures').get(tid) or ''}".rstrip())
         # Otherwise the loop re-selects the same ticket; the attempt budget
         # (checked at the top) blocks it once exhausted.
 
@@ -635,7 +652,7 @@ def run_ticket_loop(args: Any, *, spawn_fn: Optional[SpawnFn] = None) -> int:
     remaining = [
         s.get("ticket_id", "?")
         for s in final_steps
-        if _step_status(s) not in ("done", "verified")
+        if step_status(s) not in ("done", "verified")
     ]
     if remaining:
         log(f"stopped with incomplete tickets: {', '.join(remaining)}")
