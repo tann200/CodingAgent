@@ -75,3 +75,12 @@ def test_output_is_read_after_the_stop_as_windows_needs(tmp_path: Path) -> None:
     with patch.object(sandbox.subprocess, "Popen", return_value=Proc()), pytest.raises(subprocess.TimeoutExpired) as info:
         sandbox._run_subprocess_proc_group(["x"], tmp_path, 1.0, capture_output=True, text=True)
     assert (info.value.output, info.value.stderr) == ("....F..", "warned")
+
+
+def test_the_model_is_told_to_run_only_related_tests() -> None:
+    """Two of three pytest-440 runs on 21a8c3e ended while waiting for the whole suite."""
+    from pathlib import Path
+
+    role = Path("src/config/agent-brain/roles/operational.md").read_text(encoding="utf-8")
+    assert "Do not run the whole suite unless the task asks for it" in role
+    assert "at most once, at the end" not in role

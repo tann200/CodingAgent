@@ -40,4 +40,4 @@ Refactor in the smallest safe steps. Each step must leave tests green. Work from
    - I/O (file reads, network) belongs at the edges; pass data inward.
 
 7. **Verify.**
-   Run the full test suite after each refactor step. If a step breaks tests, revert immediately and try a smaller step.
+   Run the related tests after each refactor step. If a step breaks tests, revert immediately and try a smaller step.
