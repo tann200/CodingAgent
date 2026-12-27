@@ -453,15 +453,15 @@ def resolve_runtime_policy(
     # CTX-PARITY: a live local n_ctx probe (LM Studio/llama-server) is the
     # same hard window the model will enforce.  Prefer it over tier defaults
     # when the caller or adapter has not already supplied a context window.
-    if resolved_ctx <= 0:
+    # The adapter knows the server's size, the live value how much of it to use.
+    if context_window <= 0:
         try:
-            from src.core.inference.provider_context import (
-                get_live_context_window,
-            )
+            from src.core.inference.provider_context import get_live_context_window
 
-            resolved_ctx = get_live_context_window(resolved_provider)
+            live = get_live_context_window(resolved_provider)
+            resolved_ctx = min(live, resolved_ctx) if live > 0 and resolved_ctx > 0 else (live or resolved_ctx)
         except Exception:
-            resolved_ctx = 0
+            pass
 
     override_tier = _resolve_provider_policy_tier_override(
         orchestrator, provider, resolved_model

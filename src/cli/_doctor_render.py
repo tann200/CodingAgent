@@ -129,7 +129,8 @@ def print_doctor_report(payload: Dict[str, Any]) -> None:
             print(f"    - Target Model:    {_C_CYAN}{p['target_model']}{_C_RESET}")
             print(f"    - Runtime Policy:  Tier: {_C_BOLD}{tier}{_C_RESET} | Flat Toolset: {_C_BOLD}{toolset}{_C_RESET} ({t_count} tools)")
             print(f"    - Execution Guard: Verify Mode: '{verify_m}' (SHA-256 deduplicated) | Parallel Reads: {p_reads} waves")
-            print(f"    - Context Budget:  {ctx:,} tokens | Thinking: {'Enabled' if pol.get('thinking_enabled') else 'Standard'}")
+            served = f" (server: {pol['served_context']:,})" if pol.get("served_context") else ""
+            print(f"    - Context Budget:  {ctx:,} tokens{served} | Thinking: {'Enabled' if pol.get('thinking_enabled') else 'Standard'}")
 
             t_val = p.get("tool_validation") or {}
             if t_val.get("schemas_valid"):

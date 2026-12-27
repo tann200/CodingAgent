@@ -60,6 +60,7 @@ _INTERNAL_TO_NESTED: Dict[str, str] = {
     "wire_session_id": "wireSessionId",
     "policy_tier": "policyTier",
     "model_policy_tiers": "modelPolicyTiers",
+    "model_context_limits": "modelContextLimits",
 }
 
 _NESTED_TO_INTERNAL: Dict[str, str] = {v: k for k, v in _INTERNAL_TO_NESTED.items()}

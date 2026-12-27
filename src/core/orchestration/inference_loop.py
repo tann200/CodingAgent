@@ -385,8 +385,11 @@ def _run_agent_once_with_runtime(
                 getattr(active_adapter, "models", None)
                 or (pm.get_active_models() if hasattr(pm, "get_active_models") else [])
             )
-            model_name = (
-                getattr(active_adapter, "default_model", None)
+            from src.core.inference.provider_utils import resolve_provider_and_model
+
+            model_name = (  # the model of this run, which ``--model`` may have changed
+                resolve_provider_and_model(orch)[1]
+                or getattr(active_adapter, "default_model", None)
                 or (active_models[0] if isinstance(active_models, list) and active_models else "")
             )
             ctx_len = active_adapter.get_loaded_context_length(model_name)

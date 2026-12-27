@@ -96,6 +96,8 @@ def apply_user_prefs_to_providers(
                     item["policy_tier"] = ov["policy_tier"]
                 if isinstance(ov.get("model_policy_tiers"), dict):
                     item["model_policy_tiers"] = dict(ov["model_policy_tiers"])
+                if isinstance(ov.get("model_context_limits"), dict):
+                    item["model_context_limits"] = dict(ov["model_context_limits"])
                 if not selected_provider and "active" in ov and isinstance(ov["active"], bool):
                     item["active"] = ov["active"]
         if selected_provider and pkey == selected_provider and selected_model:

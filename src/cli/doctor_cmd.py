@@ -342,7 +342,13 @@ def diagnose_openai_compat_provider(
     diag["target_model"] = chosen_model
 
     # Resolve ModelRuntimePolicy
-    policy: ModelRuntimePolicy = resolve_runtime_policy(model=chosen_model, provider=provider_name)
+    from src.core.inference.server_context import served_size, working_size
+
+    served = served_size(models_url, str(chosen_model))
+    policy: ModelRuntimePolicy = resolve_runtime_policy(
+        model=chosen_model, provider=provider_name,
+        context_window=working_size(str(chosen_model), served, provider_cfg.get("model_context_limits")),
+    )
     diag["policy"] = {
         "tier": policy.policy_tier,
         "toolset": policy.toolset_name,
@@ -352,6 +358,7 @@ def diagnose_openai_compat_provider(
         "verification_mode": policy.verification_mode,
         "parallel_reads": policy.max_parallel_reads,
         "context_window": policy.context_window,
+        "served_context": served,
         "thinking_enabled": policy.thinking_enabled,
     }
 

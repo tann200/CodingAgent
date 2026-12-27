@@ -91,6 +91,11 @@ provider tokenization or a throughput benchmark. `local-launch` generates
 local-model launch recommendations; it does not certify external runtime flags,
 hardware capacity or current model performance.
 
+Local servers are asked for their context size. A run uses up to 128,000 tokens
+with a 35B model and 32,768 with 9B and 12B, but never more than the server has.
+Change it for one model with `"modelContextLimits": {"qwen4-35b-a3b": 200000}` in
+the provider's `options`; `codingagent doctor` shows both numbers.
+
 `--version` prints the version. Output sent to a file or a pipe is UTF-8 without
 color codes; `NO_COLOR=1` turns colors off in a terminal too.
 

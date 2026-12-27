@@ -26,6 +26,7 @@ from typing import Any, Dict, List, Optional, Union
 import requests
 
 from src.core.inference.llm_client import LLMClient
+from src.core.inference.server_context import ServerContextMixin
 from src.core.inference.telemetry import with_telemetry
 from src.core.inference.wire_session import WIRE_SESSION_FIELD, session_field_allowed, session_headers_from_kwargs
 from src.core.utils.retry import is_retryable_status_code
@@ -34,7 +35,7 @@ from src.core.utils.strings import valid_str as _valid_str
 _logger = logging.getLogger(__name__)
 
 
-class OpenAICompatibleAdapter(LLMClient):
+class OpenAICompatibleAdapter(ServerContextMixin, LLMClient):
     """Base adapter for any OpenAI-compatible REST endpoint.
 
     Subclasses call ``super().__init__()`` with already-resolved values.
