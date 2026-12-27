@@ -530,8 +530,9 @@ def load_providers_config() -> List[Dict[str, Any]]:
 
         cfg_path = _pc.resolve_providers_config_path(None, _pc.__file__)
         if cfg_path and cfg_path.exists():
-            raw = json.loads(cfg_path.read_text(encoding="utf-8"))
-            entries = raw if isinstance(raw, list) else ([raw] if isinstance(raw, dict) else [])
+            from src.core.inference.provider_schema import normalize_providers_payload
+
+            entries = normalize_providers_payload(json.loads(cfg_path.read_text(encoding="utf-8")))
             if _pc.is_bundled_providers_config(cfg_path):
                 entries = _pc.apply_user_prefs_to_providers(
                     entries, _pc.canonical_provider_name
@@ -617,6 +618,17 @@ def build_doctor_diagnosis(args: Any = None) -> Dict[str, Any]:
         provider_results.append(res)
         if res.get("recommendations"):
             all_recommendations.extend(res["recommendations"])
+
+    # The route is built without asking a server; show what this one reported.
+    route_name = str((effective_route.get("provider") or {}).get("value") or "").lower()
+    for res in provider_results:
+        served = (res.get("policy") or {}).get("served_context")
+        if served and res["provider"] == route_name:
+            effective_route["served_context"] = served
+            effective_route["requested_context"] = {
+                "value": str(res["policy"]["context_window"]), "source": "server",
+                "detail": "working limit within the size that the server reports",
+            }
 
     # Compute overall health score
     online_count = sum(1 for p in provider_results if p.get("online") or p.get("status") in ("healthy", "configured"))
