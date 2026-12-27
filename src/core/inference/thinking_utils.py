@@ -423,17 +423,15 @@ def apply_reasoning_to_payload(
     return payload
 
 
-#: Thinking tokens per answer for Basalt when the provider entry sets none.  In
-#: solved runs qwen4-35b needed up to 1,400; runaway answers used 12,000 (FA26-29).
-DEFAULT_BASALT_THINKING_TOKENS = 4096
-
-
 def limit_basalt_thinking(provider: dict, payload: dict, model_name: str, kwargs: dict) -> None:
     """Send Basalt a thinking limit: ``--reasoning`` if set, else the configured one.
 
     Only the token limit is sent, never an effort level: Qwen4's template writes the
     level before the system message, and a change would cost the whole prompt cache.
     The small tiers keep their present behaviour until SM-8 has tested a change.
+    The limit lives in config (the provider entry's ``thinkingBudgetTokens``), never
+    in code: with neither flag nor key no field is sent, and the server's own budget
+    governs (owner decision 2026-12-27).
     """
     chosen = resolve_reasoning_effort(
         session_effort=kwargs.get("reasoning_effort"),
@@ -448,8 +446,9 @@ def limit_basalt_thinking(provider: dict, payload: dict, model_name: str, kwargs
         if kwargs.get("disable_thinking") or kwargs.get("policy_tier") in ("nano", "compact"):
             return
         configured = provider.get("thinking_budget_tokens")
-        tokens = DEFAULT_BASALT_THINKING_TOKENS if configured is None else int(configured)
-    if tokens > 0:
+        if configured is not None:
+            tokens = int(configured)
+    if tokens is not None and tokens > 0:
         payload["reasoning_budget_tokens"] = tokens
 
 

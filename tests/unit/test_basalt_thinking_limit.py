@@ -3,6 +3,10 @@
 Rerun 2026-12-27, pytest-440: six answers of 11,000 to 12,000 tokens took half of the
 run.  ``thinkingBudgetTokens`` was configured and ``--reasoning`` existed, but neither
 reached the server: the generic adapter knew no field for them.
+
+The limit comes from config only (owner decision 2026-12-27): the provider entry's
+``thinkingBudgetTokens`` or ``--reasoning``.  With neither, no field is sent and the
+server's own budget governs — no default lives in code.
 """
 
 from __future__ import annotations
@@ -41,9 +45,10 @@ def test_the_configured_limit_is_sent() -> None:
     assert _sent() == {"reasoning_budget_tokens": 4096}
 
 
-def test_a_configuration_without_the_key_is_limited_too() -> None:
-    # A provider file saved by an older version does not have the key.
-    assert _sent(limit=None) == {"reasoning_budget_tokens": 4096}
+def test_a_configuration_without_the_key_defers_to_the_server() -> None:
+    # A provider file saved by an older version does not have the key.  The budget
+    # then comes from the server's own config, never from a default in code.
+    assert _sent(limit=None) == {}
 
 
 def test_zero_means_no_limit() -> None:
