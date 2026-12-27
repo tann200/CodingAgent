@@ -49,3 +49,29 @@ def test_a_stopped_command_keeps_its_output_and_says_what_to_do(tmp_path: Path) 
         result = bash("python -m pytest testing", workdir=tmp_path, timeout_secs=7)
     assert result["stdout"] == "....F.." and result["interrupted"] is True
     assert "7 seconds" in result["error"] and "timeout_secs" in result["error"]
+
+
+def test_output_is_read_after_the_stop_as_windows_needs(tmp_path: Path) -> None:
+    """On Windows the timeout exception carries no output; a second read returns it."""
+    import subprocess
+
+    from src.tools import sandbox
+
+    class Proc:
+        pid, args, returncode = 2**30, ["x"], None
+        reads = 0
+
+        def communicate(self, input: Any = None, timeout: Any = None) -> Any:
+            self.reads += 1
+            if self.reads == 1:
+                raise subprocess.TimeoutExpired(self.args, timeout)
+            return "....F..", "warned"
+
+        def kill(self) -> None:
+            pass
+
+        poll = wait = lambda self, *a, **k: None
+
+    with patch.object(sandbox.subprocess, "Popen", return_value=Proc()), pytest.raises(subprocess.TimeoutExpired) as info:
+        sandbox._run_subprocess_proc_group(["x"], tmp_path, 1.0, capture_output=True, text=True)
+    assert (info.value.output, info.value.stderr) == ("....F..", "warned")

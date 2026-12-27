@@ -532,8 +532,10 @@ def _run_subprocess_proc_group(
                 proc.kill()
             except Exception:
                 pass
+        # Windows does not attach the output so far to the exception (FA26-46).
         try:
-            proc.wait(timeout=2.0)
+            _out, _err = proc.communicate(timeout=2.0)
+            exc.output, exc.stderr = _out or exc.output, _err or exc.stderr
         except Exception:
             pass
         raise exc
