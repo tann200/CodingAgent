@@ -703,6 +703,9 @@ def run_headless(
             out_payload.setdefault("result", result.get("assistant_message", ""))
             out_payload.setdefault("usage", _usage_summary)
             print(_json.dumps(redact_data(out_payload), ensure_ascii=False, default=str))
+            from src.cli.run_report import write_run_report
+
+            write_run_report(out_payload)
             return _finish(exit_code_for_status(_headless_status))
         elif output_format == "raw":
             print(redact_secrets(str(result.get("assistant_message", "") or "")))

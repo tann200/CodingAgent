@@ -34,7 +34,19 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from src.cli.run_report import RUN_REPORT_ENV, run_report_path, take_run_report
 from src.cli.ticket_checks import CheckFn, run_checks
+from src.cli.ticket_plan import (
+    PLANNING_RULES,
+    add_final_ticket,
+    build_split_prompt,
+    can_split,
+    clear_for_split,
+    describe_other_tickets,
+    finish_split,
+    note_handover,
+    start_split,
+)
 from src.cli.ticket_progress import judge_run, note_before_work, note_failure, section, step_status
 from src.core.security.redaction import redact_secrets
 from src.tools._todo_tickets import (
@@ -56,6 +68,21 @@ SpawnFn = Callable[[List[str], str, float], int]
 # ---------------------------------------------------------------------------
 
 
+_TICKET_SCHEMA = (
+    "Each step MUST be a ticket dict — a bare string is rejected by validation. Schema:\n"
+    "  {\n"
+    "    \"description\": \"one concrete outcome\",\n"
+    "    \"acceptance_criteria\": [\"objectively checkable statement\", ...],\n"
+    "    \"verify\": [\"exact shell command proving completion\", ...],\n"
+    "    \"deliverables\": [\"file or artifact\", ...],\n"
+    "    \"assumptions\": [\"assumption\", ...],\n"
+    "    \"research_mode\": \"repo\"\n"
+    "  }\n"
+    "Rules for verify entries: exact commands only (no wildcards, no pipes,\n"
+    "no &&); they become the exact-match bash allowlist for that ticket.\n"
+)
+
+
 def build_planning_prompt(goal_text: str, workdir: str, rejection: Optional[str] = None) -> str:
     """Task text for the one-shot planning run that creates the tickets.
 
@@ -74,20 +101,10 @@ def build_planning_prompt(goal_text: str, workdir: str, rejection: Optional[str]
     return (
         "[TICKET-LOOP PLANNING] There is no user available during this run.\n"
         f"Working directory: {workdir}\n\n"
-        "Read the goal below and create a small ticket plan (2-8 tickets) with\n"
+        "Read the goal below and create a small ticket plan (1-8 tickets) with\n"
         "manage_todo(action=\"create\", workdir=..., goal=..., steps=[...], depends_on=[...])."
         f"{correction}"
-        "Each step MUST be a ticket dict — a bare string is rejected by validation. Schema:\n"
-        "  {\n"
-        "    \"description\": \"one concrete outcome\",\n"
-        "    \"acceptance_criteria\": [\"objectively checkable statement\", ...],\n"
-        "    \"verify\": [\"exact shell command proving completion\", ...],\n"
-        "    \"deliverables\": [\"file or artifact\", ...],\n"
-        "    \"assumptions\": [\"assumption\", ...],\n"
-        "    \"research_mode\": \"repo\"\n"
-        "  }\n"
-        "Rules for verify entries: exact commands only (no wildcards, no pipes,\n"
-        "no &&); they become the exact-match bash allowlist for that ticket.\n"
+        f"\n{_TICKET_SCHEMA}\n{PLANNING_RULES}\n"
         "Do NOT execute the work yet; only create the plan.\n\n"
         f"GOAL:\n{goal_text}"
     )
@@ -102,6 +119,7 @@ def build_ticket_prompt(
     retries: int,
     *,
     failure: str = "",
+    others: str = "",
 ) -> str:
     """Task text for one scoped, unattended ticket run."""
     lines = [
@@ -131,6 +149,8 @@ def build_ticket_prompt(
     mode = step.get("research_mode")
     if mode:
         lines.append(f"Research mode: {mode} (do not exceed it; no web unless 'web').")
+    if others:
+        lines.extend(["", others])
     if attempt > 1:
         lines.append(
             "A previous attempt did not complete this ticket. Re-read the artifact,\n"
@@ -149,6 +169,8 @@ def build_ticket_prompt(
             "  after every verification command succeeded. Never fabricate evidence.",
             "  The commands are run again after you finish; their result decides.",
             "- If you cannot complete it, leave the step as-is and summarize what is missing.",
+            "- End with a short note for the next run: what changed, and the names and decisions",
+            "  it has to know.",
         ]
     )
     return "\n".join(line for line in lines if line != "")
@@ -417,6 +439,7 @@ def _default_spawn(
     env["PYTHONPATH"] = root if not existing else os.pathsep.join([root, existing])
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
+    env[RUN_REPORT_ENV] = str(run_report_path(cwd))
     popen_kwargs: Dict[str, Any] = {}
     if os.name == "nt":
         # HL-1: own process group so the targeted CTRL_BREAK_EVENT stop
@@ -489,6 +512,30 @@ def _restore_after_hard_kill(workdir: str) -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 
+def _split_ticket(
+    ledger: Dict[str, Any], step_id: int, workdir: str, timeout: float, args: Any, spawn: SpawnFn
+) -> int:
+    """Let a planning run split a ticket that could not be finished; return the number of parts."""
+    plan = _load_todo_json(workdir)
+    step = plan[step_id]
+    failure = str(section(ledger, "failures").get(str(step.get("ticket_id"))) or "")
+    prompt = build_split_prompt(step, failure, workdir, _TICKET_SCHEMA)
+    start_split(ledger, plan, step_id, workdir)
+    _save_ledger(workdir, ledger)  # First: after a crash the plan comes back from here.
+    clear_for_split(workdir)
+    restore_error = None
+    try:
+        spawn(_build_run_cmd(prompt, workdir, [], args), workdir, timeout)
+    except subprocess.TimeoutExpired:
+        clear_for_split(workdir)
+        restore_error = _restore_after_hard_kill(workdir)
+    parts = finish_split(ledger, workdir)
+    _save_ledger(workdir, ledger)
+    if restore_error is not None:
+        raise RuntimeError(restore_error)
+    return parts
+
+
 def run_ticket_loop(
     args: Any, *, spawn_fn: Optional[SpawnFn] = None, check_fn: Optional[CheckFn] = None
 ) -> int:
@@ -518,6 +565,11 @@ def run_ticket_loop(
     # planning over it would destroy evidence and the lenient reader would
     # report "nothing to do". Only a genuinely missing artifact takes the
     # planning path.
+    ledger = _load_ledger(workdir)
+    if ledger.get("splitting") and not dry_run:
+        clear_for_split(workdir)  # Stopped while splitting: go back to the whole plan.
+        finish_split(ledger, workdir)
+        _save_ledger(workdir, ledger)
     steps, status, detail = load_todo_json_strict(workdir)
     if status not in (TODO_ARTIFACT_OK, TODO_ARTIFACT_MISSING):
         log(f"error: todo artifact {status}; refusing to continue: {detail}")
@@ -546,7 +598,6 @@ def run_ticket_loop(
             return 1
         steps = planned
 
-    ledger = _load_ledger(workdir)
     attempts: Dict[str, int] = section(ledger, "attempts")
     blocked_ids: List[str] = ledger.setdefault("blocked", [])
     spawned = 0
@@ -559,7 +610,12 @@ def run_ticket_loop(
             log(f"error: manage_todo('next') failed: {nxt.get('error', 'unknown error')}")
             return 1
         if nxt.get("step_id") is None:
-            break
+            together = None if dry_run else add_final_ticket(ledger, workdir, check)
+            _save_ledger(workdir, ledger)
+            if together is None:
+                break
+            log(f"the parts passed alone, but not together; one more ticket repairs that. {together}")
+            continue
         step_id = int(nxt["step_id"])
         step = nxt.get("step") or {}
         tid = str(step.get("ticket_id") or f"step-{step_id}")
@@ -578,6 +634,17 @@ def run_ticket_loop(
             continue
 
         used = int(attempts.get(tid, 0))
+        may_run = not max_tickets or spawned < max_tickets
+        if used >= retries and check is not None and may_run and can_split(ledger, step):
+            log(f"{tid}: not finished after {used} attempt(s); splitting it into smaller tickets")
+            spawned += 1
+            try:
+                parts = _split_ticket(ledger, step_id, workdir, timeout, args, spawn)
+            except RuntimeError as exc:
+                log(f"{tid}: stopping — the killed run's files could not be restored: {exc}")
+                return 1
+            log(f"{tid}: split into {parts} tickets." if parts else f"{tid}: could not be split.")
+            continue
         if used >= retries:
             reason = f"attempt budget exhausted ({used}/{retries}) without completion"
             log(f"{tid}: blocking — {reason}")
@@ -597,7 +664,9 @@ def run_ticket_loop(
         if not dry_run:
             note_before_work(ledger, tid, allowlist, check, workdir)
         failure = str(section(ledger, "failures").get(tid) or "")
-        prompt = build_ticket_prompt(goal_text, step, step_id, total, used + 1, retries, failure=failure)
+        prompt = build_ticket_prompt(goal_text, step, step_id, total, used + 1, retries, failure=failure,
+                                     others=describe_other_tickets(ledger, plan, step_id))
+        take_run_report(workdir)  # Drop what an earlier run may have left.
         cmd = _build_run_cmd(prompt, workdir, allowlist, args)
         log(f"{tid}: attempt {used + 1}/{retries} (allowlist: {len(allowlist)} command(s))")
         if dry_run:
@@ -635,7 +704,10 @@ def run_ticket_loop(
 
         done = judge_run(ledger, plan, step_id, allowlist, rc, check, workdir)
         _save_ledger(workdir, ledger)
+        report = take_run_report(workdir)
         if done:
+            note_handover(ledger, step, report)
+            _save_ledger(workdir, ledger)
             log(f"{tid}: completed.")
             continue
         log(f"{tid}: not done. {section(ledger, 'failures').get(tid) or ''}".rstrip())
