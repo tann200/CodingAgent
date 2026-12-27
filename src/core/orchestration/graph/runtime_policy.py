@@ -483,7 +483,10 @@ def resolve_runtime_policy(
     base = replace(base, quality_profile=quality_profile)
 
     if resolved_ctx > 0:
-        base = replace(base, context_window=resolved_ctx)
+        from src.core.inference.server_context import compaction_ratio
+
+        ratio = compaction_ratio(orchestrator, base.compaction_trigger_ratio, resolved_ctx, p_tier)
+        base = replace(base, context_window=resolved_ctx, compaction_trigger_ratio=ratio)
 
     # Honor explicit WorkflowConfig attached to orchestrator (Finding 48)
     if orchestrator is not None:

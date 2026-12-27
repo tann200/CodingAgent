@@ -401,6 +401,7 @@ class _ContextPromptSectionsMixin:
         task_description: str,
         conversation_quota: int,
         use_native_tools: bool = False,
+        clear_at: Optional[float] = None,
     ) -> List[Dict[str, str]]:
         """Append filtered conversation history and the final task user message."""
         pruned_conversation = list(conversation)
@@ -419,7 +420,7 @@ class _ContextPromptSectionsMixin:
             if conversation_quota > 0
             else 1.0
         )
-        if pressure >= _PRUNE_PRESSURE_THRESHOLD:
+        if pressure >= (clear_at or _PRUNE_PRESSURE_THRESHOLD):
             pruned_conversation = self._prune_stale_tool_outputs(
                 list(conversation),
                 current_step_hint=task_description[:120] if task_description else None,

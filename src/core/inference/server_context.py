@@ -1,11 +1,12 @@
-"""How much context a local server offers, and how much of it a run uses (FA26-32).
+"""How much context a local server offers, and how a run divides it (FA26-32).
 
-Two numbers, on purpose:
+The owner sets up the model and its context on the server, so the size that the
+server reports is the limit, for every model.  ``modelContextLimits`` in the
+provider entry can set a smaller one.  From the size follow, in this order:
 
-* the *server's* size is a hard limit; the answer length is checked against it;
-* the *working* size decides when the history is shortened.  Small models lose
-  track in very long histories, so it is capped per tier.  ``modelContextLimits``
-  in the provider entry sets another cap for one model.
+* compaction, which keeps facts and notes, starts first;
+* old tool results are cleared only above that, as a safety net;
+* the prompt always leaves room for the answer.
 """
 
 from __future__ import annotations
@@ -16,15 +17,6 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
-
-#: Working size per policy tier.  nano and compact keep the size they had when it
-#: was fixed; a larger one needs its own benchmark (SM-8).
-WORKING_CONTEXT: Dict[str, int] = {
-    "nano": 16_384,
-    "compact": 32_768,
-    "standard": 128_000,
-    "frontier": 200_000,
-}
 
 _TIMEOUT_S = 3.0
 
@@ -70,11 +62,7 @@ def working_size(model: str, served: int, limits: Any = None) -> int:
     if isinstance(limits, dict):
         wanted = model.strip().lower()
         chosen = next((_positive(v) for k, v in limits.items() if str(k).strip().lower() == wanted), 0)
-    if not chosen:
-        from src.core.orchestration.graph.runtime_policy import resolve_policy_tier
-
-        chosen = WORKING_CONTEXT.get(resolve_policy_tier(model), WORKING_CONTEXT["compact"])
-    return min(chosen, served)
+    return min(chosen or served, served)
 
 
 def served_size(url: Optional[str], model: str, headers: Optional[Mapping[str, str]] = None) -> int:
@@ -90,22 +78,49 @@ def served_size(url: Optional[str], model: str, headers: Optional[Mapping[str, s
         return 0
 
 
-def prompt_budget(orchestrator: Any, tier: str) -> Tuple[int, int]:
-    """``(budget, most tokens of old results kept)`` for building one prompt.
+def _room_for_prompt(size: int, tier: str) -> int:
+    """What a prompt may use of *size*: the answer and a small margin stay free."""
+    from src.core.inference.model_output_caps import resolve_tier_output_cap
 
-    Old results are cleared at a share of the budget, without notes.  When the
-    server has room beyond the working size, a 35B run counts that room, so that
-    compaction, which keeps facts and notes, comes first (FA26-36).
-    """
+    return int((size - min(resolve_tier_output_cap(tier), size // 4)) * 0.95)
+
+
+def _sizes(orchestrator: Any) -> Tuple[int, int]:
+    """``(server, working)`` size; zeros when no local server reported one."""
+    from src.core.inference.provider_context import _load_active_context_length
+
+    served = _positive(getattr(getattr(orchestrator, "adapter", None), "context_window", 0))
+    return (served, min(_load_active_context_length(), served)) if served else (0, 0)
+
+
+def compaction_ratio(orchestrator: Any, ratio: float, size: int, tier: str) -> float:
+    """The trigger *ratio*, lowered where the answer needs the space above it."""
+    if size <= 0 or not _sizes(orchestrator)[0]:
+        return ratio
+    return min(ratio, 0.9 * _room_for_prompt(size, tier) / size)
+
+
+def prompt_budget(orchestrator: Any, tier: str) -> Tuple[int, int]:
+    """``(budget, most tokens of old results kept)`` for building one prompt."""
     from src.core.inference.provider_context import get_context_budget
 
-    budget = get_context_budget(model_tier=tier)
-    served = _positive(getattr(getattr(orchestrator, "adapter", None), "context_window", 0))
-    # 1.7 x the working size puts the 46% step above the 78% compaction trigger.
-    wider = int(served * 0.75)
-    if tier != "standard" or wider < 1.7 * WORKING_CONTEXT["standard"]:
-        return budget, 40_000
-    return wider, wider
+    served, working = _sizes(orchestrator)
+    if not served:
+        return get_context_budget(model_tier=tier), 40_000
+    budget = min(_room_for_prompt(served, tier), int(working * 1.25))
+    return budget, budget
+
+
+def clearing_share(orchestrator: Any, tier: str) -> Optional[float]:
+    """Share of the budget at which old results are cleared; ``None``: the default.
+
+    Clearing writes no notes, so it stays above the start of the compaction (FA26-36).
+    """
+    served, working = _sizes(orchestrator)
+    if not served:
+        return None
+    budget, _most = prompt_budget(orchestrator, tier)
+    return min(0.95 * budget, 0.9 * working) / budget
 
 
 class ServerContextMixin:

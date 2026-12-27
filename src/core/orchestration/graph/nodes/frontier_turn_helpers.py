@@ -68,7 +68,7 @@ async def prepare_turn_messages_impl(
         from src.core.context.prompt_ledger import shorten_old_outputs
         from src.core.context.quality_profiles import quality_profile_from_runtime_policy
         from src.core.context.tool_output_pruning import condense_stale_large_tool_outputs
-        from src.core.inference.server_context import prompt_budget
+        from src.core.inference.server_context import clearing_share, prompt_budget
         from src.core.orchestration.event_bus import run_with_correlation
         from src.core.orchestration.provider_capabilities import (
             resolve_provider_capabilities as _resolve_pc,
@@ -77,7 +77,7 @@ async def prepare_turn_messages_impl(
         cb = ContextBuilder(working_dir=getattr(orchestrator, "working_dir", None))
         prompt_tier = str(runtime_policy.get("policy_tier") or model_tier).lower() if isinstance(runtime_policy, dict) else model_tier
         token_budget, most = prompt_budget(orchestrator, prompt_tier)
-        history = shorten_old_outputs(orchestrator, history, token_budget=token_budget, most=most, shorten=lambda msgs, keep: prune_tool_outputs(condense_stale_large_tool_outputs(msgs, token_budget=token_budget), protect_tokens=keep))
+        history = shorten_old_outputs(orchestrator, history, token_budget=token_budget, most=most, step_at=clearing_share(orchestrator, prompt_tier), shorten=lambda msgs, keep: prune_tool_outputs(condense_stale_large_tool_outputs(msgs, token_budget=token_budget), protect_tokens=keep))
         if tools_schema is None:
             tools_schema = resolve_effective_tool_schemas(
                 orchestrator, runtime_policy, active_role=role
@@ -105,7 +105,7 @@ async def prepare_turn_messages_impl(
             retrieved_snippets=retrieved_snippets or [],
             provider_capabilities=provider_caps,
             model_tier=prompt_tier,
-            model_name=model_name,
+            model_name=model_name, clear_at=clearing_share(orchestrator, prompt_tier),
         )
         built_messages = await run_with_correlation(loop, None, partial_fn)
         messages = list(built_messages) if isinstance(built_messages, list) else []

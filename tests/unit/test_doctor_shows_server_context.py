@@ -50,14 +50,14 @@ def test_report_shows_working_and_server_size(server_url: str, capsys: pytest.Ca
                            workdir=None, validate_tools=False, trusted=None)
     payload: Dict[str, Any] = doctor_cmd.build_doctor_diagnosis(args)
     policy = payload["providers"][0]["policy"]
-    assert (policy["context_window"], policy["served_context"]) == (128_000, 300_000)
+    assert (policy["context_window"], policy["served_context"]) == (300_000, 300_000)
     route = payload["effective_route"]
-    assert route["requested_context"]["value"] == "128000"
+    assert route["requested_context"]["value"] == "300000"
     assert route["served_context"] == 300_000
 
     doctor_cmd.run_doctor(args)
     out = capsys.readouterr().out
-    assert "128,000 tokens" in out and "server: 300,000" in out
+    assert "300,000 tokens" in out and "server: 300,000" in out
     assert "65536" not in out and "65,536" not in out
     assert "NO CREDENTIALS" not in out
 

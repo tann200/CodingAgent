@@ -15,7 +15,7 @@ import pytest
 from src.core.context.prompt_ledger import shorten_old_outputs
 from src.core.context.token_truncation import estimate_text_tokens
 from src.core.inference import provider_context
-from src.core.inference.server_context import prompt_budget
+from src.core.inference.server_context import clearing_share, prompt_budget
 from src.core.orchestration.graph.runtime_policy import get_runtime_policy_for_tier
 
 
@@ -42,7 +42,8 @@ def _cleared(orch: Any, tier: str, tokens: int) -> bool:
         calls.append(keep)
         return messages
 
-    shorten_old_outputs(orch, history, token_budget=budget, shorten=shorten, most=most)
+    shorten_old_outputs(orch, history, token_budget=budget, shorten=shorten, most=most,
+                        step_at=clearing_share(orch, tier))
     return bool(calls)
 
 
@@ -54,14 +55,12 @@ def test_the_35b_keeps_results_until_compaction_starts() -> None:
 
 
 @pytest.mark.parametrize(("served", "tier"), [
-    (128_000, "standard"),  # no room to spare
-    (0, "standard"),        # size unknown
+    (0, "standard"),  # size unknown
     (None, "standard"),
-    (300_000, "compact"),   # 9B and 12B: unchanged until tested (SM-8)
-    (300_000, "nano"),
-    (200_000, "frontier"),
+    (0, "compact"),
+    (None, "frontier"),
 ])
-def test_everything_else_is_unchanged(served: Any, tier: str) -> None:
+def test_without_a_server_size_everything_is_unchanged(served: Any, tier: str) -> None:
     assert prompt_budget(_orch(served), tier) == (provider_context.get_context_budget(model_tier=tier), 40_000)
 
 

@@ -585,6 +585,7 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
         include_prior_context: bool = True,
         quality_phase: str | None = None,
         quality_profile: str | None = None,
+        clear_at: Optional[float] = None,
     ) -> List[Dict[str, str]]:
         # F10: Use dynamic token budget when max_tokens is not explicitly provided.
         if max_tokens is None:
@@ -740,6 +741,7 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
             task_description=task_description,
             conversation_quota=conversation_quota,
             use_native_tools=use_native_tools,
+            clear_at=clear_at,
         )
 
         if turn_state_reminder:

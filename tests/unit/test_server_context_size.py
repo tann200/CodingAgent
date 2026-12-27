@@ -1,4 +1,4 @@
-"""The context size comes from the server, up to a working limit (FA26-32).
+"""The context size comes from the server (FA26-32; no limit per model since 2026-12-27).
 
 Basalt served qwen4-35b with 300,000 tokens; CodingAgent assumed 65,536 and shortened
 the history five times in pytest-4497 (benchmark 2026-12-27).
@@ -42,8 +42,8 @@ def _adapter(url: str = "http://127.0.0.1:8080/v1", limits: Optional[Dict[str, A
 
 
 @pytest.mark.parametrize("model,size", [
-    ("qwen4-35b-a3b", 128000),          # the working limit
-    ("gemma-4-12b", 32768),             # as before
+    ("qwen4-35b-a3b", 300000),          # all of it: the owner sets it on the server
+    ("gemma-4-12b", 98304),             # small models too
     ("small-server-35b-qwen4", 40960),  # never more than the server has
     ("llama-cpp-qwen4-35b", 32768),     # what is loaded, not what was trained
     ("silent-qwen4-35b", 0),            # unknown: the old defaults apply
@@ -61,7 +61,7 @@ def test_a_limit_can_be_set_for_one_model() -> None:
 
 @pytest.mark.parametrize("bad", ["many", -5, None, True])
 def test_a_wrong_limit_is_ignored(bad: Any) -> None:
-    assert _adapter(limits={"qwen4-35b-a3b": bad}).get_loaded_context_length("qwen4-35b-a3b") == 128000
+    assert _adapter(limits={"qwen4-35b-a3b": bad}).get_loaded_context_length("qwen4-35b-a3b") == 300000
 
 
 def test_the_run_policy_uses_it() -> None:
@@ -70,7 +70,7 @@ def test_the_run_policy_uses_it() -> None:
     provider_context.set_active_context_length(size, provider_id="basalt")
     orchestrator = SimpleNamespace(adapter=adapter, _adapter=adapter, workflow_config=None)
     policy = resolve_runtime_policy(orchestrator, model="qwen4-35b-a3b", provider="basalt")
-    assert (policy.policy_tier, policy.context_window) == ("standard", 128000)
+    assert (policy.policy_tier, policy.context_window) == ("standard", 300000)
     # The answer may still use what the server really has.
     assert adapter._request_context_window() == 300000
 

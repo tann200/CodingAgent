@@ -101,10 +101,13 @@ provider tokenization or a throughput benchmark. `local-launch` generates
 local-model launch recommendations; it does not certify external runtime flags,
 hardware capacity or current model performance.
 
-Local servers are asked for their context size. A run uses up to 128,000 tokens
-with a 35B model and 32,768 with 9B and 12B, but never more than the server has.
-Change it for one model with `"modelContextLimits": {"qwen4-35b-a3b": 200000}` in
-the provider's `options`; `codingagent doctor` shows both numbers.
+The context size is set on the local server, together with the model. CodingAgent asks
+the server at the start of each task and uses all of it, for every model size; room for
+the answer stays free. Before the context is full, the history is summarized with its
+facts and notes. To use less for one model, add `"modelContextLimits":
+{"qwen4-35b-a3b": 128000}` to the provider's `options`. `codingagent doctor` shows the
+size in use and the server's. If the server does not report a size, defaults per model
+size apply.
 
 On Basalt, a 35B model also gets its own earlier thinking back with each request.
 `"keepThinking": false` in the provider entry turns that off.

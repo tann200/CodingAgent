@@ -248,6 +248,10 @@ def get_or_create_governor_for_orchestrator(
     """Return a cached KVCacheGovernor on *orchestrator*, resetting post-compaction."""
     if not model_name:
         return None
+    # A local server that reports its size has already reserved the memory for it.
+    served = getattr(getattr(orchestrator, "adapter", None), "context_window", 0)
+    if isinstance(served, int) and served > 0:
+        return None
     gov = getattr(orchestrator, "_kv_governor", None) if orchestrator is not None else None
     cached_model = getattr(orchestrator, "_kv_governor_model", None) if orchestrator is not None else None
     if gov is None or cached_model != model_name:
