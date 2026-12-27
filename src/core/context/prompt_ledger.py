@@ -151,14 +151,15 @@ def shorten_old_outputs(
     *,
     token_budget: int,
     shorten: Callable[[List[Message], int], List[Message]],
+    most: int = 40_000,
 ) -> List[Message]:
     """Shorten old tool outputs in steps instead of every turn; keep the result.
 
     A step starts at ``_STEP_AT`` of the budget and leaves ``_STEP_KEEPS`` (at
-    most 40,000 tokens) untouched.  It has to start below 50%: there the prompt
+    most *most* tokens) untouched.  It has to start below 50%: there the prompt
     builder clears every output older than three turns, again on every turn.
     """
-    keep = max(4_000, min(40_000, int(token_budget * _STEP_KEEPS)))
+    keep = max(4_000, min(most, int(token_budget * _STEP_KEEPS)))
     ledger = _ledger(orchestrator)
     if ledger is None:
         return shorten(history, keep)

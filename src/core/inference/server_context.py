@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import ipaddress
 import logging
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
@@ -88,6 +88,24 @@ def served_size(url: Optional[str], model: str, headers: Optional[Mapping[str, s
     except Exception as exc:  # server down or an unknown answer: keep the defaults
         logger.debug("server_context: no size from %s: %s", url, exc)
         return 0
+
+
+def prompt_budget(orchestrator: Any, tier: str) -> Tuple[int, int]:
+    """``(budget, most tokens of old results kept)`` for building one prompt.
+
+    Old results are cleared at a share of the budget, without notes.  When the
+    server has room beyond the working size, a 35B run counts that room, so that
+    compaction, which keeps facts and notes, comes first (FA26-36).
+    """
+    from src.core.inference.provider_context import get_context_budget
+
+    budget = get_context_budget(model_tier=tier)
+    served = _positive(getattr(getattr(orchestrator, "adapter", None), "context_window", 0))
+    # 1.7 x the working size puts the 46% step above the 78% compaction trigger.
+    wider = int(served * 0.75)
+    if tier != "standard" or wider < 1.7 * WORKING_CONTEXT["standard"]:
+        return budget, 40_000
+    return wider, wider
 
 
 class ServerContextMixin:
