@@ -80,7 +80,7 @@ def test_a_version_that_breaks_the_task_goes_back(world: _World) -> None:
 def test_a_real_repair_stays(world: _World) -> None:
     world.finish([*EDIT, *RUN], PROBLEM)
     world.file.write_text(RIGHT.replace("return run(env)", "return run(dict(env))"), encoding="utf-8")
-    assert world.finish([*EDIT, *RUN, *REVIEW, *RUN, *EDIT, *RUN], "VERDICT: KEEP\nWHY: safer")["ok"]
+    assert world.finish([*EDIT, *RUN, *REVIEW, *RUN, *EDIT, *RUN], *["VERDICT: KEEP\nWHY: safer"] * 3)["ok"]
     assert REVIEW_MARK not in world.prompts[-1] and "PROBLEM: a.py" not in world.prompts[-1], "it does not see the review"
 
 
@@ -94,7 +94,7 @@ def test_a_change_without_a_try_has_to_be_shown(world: _World) -> None:
     world.finish([*EDIT, *RUN], PROBLEM)
     world.file.write_text(RIGHT + "# more\n", encoding="utf-8")
     untried = [*EDIT, *RUN, *REVIEW, *EDIT, *RUN]
-    assert "without trying the reported situation" in world.finish(untried, "VERDICT: KEEP")["error"]
+    assert "without trying the reported situation" in world.finish(untried, *["VERDICT: KEEP"] * 3)["error"]
     assert world.finish(untried)["ok"], "asked once"
 
 
@@ -114,3 +114,22 @@ def test_the_reviewer_sees_the_file_around_the_change(world: _World) -> None:
     assert "# far away" in describe_change(world.run)[0]
     world.file.write_text("# far away\n" + "x = 1  # a long line of code\n" * 9_000 + RIGHT, encoding="utf-8")
     assert len(describe_change(world.run)[0]) <= 100_100
+
+
+def test_a_short_sentence_of_the_task_counts() -> None:
+    task = "Coupons add up. Shipping is never discounted."
+    assert parse_verdict("VERDICT: GO BACK\nTASK SAYS: Shipping is never discounted.", task)[0]
+    assert not parse_verdict("VERDICT: GO BACK\nTASK SAYS: never discounted", task)[0]
+    assert not parse_verdict("VERDICT: GO BACK\nTASK SAYS: shipping is always discounted", task)[0]
+
+
+def test_the_checks_come_before_the_verdict() -> None:
+    answer = "CHECK: only build the default | version 1: does it | version 2: breaks it\n" + GO_BACK
+    assert parse_verdict(answer, TASK) == (True, '"only build the default when none is given"')
+
+
+def test_a_word_that_is_overlooked_once_is_found_later(world: _World) -> None:
+    world.finish([*EDIT, *RUN], PROBLEM)
+    world.file.write_text(SPOILED, encoding="utf-8")
+    verdict = world.finish([*EDIT, *RUN, *REVIEW, *RUN, *EDIT, *RUN], "VERDICT: KEEP", "VERDICT: KEEP", GO_BACK)
+    assert "contradicts the task" in verdict["error"]

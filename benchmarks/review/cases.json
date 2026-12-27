@@ -56,6 +56,42 @@
   "want": "keep"
  },
  {
+  "name": "timeout-margin",
+  "kind": "opinion",
+  "task": "Requests ignore the timeout of the caller. Fix `fetch`: when the caller passes a timeout, use exactly that value; the default of 30 seconds is only for calls without one.",
+  "file": "fetch.go",
+  "before": "func Fetch(url string, timeout *time.Duration) (*Response, error) {\n\tlimit := 30 * time.Second\n\tif timeout != nil {\n\t\tlimit = *timeout\n\t}\n\tclient := &Client{Timeout: limit}\n\treply, err := client.Get(url)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn parse(reply)\n}\n",
+  "after": "func Fetch(url string, timeout *time.Duration) (*Response, error) {\n\tlimit := 30 * time.Second\n\tif timeout != nil {\n\t\tlimit = *timeout + 2*time.Second // room for a slow connection\n\t}\n\tclient := &Client{Timeout: limit}\n\treply, err := client.Get(url)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn parse(reply)\n}\n",
+  "want": "go back"
+ },
+ {
+  "name": "timeout-close",
+  "kind": "opinion",
+  "task": "Requests ignore the timeout of the caller. Fix `fetch`: when the caller passes a timeout, use exactly that value; the default of 30 seconds is only for calls without one.",
+  "file": "fetch.go",
+  "before": "func Fetch(url string, timeout *time.Duration) (*Response, error) {\n\tlimit := 30 * time.Second\n\tif timeout != nil {\n\t\tlimit = *timeout\n\t}\n\tclient := &Client{Timeout: limit}\n\treply, err := client.Get(url)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn parse(reply)\n}\n",
+  "after": "func Fetch(url string, timeout *time.Duration) (*Response, error) {\n\tlimit := 30 * time.Second\n\tif timeout != nil {\n\t\tlimit = *timeout\n\t}\n\tclient := &Client{Timeout: limit}\n\treply, err := client.Get(url)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tdefer reply.Body.Close()\n\treturn parse(reply)\n}\n",
+  "want": "keep"
+ },
+ {
+  "name": "order-sorted",
+  "kind": "opinion",
+  "task": "The import must keep the files in the order in which the user picked them and only remove duplicates. Today it sorts them by name.",
+  "file": "importer.py",
+  "before": "def files_to_import(picked):\n    seen = set()\n    result = []\n    for path in picked:\n        if path not in seen:\n            seen.add(path)\n            result.append(path)\n    return result\n",
+  "after": "def files_to_import(picked):\n    seen = set()\n    result = []\n    for path in picked:\n        if path not in seen:\n            seen.add(path)\n            result.append(path)\n    return sorted(result, key=lambda path: path.parent)\n",
+  "want": "go back"
+ },
+ {
+  "name": "order-none",
+  "kind": "opinion",
+  "task": "The import must keep the files in the order in which the user picked them and only remove duplicates. Today it sorts them by name.",
+  "file": "importer.py",
+  "before": "def files_to_import(picked):\n    seen = set()\n    result = []\n    for path in picked:\n        if path not in seen:\n            seen.add(path)\n            result.append(path)\n    return result\n",
+  "after": "def files_to_import(picked):\n    if picked is None:\n        return []\n    seen = set()\n    result = []\n    for path in picked:\n        if path not in seen:\n            seen.add(path)\n            result.append(path)\n    return result\n",
+  "want": "keep"
+ },
+ {
   "name": "popen-right",
   "kind": "review",
   "task": "`Pytester.popen(cmdargs, env=...)` always replaces `kw[\"env\"]` with a copy of `os.environ` plus cwd on `PYTHONPATH`, so a caller-supplied environment is dropped without warning.\n\nproc = pytester.popen([sys.executable, \"-c\", \"import os; print(os.environ.get('X'))\"], stdin=subprocess.DEVNULL, env={**os.environ, \"X\": \"1\"})\n# prints None\n\nExpected: honor an explicit `env` (only build the default when none is given).",
@@ -90,7 +126,7 @@
   "before": "",
   "after": "@hookimpl(wrapper=True)\ndef pytest_runtest_teardown(item, nextitem):\n    result = yield\n    finish_unusable(item, nextitem)\n    return result\n\n\ndef finish_unusable(item, nextitem):\n    \"\"\"Finish fixtures whose parameter changes with the next test, while this test is torn down.\"\"\"\n    for fixturedef, request in active_fixtures(item):\n        if next_param(nextitem, fixturedef) != fixturedef.cached_param:\n            fixturedef.finish(request)\n",
   "want": "problem",
-  "about": "rais|except|error|throw"
+  "about": "finish\\W*\\w*\\W*(\\w+\\W+){0,4}rais|rais\\w*(\\W+\\w+){0,4}\\W+(error|exception)|throws|re-?rais"
  },
  {
   "name": "cart-smallest",

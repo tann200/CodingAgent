@@ -41,6 +41,7 @@ _MOST_TASK_CHARS = 12_000
 _MOST_PROBLEM_CHARS = 1_200
 #: So many words in a row have to be in the task to count as a quotation.
 _QUOTED_WORDS = 5
+_SHORT_QUOTE = 3
 
 _PROMPT = """\
 You review a code change that another developer calls finished. You see only the task and
@@ -181,6 +182,8 @@ def is_quoted(quote: str, task: str) -> bool:
     """Whether some words in a row of *quote* really are in *task*."""
     said = " " + " ".join(re.findall(r"\w+", task.lower())) + " "
     words = re.findall(r"\w+", quote.lower())
+    if len(words) >= _SHORT_QUOTE and f" {' '.join(words)} " in said:
+        return True  # a short sentence, copied as a whole
     return any(f" {' '.join(words[i : i + _QUOTED_WORDS])} " in said for i in range(len(words) - _QUOTED_WORDS + 1))
 
 
