@@ -84,8 +84,10 @@ def test_other_servers_do_not_get_the_field() -> None:
     assert _sent(name="litellm") == {}
 
 
-def test_the_bundled_configuration_has_the_limit() -> None:
+def test_the_bundled_configuration_carries_no_budget() -> None:
+    # Owner decision 2026-12-27: the bundled entry ships no thinking budget;
+    # Basalt's own server config governs requests that name none.
     from src.core.inference.provider_config import load_provider_file
 
     entry = next(p for p in load_provider_file() if p.get("name") == "basalt")
-    assert entry["thinking_budget_tokens"] == 4096
+    assert "thinking_budget_tokens" not in entry
