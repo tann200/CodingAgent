@@ -14,6 +14,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Set, Tuple
 import yaml
 
 from src.core.orchestration.graph.nodes.in_loop_verification import compute_file_sha256
+from src.core.orchestration.whole_suite import tests_named_like
 from src.tools import verification_tools
 from src.tools.bash_security import BashRiskLevel, analyze_bash_command
 
@@ -48,8 +49,8 @@ def filter_unverified_files(
     current_hashes: Dict[str, str] = {}
     skipped = 0
     for raw in sorted(set(modified_files)):
-        if not raw:
-            continue
+        if not raw or ".pytest_cache" in re.split(r"[\\/]", str(raw)):
+            continue  # pytest writes it during our own check too
         resolved = resolve_modified_path(str(raw), workdir)
         key = str(resolved)
         digest = compute_file_sha256(resolved)
@@ -146,6 +147,10 @@ def discover_targeted_pytest_files(
             tests_root / "unit" / f"test_{stem}.py",
             tests_root / "integration" / f"test_{stem}.py",
         ):
+            _add(candidate)
+
+    if not matched:
+        for candidate in tests_named_like(modified_files, workdir):
             _add(candidate)
 
     # Fallback for small workspaces or tests whose filename doesn't mirror the module stem

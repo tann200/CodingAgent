@@ -130,7 +130,7 @@ def test_a_small_plain_change_needs_no_review(settings: Any, monkeypatch: Any, t
 
 
 def test_not_when_the_turns_run_out(settings: Any, monkeypatch: Any, tmp_path: Path) -> None:
-    verdict, model, _run = _finish(monkeypatch, tmp_path, PROBLEM, turns=100)
+    verdict, model, _run = _finish(monkeypatch, tmp_path, PROBLEM, turns=111)
     assert verdict["ok"] and not model.calls
 
 

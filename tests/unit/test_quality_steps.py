@@ -197,7 +197,7 @@ def test_steps_come_one_at_a_time(tmp_path: Path) -> None:
 
 def test_not_when_the_turns_run_out(tmp_path: Path) -> None:
     """At the turn limit the changes are undone; a skipped step costs less."""
-    assert missing_steps(_run(tmp_path, CHANGE), [], 91, 120) is None
+    assert missing_steps(_run(tmp_path, CHANGE), [], 111, 120) is None
 
 
 def test_it_stays_short(tmp_path: Path) -> None:

@@ -24,6 +24,8 @@ from src.core.orchestration.graph.untried_conditions import (
     is_test,
 )
 
+from src.core.orchestration.run_log import log_event
+
 logger = logging.getLogger(__name__)
 
 ERROR_CODE = "quality_steps_missing"
@@ -195,6 +197,11 @@ def _switched_on() -> bool:
     return config_loader.get("quality_steps", True) is not False
 
 
+def _too_late(turns_taken: int, turn_limit: int) -> bool:
+    """Less than ten turns are left, or a quarter when there are few."""
+    return turn_limit - turns_taken < min(10, turn_limit // 4)
+
+
 def missing_steps(
     orchestrator: Any,
     history: Sequence[Mapping[str, Any]],
@@ -207,11 +214,11 @@ def missing_steps(
 
     One step at a time: a small model does one clear thing better than a list.
 
-    Nothing is asked in the last quarter of the turns: a run that reaches the limit
-    loses its changes, and that would cost more than a skipped step.
+    Nothing is asked when the turns run out: a run that reaches the limit loses its
+    changes, and that would cost more than a skipped step.
     """
     step = getattr(orchestrator, "_step_snapshot_id", None)
-    if not step or turns_taken > turn_limit * 3 // 4:
+    if not step or _too_late(turns_taken, turn_limit):
         return None
     try:
         missing = _missing(orchestrator, history, task) if _switched_on() else {}
@@ -226,6 +233,7 @@ def missing_steps(
     asked[wanted] = asked.get(wanted, 0) + 1
     setattr(orchestrator, _ATTR, (step, asked))
     logger.info("quality_steps: missing: %s", wanted)
+    log_event(orchestrator, "quality_step", missing=wanted)
     return _not_finished(missing[wanted])
 
 
@@ -271,7 +279,7 @@ async def accept_or_ask(
     if not verdict.get("ok") or verdict.get("task_type") != "mutating" or orchestrator is None:
         return verdict
     request = missing_steps(orchestrator, history, turns_taken, turn_limit, task, steps=("check",))
-    if request is None and getattr(orchestrator, "_step_snapshot_id", None) and turns_taken <= turn_limit * 3 // 4:
+    if request is None and getattr(orchestrator, "_step_snapshot_id", None) and not _too_late(turns_taken, turn_limit):
         try:
             request = await _review(orchestrator, task)
         except Exception as exc:  # never stop a finished run over this

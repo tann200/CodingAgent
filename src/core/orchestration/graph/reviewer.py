@@ -27,6 +27,7 @@ from src.core.orchestration.graph.untried_conditions import (
     files_of_the_run,
     is_source,
 )
+from src.core.orchestration.run_log import log_event
 from src.core.security.redaction import redact_secrets
 
 logger = logging.getLogger(__name__)
@@ -203,9 +204,13 @@ async def review_change(orchestrator: Any, task: str, earlier: Optional[Review] 
         review = parse_review(await _ask(prompt, reviewer_settings(), orchestrator))
     except Exception as exc:  # a missing review never stops a finished run
         logger.warning("reviewer: no review: %s", type(exc).__name__)
+        log_event(orchestrator, "review", found=f"no review: {type(exc).__name__}", problems=[])
         return None
     found = "no usable answer" if review is None else f"{len(review.problems)} problem(s)"
-    logger.info("reviewer: %s in %.1f s", found, time.perf_counter() - started)
+    seconds = round(time.perf_counter() - started, 1)
+    logger.info("reviewer: %s in %.1f s", found, seconds)
+    log_event(orchestrator, "review", found=found, seconds=seconds, lines=size, places=len(places),
+              problems=list(review.problems) if review else [])
     return None if review is None else replace(review, change=change)
 
 

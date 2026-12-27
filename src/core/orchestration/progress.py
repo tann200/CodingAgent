@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set
 
 from src.core.orchestration.graph.completion_contract import _FILE_MUTATING_TOOL_NAMES
 from src.core.orchestration.graph.nodes.frontier_repeat_guard import repeat_replan_trigger
+from src.core.orchestration.run_log import log_turn
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +82,8 @@ def _last_turn(history: Sequence[Mapping[str, Any]]) -> List[tuple[str, str, str
 
 def note_progress(orchestrator: Any, history: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Judge the last turn; returns *history*, with a hint for the model when it is stuck."""
+    if orchestrator is not None:
+        log_turn(orchestrator, history)
     calls = _last_turn(history) if orchestrator is not None else []
     if not calls or all(tool == _WAITING for tool, _arguments, _result in calls):
         return history

@@ -241,6 +241,13 @@ that is getting somewhere. A run is stopped when it makes no progress: after 6 t
 a row without a new result the model gets a hint, and after 15 a new attempt starts. When
 the attempts are used up, the run ends as failed.
 
+### Run log
+
+`.codingAgent/run_log.jsonl` in the project shows what happened in a run: each command, the
+start of its result, the answers of the model, what the harness asked for and what the
+reviewer said. Secrets are removed and the content of written files is left out. The
+file stays on your computer. `"run_log": false` in the user `config.json` turns it off.
+
 ### Skills
 
 A skill is a folder with a `SKILL.md`, as in Claude Code, OpenCode and other agents

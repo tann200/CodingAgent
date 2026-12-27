@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 
 #: Up to this many test files the whole suite is usually quick.
 _SMALL_PROJECT = 25
@@ -20,9 +20,14 @@ _MOST_NAMES = 8
 _SKIP = frozenset({".git", ".venv", "venv", "node_modules", "__pycache__", "target", "dist", "build", ".tox", ".nox"})
 _TEST_FOLDERS = frozenset({"test", "tests", "testing", "__tests__", "spec", "specs"})
 _CODE = frozenset({".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".go", ".rs", ".java", ".kt", ".cs", ".rb", ".php"})
+_SUITE = r"\b(?:whole|full|entire|complete|all(?: of)?(?: the)?)\s+(?:[\w-]+\s+){0,2}(?:tests?|suites?)\b"
+#: "Run all tests", "all tests must pass", but not "all tests should print the same".
 _ASKED_FOR = re.compile(
-    r"\b(?:whole|full|entire|complete|all(?: of)?(?: the)?)\s+(?:[\w-]+\s+){0,2}(?:tests?|suites?)\b", re.IGNORECASE
+    rf"\b(?:run|execute|rerun)\b[^.\n]{{0,40}}{_SUITE}|{_SUITE}[^.\n]{{0,40}}\b(?:pass|passes|passing|green|succeeds?|runs?)\b",
+    re.IGNORECASE,
 )
+#: Pasted code and output is not a request.
+_PASTED = re.compile(r"```.*?(?:```|\Z)|^\s*(?:#|//|>).*$", re.DOTALL | re.MULTILINE)
 #: Options of pytest that take a value, which is no path.
 _WITH_VALUE = frozenset({"-p", "-o", "-c", "-n", "-W", "-r", "--tb", "--rootdir", "--maxfail", "--durations", "--timeout"})
 _NARROWS = re.compile(r"-k|-m|--(?:lf|last-failed|collect-only|co|version|help|fixtures)(?:=.*)?$|-h$")
@@ -109,10 +114,20 @@ def _related(tests: Sequence[str], changed: Sequence[str]) -> List[str]:
     return [test for test in tests if any(stem in Path(test).stem.lower() for stem in stems)][:_MOST_NAMES]
 
 
+def tests_named_like(changed: Iterable[str], workdir: Path) -> List[Path]:
+    """Python test files in any folder that are named after a changed module."""
+    stems = {Path(str(name)).stem for name in changed if str(name).endswith(".py")} - {"", "__init__", "conftest"}
+    if not stems:
+        return []
+    found = [Path(t) for t in _test_files(workdir) if t.endswith(".py")]
+    named = [workdir / t for t in found if re.sub(r"^test_|_test$", "", t.stem) in stems]
+    return [t for t in named if re.search(r"^\s*(?:async )?def test", t.read_text(encoding="utf-8", errors="replace"), re.M)][:_MOST_NAMES]
+
+
 def refuse_whole_suite(orchestrator: Any, name: str, arguments: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     """The error for a command that runs everything; ``None`` lets the call go on."""
     task = getattr(orchestrator, "_task_of_run", None)
-    if not isinstance(task, str) or not getattr(orchestrator, "_step_snapshot_id", None) or _ASKED_FOR.search(task):
+    if not isinstance(task, str) or not getattr(orchestrator, "_step_snapshot_id", None) or _ASKED_FOR.search(_PASTED.sub("", task)):
         return None
     from src.core import config_loader
     from src.core.orchestration.graph.untried_conditions import files_of_the_run, is_source
@@ -149,4 +164,4 @@ def refuse_whole_suite(orchestrator: Any, name: str, arguments: Mapping[str, Any
     }
 
 
-__all__ = ["is_whole_suite", "refuse_whole_suite"]
+__all__ = ["is_whole_suite", "refuse_whole_suite", "tests_named_like"]

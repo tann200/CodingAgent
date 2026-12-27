@@ -11,7 +11,8 @@ Fail closed -- the original failing result is kept -- whenever:
 * a changed file has no pre-edit content (missing journal entry);
 * the copy imported project code from the real workspace;
 * the failing test was changed by the session or is named in the task;
-* it is the first verification failure of the run: the agent is told first.
+* it is the first verification failure of the run: the agent is told first, except
+  when the only cause is a package that is not installed (FA26-53).
 
 Accepted failures are reported as ``skipped``, never ``ok``: a skipped check
 pays no red->green validation debt and is not shown as a passed check.
@@ -122,11 +123,12 @@ def run_targeted_tests(
         return result
     if not old:
         return result
-    names = ", ".join(old[:10]) + (f" (+{len(old) - 10} more)" if len(old) > 10 else "")
-    if recoveries < 1:
+    tests = list(old)
+    names = ", ".join(tests[:10]) + (f" (+{len(old) - 10} more)" if len(old) > 10 else "")
+    if recoveries < 1 and not all(_needs_a_package(error, workdir) for errors in old.values() for error in errors):
         return {
             **result,
-            "preexisting_failures": old[:50],
+            "preexisting_failures": tests[:50],
             "error": (
                 f"{len(old)} test failure(s) are the same without your edits: {names}. "
                 "If any of them is the bug you were asked to fix, your fix does not work yet: fix it. "
@@ -138,20 +140,20 @@ def run_targeted_tests(
         "reason": f"{len(old)} failure(s) already existed before the edit: {names}",
         "command": result.get("command"),
         "returncode": result.get("returncode"),
-        "preexisting_failures": old[:50],
+        "preexisting_failures": tests[:50],
     }
 
 
 def _old_failures(
     orch: Any, workdir: Path, targeted: Sequence[str], modified: List[str],
     task: str, failed_count: int, cancelled: Callable[[], bool],
-) -> List[str]:
-    """Return the failing test ids if ALL of them are old, else an empty list."""
+) -> Dict[str, List[str]]:
+    """Return ``{test id: errors}`` if ALL failures are old, else nothing."""
     if targeted:
         keys = [workspace_key(str(path), workdir) for path in targeted]
         files = [key for key in keys if key is not None]
         if len(files) != len(keys):
-            return []
+            return {}
     else:
         from src.tools._last_failed import last_failed_test_files
 
@@ -161,23 +163,23 @@ def _old_failures(
     for path in modified:
         key = workspace_key(str(path), workdir)
         if key is None:
-            return []
+            return {}
         if _CACHE_DIRS.intersection(Path(key).parts):
             continue
         if key not in journal:
-            return []  # e.g. changed by a shell command: no pre-edit content
+            return {}  # e.g. changed by a shell command: no pre-edit content
         changed[key] = journal[key]
     if not files or not changed:
-        return []
+        return {}
 
     now = _run(workdir, workdir, files)
     if now is None or not now or cancelled():
-        return []
+        return {}
     tests = sorted({key.split("|", 1)[0] for key in now})
     if len(tests) < failed_count:
-        return []  # flaky: the repeat run does not show every failure
+        return {}  # flaky: the repeat run does not show every failure
     if any(_must_count(test, changed, task) for test in tests):
-        return []
+        return {}
 
     private_dir = workdir / ".codingAgent"
     created_private_dir = not private_dir.exists()
@@ -185,7 +187,7 @@ def _old_failures(
     copy = Path(tempfile.mkdtemp(prefix="before-", dir=private_dir))
     try:
         if not _build_copy(workdir, copy, changed) or cancelled():
-            return []
+            return {}
         present = [name for name in files if (copy / name).is_file()]
         before = _run(copy, workdir, present) if present else None
     finally:
@@ -196,10 +198,23 @@ def _old_failures(
             except OSError:
                 logger.debug("private directory kept: not empty")
     if before is None:
-        return []
+        return {}
     if any(not error or before.get(key) != error for key, error in now.items()):
-        return []
-    return tests
+        return {}
+    errors: Dict[str, List[str]] = {}
+    for key, error in sorted(now.items()):
+        errors.setdefault(key.split("|", 1)[0], []).append(error)
+    return errors
+
+
+def _needs_a_package(error: str, workdir: Path) -> bool:
+    """The error is a missing module, and that module is no part of this project."""
+    match = re.search(r"No module named ['\"]([\w.]+)['\"]", error)
+    if match is None:
+        return False
+    top = match.group(1).split(".", 1)[0]
+    places = (workdir, workdir / "src", workdir / "lib")
+    return not any((place / top).exists() or (place / f"{top}.py").exists() for place in places)
 
 
 def _must_count(test_id: str, changed: Dict[str, Any], task: str) -> bool:
