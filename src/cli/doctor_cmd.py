@@ -666,8 +666,37 @@ def build_doctor_diagnosis(args: Any = None) -> Dict[str, Any]:
     }
 
 
+def check_images(provider: Optional[str], model: Optional[str], endpoint: Optional[str]) -> int:
+    """Show whether the model can see (PK-9); changes nothing."""
+    from src.core.inference.image_support import eye_test, passed
+    from src.core.inference.thinking_utils import strip_thinking
+
+    entries = {str(e.get("name") or "").lower(): e for e in load_providers_config()}
+    entry = entries.get((provider or "basalt").lower(), {})
+    url = (endpoint or str(entry.get("base_url") or "")).rstrip("/")
+    name = model or str(entry.get("default_model") or "")
+    if not url or not name:
+        print("No server or model known. Use --provider, --model or --endpoint.")
+        return 1
+    messages, colors = eye_test()
+    body: Any = {"model": name, "messages": messages, "max_tokens": 4_000}
+    try:
+        reply = requests.post(f"{url}/chat/completions", json=body, timeout=180)
+        reply.raise_for_status()
+        answer = strip_thinking(str(reply.json()["choices"][0]["message"].get("content") or "")).strip()
+    except (requests.RequestException, KeyError, IndexError, ValueError, TypeError) as exc:
+        print(f"{name} cannot see pictures here: the server did not accept one ({type(exc).__name__}).")
+        return 1
+    sees = passed(answer, colors)
+    print(f"Shown: {', '.join(colors)}. Answer: {answer[:200]}")
+    print(f"{name} {'can' if sees else 'cannot'} see pictures.")
+    return 0 if sees else 1
+
+
 def run_doctor(args: Any) -> int:
     """Execute the full doctor diagnostic audit and output findings."""
+    if args is not None and getattr(args, "images", False) is True:
+        return check_images(getattr(args, "provider", None), getattr(args, "model", None), getattr(args, "endpoint", None))
     payload = build_doctor_diagnosis(args)
     overall_status = payload["status"]
     provider_filter = payload["provider_filter"]

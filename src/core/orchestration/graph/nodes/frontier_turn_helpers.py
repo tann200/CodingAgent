@@ -9,6 +9,7 @@ import os
 import re
 from typing import Any, Awaitable, Callable, Dict, cast
 
+from src.core.inference.image_messages import with_pictures
 from src.core.inference.model_output_caps import apply_tier_call_policy
 from src.core.orchestration.graph.completion_contract import _MODIFYING_TOOL_NAMES
 from src.core.orchestration.graph.nodes.frontier_dispatch import (
@@ -162,7 +163,7 @@ async def call_llm_for_turn_impl(
         pass
 
     _call_kwargs: Dict[str, Any] = dict(
-        messages=messages,
+        messages=await with_pictures(messages, orchestrator, provider_name, model_name),
         provider=provider_name,
         model=model_name,
         tools=tools_schema or None,

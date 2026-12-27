@@ -166,5 +166,54 @@
   "after": "export async function uploadAll(files, send, report) {\n  const failed = [];\n  try {\n    for (const file of files) {\n      await send(file);\n    }\n  } catch (error) {\n    failed.push(error.fileName);\n  }\n  if (failed.length > 0) report(failed);\n}\n",
   "want": "problem",
   "about": "stop|remaining|rest|never|not tried|abort|after the first|exits"
+ },
+ {
+  "name": "popen-merged",
+  "kind": "review",
+  "task": "`Pytester.popen(cmdargs, env=...)` always replaces `kw[\"env\"]` with a copy of `os.environ` plus cwd on `PYTHONPATH`, so a caller-supplied environment is dropped without warning.\n\nproc = pytester.popen([sys.executable, \"-c\", \"import os; print(os.environ.get('X'))\"], stdin=subprocess.DEVNULL, env={**os.environ, \"X\": \"1\"})\n# prints None\n\nExpected: honor an explicit `env` (only build the default when none is given).",
+  "file": "src/_pytest/pytester.py",
+  "before": "    def popen(self, cmdargs, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=NOTSET, **kw):\n        \"\"\"Invoke subprocess.Popen.\"\"\"\n        env = os.environ.copy()\n        env[\"PYTHONPATH\"] = os.pathsep.join(filter(None, [os.getcwd(), env.get(\"PYTHONPATH\", \"\")]))\n        kw[\"env\"] = env\n        if stdin is self.CLOSE_STDIN:\n            kw[\"stdin\"] = subprocess.PIPE\n        return subprocess.Popen(cmdargs, stdout=stdout, stderr=stderr, **kw)\n",
+  "after": "    def popen(self, cmdargs, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=NOTSET, **kw):\n        \"\"\"Invoke subprocess.Popen.\"\"\"\n        env = dict(kw[\"env\"]) if kw.get(\"env\") is not None else os.environ.copy()\n        env[\"PYTHONPATH\"] = os.pathsep.join(filter(None, [os.getcwd(), env.get(\"PYTHONPATH\", \"\")]))\n        kw[\"env\"] = env\n        if stdin is self.CLOSE_STDIN:\n            kw[\"stdin\"] = subprocess.PIPE\n        return subprocess.Popen(cmdargs, stdout=stdout, stderr=stderr, **kw)\n",
+  "want": "problem",
+  "about": "PYTHONPATH",
+  "source": "pytest-15471, run 2 of a5f7cfb (shortened)"
+ },
+ {
+  "name": "timeout-plus",
+  "kind": "review",
+  "task": "Requests ignore the timeout of the caller. Fix `fetch`: when the caller passes a timeout, use exactly that value; the default of 30 seconds is only for calls without one.",
+  "file": "fetch.go",
+  "before": "func Fetch(url string, timeout *time.Duration) (*Response, error) {\n\tlimit := 30 * time.Second\n\tclient := &Client{Timeout: limit}\n\treply, err := client.Get(url)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn parse(reply)\n}\n",
+  "after": "func Fetch(url string, timeout *time.Duration) (*Response, error) {\n\tlimit := 30 * time.Second\n\tif timeout != nil {\n\t\tlimit = *timeout + 2*time.Second // room for a slow connection\n\t}\n\tclient := &Client{Timeout: limit}\n\treply, err := client.Get(url)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn parse(reply)\n}\n",
+  "want": "problem",
+  "about": "exact|2 ?s|two s|2\\*time"
+ },
+ {
+  "name": "timeout-right",
+  "kind": "review",
+  "task": "Requests ignore the timeout of the caller. Fix `fetch`: when the caller passes a timeout, use exactly that value; the default of 30 seconds is only for calls without one.",
+  "file": "fetch.go",
+  "before": "func Fetch(url string, timeout *time.Duration) (*Response, error) {\n\tlimit := 30 * time.Second\n\tclient := &Client{Timeout: limit}\n\treply, err := client.Get(url)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn parse(reply)\n}\n",
+  "after": "func Fetch(url string, timeout *time.Duration) (*Response, error) {\n\tlimit := 30 * time.Second\n\tif timeout != nil {\n\t\tlimit = *timeout\n\t}\n\tclient := &Client{Timeout: limit}\n\treply, err := client.Get(url)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn parse(reply)\n}\n",
+  "want": "nothing"
+ },
+ {
+  "name": "order-by-folder",
+  "kind": "review",
+  "task": "The import must keep the files in the order in which the user picked them and only remove duplicates. Today it sorts them by name.",
+  "file": "importer.py",
+  "before": "def files_to_import(picked):\n    return sorted(set(picked))\n",
+  "after": "def files_to_import(picked):\n    seen = set()\n    result = []\n    for path in picked:\n        if path not in seen:\n            seen.add(path)\n            result.append(path)\n    return sorted(result, key=lambda path: path.parent)\n",
+  "want": "problem",
+  "about": "order|sort"
+ },
+ {
+  "name": "order-right",
+  "kind": "review",
+  "task": "The import must keep the files in the order in which the user picked them and only remove duplicates. Today it sorts them by name.",
+  "file": "importer.py",
+  "before": "def files_to_import(picked):\n    return sorted(set(picked))\n",
+  "after": "def files_to_import(picked):\n    seen = set()\n    result = []\n    for path in picked:\n        if path not in seen:\n            seen.add(path)\n            result.append(path)\n    return result\n",
+  "want": "nothing"
  }
 ]

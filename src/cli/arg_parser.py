@@ -263,6 +263,7 @@ def parse_args(argv: list) -> argparse.Namespace:
         default=False,
         help="Output diagnostic report as structured JSON.",
     )
+    doctor_parser.add_argument("--images", action="store_true", help="Ask the model for the colors of a small picture.")
 
     # Phase 3.8: `skill` subcommand — list, inspect, and export agent skills
     skill_parser = subparsers.add_parser(

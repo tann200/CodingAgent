@@ -62,6 +62,7 @@ _INTERNAL_TO_NESTED: Dict[str, str] = {
     "policy_tier": "policyTier",
     "model_policy_tiers": "modelPolicyTiers",
     "model_context_limits": "modelContextLimits",
+    "image_models": "imageModels",
 }
 
 _NESTED_TO_INTERNAL: Dict[str, str] = {v: k for k, v in _INTERNAL_TO_NESTED.items()}

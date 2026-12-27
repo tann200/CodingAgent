@@ -143,6 +143,14 @@ def test_answers_are_read_leniently_but_need_a_situation() -> None:
     assert parse_review("no problems") is not None
 
 
+def test_lines_of_the_check_are_no_problems() -> None:
+    checks = "CHECK: only without env | merges PATH | breaks it\nCHECK: honor env | copies it | does it\n"
+    assert parse_review(checks + "NO PROBLEMS") is not None
+    assert not parse_review(checks + "NO PROBLEMS").problems  # type: ignore[union-attr]
+    review = parse_review(checks + PROBLEM)
+    assert review and len(review.problems) == 1 and "CHECK" not in review.problems[0]
+
+
 def test_a_project_cannot_choose_the_reviewer() -> None:
     assert {"reviewer", "quality_steps"} <= set(config_loader._UNTRUSTED_WORKSPACE_PRIVILEGED_KEYS)
 

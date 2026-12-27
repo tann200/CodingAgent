@@ -255,8 +255,13 @@ file stays on your computer. `"run_log": false` in the user `config.json` turns 
 
 A picture that an MCP tool returns, such as a Blender render, is stored in
 `.codingAgent/images/` of the project. The model gets one line with its size and path
-instead of the data. The folder keeps the newest 200 files, up to 200 MB. Models do not
-see the pictures themselves yet.
+instead of the data. The folder keeps the newest 200 files, up to 200 MB.
+
+A model that can see also gets the newest three to five pictures themselves. CodingAgent
+finds that out alone: the first time a run has a picture, the model has to name the colors
+of a small generated one. `codingagent doctor --images --provider basalt` shows the answer.
+`"imageModels": ["qwen4-*"]` in the options of a provider decides without asking; an empty
+list means that no model of it can see.
 
 ### Skills
 

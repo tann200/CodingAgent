@@ -159,7 +159,9 @@ def count_messages_tokens(
         if isinstance(content, list):
             # OpenAI multi-part content blocks
             for block in content:
-                if isinstance(block, dict):
+                if isinstance(block, dict) and block.get("type") == "image_url":
+                    total += 1_300  # about one screenshot
+                elif isinstance(block, dict):
                     total += count_tokens(
                         str(block.get("text") or block.get("content") or ""), model_hint
                     )

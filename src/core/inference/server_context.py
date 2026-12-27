@@ -108,6 +108,9 @@ def prompt_budget(orchestrator: Any, tier: str) -> Tuple[int, int]:
     if not served:
         return get_context_budget(model_tier=tier), 40_000
     budget = min(_room_for_prompt(served, tier), int(working * 1.25))
+    pictures = getattr(orchestrator, "_picture_tokens", 0)
+    if isinstance(pictures, int):
+        budget = max(budget // 2, budget - pictures)
     return budget, budget
 
 
