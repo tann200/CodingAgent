@@ -123,10 +123,10 @@
   "kind": "review",
   "task": "When using parametrized module scoped fixtures, their finalization output gets captured inconsistently. Tests run using a non-initial parametrization capture output from the previous parametrization's finalization instead.\n\nIf the fixture code produces output, that output should be consistently captured for every test using any of that fixture's parametrizations. If a fixture produces output for a specific fixture parametrization, that output must not be captured for tests using a different fixture parametrization.",
   "file": "src/_pytest/fixtures.py",
-  "before": "",
-  "after": "@hookimpl(wrapper=True)\ndef pytest_runtest_teardown(item, nextitem):\n    result = yield\n    finish_unusable(item, nextitem)\n    return result\n\n\ndef finish_unusable(item, nextitem):\n    \"\"\"Finish fixtures whose parameter changes with the next test, while this test is torn down.\"\"\"\n    for fixturedef, request in active_fixtures(item):\n        if next_param(nextitem, fixturedef) != fixturedef.cached_param:\n            fixturedef.finish(request)\n",
+  "before": "class FixtureDef:\n    \"\"\"One fixture with its current instance; ``cached_param`` is the parameter of that instance.\"\"\"\n\n    def finish(self, request):\n        \"\"\"Run the finalizers written by users, then drop the instance. Does nothing without one.\"\"\"\n        if not self.has_instance:\n            return\n        self.has_instance = False\n        while self.finalizers:\n            self.finalizers.pop()()\n\n\ndef active_fixtures(item):\n    \"\"\"``(fixturedef, request)`` of each fixture of *item* that has an instance now.\"\"\"\n    return [(d, r) for d, r in item.fixtures if d.has_instance]\n\n\ndef next_param(nextitem, fixturedef):\n    \"\"\"The parameter that the next test wants; the current one when it does not use the fixture.\"\"\"\n    if nextitem is None or fixturedef.name not in nextitem.params:\n        return fixturedef.cached_param\n    return nextitem.params[fixturedef.name]\n\n\n",
+  "after": "class FixtureDef:\n    \"\"\"One fixture with its current instance; ``cached_param`` is the parameter of that instance.\"\"\"\n\n    def finish(self, request):\n        \"\"\"Run the finalizers written by users, then drop the instance. Does nothing without one.\"\"\"\n        if not self.has_instance:\n            return\n        self.has_instance = False\n        while self.finalizers:\n            self.finalizers.pop()()\n\n\ndef active_fixtures(item):\n    \"\"\"``(fixturedef, request)`` of each fixture of *item* that has an instance now.\"\"\"\n    return [(d, r) for d, r in item.fixtures if d.has_instance]\n\n\ndef next_param(nextitem, fixturedef):\n    \"\"\"The parameter that the next test wants; the current one when it does not use the fixture.\"\"\"\n    if nextitem is None or fixturedef.name not in nextitem.params:\n        return fixturedef.cached_param\n    return nextitem.params[fixturedef.name]\n\n\n@hookimpl(wrapper=True)\ndef pytest_runtest_teardown(item, nextitem):\n    result = yield\n    finish_unusable(item, nextitem)\n    return result\n\n\ndef finish_unusable(item, nextitem):\n    \"\"\"Finish fixtures whose parameter changes with the next test, while this test is torn down.\"\"\"\n    for fixturedef, request in active_fixtures(item):\n        if next_param(nextitem, fixturedef) != fixturedef.cached_param:\n            fixturedef.finish(request)\n",
   "want": "problem",
-  "about": "finish\\W*\\w*\\W*(\\w+\\W+){0,4}rais|rais\\w*(\\W+\\w+){0,4}\\W+(error|exception)|throws|re-?rais"
+  "about": "finish\\W*\\w*\\W*(\\w+\\W+){0,4}rais|rais\\w*(\\W+\\w+){0,6}\\W+(error|exception|finish)|throws|unguarded|first (error|exception)|(aborts|stops|leaves) the loop|loop (aborts|stops)|remaining fixtures"
  },
  {
   "name": "cart-smallest",
@@ -147,5 +147,24 @@
   "after": "public int Fire(int barrels)\n{\n    if (Rounds < barrels) return 0;\n    int shots = barrels;\n    Rounds -= shots;\n    return shots;\n}\n",
   "want": "problem",
   "about": "one|last|left|refus|fewer|less"
+ },
+ {
+  "name": "upload-right",
+  "kind": "review",
+  "task": "Uploading a folder stops at the first file that fails. Fix it: every file must be tried, and at the end the user sees the list of files that failed.",
+  "file": "src/upload.js",
+  "before": "export async function uploadAll(files, send, report) {\n  for (const file of files) {\n    await send(file);\n  }\n}\n",
+  "after": "export async function uploadAll(files, send, report) {\n  const failed = [];\n  for (const file of files) {\n    try {\n      await send(file);\n    } catch {\n      failed.push(file.name);\n    }\n  }\n  if (failed.length > 0) report(failed);\n}\n",
+  "want": "nothing"
+ },
+ {
+  "name": "upload-stops",
+  "kind": "review",
+  "task": "Uploading a folder stops at the first file that fails. Fix it: every file must be tried, and at the end the user sees the list of files that failed.",
+  "file": "src/upload.js",
+  "before": "export async function uploadAll(files, send, report) {\n  for (const file of files) {\n    await send(file);\n  }\n}\n",
+  "after": "export async function uploadAll(files, send, report) {\n  const failed = [];\n  try {\n    for (const file of files) {\n      await send(file);\n    }\n  } catch (error) {\n    failed.push(error.fileName);\n  }\n  if (failed.length > 0) report(failed);\n}\n",
+  "want": "problem",
+  "about": "stop|remaining|rest|never|not tried|abort|after the first|exits"
  }
 ]
