@@ -478,6 +478,33 @@ Specification: [app-spec](analysis/2026-12-26-app-spec.md). **Draft: do not star
 it, APP-0 to APP-8 there replace CP-1 to CP-6. The security checklist stays binding. APP-1 needs FA26-21.
 If the headless plan below is approved, HL-4 replaces APP-1 and HL-5 replaces APP-2.
 
+## Pack tasks (PK)
+
+Plan, rules and tickets: [packs plan](plans/packs/PLAN.md). Not while a benchmark runs.
+
+| ID / priority / state | Scope | Test | Depends on |
+| --- | --- | --- | --- |
+| PK-1 / P0 / open | Stage A: Go and Rust checks work on Windows. Review before the merge. | `tests/unit/test_checks_without_sandbox.py` | — |
+| PK-2 / P1 / open | Stage A: The pack file and its loader. Review before the merge. | `tests/unit/test_pack_file.py` | — |
+| PK-3 / P1 / open | Stage A: Find the packs of a project. | `tests/unit/test_pack_detect.py` | PK-2 |
+| PK-4 / P1 / open | Stage A: Run the checks of a pack. Review before the merge. | `tests/unit/test_pack_checks.py` | PK-1, PK-3 |
+| PK-5 / P1 / open | Stage A: The final check uses packs; Go and Rust become packs. Review before the merge. | `tests/unit/test_packs_in_final_check.py` | PK-4 |
+| PK-6 / P1 / open | Stage A: Pack: .NET. | `tests/unit/test_pack_dotnet.py` | PK-5 |
+| PK-7 / P1 / open | Stage A: Pack: Godot, without pictures. | `tests/unit/test_pack_godot.py` | PK-6 |
+| PK-8 / P0 / open | Stage B: A picture from a tool no longer floods the context. | `tests/unit/test_mcp_pictures.py` | — |
+| PK-9 / P1 / open | Stage B: Know whether a model can see. | `tests/unit/test_image_support.py` | — |
+| PK-10 / P1 / open | Stage B: Send pictures with a request. Review before the merge. | `tests/unit/test_image_messages.py` | PK-8, PK-9 |
+| PK-11 / P1 / open | Stage B: Look at a picture file. | `tests/unit/test_view_image.py` | PK-10 |
+| PK-12 / P1 / open | Stage B: Visual work is looked at before it is finished. Review before the merge. | `tests/unit/test_visual_quality_step.py` | PK-5, PK-10 |
+| PK-13 / P2 / open | Stage C: Tools of a pack on demand. Review before the merge. | `tests/unit/test_pack_tool_groups.py` | PK-2 |
+| PK-14 / P2 / open | Stage C: Pack: web design. | `tests/unit/test_pack_web.py` | PK-5, PK-11 |
+| PK-15 / P2 / open | Stage C: Pack: Godot, with pictures. | `tests/unit/test_pack_godot_pictures.py` | PK-7, PK-12 |
+| PK-16 / P2 / open | Stage C: Pack: Blender. | `tests/unit/test_pack_blender.py` | PK-12, PK-13 |
+| PK-17 / P2 / open | Stage C: Pack: CAD with SolidCraft. Review before the merge. | `tests/unit/test_pack_cad.py` | PK-13 |
+| PK-18 / P2 / open | Stage C: Make your own pack. | `tests/unit/test_pack_cmd.py` | PK-5 |
+| PK-19 / P2 / open | Stage D: Benchmark for all stacks. Review before the merge. | `tests/unit/test_bench_packs.py` | PK-5 |
+| PK-20 / P2 / open | Stage D: The first twelve tasks. Review before the merge. | `tests/unit/test_bench_packs_tasks.py` | PK-19 |
+
 ## Headless tasks (HL) — proposed 2026-12-26
 
 Plan and evidence: [headless-plan](analysis/2026-12-26-headless-plan.md). **Start only after the owner has approved

@@ -1,0 +1,163 @@
+[
+  {
+    "description": "PK-13: Tools of a pack on demand. An MCP server such as Blender offers more tools than a 35B model can use well. The model loads a small group when it needs it.\nDo:\n1. `tools` in `pack.json`: groups with a name, one line of description, an MCP server name and at most eight tools. Example: `blender-model`, `blender-render`.\n2. `load_tool_group` accepts these names. Its description lists only groups whose server is connected.\n3. Loading a group replaces the group before it, so the number of tools stays the same.\n4. Offer `load_tool_group` to 9B and 12B models too when a pack with groups matches the project.\nTraps:\n- Tools that no group names stay hidden.\n- The permission questions of MCP tools do not change: loading a group approves nothing.\n- `runtime_policy.py` has 810 of 810 lines. Put logic into `tool_group_tools.py`.\n- The type `ToolGroupName` is fixed today; the list has to be made when the schema is built.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "done": false,
+    "acceptance_criteria": [
+      "With a fake server of 40 tools, the model sees only the group it loaded.",
+      "A second group replaces the first.",
+      "A group of a server that is not connected is not offered."
+    ],
+    "verify": [
+      ".venv/Scripts/python.exe -m pytest tests/unit/test_pack_tool_groups.py -q",
+      ".venv/Scripts/python.exe scripts/gates.py lint",
+      ".venv/Scripts/python.exe scripts/gates.py types"
+    ],
+    "deliverables": [
+      "src/tools/tool_group_tools.py",
+      "src/core/orchestration/graph/tool_budget.py",
+      "src/core/packs/pack_file.py",
+      "tests/unit/test_pack_tool_groups.py"
+    ],
+    "assumptions": [
+      "PK-2 is merged"
+    ],
+    "research_mode": "repo",
+    "depends_on": [],
+    "ticket_id": "T-001"
+  },
+  {
+    "description": "PK-14: Pack: web design. A page is opened in a real browser and checked for errors at two sizes.\nDo:\n1. `check_page.py` opens a local file or a `localhost` address with Playwright, at 390 and 1440 pixels width.\n2. It fails on script errors, failed requests, a page that is wider than the window, text under 12 pixels, pictures without `alt`, and links or buttons without a name.\n3. It stores a screenshot per size in `.codingAgent/images/` and prints the paths.\n4. Playwright is an optional extra `web`. Without it the check is `skipped` with the install command.\n5. `visual: true`. The skill: at most 80 lines on layout, spacing, type, color contrast and states, with things to check instead of general advice.\nTraps:\n- Only `file:` inside the workspace and `localhost`. Block every other request.\n- A project with its own dev server: start it with the project's command, wait for the port, always stop it.\n- Do not detect `package.json` alone; a server without pages is no web design. Need an `.html`, `.css`, `.tsx`, `.vue` or `.svelte` file in the change.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "done": false,
+    "acceptance_criteria": [
+      "A page with a script error, one that is too wide and one with a missing `alt` each fail with a clear line.",
+      "A clean page passes and leaves two screenshots.",
+      "A request to another host is blocked."
+    ],
+    "verify": [
+      ".venv/Scripts/python.exe -m pytest tests/unit/test_pack_web.py -q",
+      ".venv/Scripts/python.exe scripts/gates.py lint",
+      ".venv/Scripts/python.exe scripts/gates.py types"
+    ],
+    "deliverables": [
+      "src/config/packs/web/pack.json",
+      "src/config/packs/web/scripts/check_page.py",
+      "src/config/packs/web/skills/web-design/SKILL.md",
+      "pyproject.toml",
+      "tests/unit/test_pack_web.py"
+    ],
+    "assumptions": [
+      "PK-5 is merged",
+      "PK-11 is merged"
+    ],
+    "research_mode": "repo",
+    "depends_on": [],
+    "ticket_id": "T-002"
+  },
+  {
+    "description": "PK-15: Pack: Godot, with pictures. The harness makes pictures of a running scene.\nDo:\n1. A script of the pack starts a scene, waits some frames, stores a picture, and ends. Scene, number of frames and size are arguments.\n2. Optional: a list of input actions with times, so that a car drives before the picture is made.\n3. Set `visual: true`.\nTraps:\n- Without a window there is no picture. The script needs a real window; say so when there is no screen.\n- The script must not be copied into the project of the user.\n- Limit the time to 60 s and stop the program also when it hangs.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "done": false,
+    "acceptance_criteria": [
+      "With a fake Godot, the arguments and the path of the picture are right.",
+      "A program that hangs is stopped.",
+      "By hand on Windows: one picture of a real scene, path noted in the commit message."
+    ],
+    "verify": [
+      ".venv/Scripts/python.exe -m pytest tests/unit/test_pack_godot_pictures.py -q",
+      ".venv/Scripts/python.exe scripts/gates.py lint",
+      ".venv/Scripts/python.exe scripts/gates.py types"
+    ],
+    "deliverables": [
+      "src/config/packs/godot/pack.json",
+      "src/config/packs/godot/skills/godot-checks/SKILL.md",
+      "tests/unit/test_pack_godot_pictures.py"
+    ],
+    "assumptions": [
+      "PK-7 is merged",
+      "PK-12 is merged"
+    ],
+    "research_mode": "repo",
+    "depends_on": [],
+    "ticket_id": "T-003"
+  },
+  {
+    "description": "PK-16: Pack: Blender. Models are made by scripts, measured, and shown as a picture. The connection to a running Blender is an extra, not a condition.\nDo:\n1. Detect `*.blend` and Python files that import `bpy`.\n2. `inspect.py` runs in Blender without a window and prints JSON: objects, sizes in meters, triangles, open edges, flipped faces, materials, missing files.\n3. `render.py` makes pictures from the front, the side and at an angle, at 768 pixels.\n4. Tool groups for the MCP server when it is connected (PK-13).\n5. The skill: work with scripts, real sizes, names for objects, apply scale, check with `inspect.py`, then look at the pictures.\nTraps:\n- A script error must end Blender with an error code; look up the option in `blender --help`.\n- Never save over the `.blend` file of the user: work on a copy unless the task says so.\n- Give the path of the program in `packs.programs.blender`.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "done": false,
+    "acceptance_criteria": [
+      "A script with an error fails the check.",
+      "A cube of 2 m is reported as 2 x 2 x 2 with 12 triangles (needs Blender; skipped without it).",
+      "The file of the user has the same bytes after `inspect` and `render`."
+    ],
+    "verify": [
+      ".venv/Scripts/python.exe -m pytest tests/unit/test_pack_blender.py -q",
+      ".venv/Scripts/python.exe scripts/gates.py lint",
+      ".venv/Scripts/python.exe scripts/gates.py types"
+    ],
+    "deliverables": [
+      "src/config/packs/blender/pack.json",
+      "src/config/packs/blender/scripts/inspect.py",
+      "src/config/packs/blender/scripts/render.py",
+      "src/config/packs/blender/skills/blender-modeling/SKILL.md",
+      "tests/unit/test_pack_blender.py"
+    ],
+    "assumptions": [
+      "PK-12 is merged"
+    ],
+    "research_mode": "repo",
+    "depends_on": [
+      0
+    ],
+    "ticket_id": "T-004"
+  },
+  {
+    "description": "PK-17: Pack: CAD with SolidCraft. Parts are built from commands, measured and exported. First find out what the connection offers.\nDo:\n1. Step 1, only reading: how does SolidCraft start its MCP server, which tools does it have, does it work without the Claude app, can it measure and export without a click? Write the answers to `cad-notes.md`. If it only works inside the Claude app, stop there and report.\n2. Step 2: groups for building, measuring and exporting, at most eight tools each.\n3. Step 3: a check that compares the measured sizes with the numbers in the task, requires valid closed bodies, and exports STEP and STL.\nTraps:\n- Do not guess tool names. Take them from the server's own list.\n- Sizes always with their unit.\n- A size is right when the measurement says so, not the picture.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "done": false,
+    "acceptance_criteria": [
+      "`cad-notes.md` answers the four questions with the commands that were used.",
+      "With a fake server: a part of the wrong size fails, a right one passes.",
+      "No tool is offered when the server is not connected."
+    ],
+    "verify": [
+      ".venv/Scripts/python.exe -m pytest tests/unit/test_pack_cad.py -q",
+      ".venv/Scripts/python.exe scripts/gates.py lint",
+      ".venv/Scripts/python.exe scripts/gates.py types"
+    ],
+    "deliverables": [
+      "docs/plans/packs/cad-notes.md",
+      "src/config/packs/cad/pack.json",
+      "src/config/packs/cad/skills/cad-parts/SKILL.md",
+      "tests/unit/test_pack_cad.py"
+    ],
+    "research_mode": "repo",
+    "depends_on": [
+      0
+    ],
+    "ticket_id": "T-005"
+  },
+  {
+    "description": "PK-18: Make your own pack. A new stack or tool takes an hour, not a change in CodingAgent.\nDo:\n1. `codingagent pack list` shows each pack, where it comes from, and which programs are missing.\n2. `codingagent pack new NAME` writes a folder with a commented example.\n3. `codingagent pack check NAME --workdir DIR` shows whether the pack matches the project and runs its checks once.\n4. A guide of one page, with Java as the worked example.\nTraps:\n- `pack new` never writes over an existing folder.\n- Names: small letters, digits, `-`; no path parts.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "done": false,
+    "acceptance_criteria": [
+      "`pack new` followed by `pack check` works on a sample project.",
+      "A broken `pack.json` is explained with file and field."
+    ],
+    "verify": [
+      ".venv/Scripts/python.exe -m pytest tests/unit/test_pack_cmd.py -q",
+      ".venv/Scripts/python.exe scripts/gates.py lint",
+      ".venv/Scripts/python.exe scripts/gates.py types"
+    ],
+    "deliverables": [
+      "src/cli/pack_cmd.py",
+      "src/cli/arg_parser.py",
+      "src/main.py",
+      "docs/plans/packs/make-a-pack.md",
+      "README.md",
+      "tests/unit/test_pack_cmd.py"
+    ],
+    "assumptions": [
+      "PK-5 is merged"
+    ],
+    "research_mode": "repo",
+    "depends_on": [],
+    "ticket_id": "T-006"
+  }
+]

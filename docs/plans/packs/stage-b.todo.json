@@ -1,0 +1,131 @@
+[
+  {
+    "description": "PK-8: A picture from a tool no longer floods the context. All MCP clients put the base64 data of a picture into the text for the model. One screenshot can fill the context. This is a bug today.\nDo:\n1. One function for all four clients: text blocks become text; a picture block is stored as a file and becomes `[picture 1: 1280x720 png, .codingAgent/images/<hash>.png]`.\n2. Store under `.codingAgent/images/`, named by content hash, at most 200 files and 200 MB; the oldest go first.\n3. Return the pictures also as a list `images: [{path, media_type, width, height}]` next to the text.\n4. Other binary blocks (sound, files) become one line with type and size.\nTraps:\n- Check the first bytes: only PNG, JPEG and WebP are stored. The server's own type is not to be trusted.\n- Read width and height from the header; no new dependency.\n- Limit: 10 MB per picture. A bigger one becomes a line of text.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "done": false,
+    "acceptance_criteria": [
+      "No base64 reaches the text of a tool result, for all four transports.",
+      "The stored file has the same bytes as the block.",
+      "Data that is no picture is not stored."
+    ],
+    "verify": [
+      ".venv/Scripts/python.exe -m pytest tests/unit/test_mcp_pictures.py -q",
+      ".venv/Scripts/python.exe scripts/gates.py lint",
+      ".venv/Scripts/python.exe scripts/gates.py types"
+    ],
+    "deliverables": [
+      "src/core/mcp/mcp_content.py",
+      "src/core/mcp/_pinned_transport.py",
+      "src/core/mcp/mcp_client.py",
+      "src/core/mcp/mcp_http_client.py",
+      "tests/unit/test_mcp_pictures.py"
+    ],
+    "research_mode": "repo",
+    "depends_on": [],
+    "ticket_id": "T-001"
+  },
+  {
+    "description": "PK-9: Know whether a model can see. The harness sends pictures only to models that can read them. The local qwen4 can.\nDo:\n1. `can_see(provider, model) -> bool` reads `imageModels` (names and patterns) of the provider entry. Without an entry: `false`.\n2. `codingagent doctor --images` sends one small generated picture (left half red, right half blue) and asks for the two colors in order. It prints whether the model can see and the line to add to the config.\n3. The picture goes as an `image_url` part with a `data:` address, as OpenAI-compatible servers expect.\nTraps:\n- `doctor` never writes the config.\n- A server that refuses pictures with an error means `no`, not a crash.\n- The generated PNG needs only `zlib` and `struct`.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "done": false,
+    "acceptance_criteria": [
+      "With a fake server that answers `red, blue`, doctor reports yes and prints the config line.",
+      "A wrong answer or an error status reports no.",
+      "`can_see` knows patterns such as `qwen4-*`."
+    ],
+    "verify": [
+      ".venv/Scripts/python.exe -m pytest tests/unit/test_image_support.py -q",
+      ".venv/Scripts/python.exe scripts/gates.py lint",
+      ".venv/Scripts/python.exe scripts/gates.py types"
+    ],
+    "deliverables": [
+      "src/core/inference/image_support.py",
+      "src/cli/doctor_cmd.py",
+      "src/core/inference/provider_schema.py",
+      "tests/unit/test_image_support.py"
+    ],
+    "research_mode": "repo",
+    "depends_on": [],
+    "ticket_id": "T-002"
+  },
+  {
+    "description": "PK-10: Send pictures with a request. A picture that a tool returned or the user added is shown to the model.\nDo:\n1. The history keeps only the line of text with the path. Just before the call, `with_pictures(messages, provider, model)` adds the picture itself in a user message directly after that tool result.\n2. Only when `can_see` is true. Otherwise the line says that this model cannot see pictures.\n3. The last three pictures are sent. Older ones stay as text.\n4. Count a picture as `width * height / 750` tokens, at least 100, at most 4,000, in `count_messages_tokens` and in the compaction budget.\nTraps:\n- A picture inside a `tool` message is refused by many servers. Use a user message.\n- The prompt cache needs the same beginning in every request. Drop old pictures only in steps of three, not one per turn, and test how much of the prompt stays the same.\n- Compaction, redaction and the run log must never see base64.\n- Never send a file from outside the workspace or `.codingAgent/images/`.\n- `frontier_loop_node.py` has 600 of 600 lines. Do not touch it.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "done": false,
+    "acceptance_criteria": [
+      "With a fake server, the request holds the picture right after the tool result.",
+      "A model that cannot see gets text only.",
+      "Ten pictures in one run: no request holds more than five, and the beginning of the prompt changes at most every third picture.",
+      "The stored session holds no base64."
+    ],
+    "verify": [
+      ".venv/Scripts/python.exe -m pytest tests/unit/test_image_messages.py tests/unit/test_append_only_prompt.py tests/unit/test_module_sizes.py -q",
+      ".venv/Scripts/python.exe scripts/gates.py lint",
+      ".venv/Scripts/python.exe scripts/gates.py types"
+    ],
+    "deliverables": [
+      "src/core/inference/image_messages.py",
+      "src/core/orchestration/graph/nodes/frontier_turn_helpers.py",
+      "src/core/inference/tokenizer.py",
+      "tests/unit/test_image_messages.py"
+    ],
+    "research_mode": "repo",
+    "depends_on": [
+      0,
+      1
+    ],
+    "ticket_id": "T-003"
+  },
+  {
+    "description": "PK-11: Look at a picture file. The model can open a picture of the project, and the user can add one to a task.\nDo:\n1. Tool `view_image(path)`: same path rules as `read_file`, same picture rules as PK-8, result with `images`.\n2. Show the tool only when `can_see` is true, so that other models pay no tokens for it.\n3. `--image FILE` (repeatable) for `--task` adds pictures to the first message.\n4. `read_file` on a picture says: use `view_image`.\nTraps:\n- Secret files and folders outside the workspace stay blocked.\n- A new tool needs its entry in `TOOL_PERMISSIONS` (read only) and in the tool contracts.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "done": false,
+    "acceptance_criteria": [
+      "A PNG in the project reaches the model.",
+      "A renamed text file is refused.",
+      "`--image` with a missing file ends with a clear message before the run starts.",
+      "A model that cannot see does not get the tool."
+    ],
+    "verify": [
+      ".venv/Scripts/python.exe -m pytest tests/unit/test_view_image.py -q",
+      ".venv/Scripts/python.exe scripts/gates.py lint",
+      ".venv/Scripts/python.exe scripts/gates.py types"
+    ],
+    "deliverables": [
+      "src/tools/image_tools.py",
+      "src/tools/tools_config.py",
+      "src/core/orchestration/role_config.py",
+      "src/cli/arg_parser.py",
+      "src/main.py",
+      "tests/unit/test_view_image.py"
+    ],
+    "research_mode": "repo",
+    "depends_on": [
+      2
+    ],
+    "ticket_id": "T-004"
+  },
+  {
+    "description": "PK-12: Visual work is looked at before it is finished. For packs with `visual: true`, the quality steps ask for a picture made after the last edit, and the reviewer sees it.\nDo:\n1. New step `look`: a changed source file belongs to a visual pack, the model can see, and no picture was made after the last edit. Asked once: make the picture, look at it, name what differs from the task.\n2. The reviewer gets the last two pictures when its own model can see (`can_see` of the reviewer's provider and model).\n3. Its instructions then also ask for overlapping, cut off, unreadable or missing parts, but not for taste.\nTraps:\n- A model that cannot see is never asked.\n- The order stays: check, review, look, tests, code, scratch.\n- The reviewer still has no tools.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "done": false,
+    "acceptance_criteria": [
+      "A changed page without a picture is sent back once; with a picture it is accepted.",
+      "The review request holds the pictures only when the reviewer can see.",
+      "Work without a visual pack behaves as before."
+    ],
+    "verify": [
+      ".venv/Scripts/python.exe -m pytest tests/unit/test_visual_quality_step.py tests/unit/test_quality_steps.py tests/unit/test_reviewer.py -q",
+      ".venv/Scripts/python.exe scripts/gates.py lint",
+      ".venv/Scripts/python.exe scripts/gates.py types"
+    ],
+    "deliverables": [
+      "src/core/orchestration/graph/quality_steps.py",
+      "src/core/orchestration/graph/reviewer.py",
+      "tests/unit/test_visual_quality_step.py"
+    ],
+    "assumptions": [
+      "PK-5 is merged"
+    ],
+    "research_mode": "repo",
+    "depends_on": [
+      2
+    ],
+    "ticket_id": "T-005"
+  }
+]

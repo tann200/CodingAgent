@@ -1,0 +1,46 @@
+[
+  {
+    "description": "PK-19: Benchmark for all stacks. The same small tasks for CodingAgent and OpenCode, with the same model, on every stack.\nDo:\n1. A task is a folder: `task.md`, `start/`, `check.json` (commands of the grader), `hidden/` (files that are copied in only for grading).\n2. Import the running of the two agents from `bench_agent_faceoff.py`. A fresh folder per run, three repeats, never both agents at once.\n3. Result per run: solved or not, part of the checks, seconds, turns, tokens. Keep the run log.\n4. `--dry-run` grades `start/` (must fail) and `solution/` (must pass) for every task, without a model.\nTraps:\n- Do not change `scripts/bench_real_issues.py`.\n- The agents never see `hidden/` or `solution/`.\n- Only the owner starts real runs.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "done": false,
+    "acceptance_criteria": [
+      "`--dry-run` finds a task whose start already passes and one whose solution fails.",
+      "The folder of a run holds no hidden file before grading."
+    ],
+    "verify": [
+      ".venv/Scripts/python.exe -m pytest tests/unit/test_bench_packs.py -q",
+      ".venv/Scripts/python.exe scripts/gates.py lint",
+      ".venv/Scripts/python.exe scripts/gates.py types"
+    ],
+    "deliverables": [
+      "scripts/bench_packs.py",
+      "benchmarks/packs/README.md",
+      "tests/unit/test_bench_packs.py"
+    ],
+    "assumptions": [
+      "PK-5 is merged"
+    ],
+    "research_mode": "repo",
+    "depends_on": [],
+    "ticket_id": "T-001"
+  },
+  {
+    "description": "PK-20: The first twelve tasks. Two tasks each for Python, TypeScript, C#, Godot, web design, and Blender.\nDo:\n1. Prefer bugs that were really fixed in the owner's own projects: `start/` is the state before the fix, `hidden/` holds the test of the fix. Ask the owner which projects may be used.\n2. One task per stack is a repair, one is something small and new.\n3. Web, Godot and Blender are graded by facts: no errors, sizes, number of parts, contrast. A picture goes to the owner; it gives no points.\nTraps:\n- No task may come from a bug that was used to build this plan.\n- Write the task as a user would. Do not name the hidden cases, but the task text must decide each of them.\n- A second person or model has to solve the task from its text alone before it counts.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "done": false,
+    "acceptance_criteria": [
+      "`bench_packs.py --dry-run` is green for all twelve."
+    ],
+    "verify": [
+      ".venv/Scripts/python.exe -m pytest tests/unit/test_bench_packs_tasks.py -q",
+      ".venv/Scripts/python.exe scripts/gates.py lint",
+      ".venv/Scripts/python.exe scripts/gates.py types"
+    ],
+    "deliverables": [
+      "tests/unit/test_bench_packs_tasks.py"
+    ],
+    "research_mode": "repo",
+    "depends_on": [
+      0
+    ],
+    "ticket_id": "T-002"
+  }
+]

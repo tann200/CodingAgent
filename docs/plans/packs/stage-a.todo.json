@@ -1,0 +1,172 @@
+[
+  {
+    "description": "PK-1: Go and Rust checks work on Windows. On Windows without the WSL sandbox, `run_required_check` answers `verifier_unavailable`. The final check then fails and undoes correct work, in every Go and Rust project. Python tests already run there without that sandbox.\nDo:\n1. Add the user setting `checks_without_sandbox`: `true` or `false`. Without a setting it is `false`, so nothing changes by itself.\n2. When it is `true` and the workspace is trusted, `run_required_check` runs the command as `run_tests` does and returns its real result with `sandbox_enforced: false`.\n3. When it is `false`, keep the status `error`, but name the setting and the reason in the message to the user.\n4. Add the key to `_UNTRUSTED_WORKSPACE_PRIVILEGED_KEYS`.\nTraps:\n- Do not turn `verifier_unavailable` into `ok` or `skipped`.\n- A check without sandbox pays no red-green debt. `record_command` decides that; do not change it.\n- `tests/unit/test_polyglot_verification.py` must pass unchanged.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "done": false,
+    "acceptance_criteria": [
+      "Setting on, no sandbox: a passing `go vet` gives `ok`, a failing one gives `fail`.",
+      "Setting off: the result is as before, and the message names the setting.",
+      "A project config cannot switch it on."
+    ],
+    "verify": [
+      ".venv/Scripts/python.exe -m pytest tests/unit/test_checks_without_sandbox.py tests/unit/test_polyglot_verification.py -q",
+      ".venv/Scripts/python.exe scripts/gates.py lint",
+      ".venv/Scripts/python.exe scripts/gates.py types"
+    ],
+    "deliverables": [
+      "src/tools/_verification_formatters.py",
+      "src/core/config_loader.py",
+      "README.md",
+      "tests/unit/test_checks_without_sandbox.py"
+    ],
+    "research_mode": "repo",
+    "depends_on": [],
+    "ticket_id": "T-001"
+  },
+  {
+    "description": "PK-2: The pack file and its loader. A pack adds a stack or a tool without new code in CodingAgent. It is a folder with `pack.json`, and optionally `skills/` and `scripts/`.\nDo:\n1. Read packs from `src/config/packs/<name>/` (bundled) and `~/.coding_agent/packs/<name>/` (own ones; honor `CODINGAGENT_DATA_DIR`). An own pack replaces a bundled one with the same name.\n2. Frozen dataclasses `Pack` and `Check`. `Pack`: name, description, detect (file patterns), sources (suffixes), checks, tools, visual (bool), folder. `Check`: name, command (list of strings), when (`small`, `always`), timeout_s, needs (program).\n3. Placeholders in commands: `{project}`, `{changed}`, `{related_tests}`, `{pack}`. An unknown placeholder makes the pack invalid.\n4. An invalid pack is left out with one log line that names the file and the field. It never raises.\n5. User config `packs.disabled` takes names, as `skills.disabled` does. Add `packs` to the privileged keys.\nTraps:\n- NEVER read a pack from the project folder: its commands would run without a question.\n- Commands are lists, never one string. No shell.\n- Limits: 64 KB per file, 50 packs, 10 checks per pack.\n- `src/config` must be part of the wheel: `pyproject.toml` already packs `src/`.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "done": false,
+    "acceptance_criteria": [
+      "A valid pack is loaded with all fields.",
+      "A pack in the project folder is ignored.",
+      "A wrong type, an unknown field, an unknown placeholder and a file that is too big are each refused with a log line.",
+      "`packs.disabled` hides a pack."
+    ],
+    "verify": [
+      ".venv/Scripts/python.exe -m pytest tests/unit/test_pack_file.py -q",
+      ".venv/Scripts/python.exe scripts/gates.py lint",
+      ".venv/Scripts/python.exe scripts/gates.py types"
+    ],
+    "deliverables": [
+      "src/core/packs/__init__.py",
+      "src/core/packs/pack_file.py",
+      "src/core/config_loader.py",
+      "tests/unit/test_pack_file.py"
+    ],
+    "research_mode": "repo",
+    "depends_on": [],
+    "ticket_id": "T-002"
+  },
+  {
+    "description": "PK-3: Find the packs of a project. The harness knows which packs belong to the files that changed, also when one repository holds several projects.\nDo:\n1. `packs_for(workdir, changed) -> list[tuple[Pack, Path]]`: for each changed file, look upwards from its folder to `workdir` for the first folder that matches a `detect` pattern. That folder is the project folder.\n2. Without changed files, look only in `workdir` and its direct subfolders.\n3. At most three results, in a fixed order: most changed files first, then by name.\nTraps:\n- Never leave `workdir`, also not through a link.\n- Skip the folders that `whole_suite._SKIP` names; reuse that set.\n- Two packs may match the same folder, such as .NET and Godot. Return both.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "done": false,
+    "acceptance_criteria": [
+      "A repository with `api/` in Go and `web/` in TypeScript gives the right pack for each changed file.",
+      "A Godot .NET project gives both packs.",
+      "A project without a known stack gives an empty list."
+    ],
+    "verify": [
+      ".venv/Scripts/python.exe -m pytest tests/unit/test_pack_detect.py -q",
+      ".venv/Scripts/python.exe scripts/gates.py lint",
+      ".venv/Scripts/python.exe scripts/gates.py types"
+    ],
+    "deliverables": [
+      "src/core/packs/detect.py",
+      "tests/unit/test_pack_detect.py"
+    ],
+    "research_mode": "repo",
+    "depends_on": [
+      1
+    ],
+    "ticket_id": "T-003"
+  },
+  {
+    "description": "PK-4: Run the checks of a pack. One function runs the checks of the found packs and returns results in the form that the final check already uses.\nDo:\n1. `run_pack_checks(orchestrator, workdir, changed, small, cancelled) -> dict[str, dict]`. Keys: `custom_cmd_<pack>_<check>`; `mark_debt_paid_by_verifier` already accepts that prefix.\n2. Fill in the placeholders. `{related_tests}` comes from `whole_suite.tests_named_like` and `_related`; without related tests, skip a check that needs them and say so.\n3. Run commands the way `run_required_check` does after PK-1, with the time limit of the check.\n4. A missing program gives `skipped` with the reason `<program> is not installed`. The answer to the user must show it.\n5. Write each check to the run log with `log_event(orchestrator, \"check\", ...)`: name, status, seconds, last 500 characters.\nTraps:\n- `skipped` is never shown as passed.\n- After a change that `is_small_change` calls small, run only checks with `when: small` or `always`.\n- Stop between checks when `cancelled()` is true.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "done": false,
+    "acceptance_criteria": [
+      "A failing check gives `fail` with the end of its output.",
+      "A missing program gives `skipped` and names the program.",
+      "A small change runs only the small checks.",
+      "No command goes through a shell: a file name with `;` or `&` does nothing."
+    ],
+    "verify": [
+      ".venv/Scripts/python.exe -m pytest tests/unit/test_pack_checks.py -q",
+      ".venv/Scripts/python.exe scripts/gates.py lint",
+      ".venv/Scripts/python.exe scripts/gates.py types"
+    ],
+    "deliverables": [
+      "src/core/packs/run_checks.py",
+      "tests/unit/test_pack_checks.py"
+    ],
+    "research_mode": "repo",
+    "depends_on": [
+      0,
+      2
+    ],
+    "ticket_id": "T-004"
+  },
+  {
+    "description": "PK-5: The final check uses packs; Go and Rust become packs. New stacks need only a folder. Two built-in languages prove it.\nDo:\n1. Replace the `has_rust_project` / `has_go_project` branches in `verification_node` by one call of `run_pack_checks`. Python and JavaScript stay as they are.\n2. Write the packs `go` and `rust` with the same commands as today, for the changed packages only (`changed_go_packages`, `changed_crates` move into placeholders `{go_packages}` and `{crates}`).\n3. A project that has both a pack and Python or JavaScript files runs both kinds of checks.\n4. Remove the code that is no longer used.\nTraps:\n- `verification_node.py` has exactly 600 of 600 lines. It must not grow.\n- An open failure of `go test ./...` is settled only by the same command. `verification_scope` handles that; keep using it.\n- `tests/unit/test_polyglot_verification.py` must pass unchanged. If it cannot, stop and report.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "done": false,
+    "acceptance_criteria": [
+      "`test_polyglot_verification.py` passes unchanged.",
+      "A made-up stack, added only as a folder in a temporary data directory, is checked at the end of a run.",
+      "`verification_node.py` has at most 600 lines."
+    ],
+    "verify": [
+      ".venv/Scripts/python.exe -m pytest tests/unit/test_packs_in_final_check.py tests/unit/test_polyglot_verification.py tests/unit/test_module_sizes.py -q",
+      ".venv/Scripts/python.exe scripts/gates.py lint",
+      ".venv/Scripts/python.exe scripts/gates.py types"
+    ],
+    "deliverables": [
+      "src/core/orchestration/graph/nodes/verification_node.py",
+      "src/core/orchestration/graph/nodes/verification_helpers.py",
+      "src/config/packs/go/pack.json",
+      "src/config/packs/rust/pack.json",
+      "ARCHITECTURE.md",
+      "tests/unit/test_packs_in_final_check.py"
+    ],
+    "research_mode": "repo",
+    "depends_on": [
+      3
+    ],
+    "ticket_id": "T-005"
+  },
+  {
+    "description": "PK-6: Pack: .NET. C# projects are built and tested at the end of a run. Today nothing checks them.\nDo:\n1. Detect `*.sln`, `*.slnx`, `*.csproj`.\n2. Checks: `dotnet build --nologo -v q` (always) and `dotnet test --nologo -v q` limited to related tests with `--filter` (small).\n3. A skill of at most 60 lines: how to build, run one test, and read the usual compiler errors.\nTraps:\n- Try each command on a real small project first; check the options with `dotnet build --help`.\n- The first build downloads packages. Give it 300 s and say so when it fails without network.\n- `FooTests.cs` next to `Foo.cs` is a test. `untried_conditions._TEST` may not know that form; add it there with a test.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "done": false,
+    "acceptance_criteria": [
+      "A project with a compiler error fails the final check.",
+      "A correct change passes.",
+      "Without `dotnet` the check is `skipped`; tests use a fake program, so they run everywhere."
+    ],
+    "verify": [
+      ".venv/Scripts/python.exe -m pytest tests/unit/test_pack_dotnet.py -q",
+      ".venv/Scripts/python.exe scripts/gates.py lint",
+      ".venv/Scripts/python.exe scripts/gates.py types"
+    ],
+    "deliverables": [
+      "src/config/packs/dotnet/pack.json",
+      "src/config/packs/dotnet/skills/dotnet-checks/SKILL.md",
+      "tests/unit/test_pack_dotnet.py"
+    ],
+    "research_mode": "repo",
+    "depends_on": [
+      4
+    ],
+    "ticket_id": "T-006"
+  },
+  {
+    "description": "PK-7: Pack: Godot, without pictures. A Godot project is imported and its main scene runs for a moment without script errors.\nDo:\n1. Detect `project.godot`.\n2. A check imports the project without a window; another runs the main scene for a few seconds without a window and ends by itself.\n3. Godot can end with 0 although a script failed. So a small script of the pack reads the output and fails on `SCRIPT ERROR`, `ERROR:` and `Parse Error`, with a list of allowed messages in `pack.json`.\n4. The program is called differently on each PC: user config `packs.programs.godot` holds its path.\nTraps:\n- Check the options with `godot --help` for the installed version. Do not write them from memory.\n- Never write to `.godot/` in the project of the user from a test.\n- The .NET pack runs too in a Godot .NET project; build before the scene runs.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "done": false,
+    "acceptance_criteria": [
+      "Output with `SCRIPT ERROR` fails although the program ended with 0.",
+      "A clean run passes.",
+      "Without Godot the check is `skipped`."
+    ],
+    "verify": [
+      ".venv/Scripts/python.exe -m pytest tests/unit/test_pack_godot.py -q",
+      ".venv/Scripts/python.exe scripts/gates.py lint",
+      ".venv/Scripts/python.exe scripts/gates.py types"
+    ],
+    "deliverables": [
+      "src/config/packs/godot/pack.json",
+      "src/config/packs/godot/skills/godot-checks/SKILL.md",
+      "tests/unit/test_pack_godot.py"
+    ],
+    "research_mode": "repo",
+    "depends_on": [
+      5
+    ],
+    "ticket_id": "T-007"
+  }
+]
