@@ -1,0 +1,6 @@
+# started by systemd
+2026-03-01T10:15:00 ERROR payment: card refused
+Traceback (most recent call last):
+  File "pay.py", line 3, in pay
+2026-03-01T10:16:30 INFO shop: order 17: paid
+2026-03-01T10:17:00 WARNING stock: only 2 left

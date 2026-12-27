@@ -1,0 +1,1 @@
+{"stack": "javascript", "kind": "new", "needs": ["node"], "run": ["node", "grade.cjs"], "checks": 13}

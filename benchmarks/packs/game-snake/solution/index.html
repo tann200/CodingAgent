@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Snake</title>
+  <style>canvas { background: #10131c; image-rendering: pixelated; }</style>
+</head>
+<body>
+  <p>Score: <output id="score">0</output></p>
+  <canvas id="field" width="400" height="300"></canvas>
+  <script>var module = { exports: {} };</script>
+  <script src="game.js"></script>
+  <script>
+    const { createGame, step } = module.exports;
+    const SIZE = 20;
+    const field = document.getElementById('field').getContext('2d');
+    const keys = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+    let state = createGame({ width: 20, height: 15 });
+    let wanted;
+    addEventListener('keydown', (event) => { wanted = keys[event.key] ?? wanted; });
+    const cell = ({ x, y }, color) => { field.fillStyle = color; field.fillRect(x * SIZE, y * SIZE, SIZE - 1, SIZE - 1); };
+    setInterval(() => {
+      state = step(state, wanted);
+      wanted = undefined;
+      field.clearRect(0, 0, 400, 300);
+      state.snake.forEach((part) => cell(part, state.over ? '#777777' : '#59d98e'));
+      if (state.food) cell(state.food, '#ff5d5d');
+      document.getElementById('score').value = state.score;
+    }, 120);
+  </script>
+</body>
+</html>

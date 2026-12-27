@@ -38,7 +38,8 @@ _MOST_REQUESTS = {"check": 2, "conditions": 1, "tests": 1, "code": 1, "scratch":
 _FACTS = ("check", "tests", "code", "scratch")
 _TINY_LINES = 3
 _NO_NEW_TESTS = re.compile(
-    r"\b(?:do not|don't|never|no need to|without)\b[^.\n]{0,40}\btests?\b", re.IGNORECASE
+    r"\b(?:do not|don't|never|no need to|without)\b[^.\n]{0,40}\btests?\b|\bnot the (?:unit |existing )?tests?\b"
+    r"|\bleave the (?:unit |existing )?tests?\b", re.IGNORECASE
 )
 _EDITS = frozenset({"write_file", "edit_file", "edit_file_atomic", "apply_patch", "create_file", "lsp_rename"})
 _SHELLS = frozenset({"bash", "run_bash", "execute_bash", "run_command", "execute_command"})
@@ -46,6 +47,9 @@ _RUNS_CODE = re.compile(
     r"\b(pytest|unittest|tox|nox|python[\d.]*|py|node|deno|bun|npm|pnpm|yarn|npx|jest|vitest|go|cargo|dotnet|mvn|gradlew?"
     r"|make|ctest|ruby|rspec|rake|php|phpunit|swift|godot|bash|sh)\b",
     re.IGNORECASE,
+)
+_TEST_COMMAND = re.compile(
+    r"\b(?:pytest|unittest|jest|vitest|mocha|rspec|phpunit|ctest)\b|\b(?:go|cargo|dotnet|npm|pnpm|yarn|bun|deno|mvn|make) (?:run )?test\b"
 )
 
 
@@ -145,6 +149,33 @@ def _is_tiny(orchestrator: Any) -> bool:
     return size <= _TINY_LINES
 
 
+def turned_green(history: Sequence[Mapping[str, Any]]) -> bool:
+    """A test of the project failed before the first edit and passes after the last one."""
+    red: set[str] = set()
+    green = edited = False
+    for name, arguments, reply in _tool_calls(history):
+        if name in _EDITS and reply.get("ok") is not False:
+            edited, green = True, False
+            continue
+        inner = reply.get("result")
+        result = inner if isinstance(inner, Mapping) else reply
+        command = " ".join(str(arguments.get("command") or "").split())
+        if name in _SHELLS:
+            if not (_TEST_COMMAND.search(command) or any(is_test(word) for word in command.split())):
+                continue
+            failed = result.get("returncode") not in (0, None)
+        elif name in ("run_tests", "run_js_tests"):
+            command = json.dumps(arguments, sort_keys=True)
+            failed = result.get("status") in ("fail", "failed")
+        else:
+            continue
+        if failed and not edited:
+            red.add(command)
+        elif edited and command in red:
+            green = _passed(name, arguments, reply)
+    return green
+
+
 def untested_change(orchestrator: Any, task: str) -> List[str]:
     """Changed source files, if the project has tests but this run touched none."""
     if _NO_NEW_TESTS.search(task):
@@ -176,7 +207,8 @@ def _missing(orchestrator: Any, history: Sequence[Mapping[str, Any]], task: str)
             "according to the task, not according to your code. Run the situations that you have not run yet, "
             "together in one small script. Fix what is wrong and run the related tests again."
         )
-    untested = untested_change(orchestrator, task)
+    proven = is_small_change(orchestrator) and turned_green(history)
+    untested = [] if proven else untested_change(orchestrator, task)
     if untested:
         missing["tests"] = (
             f"No test covers your change in {', '.join(untested[:5])}. Add tests next to the project's existing ones, "

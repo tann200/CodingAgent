@@ -1,0 +1,39 @@
+body {
+  margin: 0;
+  background: #eef5ee;
+  color: #1f2d1f;
+  font-family: system-ui, sans-serif;
+}
+
+.card {
+  box-sizing: border-box;
+  max-width: 640px;
+  margin: 40px auto;
+  padding: 32px;
+  background: #ffffff;
+  border-radius: 12px;
+}
+
+input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 8px 0 16px;
+  padding: 12px;
+}
+
+.hint {
+  color: #526152;
+}
+
+#errors {
+  color: #a11212;
+}
+
+button {
+  padding: 12px 24px;
+  border: 0;
+  border-radius: 8px;
+  background: #1e6b35;
+  color: #ffffff;
+}

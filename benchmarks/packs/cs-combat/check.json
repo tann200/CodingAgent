@@ -1,0 +1,1 @@
+{"stack": "csharp", "kind": "repair", "needs": ["dotnet"], "run": ["dotnet", "run"], "checks": 11}

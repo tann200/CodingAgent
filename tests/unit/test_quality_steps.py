@@ -215,3 +215,33 @@ def test_a_problem_never_stops_a_finished_run(tmp_path: Path) -> None:
     run = _run(tmp_path, CHANGE)
     run.rollback_manager = SimpleNamespace(_load_snapshot_data=lambda step: 1 / 0)
     assert missing_steps(run, TESTED, 1, 120) is None
+
+
+@pytest.mark.parametrize("task", ["Fix the code, not the tests.", "Leave the existing tests as they are."])
+def test_a_task_can_say_that_the_tests_stay(tmp_path: Path, task: str) -> None:
+    assert missing_steps(_project(tmp_path), _history(_edit(), _shell("pytest")), 1, 100, task) is None
+
+
+@pytest.mark.parametrize(
+    "calls,asked",
+    [
+        ([_shell("python -m pytest tests -q", 1), _edit(), _shell("python -m pytest  tests -q")], False),
+        ([_shell("node tests/a.test.js", 1), _edit(), _shell("node tests/a.test.js")], False),
+        ([_shell("dotnet test", 1), _edit(), _edit(), _shell("dotnet test")], False),
+        ([_shell("pytest tests/b.py", 1), _edit(), _shell("pytest tests/a.py")], True),
+        ([_shell("pytest", 0), _edit(), _shell("pytest")], True),
+        ([_edit(), _shell("pytest", 1), _edit(), _shell("pytest")], True),
+        ([_shell("python repro.py", 1), _edit(), _shell("python repro.py")], True),
+    ],
+)
+def test_no_new_test_when_one_turned_green(tmp_path: Path, calls: Any, asked: bool) -> None:
+    found = missing_steps(_project(tmp_path), _history(*calls), 1, 100)
+    assert bool(found and "Add tests" in found) == asked
+
+
+def test_a_large_change_still_needs_its_own_tests(tmp_path: Path) -> None:
+    big = "def f():\n" + "".join(f"    x{n} = {n}\n" for n in range(60)) + "    return 2\n"
+    (tmp_path / "tests").mkdir()
+    run = _run(tmp_path, {"src/a.py": ("", big)})
+    history = _history(_shell("pytest", 1), _edit(), _shell("pytest"))
+    assert "Add tests" in str(missing_steps(run, history, 1, 100))
