@@ -209,7 +209,8 @@ the user `config.json` turns this off, for example to measure its effect.
 
 The reviewer is one separate model call that sees only the task and the change, and has
 no tools. It reports at most three problems, and the model that made the change must
-reproduce a problem before fixing it. After a fix the reviewer looks once more. Changes
+reproduce a problem before fixing it. The reviewer has to quote the task, and the task
+decides: a point that contradicts it is left alone. Changes
 of up to ten lines without a new condition are not reviewed. If the reviewer does not answer, the model is asked to
 try its new conditions itself. By default the reviewer is the model of the run. The user
 `config.json` can choose another one or turn it off:
@@ -233,7 +234,7 @@ Go and Rust projects covers only the changed packages.
 |---|---|---|---|
 | Turns, as a safety net | 24 to 150 by model size | 500 | 2000 |
 | One review may take | 3 minutes | 15 minutes | 60 minutes |
-| Reviews per run | 1 | 2 | 3 |
+| Reviews per run | 1 | 1 | 2 |
 | Reviewed changes | over 10 lines or new conditions | the same | all |
 
 Models below 8.5B get 16, 100 or 300 turns. The number of turns should not end a run

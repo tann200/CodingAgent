@@ -36,8 +36,8 @@ class Effort:
 
 _LEVELS: Dict[str, Effort] = {
     "fast": Effort("fast", 0, 0, 0, 1, 180.0, 8_000, 40_000, 10),
-    "normal": Effort("normal", 500, 100, 0, 2, 900.0, 24_000, 100_000, 10),
-    "thorough": Effort("thorough", 2_000, 300, 2, 3, 3_600.0, 48_000, 200_000, 0),
+    "normal": Effort("normal", 500, 100, 0, 1, 900.0, 24_000, 100_000, 10),
+    "thorough": Effort("thorough", 2_000, 300, 2, 2, 3_600.0, 48_000, 200_000, 0),
 }
 
 

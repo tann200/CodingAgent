@@ -34,7 +34,9 @@ logger = logging.getLogger(__name__)
 
 _MOST_PROBLEMS = 3
 _MOST_TASK_CHARS = 12_000
-_MOST_PROBLEM_CHARS = 900
+_MOST_PROBLEM_CHARS = 1_200
+#: So many words in a row have to be in the task to count as a quotation.
+_QUOTED_WORDS = 5
 
 _PROMPT = """\
 You review a code change that another developer calls finished. You see only the task and
@@ -44,9 +46,12 @@ Look for situations in which the changed code gives a wrong result for this task
 a case that a new condition skips, a step that fails halfway, an input that is empty,
 missing, repeated or of another kind, or existing behavior that the change breaks.
 Do not report style, naming, missing comments, missing tests, or anything you are unsure about.
+The task decides what is right. If the task asks for a behavior, the change is right to
+replace the old one: never ask for the old behavior back.
 
 Report at most {most} problems, the most likely first, each in exactly this form:
 PROBLEM: <file>:<line>
+TASK SAYS: <the words of the task that decide this case, copied exactly>
 WHEN: <a concrete situation that somebody could try>
 EXPECTED: <what the task requires then>
 ACTUAL: <what the changed code does instead>
@@ -157,6 +162,27 @@ def parse_review(text: str) -> Optional[Review]:
     return Review() if re.search(r"(?i)\bNO PROBLEMS\b", text) else None
 
 
+def check_quotes(review: Review, task: str) -> Review:
+    """Mark each problem whose quotation is not in the task.
+
+    A reviewer that wants something else than the task spoiled a correct fix.
+    """
+
+    def words(text: str) -> List[str]:
+        return re.findall(r"\w+", text.lower())
+
+    said = " ".join(words(task))
+    checked = []
+    for problem in review.problems:
+        match = re.search(r"(?im)^\W*TASK SAYS\W*:(.*)$", problem)
+        quote = words(match.group(1)) if match else []
+        runs = (quote[i : i + _QUOTED_WORDS] for i in range(len(quote) - _QUOTED_WORDS + 1))
+        if not any(f" {' '.join(run)} " in f" {said} " for run in runs):
+            problem += "\nNOTE: what the reviewer expects is not in the task in these words."
+        checked.append(problem)
+    return replace(review, problems=tuple(checked))
+
+
 async def _ask(prompt: str, settings: ReviewerSettings, orchestrator: Any) -> str:
     from src.core.inference import llm_manager
     from src.core.inference.thinking_utils import strip_thinking
@@ -211,7 +237,7 @@ async def review_change(orchestrator: Any, task: str, earlier: Optional[Review] 
     logger.info("reviewer: %s in %.1f s", found, seconds)
     log_event(orchestrator, "review", found=found, seconds=seconds, lines=size, places=len(places),
               problems=list(review.problems) if review else [])
-    return None if review is None else replace(review, change=change)
+    return None if review is None else replace(check_quotes(review, task), change=change)
 
 
 def request_for(review: Review) -> str:
@@ -219,9 +245,13 @@ def request_for(review: Review) -> str:
     return (
         "A reviewer who saw only the task and your change reports:\n\n"
         f"{listed}\n\n"
-        "The reviewer can be wrong. First try the situations, together in one small script. "
-        "Fix only what really goes wrong according to the task, and run the related tests again. "
-        "Leave the code as it is where the problem does not happen, and say so in your answer."
+        "The reviewer can be wrong, also about what is expected. For each point:\n"
+        "1. Before you run anything, read the task again and say what it asks for in this situation. "
+        "If the reviewer contradicts the task, or wants something that the task does not ask for, "
+        "do not change the code for it.\n"
+        "2. For the points that are left, try the situations, together in one small script.\n"
+        "3. Fix only what goes wrong there, and run the related tests again.\n"
+        "Say in your answer what you left as it is, and why."
     )
 
 
@@ -229,6 +259,7 @@ __all__ = [
     "Review",
     "ReviewerSettings",
     "build_review_prompt",
+    "check_quotes",
     "describe_change",
     "parse_review",
     "request_for",

@@ -81,6 +81,7 @@ def test_a_problem_goes_back_and_has_to_be_reproduced(settings: Any, monkeypatch
 
 
 def test_a_fix_is_looked_at_again_but_not_for_ever(settings: Any, monkeypatch: Any, tmp_path: Path) -> None:
+    settings["effort"] = "thorough"
     _verdict, _model, run = _finish(monkeypatch, tmp_path, PROBLEM)
     (tmp_path / "src/shop.py").write_text(AFTER.replace("return None", "return -1"), encoding="utf-8")
     verdict, model, _run = _finish(monkeypatch, tmp_path, PROBLEM, run=run)

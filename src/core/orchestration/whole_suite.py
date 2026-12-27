@@ -111,7 +111,9 @@ def _test_files(workdir: Path) -> List[str]:
 
 def _related(tests: Sequence[str], changed: Sequence[str]) -> List[str]:
     stems = {re.sub(r"^_+", "", Path(name).stem).lower() for name in changed} - {"", "init__", "index", "main"}
-    return [test for test in tests if any(stem in Path(test).stem.lower() for stem in stems)][:_MOST_NAMES]
+    found = [test for test in tests if any(stem in Path(test).stem.lower() for stem in stems)]
+    exact = [test for test in found if re.sub(r"^test_|_test$", "", Path(test).stem.lower()) in stems]
+    return [*exact, *(test for test in found if test not in exact)][:_MOST_NAMES]
 
 
 def tests_named_like(changed: Iterable[str], workdir: Path) -> List[Path]:

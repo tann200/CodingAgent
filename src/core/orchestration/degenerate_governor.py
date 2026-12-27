@@ -43,8 +43,9 @@ _PATCH_SPIRAL_TOOLS: frozenset[str] = frozenset(
     }
 )
 
-#: SmallCode early-stop thresholds: 4+ consecutive failures or 6+ total
-#: attempts on one file escalate to read -> rewrite-from-scratch.
+#: 4+ consecutive failures, or 6+ attempts on one file of which more than half
+#: failed, escalate to read -> rewrite-from-scratch.  Edits that work never do: a
+#: long run edits its main file many times (FA26-54).
 _SPIRAL_CONSECUTIVE_LIMIT = 4
 _SPIRAL_ATTEMPTS_LIMIT = 6
 
@@ -143,6 +144,7 @@ class PatchSpiralTracker:
         self._attempts_limit = max(1, int(attempts_limit))
         self._attempts: Dict[str, int] = {}
         self._consecutive: Dict[str, int] = {}
+        self._failures: Dict[str, int] = {}
         self._notified: set[str] = set()
         self._pending: List[str] = []
 
@@ -207,12 +209,13 @@ class PatchSpiralTracker:
         if self._is_failure(tool_name, args, result):
             consecutive = self._consecutive.get(path, 0) + 1
             self._consecutive[path] = consecutive
+            self._failures[path] = self._failures.get(path, 0) + 1
         else:
             consecutive = 0
             self._consecutive[path] = 0
         crossed = (
             consecutive >= self._consecutive_limit
-            or attempts >= self._attempts_limit
+            or (attempts >= self._attempts_limit and self._failures.get(path, 0) * 2 > attempts)
         )
         if crossed and path not in self._notified:
             self._notified.add(path)
@@ -230,6 +233,7 @@ class PatchSpiralTracker:
             return
         self._attempts.pop(path, None)
         self._consecutive.pop(path, None)
+        self._failures.pop(path, None)
         self._notified.discard(path)
 
 
