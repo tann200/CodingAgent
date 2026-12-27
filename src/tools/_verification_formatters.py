@@ -98,7 +98,7 @@ def run_js_tests(
             except Exception:
                 pass
 
-        runner_order = [preferred] if preferred else []
+        runner_order = [preferred] if preferred and vt.shutil.which(preferred) else []
         runner_order += [
             "npx --no-install jest",
             "npx --no-install vitest run",
@@ -111,7 +111,7 @@ def run_js_tests(
             parts = runner_cmd.split()
             if not vt.shutil.which(parts[0]):
                 continue
-            if parts[0] == "npx" and not os.path.exists(os.path.join(workdir, "node_modules")):
+            if parts[0] == "npx" and not _is_installed(workdir, parts[2]):
                 continue
             cmd = parts[:]
             if test_files:
@@ -172,7 +172,9 @@ def run_ts_check(workdir: str) -> Dict[str, Any]:
     """Run TypeScript type-checking via tsc --noEmit."""
     vt = _vt()
     try:
-        has_local_tsc = os.path.exists(os.path.join(workdir, "node_modules", ".bin", "tsc"))
+        if not any((Path(workdir) / name).is_file() for name in ("tsconfig.json", "jsconfig.json")):
+            return {"status": "skipped", "reason": "the project has no tsconfig.json"}
+        has_local_tsc = _is_installed(workdir, "tsc")
         has_global_tsc = bool(vt.shutil.which("tsc"))
         if has_local_tsc and vt.shutil.which("npx"):
             cmd = ["npx", "--no-install", "tsc", "--noEmit"]
@@ -223,24 +225,65 @@ def _parse_eslint_compact(output: str) -> List[Dict[str, Any]]:
     return errors
 
 
-def run_eslint(workdir: str, paths: Optional[List[str]] = None) -> Dict[str, Any]:
-    """Run ESLint on JS/TypeScript files."""
-    vt = _vt()
-    try:
-        runner = None
-        if vt.shutil.which("eslint"):
-            runner = ["eslint"]
-        elif vt.shutil.which("npx"):
-            runner = ["npx", "--no-install", "eslint"]
-        else:
-            return {"status": "skipped", "reason": "eslint not found"}
+_ESLINT_CONFIGS = ("eslint.config.*", ".eslintrc", ".eslintrc.*")
 
-        cmd = runner + ["--format=compact", "--"] + (paths or ["."])
-        proc = vt._run_subprocess(
-            cmd, cwd=workdir, capture_output=True, text=True, check=False, timeout=60
-        )
-        stdout = proc.stdout + proc.stderr
-        errors = _parse_eslint_compact(stdout)
+
+def _package(workdir: str) -> Dict[str, Any]:
+    try:
+        value = json.loads((Path(workdir) / "package.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _is_installed(workdir: str, tool: str) -> bool:
+    """Whether the project has its own copy; ``npx --no-install`` fails without one."""
+    return any((Path(workdir) / "node_modules" / ".bin" / (tool + ending)).exists() for ending in ("", ".cmd"))
+
+
+def _uses_eslint(workdir: str) -> bool:
+    return "eslintConfig" in _package(workdir) or any(next(Path(workdir).glob(name), None) for name in _ESLINT_CONFIGS)
+
+
+def _parse_eslint_json(output: str) -> List[Dict[str, Any]]:
+    try:
+        files = json.loads(output[output.index("[") : output.rindex("]") + 1])
+    except ValueError:
+        return []
+    return [
+        {"file": item.get("filePath"), "line": message.get("line"), "col": message.get("column"),
+         "severity": "error" if message.get("severity") == 2 else "warning", "message": message.get("message")}
+        for item in files if isinstance(item, dict) for message in item.get("messages") or []
+    ]
+
+
+def run_eslint(workdir: str, paths: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Run ESLint on JS/TypeScript files, in a project that uses it.
+
+    ESLint that cannot start says nothing about the code, so it is no failure (FA26-61).
+    """
+    vt = _vt()
+    if not _uses_eslint(workdir):
+        return {"status": "skipped", "reason": "the project has no ESLint configuration"}
+    if _is_installed(workdir, "eslint") and vt.shutil.which("npx"):
+        runner = ["npx", "--no-install", "eslint"]
+    elif vt.shutil.which("eslint"):
+        runner = ["eslint"]
+    else:
+        return {"status": "skipped", "reason": "eslint not found"}
+    try:
+        for style, parse in (("compact", _parse_eslint_compact), ("json", _parse_eslint_json)):
+            cmd = runner + [f"--format={style}", "--"] + (paths or ["."])
+            proc = vt._run_subprocess(
+                cmd, cwd=workdir, capture_output=True, text=True, check=False, timeout=60
+            )
+            stdout = proc.stdout + proc.stderr
+            errors = parse(stdout)
+            # ESLint 9 has no "compact" any more.
+            if proc.returncode == 0 or "formatter" not in stdout:
+                break
+        if proc.returncode not in (0, 1):  # 1: problems in the code; 2: ESLint itself failed
+            return {"status": "skipped", "reason": "eslint could not run", "unchecked": True, "summary": stdout[-1000:]}
         error_count = sum(1 for e in errors if e.get("severity") == "error")
         warning_count = sum(1 for e in errors if e.get("severity") == "warning")
         return {

@@ -27,7 +27,8 @@ _NOT_THE_CHANGE = re.compile(
 _TEST = re.compile(
     r"(^|/)(tests?|testing|__tests__|specs?)/|(^|/)test_[^/]*$|(_test|\.test|\.spec)\.\w+$", re.IGNORECASE
 )
-_SCRATCH = re.compile(r"(^|/)_*(repro|scratch|tmp|temp|debug|final_check|try_)[^/]*(/|$)", re.IGNORECASE)
+#: Whole words only: ``template.js`` and ``debugger.py`` are no scratch files.
+_SCRATCH = re.compile(r"(^|/)_*(?:(?i:repro(?:duce|duction|ducer)?|scratch|tmp|temp|debug|final_check)(?![a-z])|(?i:try_))[^/]*(/|$)")
 _OTHER_LANGUAGES = re.compile(r"^\s*(?:\}\s*)?(if|else\s+if|elsif|unless|guard|catch|rescue|for|foreach|while)\b")
 
 

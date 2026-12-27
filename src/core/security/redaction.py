@@ -45,7 +45,8 @@ _PROVIDER_SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\b"), "jwt_token"),
     # Bearer & Basic auth tokens (including standard base64 +, /, =)
     (re.compile(r"(?i)(\bBearer\s+)[a-zA-Z0-9_\-\.\+/=]{20,}"), "bearer_token"),
-    (re.compile(r"(?i)(\bBasic\s+)[a-zA-Z0-9\+/=]{12,}"), "basic_auth"),
+    # Base64 of "user:password" always mixes in capitals, digits or signs; "basic interpolation" does not.
+    (re.compile(r"((?i:\bBasic\s+))(?=[a-zA-Z0-9+/]+[A-Z0-9+/=])[a-zA-Z0-9\+/=]{12,}"), "basic_auth"),
 ]
 
 # Multi-line Private Keys (RSA, DSA, EC, OPENSSH, PGP — including truncated header-only blocks)

@@ -98,10 +98,11 @@ def unchecked_edit(history: Sequence[Mapping[str, Any]]) -> Optional[str]:
     return last
 
 
-def scratch_files(orchestrator: Any) -> List[str]:
+def scratch_files(orchestrator: Any, task: str = "") -> List[str]:
     """Scratch files that this run made and that are still there."""
     root = Path(str(getattr(orchestrator, "working_dir", "") or "."))
-    return [n for n, before in files_of_the_run(orchestrator) if before is None and is_scratch(n) and (root / n).is_file()]
+    return [n for n, before in files_of_the_run(orchestrator) if before is None and is_scratch(n) and (root / n).is_file()
+            and Path(n).name not in task]  # a file that the task names is wanted
 
 
 def is_small_change(orchestrator: Any) -> bool:
@@ -218,7 +219,7 @@ def _missing(orchestrator: Any, history: Sequence[Mapping[str, Any]], task: str)
     problems = code_problems(orchestrator)
     if problems:
         missing["code"] = "Improve these places in your change, then run the related tests again:\n" + "\n".join(problems)
-    left = scratch_files(orchestrator)
+    left = scratch_files(orchestrator, task)
     if left:
         missing["scratch"] = "Delete the scratch files that you made: " + ", ".join(left[:10]) + "."
     return missing

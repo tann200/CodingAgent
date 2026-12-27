@@ -104,6 +104,7 @@ class TestToolGuardsAndGitLspSafety:
         monkeypatch.setattr(vt.shutil, "which", lambda name: f"/usr/bin/{name}")
 
         vt.run_tests(str(tmp_path), test_files=["--override-ini=foo", "tests/test_a.py"])
+        (tmp_path / "eslint.config.js").touch()  # ESLint runs only in projects that use it
         vf.run_eslint(str(tmp_path), paths=["--config=evil.js"])
 
         assert "--" in seen_cmds[0]

@@ -52,6 +52,8 @@ and "always", and with what stands in brackets. Read it literally: "only when no
 means that nothing of it happens when one is given. Write one line for each requirement:
 CHECK: <requirement> | <what the changed code does> | <does it / breaks it>
 A requirement that the code breaks is a problem.
+A task can be a list of complaints. Then a sentence such as "the room stays blocked" tells
+what goes wrong now, and the requirement is the opposite: it must not happen any more.
 
 Then look for situations in which the changed code gives a wrong result for this task:
 a case that a new condition skips, a step that fails halfway, an input that is empty,

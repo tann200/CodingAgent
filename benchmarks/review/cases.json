@@ -215,5 +215,14 @@
   "before": "def files_to_import(picked):\n    return sorted(set(picked))\n",
   "after": "def files_to_import(picked):\n    seen = set()\n    result = []\n    for path in picked:\n        if path not in seen:\n            seen.add(path)\n            result.append(path)\n    return result\n",
   "want": "nothing"
+ },
+ {
+  "name": "complaint-right",
+  "kind": "review",
+  "task": "People complain about our room booking: 1. When a booking is cancelled, its room stays blocked for that time. 2. The conflict message shows a number instead of the room. Find and fix the causes.",
+  "file": "booking/calendar.py",
+  "before": "class Calendar:\n    def __init__(self):\n        self.bookings = []\n\n    def book(self, room, start, end):\n        for other in self.bookings:\n            if other.room == room and start < other.end and other.start < end:\n                raise Conflict(other.id)\n        booking = Booking(len(self.bookings) + 1, room, start, end)\n        self.bookings.append(booking)\n        return booking\n\n    def cancel(self, booking):\n        booking.cancelled = True\n",
+  "after": "class Calendar:\n    def __init__(self):\n        self.bookings = []\n\n    def book(self, room, start, end):\n        for other in self.bookings:\n            if not other.cancelled and other.room == room and start < other.end and other.start < end:\n                raise Conflict(f\"{room} is taken\")\n        booking = Booking(len(self.bookings) + 1, room, start, end)\n        self.bookings.append(booking)\n        return booking\n\n    def cancel(self, booking):\n        booking.cancelled = True\n",
+  "want": "nothing"
  }
 ]
