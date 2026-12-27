@@ -8,7 +8,7 @@ imports across orchestration and tests.
 
 from __future__ import annotations
 
-from typing import Dict
+from typing import Any, Dict
 
 from src.tools._registry import ToolRegistry  # noqa: F401
 
@@ -18,7 +18,7 @@ from src.tools._registry import ToolRegistry  # noqa: F401
 # ---------------------------------------------------------------------------
 
 _TOOL_TIMEOUTS: Dict[str, int] = {
-    "bash": 60,
+    "bash": 120,
     "run_tests": 120,
     "run_linter": 60,
     "syntax_check": 30,
@@ -35,6 +35,33 @@ _TOOL_TIMEOUTS: Dict[str, int] = {
 
 #: Default timeout used for any tool not listed in ``_TOOL_TIMEOUTS``.
 DEFAULT_TOOL_TIMEOUT: int = 30
+
+
+#: The most that one ``bash`` call may ask for with ``timeout_secs``.
+BASH_MAX_TIMEOUT: int = 600
+#: The tool stops the command itself and returns the output so far; the pipeline
+#: waits this much longer, so that it does not win the race and drop the output.
+_BASH_GRACE: int = 15
+
+
+def timeout_for_call(tool_name: str, args: Dict[str, Any], limit: float) -> float:
+    """The pipeline's limit for this call; corrects ``timeout_secs`` of ``bash`` in *args*.
+
+    *limit* is the tool's own limit; 0 means none and stays none.
+    """
+    if tool_name != "bash" or not limit:
+        return limit
+    asked = args.get("timeout_secs")
+    if asked is not None:
+        try:
+            seconds = min(float(asked), float(BASH_MAX_TIMEOUT))
+        except (TypeError, ValueError):
+            seconds = 0.0
+        if seconds > 0:
+            args["timeout_secs"] = seconds
+            return seconds + _BASH_GRACE
+        args.pop("timeout_secs")
+    return limit + _BASH_GRACE
 
 
 def get_tool_timeout(tool_name: str) -> int:

@@ -279,7 +279,9 @@ def execute_tool_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
             "error": f"Pre-tool hook check failed closed for '{name}': {hook_exc}",
         }
 
-    timeout_seconds = orch._get_tool_timeout(name)
+    from src.core.orchestration.tool_registry import timeout_for_call
+
+    timeout_seconds = timeout_for_call(name, args, orch._get_tool_timeout(name))
     import time as _time
 
     _dispatch_t0 = _time.monotonic()

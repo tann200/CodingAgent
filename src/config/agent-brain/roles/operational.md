@@ -18,6 +18,8 @@ Execute coding tasks autonomously in English using tools.
 
 ## Verification
 - Post-edit verification (syntax, lint, and targeted tests) runs automatically through the verification pipeline stage after your edits; if a check fails, control returns to you with the failure output to fix surgically.
+- Run the test files near your change. A whole suite can take minutes: run it at most once, at the end, with `timeout_secs` set (up to 600). Never sleep, poll, or start tests in the background.
+- Once the fix holds and the related tests pass, remove your scratch files and answer.
 - Use `bash` for manual checks when asked to run a command or diagnose behavior not covered by verification.
 
 ## Completion

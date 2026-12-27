@@ -144,7 +144,7 @@ def bash(
     command: str,
     workdir: object = _WORKDIR_DEFAULT,
     description: str = "",
-    timeout_secs: float = 60.0,
+    timeout_secs: float = 120.0,
     run_in_background: bool = False,
 ) -> Dict[str, Any]:
     """Execute a shell command and return its output.
@@ -153,7 +153,7 @@ def bash(
         command: The shell command to run.
         workdir: Working directory for the command.
         description: Brief description of the command's intent (advisory; logged for auditability).
-        timeout_secs: Maximum seconds to wait for the command (default 60). Ignored when run_in_background=True.
+        timeout_secs: Maximum seconds to wait for the command (default 120, at most 600). Set it for a long test run; do not sleep or poll instead. Ignored when run_in_background=True.
         run_in_background: If True, spawn the process without waiting and return a background_task_id (PID).
     """
     if workdir is _WORKDIR_DEFAULT:
@@ -463,7 +463,10 @@ def bash(
             "returncode": -1,
             "interrupted": True,
             "return_code_interpretation": "timeout",
-            "error": "Command timed out",
+            "error": (
+                f"Command stopped after {timeout_secs:g} seconds; the output so far is kept. Run less "
+                "(for tests: only the files near your change), or set timeout_secs up to 600."
+            ),
             "no_output_expected": not _raw_stdout.strip() and not _raw_stderr.strip(),
         }
     except FileNotFoundError:
