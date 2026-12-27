@@ -551,7 +551,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
 
     commands_executed: list[str] = [str(v.get("command") or k) for k, v in results.items() if isinstance(v, dict)]
     evidence_items: list[dict[str, Any]] = [
-        {"check": k, "status": v.get("status"), "details": v.get("stdout") or v.get("error")}
+        {"check": k, "status": v.get("status"), "details": v.get("stdout") or v.get("output") or v.get("hint") or v.get("error")}
         for k, v in results.items() if isinstance(v, dict)
     ]
 

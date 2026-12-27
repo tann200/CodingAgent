@@ -263,6 +263,18 @@ of a small generated one. `codingagent doctor --images --provider basalt` shows 
 `"imageModels": ["qwen4-*"]` in the options of a provider decides without asking; an empty
 list means that no model of it can see.
 
+`read_file` shows the model a png, jpeg or webp file of the project in the same way, such
+as a screenshot that a test just made. `--image FILE` (repeatable) adds pictures to a
+`--task`; these files may lie outside the project.
+
+### Go and TypeScript checks on Windows
+
+These checks need a sandbox. Windows has none without WSL, so they end with an error and
+the change is undone. `"checks_without_sandbox": true` in the user `config.json` runs them
+with your own rights instead, as Python tests already do. Programs of the project then run
+unprotected, so set it only when you trust the projects you work on. A project file cannot
+set it.
+
 ### Skills
 
 A skill is a folder with a `SKILL.md`, as in Claude Code, OpenCode and other agents

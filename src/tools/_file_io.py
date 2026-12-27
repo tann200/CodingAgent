@@ -494,7 +494,7 @@ def read_file(
     end_line: int | None = None,
     workdir: Path | None = None,
 ) -> Dict[str, Any]:
-    """Read UTF-8 contents of a file, optionally sliced to 1-based inclusive [start_line, end_line]."""
+    """Read UTF-8 contents of a file, optionally sliced to 1-based inclusive [start_line, end_line]. Shows a png, jpeg or webp file as a picture."""
     if workdir is None:
         workdir = Path.cwd()
     safety_err = _check_file_safety(path, workdir=workdir, for_write=False)
@@ -528,6 +528,10 @@ def read_file(
             _header = _fh.read(512)
     except Exception as _e:
         return {"path": str(p), "status": "error", "error": f"Failed to read: {_e}"}
+    from src.tools.picture_files import picture_result
+
+    if (shown := picture_result(p, _header)) is not None:
+        return shown
     if b"\x00" in _header:
         return {
             "path": str(p),

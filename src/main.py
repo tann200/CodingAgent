@@ -501,6 +501,14 @@ def main(argv: Optional[list] = None) -> int:
                     return _finalize_parallel_session(_parallel_session) or 1
             elif args.task:
                 task = args.task
+                if getattr(args, "image", None):
+                    from src.tools.picture_files import add_pictures
+
+                    try:
+                        task = add_pictures(task, args.image, _effective_workdir)
+                    except ValueError as _image_err:
+                        _err(str(_image_err))
+                        return _finalize_parallel_session(_parallel_session) or 2
             if not task:
                 _stdin_is_tty = False
                 try:

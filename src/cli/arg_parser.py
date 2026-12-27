@@ -551,6 +551,7 @@ def parse_args(argv: list) -> argparse.Namespace:
         metavar="TASK",
         help="Run a single task non-interactively and exit.",
     )
+    parser.add_argument("--image", metavar="FILE", action="append", help="Show a png, jpeg or webp to the model with --task (repeatable).")
     parser.add_argument(
         "--workdir",
         metavar="DIR",
@@ -790,6 +791,8 @@ def parse_args(argv: list) -> argparse.Namespace:
         parser.error("--escalate-provider and --escalate-model must be supplied together")
     if (escalate_provider or escalate_model) and not args.confirm_escalation:
         parser.error("model escalation requires explicit --confirm-escalation")
+    if args.image and not args.task:
+        parser.error("--image needs --task")
     if (escalate_provider or escalate_model) and (args.provider or args.model):
         parser.error("model escalation cannot be combined with --provider/--model")
     return args

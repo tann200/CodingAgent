@@ -26,6 +26,39 @@ def _vt() -> Any:
     return verification_tools
 
 
+_HINT = (
+    "This check needs a sandbox and this computer has none, so nothing was checked. The user can allow it with "
+    '"checks_without_sandbox": true in the user config.json.'
+)
+
+
+def _allowed_without_sandbox() -> bool:
+    """The user's own setting; a project file has no say, also not a trusted one."""
+    from src.core import config_loader
+
+    try:
+        config = config_loader._load_config_file(config_loader._resolve_user_config_path())
+    except Exception:
+        return False
+    return isinstance(config, dict) and config.get("checks_without_sandbox") is True
+
+
+def _run_check(workdir: Path, argv: list[str], home: str, sandboxed: bool) -> Any:
+    limits = {"GOTOOLCHAIN": "local", "GOPROXY": "off", "GOSUMDB": "off"}
+    if sandboxed:
+        env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "WINDIR", "LANG") if k in os.environ}
+        env.update(HOME=home, TMPDIR=home, TMP=home, TEMP=home, GOCACHE=str(Path(home) / "go-build"), **limits)
+        return _vt()._run_subprocess(argv, cwd=str(workdir), capture_output=True, text=True, env=env,
+                                     check=False, timeout=120, sandbox_level="full")
+    from src.tools.sandbox import _scrub_sandbox_env
+
+    # As run_tests does: the user's environment without secrets, so installed modules are found.
+    # The whole path of the program, because Windows does not find tsc.cmd by the name tsc.
+    program = _vt().shutil.which(argv[0]) or argv[0]
+    return _vt()._run_subprocess([program, *argv[1:]], cwd=str(workdir), capture_output=True, text=True,
+                                 env={**_scrub_sandbox_env(os.environ), **limits}, check=False, timeout=120)
+
+
 def run_required_check(workdir: Path, argv: list[str]) -> Dict[str, Any]:
     """Run a fixed verifier stage. Never turn absent or unenforced checks green."""
     from src.tools.sandbox import sandbox_enforces_fs_and_network
@@ -33,27 +66,25 @@ def run_required_check(workdir: Path, argv: list[str]) -> Dict[str, Any]:
     receipt: Dict[str, Any] = {"command": shlex.join(argv), "status": "error"}
     if not _vt().shutil.which(argv[0]):
         return {**receipt, "error": "missing_toolchain"}
-    if not sandbox_enforces_fs_and_network():
-        return {**receipt, "error": "verifier_unavailable"}
-    env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "WINDIR", "LANG") if k in os.environ}
+    sandboxed = sandbox_enforces_fs_and_network()
+    if not sandboxed and not _allowed_without_sandbox():
+        return {**receipt, "error": "verifier_unavailable", "hint": _HINT}
     try:
-        with tempfile.TemporaryDirectory(dir=workdir) as home:
-            env.update(HOME=home, TMPDIR=home, TMP=home, TEMP=home,
-                       GOTOOLCHAIN="local", GOPROXY="off", GOSUMDB="off",
-                       GOCACHE=str(Path(home) / "go-build"))
-            proc = _vt()._run_subprocess(
-                argv, cwd=str(workdir), capture_output=True, text=True, env=env,
-                check=False, timeout=120, sandbox_level="full",
-            )
+        if sandboxed:
+            with tempfile.TemporaryDirectory(dir=workdir) as home:
+                proc = _run_check(workdir, argv, home, True)
+        else:
+            proc = _run_check(workdir, argv, "", False)
     except subprocess.TimeoutExpired:
         return {**receipt, "error": "timeout"}
     except Exception:
         return {**receipt, "error": "verifier_unavailable"}
     receipt.update(returncode=proc.returncode, sandbox_enforced=getattr(proc, "sandbox_enforced", False) is True)
-    if not receipt["sandbox_enforced"]:
+    if sandboxed and not receipt["sandbox_enforced"]:
         return {**receipt, "error": "verifier_unavailable"}
     if proc.returncode != 0:
-        return {**receipt, "status": "fail", "error": "verifier_failed"}
+        output = f"{getattr(proc, 'stdout', '') or ''}\n{getattr(proc, 'stderr', '') or ''}".strip()
+        return {**receipt, "status": "fail", "error": "verifier_failed", "output": output[-1500:]}
     return {**receipt, "status": "ok"}
 
 
