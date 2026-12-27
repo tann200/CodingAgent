@@ -574,6 +574,11 @@ def can_fast_exit_after_verified_pass(
     """Return True when the task just passed final-revision verification and
     satisfies its completion contract without needing a summary-only model turn.
     """
+    # Only small models, and only after the project's test tool: a check that the model
+    # chose itself (its own script, one test file) says nothing about the whole task,
+    # and larger models still have cleanup, more tests or an answer to do (FA26-44).
+    if state.get("model_tier") not in ("nano", "compact") or batch_tool not in _VERIFICATION_TOOL_NAMES:
+        return False
     if mutating_tool_calls_count <= 0:
         return False
     if not batch_tool or not isinstance(batch_result, Mapping):
@@ -591,34 +596,11 @@ def can_fast_exit_after_verified_pass(
     if isinstance(current_plan, list) and len(current_plan) > 1 and current_step < len(current_plan) - 1:
         return False
 
-    # Must be a passing verification tool or confirmed validation bash command.
+    # Must be a passing verification tool.
     raw_inner = batch_result.get("result")
     inner: Mapping[str, Any] = raw_inner if isinstance(raw_inner, Mapping) else batch_result
-    is_passing_check = False
-    if batch_tool in _VERIFICATION_TOOL_NAMES:
-        status = str(inner.get("status") or "").lower()
-        rc = inner.get("returncode")
-        is_passing_check = status in ("ok", "passed", "pass") or rc == 0
-    elif batch_tool == "bash":
-        cmd = str(inner.get("command") or "")
-        rc = inner.get("returncode")
-        if rc == 0 and cmd:
-            from src.core.orchestration.graph.validation_authority import (
-                classify_shell_validation,
-                is_validation_command,
-            )
-
-            info = classify_shell_validation(cmd)
-            stages = info.get("stages") or []
-            is_passing_check = (
-                info.get("authority") == "confirmed"
-                and bool(stages)
-                and any(
-                    is_validation_command(st)
-                    and not st.strip().startswith(("echo ", "printf ", "grep ", "rg ", "cat "))
-                    for st in stages
-                )
-            )
+    status = str(inner.get("status") or "").lower()
+    is_passing_check = status in ("ok", "passed", "pass") or inner.get("returncode") == 0
     if not is_passing_check:
         return False
 

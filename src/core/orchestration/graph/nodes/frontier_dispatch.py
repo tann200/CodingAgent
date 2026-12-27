@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
+from src.core.inference.thought_trim import trim_thought
 from src.core.orchestration.graph.completion_contract import _MODIFYING_TOOL_NAMES
 from src.core.orchestration.graph.nodes.model_view import for_model
 from src.core.orchestration.graph.nodes.frontier_toolcalls import _normalize_tool_call
@@ -200,7 +201,7 @@ def extract_response_thinking(
         if isinstance(rc, str) and rc:
             reasoning_content = rc
 
-    return thinking_blocks, reasoning_content
+    return thinking_blocks, trim_thought(reasoning_content)
 
 
 def build_native_assistant_message(
