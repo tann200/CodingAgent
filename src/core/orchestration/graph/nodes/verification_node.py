@@ -21,6 +21,7 @@ from src.core.orchestration.graph.nodes.verification_helpers import (
     run_rust_verification,
     run_targeted_ruff,
 )
+from src.core.orchestration.graph.quality_steps import verification_scope
 from src.core.orchestration.graph.state import RunnerConfig, StateLike, replace_state_list
 from src.core.security.finding_baseline import preimage_texts
 from src.core.security.redaction import redact_secrets
@@ -230,6 +231,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                 "jsconfig.json", "cargo.toml", "verify.yaml",
             }
             all_mod_paths = [str(p) for p in session_modified if p]
+            verification_mode, _narrow_to = verification_scope(verification_mode, orch, all_mod_paths)
             is_purely_non_code = bool(
                 all_mod_paths
                 and all(
@@ -300,9 +302,9 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                             str(wd), paths=[modified_path]
                         )
             elif has_rust_project(wd):
-                results.update(run_rust_verification(wd, run_full_suite, _is_cancelled))
+                results.update(run_rust_verification(wd, run_full_suite, _is_cancelled, _narrow_to))
             elif has_go_project(wd):
-                results.update(run_go_verification(wd, run_full_suite, _is_cancelled))
+                results.update(run_go_verification(wd, run_full_suite, _is_cancelled, _narrow_to))
             elif verification_mode == "targeted":
                 # Targeted Python verification: NEVER os.walk the full repository
                 results["syntax"] = check_targeted_python_syntax(

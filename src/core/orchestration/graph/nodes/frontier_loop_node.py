@@ -66,6 +66,7 @@ from src.core.orchestration.graph.nodes.tool_output_truncation import (
 )
 from src.core.orchestration.graph.nodes.tool_result_safety import sanitize_tool_result
 from src.core.orchestration.graph.runtime_policy import resolve_effective_tool_schemas
+from src.core.orchestration.graph.quality_steps import accept_or_ask
 from src.core.orchestration.graph.quality_phase import entry_phase, ordinary_phase, phase_after_tools
 from src.core.orchestration.graph.state import StateLike
 from src.core.orchestration.task_receipt import (
@@ -439,14 +440,13 @@ async def frontier_loop_node(
             verdict = handle_no_tool_completion(
                 task=raw_user_task,
                 content_text=content_text,
-                turns_taken=turns_taken,
-                tool_call_count=tool_call_count,
+                turns_taken=turns_taken, tool_call_count=tool_call_count,
                 state=state, orchestrator=orchestrator,
-                last_result=last_result,
-                last_tool_name=last_tool_name,
-                mutating_tool_calls_count=mutating_tool_calls_count,
-                errors=errors, may_nudge=use_native_tools and orchestrator is not None and turns_taken < effective_max_turns, turn_limit=effective_max_turns, history=history,
+                last_result=last_result, last_tool_name=last_tool_name, mutating_tool_calls_count=mutating_tool_calls_count,
+                errors=errors, may_nudge=use_native_tools and orchestrator is not None and turns_taken < effective_max_turns,
             )
+            if use_native_tools:
+                verdict = await accept_or_ask(verdict, orchestrator, task=raw_user_task, history=history, turns_taken=turns_taken, turn_limit=effective_max_turns)
             if verdict.get("error_code") in ("announced_next_step", "no_final_answer", "quality_steps_missing"):  # keeps last_result: the work is fine
                 history = append_incomplete_turn_nudge(history, str(verdict["error_code"]), verdict, response=response, content_text=content_text, tool_calls_made=True)
                 continue

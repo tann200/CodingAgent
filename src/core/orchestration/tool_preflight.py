@@ -232,6 +232,12 @@ def preflight_check_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]
                 except Exception as e:
                     return {"ok": False, "error": f"Invalid path: {e}"}
 
+    if name in ("bash", "run_tests"):
+        from src.core.orchestration.whole_suite import refuse_whole_suite
+
+        if (refusal := refuse_whole_suite(orch, name, args)) is not None:
+            return refusal
+
     # P1-4: Validate LLM-supplied arguments against the tool's JSON Schema.
     # This catches missing required fields and wrong types before execution,
     # providing an early structured error the LLM can self-correct from.

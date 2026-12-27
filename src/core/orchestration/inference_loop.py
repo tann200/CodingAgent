@@ -477,6 +477,7 @@ def _run_agent_once_with_runtime(
     # Mint a fresh correlation ID for this agent turn so all EventBus events
     # and LLM call logs share the same trace token (#26).
     cid = new_correlation_id()
+    orch._task_of_run = prompt  # read by whole_suite
     guilogger.info(f"run_agent_once: starting with task: {prompt[:80]} [cid={cid}]")
 
     # Deliverable 4: attach an in-memory monotonic lifecycle clock (zero disk I/O).

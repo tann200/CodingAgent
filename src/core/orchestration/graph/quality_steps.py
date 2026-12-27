@@ -28,8 +28,11 @@ logger = logging.getLogger(__name__)
 
 ERROR_CODE = "quality_steps_missing"
 _ATTR = "_quality_steps_asked"
+_REVIEWED = "_quality_steps_reviewed"
 #: How often one run is asked for a step.  An unchecked edit may happen again.
 _MOST_REQUESTS = {"check": 2, "conditions": 1, "tests": 1, "code": 1, "scratch": 1}
+#: Facts that need no model.  "conditions" is only asked when the reviewer cannot answer.
+_FACTS = ("check", "tests", "code", "scratch")
 _TINY_LINES = 3
 _NO_NEW_TESTS = re.compile(
     r"\b(?:do not|don't|never|no need to|without)\b[^.\n]{0,40}\btests?\b", re.IGNORECASE
@@ -92,6 +95,35 @@ def scratch_files(orchestrator: Any) -> List[str]:
     """Scratch files that this run made and that are still there."""
     root = Path(str(getattr(orchestrator, "working_dir", "") or "."))
     return [n for n, before in files_of_the_run(orchestrator) if before is None and is_scratch(n) and (root / n).is_file()]
+
+
+def is_small_change(orchestrator: Any) -> bool:
+    """At most two source files and 40 new lines; ``False`` when that cannot be told."""
+    root = Path(str(getattr(orchestrator, "working_dir", "") or "."))
+    try:
+        changed = [(n, b) for n, b in files_of_the_run(orchestrator) if is_source(n) and (root / n).is_file()]
+        size = sum(
+            len(added_lines(before or "", (root / name).read_text(encoding="utf-8", errors="replace")))
+            for name, before in changed
+        )
+    except Exception:
+        return False
+    return 1 <= len(changed) <= 2 and size <= 40
+
+
+def verification_scope(mode: str, orchestrator: Any, changed: List[str]) -> Tuple[str, List[str]]:
+    """The mode of the check after a run, and the files that it may be narrowed to.
+
+    The size of the change decides: a large model on a small change needs no whole suite.
+    A command that failed before is only settled by the same command, so nothing is
+    narrowed while a failure is open.
+    """
+    debt = getattr(orchestrator, "_validation_debt_tracker", None)
+    if debt is not None and debt.unpaid_debt():
+        return mode, []
+    if mode == "full" and is_small_change(orchestrator):
+        mode = "targeted"
+    return mode, changed if mode == "targeted" else []
 
 
 def _has_tests(root: Path) -> bool:
@@ -164,7 +196,12 @@ def _switched_on() -> bool:
 
 
 def missing_steps(
-    orchestrator: Any, history: Sequence[Mapping[str, Any]], turns_taken: int, turn_limit: int, task: str = ""
+    orchestrator: Any,
+    history: Sequence[Mapping[str, Any]],
+    turns_taken: int,
+    turn_limit: int,
+    task: str = "",
+    steps: Sequence[str] = _FACTS,
 ) -> Optional[str]:
     """The next missing step, or ``None`` when the answer of the model can be accepted.
 
@@ -183,13 +220,59 @@ def missing_steps(
         return None
     known = getattr(orchestrator, _ATTR, None)
     asked: Dict[str, int] = known[1] if isinstance(known, tuple) and known[0] == step else {}
-    wanted = next((name for name in missing if asked.get(name, 0) < _MOST_REQUESTS[name]), None)
+    wanted = next((name for name in missing if name in steps and asked.get(name, 0) < _MOST_REQUESTS[name]), None)
     if wanted is None:
         return None
     asked[wanted] = asked.get(wanted, 0) + 1
     setattr(orchestrator, _ATTR, (step, asked))
     logger.info("quality_steps: missing: %s", wanted)
-    return f"Not finished yet. {missing[wanted]}\nThen give your complete final answer."
+    return _not_finished(missing[wanted])
 
 
-__all__ = ["ERROR_CODE", "missing_steps", "scratch_files", "unchecked_edit", "untested_change"]
+def _not_finished(request: str) -> str:
+    return f"Not finished yet. {request}\nThen give your complete final answer."
+
+
+async def _review_once(orchestrator: Any, task: str) -> Optional[str]:
+    """The request that follows from a review; ``None`` when there is nothing to do."""
+    from src.core.orchestration.graph.reviewer import request_for, review_change, reviewer_settings
+
+    step = getattr(orchestrator, "_step_snapshot_id", None)
+    if getattr(orchestrator, _REVIEWED, None) == step or not _switched_on() or not reviewer_settings().enabled:
+        return None
+    setattr(orchestrator, _REVIEWED, step)
+    review = await review_change(orchestrator, task)
+    if review is None:
+        return missing_steps(orchestrator, [], 0, 1, task, steps=("conditions",))
+    return _not_finished(request_for(review)) if review.problems else None
+
+
+async def accept_or_ask(
+    verdict: Dict[str, Any],
+    orchestrator: Any,
+    *,
+    task: str,
+    history: Sequence[Mapping[str, Any]],
+    turns_taken: int,
+    turn_limit: int,
+) -> Dict[str, Any]:
+    """Return *verdict*, or a request for the model when a finished change lacks a step.
+
+    First a check must have passed after the last edit, then the change is reviewed, then
+    come tests, principles and scratch files.
+    """
+    if not verdict.get("ok") or verdict.get("task_type") != "mutating" or orchestrator is None:
+        return verdict
+    request = missing_steps(orchestrator, history, turns_taken, turn_limit, task, steps=("check",))
+    if request is None and getattr(orchestrator, "_step_snapshot_id", None) and turns_taken <= turn_limit * 3 // 4:
+        try:
+            request = await _review_once(orchestrator, task)
+        except Exception as exc:  # never stop a finished run over this
+            logger.warning("quality_steps: no review: %s", type(exc).__name__)
+    request = request or missing_steps(orchestrator, history, turns_taken, turn_limit, task)
+    if request is None:
+        return verdict
+    return {"ok": False, "error": request, "error_code": ERROR_CODE, "_completion_detected": False}
+
+
+__all__ = ["ERROR_CODE", "accept_or_ask", "is_small_change", "missing_steps", "scratch_files", "unchecked_edit", "untested_change", "verification_scope"]

@@ -198,7 +198,7 @@ A model can say "done" too early. CodingAgent looks at what really happened and 
 back, one missing step at a time:
 
 1. a test or script ran successfully after the last edit
-2. the conditions, error handlers and loops that the change added were tried
+2. a reviewer looked at the change, and the problems that it reported were tried
 3. the change has tests, when the project has tests and the task does not forbid it
 4. no hidden errors, debug code, open TODOs or functions over 80 lines in the change
 5. scratch files are gone
@@ -206,6 +206,22 @@ back, one missing step at a time:
 Each step is asked for once, the first one twice at most, and never in the last quarter
 of the turns. A step that is already done is not mentioned. `"quality_steps": false` in
 the user `config.json` turns this off, for example to measure its effect.
+
+The reviewer is one separate model call that sees only the task and the change, and has
+no tools. It reports at most three problems, once per run, and the model that made the
+change must reproduce a problem before fixing it. Changes of up to ten lines without a
+new condition are not reviewed. If the reviewer does not answer, the model is asked to
+try its new conditions itself. By default the reviewer is the model of the run. The user
+`config.json` can choose another one or turn it off:
+
+```json
+{"reviewer": {"enabled": true, "provider": "basalt", "model": "another-model", "timeout_s": 180}}
+```
+
+In a project with more than 25 test files, a command that runs the whole suite is refused
+with the names of the related tests, unless the task asks for the whole suite or the
+command is on the list of approved commands. After a small change, the final check of
+Go and Rust projects covers only the changed packages.
 
 ### Skills
 

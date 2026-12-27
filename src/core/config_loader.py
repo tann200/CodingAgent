@@ -256,6 +256,8 @@ _UNTRUSTED_WORKSPACE_PRIVILEGED_KEYS: frozenset[str] = frozenset(
         "scheduler_jobs",
         "remote_skills",
         "skills",
+        "quality_steps",
+        "reviewer",
         "custom_tools",
         "api_base",
         "base_url",

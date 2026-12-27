@@ -104,10 +104,10 @@ def _shell(command: str, code: int = 0) -> tuple[str, Dict[str, Any], Dict[str, 
 TESTED = _history(_edit(), _shell("python -m pytest tests/test_a.py -q"))
 
 
-def test_the_model_is_asked_once_per_run(tmp_path: Path) -> None:
-    run = _run(tmp_path, CHANGE)
+def test_each_step_is_asked_once_per_run(tmp_path: Path) -> None:
+    run = _project(tmp_path)
     text = missing_steps(run, TESTED, 20, 120)
-    assert text and "src/a.py:2 `if items is None: return 0`" in text
+    assert text and "No test covers" in text
     assert "No test or script" not in text, "what is done is not mentioned"
     assert missing_steps(run, TESTED, 25, 120) is None
     run._step_snapshot_id = "step_2"
@@ -190,8 +190,8 @@ def test_clear_breaches_of_coding_principles_are_named() -> None:
 def test_steps_come_one_at_a_time(tmp_path: Path) -> None:
     (tmp_path / "tests").mkdir()
     run = _run(tmp_path, {**CHANGE, "repro.py": (None, "x = 1\n")})
-    asked = [str(missing_steps(run, h, n, 120)) for n, h in enumerate([_history(_edit()), TESTED, TESTED, TESTED, TESTED])]
-    for text, part in zip(asked, ["No test or script", "does less or stops", "No test covers", "scratch files", "None"], strict=True):
+    asked = [str(missing_steps(run, h, n, 120)) for n, h in enumerate([_history(_edit()), TESTED, TESTED, TESTED])]
+    for text, part in zip(asked, ["No test or script", "No test covers", "scratch files", "None"], strict=True):
         assert part in text
 
 
@@ -202,7 +202,7 @@ def test_not_when_the_turns_run_out(tmp_path: Path) -> None:
 
 def test_it_stays_short(tmp_path: Path) -> None:
     many = "def f(x):\n" + "".join(f"    if x == {n}:\n        return {n}\n" for n in range(40))
-    text = missing_steps(_run(tmp_path, {"src/a.py": ("", many)}), TESTED, 1, 120)
+    text = missing_steps(_run(tmp_path, {"src/a.py": ("", many)}), TESTED, 1, 120, steps=("conditions",))
     assert text and text.count("src/a.py:") == 8
 
 

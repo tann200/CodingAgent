@@ -189,7 +189,33 @@ def has_go_project(workdir: Path) -> bool:
     return (workdir / "go.mod").is_file()
 
 
-def run_rust_verification(workdir: Path, run_full_suite: bool, is_cancelled: Callable[[], bool]) -> Dict[str, Any]:
+def changed_crates(changed: Iterable[str], workdir: Path) -> List[str]:
+    """Names of the crates below the project folder that hold *changed* files."""
+    names: Set[str] = set()
+    for raw in changed:
+        path = resolve_modified_path(str(raw), workdir)
+        for folder in path.parents:
+            if folder == workdir or not folder.is_relative_to(workdir):
+                break
+            manifest = folder / "Cargo.toml"
+            if manifest.is_file():
+                match = re.search(r'(?ms)^\[package\].*?^name\s*=\s*"([\w-]+)"', manifest.read_text(encoding="utf-8"))
+                if match:
+                    names.add(match.group(1))
+                break
+    return sorted(names)
+
+
+def changed_go_packages(changed: Iterable[str], workdir: Path) -> List[str]:
+    """``./path`` of each package with a *changed* Go file."""
+    folders = {resolve_modified_path(str(raw), workdir).parent for raw in changed if str(raw).endswith(".go")}
+    inside = [f.relative_to(workdir).as_posix() for f in folders if f.is_relative_to(workdir) and f.is_dir()]
+    return sorted("." if name == "." else f"./{name}" for name in inside)
+
+
+def run_rust_verification(
+    workdir: Path, run_full_suite: bool, is_cancelled: Callable[[], bool], changed: Iterable[str] = ()
+) -> Dict[str, Any]:
     """Run cargo check (and cargo test when run_full_suite) inside sandbox."""
     out: Dict[str, Any] = {}
     if not shutil.which("cargo"):
@@ -208,12 +234,14 @@ def run_rust_verification(workdir: Path, run_full_suite: bool, is_cancelled: Cal
     }
     if run_full_suite and proc.returncode == 0 and not is_cancelled():
         test_cmd = ["cargo", "test", "--quiet"]
+        for crate in changed_crates(changed, workdir):
+            test_cmd += ["-p", crate]
         tproc = verification_tools._run_subprocess(
             test_cmd, cwd=str(workdir), capture_output=True, text=True, check=False, timeout=120
         )
         out["cargo_test"] = {
             "status": "ok" if tproc.returncode == 0 else "fail",
-            "command": "cargo test --quiet",
+            "command": " ".join(test_cmd),
             "sandbox_enforced": getattr(tproc, "sandbox_enforced", False) is True,
             "returncode": tproc.returncode,
             "stdout": (tproc.stdout or "")[-1200:],
@@ -222,13 +250,15 @@ def run_rust_verification(workdir: Path, run_full_suite: bool, is_cancelled: Cal
     return out
 
 
-def run_go_verification(workdir: Path, run_full_suite: bool, is_cancelled: Callable[[], bool]) -> Dict[str, Any]:
+def run_go_verification(
+    workdir: Path, run_full_suite: bool, is_cancelled: Callable[[], bool], changed: Iterable[str] = ()
+) -> Dict[str, Any]:
     """Run go vet (and go test when run_full_suite) inside sandbox."""
     from src.tools._verification_formatters import run_required_check
 
     out = {"go_vet": run_required_check(workdir, ["go", "vet", "./..."])}
     if run_full_suite and out["go_vet"]["status"] == "ok" and not is_cancelled():
-        out["go_test"] = run_required_check(workdir, ["go", "test", "./..."])
+        out["go_test"] = run_required_check(workdir, ["go", "test", *(changed_go_packages(changed, workdir) or ["./..."])])
     return out
 
 
