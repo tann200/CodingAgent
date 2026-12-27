@@ -148,6 +148,7 @@ On Windows without the WSL sandbox, `run_required_check` answers `verifier_unava
 2. When it is `true` and the workspace is trusted, `run_required_check` runs the command as `run_tests` does and returns its real result with `sandbox_enforced: false`.
 3. When it is `false`, keep the status `error`, but name the setting and the reason in the message to the user.
 4. Add the key to `_UNTRUSTED_WORKSPACE_PRIVILEGED_KEYS`.
+5. The owner has said yes for this PC (2026-12-27). The README names the line for the user `config.json`: `"checks_without_sandbox": true`.
 
 **Traps**
 
@@ -324,13 +325,15 @@ A Godot project is imported and its main scene runs for a moment without script 
 1. Detect `project.godot`.
 2. A check imports the project without a window; another runs the main scene for a few seconds without a window and ends by itself.
 3. Godot can end with 0 although a script failed. So a small script of the pack reads the output and fails on `SCRIPT ERROR`, `ERROR:` and `Parse Error`, with a list of allowed messages in `pack.json`.
-4. The program is called differently on each PC: user config `packs.programs.godot` holds its path.
+4. The program is called differently on each PC: user config `packs.programs.godot` holds its path; without it, the variable `GODOT_BIN` counts.
+5. In a Godot .NET project, run `dotnet build` on the `.csproj` next to `project.godot` before the scene.
 
 **Traps**
 
 - Check the options with `godot --help` for the installed version. Do not write them from memory.
 - Never write to `.godot/` in the project of the user from a test.
-- The .NET pack runs too in a Godot .NET project; build before the scene runs.
+- Godot loads C# from `.godot/mono/temp/bin/`. Only a build of the game project renews it; `dotnet test` and a run without a window do not. Without the build, the check looks at old code (seen in Neon City Crashers).
+- `project.godot` can be in a subfolder, such as `game/`.
 
 **Done when**
 
@@ -672,7 +675,8 @@ The same small tasks for CodingAgent and OpenCode, with the same model, on every
 1. A task is a folder: `task.md`, `start/`, `check.json` (commands of the grader), `hidden/` (files that are copied in only for grading).
 2. Import the running of the two agents from `bench_agent_faceoff.py`. A fresh folder per run, three repeats, never both agents at once.
 3. Result per run: solved or not, part of the checks, seconds, turns, tokens. Keep the run log.
-4. `--dry-run` grades `start/` (must fail) and `solution/` (must pass) for every task, without a model.
+4. `--tasks DIR` (repeatable) adds task folders that are kept outside the repository.
+5. `--dry-run` grades `start/` (must fail) and `solution/` (must pass) for every task, without a model.
 
 **Traps**
 
@@ -697,12 +701,16 @@ Two tasks each for Python, TypeScript, C#, Godot, web design, and Blender.
 
 **Do**
 
-1. Prefer bugs that were really fixed in the owner's own projects: `start/` is the state before the fix, `hidden/` holds the test of the fix. Ask the owner which projects may be used.
-2. One task per stack is a repair, one is something small and new.
-3. Web, Godot and Blender are graded by facts: no errors, sizes, number of parts, contrast. A picture goes to the owner; it gives no points.
+1. Prefer bugs that were really fixed in the owner's own projects: `start/` is the state before the fix, `hidden/` holds the test of the fix.
+2. C# and Godot: the owner allows Neon City Crashers. Its `core/` is pure C# with tests in `tests/`, so it is graded without Godot. Look first at the commits `c4114a4` (one shot takes 10 hull, whatever the number of barrels), `f38f010` (a car with no hull left is out) and `4271125` (bug sweep). For Godot: `0b325b6` (wheels leave their wells at speed) and ticket R119 (restart puts the racers back at the start). Check that each has a test that fails before it and passes after it.
+3. Take only the files that a task needs, not the whole game.
+4. One task per stack is a repair, one is something small and new.
+5. Web, Godot and Blender are graded by facts: no errors, sizes, number of parts, contrast. A picture goes to the owner; it gives no points.
 
 **Traps**
 
+- CodingAgent is a public repository. Never commit game code there: such tasks live in a folder outside it, given to `bench_packs.py` with `--tasks DIR`.
+- The history and the documents of the game describe the fixes. Neither may be in `start/`.
 - No task may come from a bug that was used to build this plan.
 - Write the task as a user would. Do not name the hidden cases, but the task text must decide each of them.
 - A second person or model has to solve the task from its text alone before it counts.
@@ -713,8 +721,8 @@ Two tasks each for Python, TypeScript, C#, Godot, web design, and Blender.
 
 **Test:** `tests/unit/test_bench_packs_tasks.py`
 
-## Decisions for the owner
+## Decisions of the owner
 
-1. **PK-1:** may checks run without the sandbox on this PC? Python tests already do. Without a yes, Go, Rust and .NET stay unchecked and their work is undone.
-2. **PK-20:** which own projects may be used for tasks?
-3. **PK-17:** CAD waits for the answer whether SolidCraft works outside the Claude app.
+1. **PK-1:** checks may run without the sandbox on the owner's PC (yes, 2026-12-27).
+2. **PK-20:** Neon City Crashers may be used for C# and Godot tasks (yes, 2026-12-27). Its code stays out of this public repository.
+3. **PK-17:** open until it is known whether SolidCraft works outside the Claude app.
