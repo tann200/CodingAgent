@@ -27,6 +27,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from src.core.security.asset_types import ASSET_SIGNATURES
 from src.core.security.finding_baseline import (
     baseline_counts_for_text,
     line_text,
@@ -66,13 +67,6 @@ _MAX_FINDINGS = 200
 SCAN_EXCLUSIONS = ("asset", "directory", "confirmed_deletion")
 SCAN_GAPS = ("file_limit", "invalid_path", "out_of_scope", "protected", "missing", "oversized",
              "unsupported", "non_text", "unreadable", "invalid_python")
-_ASSET_SIGNATURES = {
-    ".png": (b"\x89PNG\r\n\x1a\n",),
-    ".gif": (b"GIF87a", b"GIF89a"),
-    ".jpg": (b"\xff\xd8\xff",),
-    ".jpeg": (b"\xff\xd8\xff",),
-    ".ico": (b"\x00\x00\x01\x00",),
-}
 
 _PLACEHOLDER_RE = re.compile(
     r"(?i)^(?:test|example|sample|dummy|fake|placeholder|changeme|your[_-]|xxx+|redacted|none|null|<.*>|\$\{.*\}|\$[A-Z0-9_]+)$"
@@ -643,7 +637,7 @@ def _read_verification_text(path: Path) -> tuple[str | None, str]:
             return None, "directory"
         if not stat.S_ISREG(metadata.st_mode):
             return None, "unsupported"
-        signatures = _ASSET_SIGNATURES.get(path.suffix.lower())
+        signatures = ASSET_SIGNATURES.get(path.suffix.lower())
         if metadata.st_size > _MAX_FILE_BYTES and signatures is None:
             return None, "oversized"
         with path.open("rb") as stream:

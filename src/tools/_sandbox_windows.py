@@ -41,6 +41,8 @@ import tempfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from src.tools.windows_programs import windows_program
+
 logger = logging.getLogger(__name__)
 
 # Win32 constants
@@ -248,7 +250,7 @@ def run_windows_sandboxed(
         prev_flags = int(exec_kwargs.get("creationflags", 0) or 0)
         exec_kwargs["creationflags"] = prev_flags | _CREATE_SUSPENDED | _CREATE_NEW_PROCESS_GROUP
 
-        proc = subprocess.Popen(cmd, cwd=str(cwd), **exec_kwargs)
+        proc = subprocess.Popen(windows_program(list(cmd), run_env), cwd=str(cwd), **exec_kwargs)
         try:
             from src.core.orchestration.tool_execution_pipeline import (
                 register_current_tool_process,
@@ -361,7 +363,7 @@ def spawn_windows_background(
             run_env["PATH"] = f"{py_bin_dir}{os.pathsep}{cur_path}" if cur_path else py_bin_dir
 
         proc = subprocess.Popen(
-            cmd,
+            windows_program(list(cmd), run_env),
             cwd=str(cwd),
             env=run_env,
             stdout=subprocess.DEVNULL,

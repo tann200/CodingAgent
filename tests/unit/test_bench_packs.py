@@ -114,3 +114,11 @@ def test_read_only_files_of_git_are_deleted(tmp_path):
     prepare(_task(tmp_path / "tasks"), folder)
     assert bench_packs.delete(folder) and not folder.exists()
     assert bench_packs.free_folder(tmp_path) == folder
+
+
+def test_runs_of_opencode_are_used_again():
+    about = {"model": "m", "opencode": "1", "timeout": 5, "revision": "new"}
+    older = {"about": {**about, "revision": "old"}, "runs": [{"task": "a", "agent": agent, "run": run} for agent in ("codingagent", "opencode") for run in (1, 2)]}
+    have = [{"task": "a", "agent": "opencode", "run": 2}]
+    assert bench_packs.reusable(older, about, have) == [{"task": "a", "agent": "opencode", "run": 1}]
+    assert bench_packs.reusable({**older, "about": {**about, "opencode": "2"}}, about, []) == []

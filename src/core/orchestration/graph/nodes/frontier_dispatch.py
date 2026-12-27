@@ -418,7 +418,7 @@ def record_bash_mutations(orchestrator: Any, workdir: str, before: Dict[str, Tup
         return
     from src.core.orchestration.graph.validation_authority import code_changes, get_or_create_debt_tracker
 
-    changed_paths = code_changes(command, detect_workspace_mutations(workdir, before))
+    changed_paths = code_changes(command, detect_workspace_mutations(workdir, before), workdir)
     if not changed_paths:
         return
     debt = get_or_create_debt_tracker(orchestrator)

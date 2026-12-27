@@ -453,12 +453,16 @@ def _counts_without_sandbox() -> bool:
         return False
 
 
-def code_changes(command: str, changed: List[str]) -> List[str]:
-    """*changed* without the note that a pytest run keeps about its own failures (FA26-57).
+def code_changes(command: str, changed: List[str], workdir: str = "") -> List[str]:
+    """*changed* without the output of a build and without the note that a pytest run keeps about its own failures (FA26-57).
 
     A test that turns green rewrites ``lastfailed``.  That is no change of the code, so it must
     not take the proof away again.  Any other command that touches the note still counts.
     """
+    if workdir and changed:
+        from src.core.orchestration.graph.build_output import without_build_output
+
+        changed = without_build_output(workdir, changed)
     if [Path(path).parts[-4:] for path in changed] != [(".pytest_cache", "v", "cache", "lastfailed")]:
         return changed
     info = classify_shell_validation(command)

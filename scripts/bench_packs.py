@@ -239,6 +239,17 @@ def summary(rows: Sequence[Dict[str, Any]]) -> str:
     return "\n".join(text)
 
 
+def reusable(older: Dict[str, Any], about: Dict[str, Any], rows: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Runs of OpenCode with the same model and version that *rows* does not have yet."""
+    if any(older["about"].get(key) != about[key] for key in ("model", "opencode", "timeout")):
+        print("The older runs of OpenCode are not used: other model, version or time limit.", flush=True)
+        return []
+    have = {(row["task"], row["agent"], row["run"]) for row in rows}
+    found = [row for row in older["runs"] if row["agent"] == "opencode" and (row["task"], row["agent"], row["run"]) not in have]
+    print(f"{len(found)} finished runs of OpenCode are used again", flush=True)
+    return found
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     parser.add_argument("--dry-run", action="store_true", help="Check the tasks without a model.")
@@ -249,6 +260,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--timeout", type=int, default=1800, help="Seconds for one run.")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--resume", action="store_true", help="Keep the finished runs in --output.")
+    parser.add_argument("--reuse", type=Path, help="Take finished runs of OpenCode from this older result; it does not depend on the version of CodingAgent.")
     parser.add_argument("--workdir", type=Path, default=real_issues.default_ws_base().parent / "packs")
     parser.add_argument("--server-url", default=faceoff.DEFAULT_SERVER_URL)
     parser.add_argument("--ca-provider", default=faceoff.DEFAULT_CA_PROVIDER)
@@ -286,6 +298,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         rows = before["runs"]
     about = {"revision": revision, "model": args.ca_model, "server": health, "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
              "opencode": faceoff._capture_cmd([shutil.which("opencode") or "opencode", "--version"]), "timeout": args.timeout}
+    if args.reuse and args.reuse.is_file():
+        rows += reusable(json.loads(args.reuse.read_text(encoding="utf-8")), about, rows)
     done = {(row["task"], row["agent"], row["run"]) for row in rows}
     args.workdir.mkdir(parents=True, exist_ok=True)
     # Round by round, so that a run that is stopped early still compares everything once.
