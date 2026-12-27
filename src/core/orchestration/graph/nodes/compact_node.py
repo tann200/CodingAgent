@@ -6,7 +6,8 @@ Performs TurnGroup-atomic 2-stage deterministic history reduction:
 - Stage A: Replaces stale large role="tool" payloads in older TurnGroups with
   compact provenance stubs while preserving tool_call_id 1:1.
 - Stage B: Folds older middle TurnGroups into a structured <context_checkpoint>
-  summary when message count exceeds the window threshold.
+  summary when message count exceeds the window threshold.  The summary carries
+  recorded facts and the model's notes (see compaction_notes.py, FA26-34).
 - Monotonically bounded by policy.compaction_limit (per tier, see runtime_policy.py).
 """
 
@@ -14,8 +15,9 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Dict, List, Mapping
+from typing import Any, Dict, List, Mapping, Sequence, Tuple
 
+from src.core.orchestration.graph.nodes.compaction_notes import knowledge_lines
 from src.core.orchestration.graph.nodes.tool_output_truncation import prune_tool_outputs
 from src.core.orchestration.graph.state import RunnerConfig, StateLike, replace_state_list
 
@@ -117,6 +119,7 @@ def _stub_stale_tool_outputs(groups: List[List[Dict[str, Any]]]) -> List[List[Di
 def _build_checkpoint_summary(
     folded_groups: List[List[Dict[str, Any]]],
     state: Mapping[str, Any],
+    knowledge: Sequence[str] = (),
 ) -> Dict[str, Any]:
     """Build a canonical versioned marker containing a <context_checkpoint> summary."""
     tools_used: List[str] = []
@@ -153,65 +156,80 @@ def _build_checkpoint_summary(
         lines.append("Verification failed; the outstanding check needs new evidence.")
     if state.get("pending_action"):
         lines.append("An action awaits approval; this summary conveys no authorization.")
+    from src.core.memory.compaction_marker import (
+        MAX_MARKER_BODY_CHARS,
+        serialize_compaction_summary,
+    )
+
+    lines.extend(knowledge)
+    # Whole lines only, and room for the end tag and its escaping.
+    while len("\n".join(lines)) > MAX_MARKER_BODY_CHARS - 200 and len(lines) > 2:
+        lines = "\n".join(lines)[: MAX_MARKER_BODY_CHARS - 200].split("\n")[:-1]
     lines.append("</context_checkpoint>")
-    from src.core.memory.compaction_marker import serialize_compaction_summary
 
     return serialize_compaction_summary(
         "\n".join(lines), source="graph", preserved_count=folded_msg_count
     )
 
 
+def _split_groups(
+    groups: List[List[Dict[str, Any]]], max_messages: int
+) -> Tuple[int, int]:
+    """Indexes of the TurnGroups to fold: ``groups[start:end]`` (may be empty)."""
+    if len(groups) <= 3:
+        return 0, 0
+    # A small context is full before *max_messages*.  Stage A would leave only
+    # previews of the older outputs there, so those turns get a checkpoint too.
+    few = sum(len(g) for g in groups) <= max_messages
+    older = groups[:-_STAGE_A_PRESERVE_RECENT_GROUPS]
+    if few and not any(
+        m.get("role") == "tool" and len(str(m.get("content") or "")) > _STAGE_A_TOOL_CHAR_CAP
+        for g in older for m in g
+    ):
+        return 0, 0
+
+    # Preserve initial anchor group(s) (up to 2 single-message non-tool anchors)
+    start = 0
+    while (
+        start < min(2, len(groups) - 2)
+        and len(groups[start]) == 1
+        and groups[start][0].get("role") in ("system", "user")
+    ):
+        start += 1
+
+    if few:
+        return start, len(older)
+
+    # Keep whole TurnGroups from the tail up to _STAGE_B_TAIL_MESSAGE_BUDGET
+    tail_msgs = 0
+    end = len(groups)
+    while end > start:
+        size = len(groups[end - 1])
+        if tail_msgs and tail_msgs + size > _STAGE_B_TAIL_MESSAGE_BUDGET:
+            break
+        tail_msgs += size
+        end -= 1
+    return start, end
+
+
 def compact_history_atomic(
     history: List[Dict[str, Any]],
     state: Mapping[str, Any] | None = None,
     max_messages: int = _STAGE_B_MESSAGE_THRESHOLD,
+    knowledge: Sequence[str] = (),
 ) -> List[Dict[str, Any]]:
-    """Run deterministic 2-stage TurnGroup-atomic compaction on history."""
-    state_map: Mapping[str, Any] = state or {}
+    """Run deterministic 2-stage TurnGroup-atomic compaction on history.
+
+    *knowledge* holds the checkpoint lines that keep what the folded turns found.
+    """
     pruned = prune_tool_outputs(list(history))
-    groups = group_atomic_turns(pruned)
-    groups = _stub_stale_tool_outputs(groups)
-
-    flat = [m for grp in groups for m in grp]
-    if len(flat) <= max_messages or len(groups) <= 3:
-        return flat
-
-    # Stage B: Preserve initial anchor group(s) (up to 2 single-message non-tool anchors)
-    head_groups: List[List[Dict[str, Any]]] = []
-    head_idx = 0
-    while (
-        head_idx < min(2, len(groups) - 2)
-        and len(groups[head_idx]) == 1
-        and groups[head_idx][0].get("role") in ("system", "user")
-    ):
-        head_groups.append(groups[head_idx])
-        head_idx += 1
-
-    # Select whole TurnGroups from the tail up to _STAGE_B_TAIL_MESSAGE_BUDGET
-    tail_groups_rev: List[List[Dict[str, Any]]] = []
-    tail_msgs = 0
-    tail_idx = len(groups) - 1
-    while tail_idx >= head_idx:
-        grp = groups[tail_idx]
-        if tail_groups_rev and (tail_msgs + len(grp) > _STAGE_B_TAIL_MESSAGE_BUDGET):
-            break
-        tail_groups_rev.append(grp)
-        tail_msgs += len(grp)
-        tail_idx -= 1
-    tail_groups = list(reversed(tail_groups_rev))
-
-    folded_groups = groups[head_idx : len(groups) - len(tail_groups)]
-    if not folded_groups:
-        return flat
-
-    checkpoint_msg = _build_checkpoint_summary(folded_groups, state_map)
-    compacted: List[Dict[str, Any]] = []
-    for grp in head_groups:
-        compacted.extend(grp)
-    compacted.append(checkpoint_msg)
-    for grp in tail_groups:
-        compacted.extend(grp)
-    return compacted
+    # Decided on the unshortened outputs, as in the node; the grouping is the same.
+    start, end = _split_groups(group_atomic_turns(history), max_messages)
+    groups = _stub_stale_tool_outputs(group_atomic_turns(pruned))
+    if start < end:
+        checkpoint = _build_checkpoint_summary(groups[start:end], state or {}, knowledge)
+        groups = [*groups[:start], [checkpoint], *groups[end:]]
+    return [m for grp in groups for m in grp]
 
 
 async def compact_node(state: StateLike, config: RunnerConfig) -> Dict[str, Any]:
@@ -265,7 +283,20 @@ async def _compact_node_impl(state: StateLike, config: RunnerConfig) -> Dict[str
 
     history = list(state.get("history") or [])
     initial_len = len(history)
-    compacted = compact_history_atomic(history, state=state)
+    groups = group_atomic_turns(history)
+    start, end = _split_groups(groups, _STAGE_B_MESSAGE_THRESHOLD)
+    knowledge: List[str] = []
+    if start < end:
+        from src.core.orchestration.graph.nodes.node_utils import _resolve_orchestrator as _find
+
+        knowledge = await knowledge_lines(
+            groups[start:end],
+            task=str(state.get("task") or ""),
+            context_window=int(policy.get("context_window") or 0),
+            orchestrator=_find(state, config),
+            cancel_event=cancel_event,
+        )
+    compacted = compact_history_atomic(history, state=state, knowledge=knowledge)
 
     logger.info(
         "compact_node: compaction %d/%d complete (messages: %d -> %d)",

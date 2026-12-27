@@ -280,6 +280,15 @@ that it replaces the earlier one. Old tool outputs are shortened in steps (from
 46% to 38% of the budget, at most 40,000 tokens kept) and stay shortened. The
 ledger lives on the orchestrator and starts over when the history is compacted.
 
+When the history is compacted, one checkpoint replaces the older turns
+(`graph/nodes/compact_node.py`, `compaction_notes.py`). It holds facts that the
+program recorded (files read, searches, commands with results) and notes that the
+model writes in one extra call: findings, what was ruled out, changes, the likely
+cause and the next step. Facts and notes carry over to the next checkpoint. If the
+call fails, the earlier notes and the facts stay. The checkpoint is data in a nonce
+envelope, at most 6,000 characters, with secrets redacted; the oldest facts are
+dropped first.
+
 `src/core/indexing/` supplies lexical/symbol/import ranking and optional LSP.
 Index refresh occurs after mutations; a failed parse may retain last-good
 symbols until parsing succeeds. Cached prompt snippets and current file reads
