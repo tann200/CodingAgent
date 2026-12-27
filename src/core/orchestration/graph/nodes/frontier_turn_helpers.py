@@ -362,7 +362,7 @@ async def dispatch_tool_calls_impl(
                     log=logger,
                 )
                 if tool_name == "bash":
-                    await asyncio.to_thread(record_bash_mutations, orchestrator, workdir, bash_before)
+                    await asyncio.to_thread(record_bash_mutations, orchestrator, workdir, bash_before, str(tool_args.get("command") or ""))
             paired_outcomes = [(item, raw_res, iv_baseline)]
 
         for (call_id, tool_name, tool_args, _), raw_res, iv_baseline in paired_outcomes:

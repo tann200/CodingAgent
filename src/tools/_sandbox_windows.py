@@ -433,11 +433,10 @@ _WSL_DISTRO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 def windows_wsl_sandbox_requested() -> bool:
     """Return True when the operator opted into Windows WSL2 ``bwrap`` delegation."""
-    return os.environ.get("CODINGAGENT_WINDOWS_WSL_SANDBOX", "").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-    )
+    from src.tools.sandbox_setting import sandbox_choice
+
+    said = os.environ.get("CODINGAGENT_WINDOWS_WSL_SANDBOX", "").strip().lower()
+    return said in ("1", "true", "yes") if said else sandbox_choice() == "wsl"
 
 
 def _configured_wsl_distro() -> Optional[str]:
@@ -637,7 +636,7 @@ def try_run_windows_sandbox(
                 )
             if enforcement_required:
                 raise RuntimeError(
-                    "sandbox: CODINGAGENT_WINDOWS_WSL_SANDBOX=1 was requested, "
+                    "sandbox: CODINGAGENT_WINDOWS_WSL_SANDBOX=1 or \"sandbox\": \"wsl\" was requested, "
                     "but wsl.exe with bubblewrap (bwrap) is unavailable. "
                     "Install WSL2 and run `sudo apt install bubblewrap` inside WSL2, "
                     "or unset CODINGAGENT_WINDOWS_WSL_SANDBOX to use Win32 Job Objects."

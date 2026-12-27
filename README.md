@@ -267,13 +267,19 @@ list means that no model of it can see.
 as a screenshot that a test just made. `--image FILE` (repeatable) adds pictures to a
 `--task`; these files may lie outside the project.
 
-### Go and TypeScript checks on Windows
+### Sandbox
 
-These checks need a sandbox. Windows has none without WSL, so they end with an error and
-the change is undone. `"checks_without_sandbox": true` in the user `config.json` runs them
-with your own rights instead, as Python tests already do. Programs of the project then run
-unprotected, so set it only when you trust the projects you work on. A project file cannot
-set it.
+`"sandbox"` in the user `config.json` says what a computer without a sandbox may do.
+Windows has none of its own.
+
+| Value | Meaning |
+| --- | --- |
+| `"required"` | The default. Only results from a sandbox prove that a failing test is fixed; Go, Node and TypeScript checks end with an error without one. Without a sandbox, correct work can be undone. |
+| `"optional"` | Do without where there is none: checks run with your own rights, as in most coding agents, and their results count. An existing sandbox is still used. |
+| `"wsl"` | Windows: run commands in WSL2 with bubblewrap. The tools of the project must be installed inside WSL. |
+
+With `"optional"` programs of the project run unprotected on Windows, so work only on
+projects that you trust. A project file cannot change this setting.
 
 ### Skills
 

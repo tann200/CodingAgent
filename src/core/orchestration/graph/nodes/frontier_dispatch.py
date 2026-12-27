@@ -412,15 +412,15 @@ async def execute_raw_tool(
     return res
 
 
-def record_bash_mutations(orchestrator: Any, workdir: str, before: Dict[str, Tuple[int, int]]) -> None:
+def record_bash_mutations(orchestrator: Any, workdir: str, before: Dict[str, Tuple[int, int]], command: str = "") -> None:
     """Detect files created/modified during a ``bash`` call and record on orchestrator."""
     if not workdir or orchestrator is None or not hasattr(orchestrator, "_session_modified_files"):
         return
-    changed_paths = detect_workspace_mutations(workdir, before)
+    from src.core.orchestration.graph.validation_authority import code_changes, get_or_create_debt_tracker
+
+    changed_paths = code_changes(command, detect_workspace_mutations(workdir, before))
     if not changed_paths:
         return
-    from src.core.orchestration.graph.validation_authority import get_or_create_debt_tracker
-
     debt = get_or_create_debt_tracker(orchestrator)
     debt.record_mutation()
     try:

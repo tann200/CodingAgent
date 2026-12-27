@@ -397,7 +397,7 @@ class ValidationDebtTracker:
                     cmd,
                     passed=True,
                     exit_code=rc,
-                    sandbox_enforced=sandbox,
+                    sandbox_enforced=sandbox or _counts_without_sandbox(),
                     started_at=started_at,
                 )
         return sorted(before - set(self.unpaid_debt()))
@@ -441,6 +441,30 @@ def _host_enforces_sandbox() -> bool:
         return bool(sandbox_enforces_fs_and_network())
     except Exception:
         return False
+
+
+def _counts_without_sandbox() -> bool:
+    """FA26-57: the user's own ``"sandbox": "optional"``; any failure means no."""
+    try:
+        from src.tools.sandbox_setting import counts_without_sandbox
+
+        return counts_without_sandbox()
+    except Exception:
+        return False
+
+
+def code_changes(command: str, changed: List[str]) -> List[str]:
+    """*changed* without the note that a pytest run keeps about its own failures (FA26-57).
+
+    A test that turns green rewrites ``lastfailed``.  That is no change of the code, so it must
+    not take the proof away again.  Any other command that touches the note still counts.
+    """
+    if [Path(path).parts[-4:] for path in changed] != [(".pytest_cache", "v", "cache", "lastfailed")]:
+        return changed
+    info = classify_shell_validation(command)
+    stages = info["stages"] or []
+    own = info["authority"] == "confirmed" and stages and all(_validation_key(s).split(" ")[0] == "pytest" for s in stages)
+    return [] if own else changed
 
 
 def record_tool_validation_outcome(
@@ -507,10 +531,10 @@ def record_tool_validation_outcome(
         exit_code=exit_code,
         skipped=is_skipped,
         sandbox_enforced=(
-            inner.get("sandbox_enforced") is True and res.get("ok") is not False
+            res.get("ok") is not False
             and status_low not in ("fail", "failed", "error", "cancelled", "timeout")
             and not inner.get("error") and not inner.get("requires_approval")
-            and _host_enforces_sandbox()
+            and ((inner.get("sandbox_enforced") is True and _host_enforces_sandbox()) or _counts_without_sandbox())
         ),
         started_at=started_at,
     )

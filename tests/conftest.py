@@ -270,6 +270,18 @@ def _ignore_personal_skills(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_sandbox_setting_of_this_computer(request, monkeypatch):
+    """Tests must not depend on ``"sandbox"`` in the real user config of the developer."""
+    if "real_sandbox_setting" not in request.fixturenames:
+        monkeypatch.setattr("src.tools.sandbox_setting._user_value", lambda: None)
+
+
+@pytest.fixture
+def real_sandbox_setting():
+    """Read ``"sandbox"`` from the user config file, which the test has to replace."""
+
+
+@pytest.fixture(autouse=True)
 def _reset_tools_config():
     """Autouse fixture to reset src.tools.tools_config module-level state.
 

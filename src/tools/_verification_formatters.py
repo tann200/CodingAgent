@@ -28,19 +28,8 @@ def _vt() -> Any:
 
 _HINT = (
     "This check needs a sandbox and this computer has none, so nothing was checked. The user can allow it with "
-    '"checks_without_sandbox": true in the user config.json.'
+    '"sandbox": "optional" in the user config.json.'
 )
-
-
-def _allowed_without_sandbox() -> bool:
-    """The user's own setting; a project file has no say, also not a trusted one."""
-    from src.core import config_loader
-
-    try:
-        config = config_loader._load_config_file(config_loader._resolve_user_config_path())
-    except Exception:
-        return False
-    return isinstance(config, dict) and config.get("checks_without_sandbox") is True
 
 
 def _run_check(workdir: Path, argv: list[str], home: str, sandboxed: bool) -> Any:
@@ -62,12 +51,13 @@ def _run_check(workdir: Path, argv: list[str], home: str, sandboxed: bool) -> An
 def run_required_check(workdir: Path, argv: list[str]) -> Dict[str, Any]:
     """Run a fixed verifier stage. Never turn absent or unenforced checks green."""
     from src.tools.sandbox import sandbox_enforces_fs_and_network
+    from src.tools.sandbox_setting import counts_without_sandbox
 
     receipt: Dict[str, Any] = {"command": shlex.join(argv), "status": "error"}
     if not _vt().shutil.which(argv[0]):
         return {**receipt, "error": "missing_toolchain"}
     sandboxed = sandbox_enforces_fs_and_network()
-    if not sandboxed and not _allowed_without_sandbox():
+    if not sandboxed and not counts_without_sandbox():
         return {**receipt, "error": "verifier_unavailable", "hint": _HINT}
     try:
         if sandboxed:
