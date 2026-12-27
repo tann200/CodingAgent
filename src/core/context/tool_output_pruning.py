@@ -157,7 +157,7 @@ def prune_stale_tool_outputs(
             and i not in recent_native
         ):
             content_str = str(content_raw)
-            if len(content_str) <= 400 or (
+            if msg.get("name") == "load_skill" or len(content_str) <= 400 or (
                 current_step_hint and current_step_hint.lower() in content_str.lower()
             ):
                 pruned.append(msg)

@@ -255,6 +255,7 @@ _UNTRUSTED_WORKSPACE_PRIVILEGED_KEYS: frozenset[str] = frozenset(
         "mcpServers",
         "scheduler_jobs",
         "remote_skills",
+        "skills",
         "custom_tools",
         "api_base",
         "base_url",

@@ -263,6 +263,8 @@ terminal receipt outcome.
 
 `src/core/context/` constructs tier-budgeted prompts from identity, roles,
 active tool guidance, installed/workspace skills and repository instructions.
+`skill_sources.py` names the skill folders (shared with other agents), reads the
+`skills` settings and bounds the search; `agent_brain_loading.py` builds the catalog.
 The system message is a byte-stable cacheable prefix: per-turn volatile state
 (`task_progress`, `session_summary`, `past_mistakes`, the engineering-phase
 card) rides in a trailing `<turn_state>` reminder appended after the history

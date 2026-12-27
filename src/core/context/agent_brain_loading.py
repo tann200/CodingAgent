@@ -8,6 +8,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from src.core.context.skill_sources import (
+    MAX_DESCRIPTION_CHARS,
+    MAX_SKILL_BYTES,
+    PROJECT_SKILL_DIRS,
+    USER_SKILL_DIRS,
+    find_skill_files,
+    load_skill_settings,
+    parse_frontmatter,
+    resolve_skill_file,
+)
 from src.core.security.redaction import redact_secrets
 from src.core.security.untrusted_envelopes import wrap_untrusted
 from src.tools._path_utils import safe_resolve
@@ -21,7 +31,6 @@ _BUNDLED_SKILL_DIRS: Tuple[Path, ...] = (
 )
 
 _FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---(?:\n|$)", re.DOTALL)
-_FM_KV_RE = re.compile(r"^([A-Za-z0-9_-]+)\s*:\s*(.*)$")
 
 
 @dataclass(frozen=True)
@@ -32,7 +41,8 @@ class SkillMeta:
     description: str
     path: Path
     provenance: str  # "project" | "user" | "bundled"
-    source_scope: str  # ".codingagent" | ".agents" | ".claude" | "~/.codingagent" | "bundled"
+    source_scope: str  # A label from skill_sources, "config" or "bundled"
+    user_only: bool = False  # The author does not want the model to start it.
 
 
 def load_prompt_directory(directory: Path, read_text_cached: Callable[[Path], str | None]) -> dict[str, str]:
@@ -82,16 +92,9 @@ def parse_skill_frontmatter(raw: str, *, fallback_name: str) -> Tuple[str, str, 
     if m:
         fm_block = m.group(1)
         body = normalized[m.end() :]
-        for line in fm_block.splitlines():
-            kv = _FM_KV_RE.match(line.strip())
-            if not kv:
-                continue
-            key = kv.group(1).strip().lower()
-            val = kv.group(2).strip().strip('"').strip("'").strip()
-            if key == "name" and val:
-                name = val
-            elif key == "description" and val:
-                description = val
+        header = parse_frontmatter(fm_block)
+        name = str(header.get("name") or "").strip() or name
+        description = " ".join(str(header.get("description") or "").split())[:MAX_DESCRIPTION_CHARS]
 
     if not description:
         for line in body.splitlines():
@@ -108,14 +111,21 @@ def parse_skill_frontmatter(raw: str, *, fallback_name: str) -> Tuple[str, str, 
     return name, description, body.strip()
 
 
+def _is_user_only(raw: str) -> bool:
+    match = _FRONTMATTER_RE.match(raw.replace("\r\n", "\n").replace("\r", "\n"))
+    value = parse_frontmatter(match.group(1)).get("disable-model-invocation") if match else None
+    return value is True or str(value).strip().lower() == "true"
+
+
 def _scan_skill_dir(
     skill_dir: Path,
     *,
     provenance: str,
     source_scope: str,
     confine_root: Optional[Path] = None,
+    flat_files: bool = True,
 ) -> List[SkillMeta]:
-    """Scan a single skill directory for ``<name>/SKILL.md`` bundles and flat ``<name>.md`` files."""
+    """Scan a skill directory for ``SKILL.md`` folders, also nested, and flat ``<name>.md`` files."""
     found: List[SkillMeta] = []
     if not skill_dir.exists() or not skill_dir.is_dir():
         return found
@@ -126,15 +136,10 @@ def _scan_skill_dir(
     except OSError:
         return found
 
-    for child in entries:
-        if child.is_dir():
-            for fname in ("SKILL.md", "skill.md"):
-                cand = child / fname
-                if cand.is_file() or cand.is_symlink():
-                    candidates.append((child.name, cand))
-                    break
-        elif (child.is_file() or child.is_symlink()) and child.suffix.lower() == ".md":
-            if child.name.lower() in ("readme.md", "index.md"):
+    candidates.extend((path.parent.name, path) for path in find_skill_files(skill_dir))
+    for child in entries if flat_files else ():
+        if (child.is_file() or child.is_symlink()) and child.suffix.lower() == ".md":
+            if child.name.lower() in ("readme.md", "index.md", "skill.md"):
                 continue
             candidates.append((child.stem, child))
 
@@ -153,6 +158,9 @@ def _scan_skill_dir(
         try:
             if not resolved_path.is_file():
                 continue
+            if resolved_path.stat().st_size > MAX_SKILL_BYTES:
+                logger.warning("discover_skills: %s is larger than %d KB; left out", resolved_path, MAX_SKILL_BYTES // 1024)
+                continue
             raw = resolved_path.read_text(encoding="utf-8", errors="replace")
         except OSError as exc:
             logger.debug("discover_skills: unreadable skill %s: %s", resolved_path, exc)
@@ -169,6 +177,7 @@ def _scan_skill_dir(
                 path=resolved_path,
                 provenance=provenance,
                 source_scope=source_scope,
+                user_only=_is_user_only(raw),
             )
         )
     return found
@@ -183,11 +192,12 @@ def discover_skills(
     """Discover skills across workspace, user, and bundled scopes with deterministic precedence.
 
     Precedence (highest wins on name collision):
-      1. ``<workdir>/.codingagent/skills/`` (and ``.codingAgent/skills/``)
-      2. ``<workdir>/.agents/skills/``
-      3. ``<workdir>/.claude/skills/``
-      4. ``~/.codingagent/skills/``
-      5. Bundled ``src/config/skills/`` and ``src/config/agent-brain/skills/``
+      1. Project: ``.codingagent``, ``.agents``, ``.claude``, ``.opencode`` (each ``/skills/``)
+      2. User: ``~/.codingagent``, ``~/.agents``, ``~/.claude``, ``~/.config/opencode``
+      3. Folders from ``skills.paths`` in ``config.json``
+      4. Bundled ``src/config/skills/`` and ``src/config/agent-brain/skills/``
+
+    Skills named in ``skills.disabled`` are left out.
     """
     home = home_dir if home_dir is not None else Path.home()
     wd = Path(workdir).resolve() if workdir is not None else None
@@ -196,12 +206,7 @@ def discover_skills(
     scopes: List[Tuple[Path, str, str, Optional[Path]]] = []
     if wd is not None:
         seen_ws_dirs: set[Path] = set()
-        for rel, label in (
-            (".codingagent/skills", ".codingagent"),
-            (".codingAgent/skills", ".codingagent"),
-            (".agents/skills", ".agents"),
-            (".claude/skills", ".claude"),
-        ):
+        for rel, label in PROJECT_SKILL_DIRS:
             d = wd / rel
             try:
                 key = d.resolve() if d.exists() else d
@@ -211,7 +216,11 @@ def discover_skills(
                 seen_ws_dirs.add(key)
                 scopes.append((d, "project", label, wd))
 
-    scopes.append((home / ".codingagent" / "skills", "user", "~/.codingagent", None))
+    settings = load_skill_settings(wd, home)
+    for rel, label in USER_SKILL_DIRS:
+        scopes.append((home / rel, "user", label, None))
+    for path in settings.paths:
+        scopes.append((path, "user", "config", None))
     for bdir in b_dirs:
         scopes.append((bdir, "bundled", "bundled", None))
 
@@ -223,9 +232,14 @@ def discover_skills(
             provenance=prov,
             source_scope=scope_label,
             confine_root=confine,
+            flat_files=scope_label != "config",
         ):
             canon = meta.name.lower().replace("_", "-")
+            if settings.is_disabled(meta.name):
+                continue
             if canon in seen_canonical:
+                if prov != "bundled":
+                    logger.info("discover_skills: %s is hidden by a skill of the same name", meta.path)
                 continue
             seen_canonical.add(canon)
             discovered[meta.name] = meta
@@ -250,19 +264,32 @@ def find_skill_meta(
     return None
 
 
-def read_skill_content(meta: SkillMeta) -> str:
-    """Read skill text, redact secrets, and wrap project-scoped skills in a nonce envelope."""
-    raw = meta.path.read_text(encoding="utf-8", errors="replace")
-    normalized = raw.replace("\r\n", "\n").replace("\r", "\n")
-    redacted = redact_secrets(normalized)
-    if meta.provenance == "project":
-        return wrap_untrusted(
-            "project_skill",
-            redacted,
-            attrs={"name": meta.name, "scope": meta.source_scope},
-        )
-    return redacted
+def _wrap_skill_text(meta: SkillMeta, raw: str) -> str:
+    """Redact secrets; mark everything that does not ship with CodingAgent as foreign text."""
+    redacted = redact_secrets(raw.replace("\r\n", "\n").replace("\r", "\n"))
+    if meta.provenance == "bundled":
+        return redacted
+    return wrap_untrusted(
+        f"{meta.provenance}_skill",
+        redacted,
+        attrs={"name": meta.name, "scope": meta.source_scope},
+    )
 
+
+def read_skill_content(meta: SkillMeta) -> str:
+    """Read skill text, redact secrets, and wrap non-bundled skills in a nonce envelope."""
+    return _wrap_skill_text(meta, meta.path.read_text(encoding="utf-8", errors="replace"))
+
+
+def read_skill_file(meta: SkillMeta, relative: str) -> str:
+    """Read a file that comes with a skill, under the same rules as the skill itself."""
+    path = resolve_skill_file(meta.path, relative)
+    return _wrap_skill_text(meta, path.read_text(encoding="utf-8", errors="replace"))
+
+
+# For the added skills, by ``compact_bundled``: one description, and all of them.
+_ADDED_DESC_CHARS = {False: 400, True: 200}
+_ADDED_ROOM_CHARS = {False: 6_000, True: 2_000}
 
 _OWN_CODE_SKILLS = frozenset({"agent-runner-workflow", "tool-authoring-safety"})
 
@@ -279,12 +306,26 @@ def render_skill_catalog(
     When *compact_bundled* is True (``nano`` / ``compact`` tiers), workspace and user
     skills keep their full ``- name: description`` entries while bundled skills collapse
     onto a single comma-separated line to save ~250 prompt tokens per turn.
+
+    The description of an added skill says when to use it, so it gets more room than
+    the bundled ones.  Many added skills share a fixed room; the rest are named only.
     """
     if workdir is not None and not (Path(workdir) / "src/config/skills/agent-runner-workflow").is_dir():
         # About CodingAgent's own code; load_skill still finds them elsewhere.
         skills = {n: m for n, m in skills.items() if m.provenance != "bundled" or m.name not in _OWN_CODE_SKILLS}
+    skills = {n: m for n, m in skills.items() if not m.user_only}
     if not skills:
         return ""
+    added_desc_chars = max(max_desc_chars, _ADDED_DESC_CHARS[compact_bundled])
+    # The skills of the project get their room first.
+    room = _ADDED_ROOM_CHARS[compact_bundled]
+    described: set[str] = set()
+    for name, meta in sorted(skills.items(), key=lambda kv: (kv[1].provenance != "project", kv[0].lower())):
+        if meta.provenance != "bundled":
+            room -= len(name) + min(len(meta.description), added_desc_chars) + 5
+            if room >= 0:
+                described.add(name)
+    more_names: list[str] = []
     lines = ["Available skills (call load_skill(name) when relevant):"]
     bundled_names: list[str] = []
     for name in sorted(skills.keys(), key=str.lower):
@@ -293,8 +334,9 @@ def render_skill_catalog(
             bundled_names.append(meta.name)
             continue
         desc = " ".join((meta.description or "").split())
-        if len(desc) > max_desc_chars:
-            desc = desc[: max_desc_chars - 3].rstrip() + "..."
+        limit = max_desc_chars if meta.provenance == "bundled" else added_desc_chars
+        if len(desc) > limit:
+            desc = desc[: limit - 3].rstrip() + "..."
         safe_name = meta.name
         if meta.provenance != "bundled":
             # M-H3: Escape XML/control tags in untrusted workspace/user skill frontmatter
@@ -302,7 +344,12 @@ def render_skill_catalog(
 
             safe_name = escape_envelope_closers(safe_name[:64]).replace("<", "&lt;").replace(">", "&gt;")
             desc = escape_envelope_closers(desc).replace("<", "&lt;").replace(">", "&gt;")
+            if name not in described:
+                more_names.append(safe_name)
+                continue
         lines.append(f"- {safe_name}: {desc}")
+    if more_names:
+        lines.append(f"More: {', '.join(more_names)}")
     if bundled_names:
         lines.append(f"Bundled: {', '.join(bundled_names)}")
     return "\n".join(lines)

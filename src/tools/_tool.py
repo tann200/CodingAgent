@@ -117,7 +117,7 @@ class ToolDefinition:
     # ("primary") or keeps it hidden as an execution-only alias ("alias_only").
     schema_visibility: str = "primary"
 
-    def to_openai_schema(self) -> dict:
+    def to_openai_schema(self, workdir: Any = None) -> dict:
         """Return an OpenAI function-calling schema dict for this tool."""
         import inspect
         import re
@@ -226,7 +226,7 @@ class ToolDefinition:
         # Example: for the load_skill tool we can enumerate available skill names
         # so function-calling LLMs can present a concrete set of choices.
         if self.name == "load_skill":
-            self._populate_skill_enum(params)
+            self._populate_skill_enum(params, workdir)
         self._populate_toolset_enum(params)
 
         schema = {
@@ -293,6 +293,8 @@ class ToolDefinition:
                         f"field '{field_name}' expected {expected_type_name},"
                         f" got {type(val).__name__}"
                     )
+                elif self.name == "load_skill" and field_name == "name":
+                    continue  # The tool knows the project and answers with the names that exist.
                 elif prop.get("enum") is not None and val not in prop["enum"]:
                     errors.append(
                         f"field '{field_name}' value {val!r} is not one of the"
@@ -309,13 +311,13 @@ class ToolDefinition:
             pass
         return errors
 
-    def _populate_skill_enum(self, params: dict) -> None:
+    def _populate_skill_enum(self, params: dict, workdir: Any = None) -> None:
         """Populate 'name' enum from available skills."""
         try:
             # Import lazily to avoid import-time cycles
             from src.tools.skill_tools import _list_skill_names
 
-            names = _list_skill_names()
+            names = _list_skill_names(workdir)
             if names and "name" in params["properties"]:
                 params["properties"]["name"]["enum"] = names
         except Exception:

@@ -261,6 +261,15 @@ def _apply_sync_threads_marker(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _ignore_personal_skills(monkeypatch):
+    """Keep skills that a developer installed for other agents out of the tests."""
+    monkeypatch.setattr(
+        "src.core.context.agent_brain_loading.USER_SKILL_DIRS",
+        ((".codingagent/skills", "~/.codingagent"),),
+    )
+
+
+@pytest.fixture(autouse=True)
 def _reset_tools_config():
     """Autouse fixture to reset src.tools.tools_config module-level state.
 

@@ -89,7 +89,8 @@ def prune_tool_outputs(
             continue
         # A2.4: Never prune messages tagged with preserve=True metadata.
         meta = msg.get("metadata")
-        if isinstance(meta, dict) and meta.get("preserve"):
+        # A skill holds instructions for the rest of the work, so it stays as well.
+        if msg.get("name") == "load_skill" or (isinstance(meta, dict) and meta.get("preserve")):
             running_tokens += estimate_text_tokens(str(msg.get("content") or ""))
             continue
         running_tokens += estimate_text_tokens(str(msg.get("content") or ""))

@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from src.cli._helpers import print_json, resolve_workdir
 from src.cli.terminal_output import colors
+from src.core.context.skill_sources import parse_frontmatter
 from src.tools.skill_tools import _find_skill_file, _list_skill_names, load_skill
 
 _C = colors()
@@ -38,12 +39,9 @@ def extract_skill_metadata(content: str, default_name: str) -> Tuple[str, str, s
     fm_match = re.match(r"^---\s*\n(.*?)\n---\s*\n?(.*)$", content, re.DOTALL)
     if fm_match:
         fm_text, body = fm_match.groups()
-        for line in fm_text.splitlines():
-            line_str = line.strip()
-            if line_str.startswith("name:"):
-                name = line_str.split(":", 1)[1].strip().strip("\"'")
-            elif line_str.startswith("description:"):
-                description = line_str.split(":", 1)[1].strip().strip("\"'")
+        header = parse_frontmatter(fm_text)
+        name = str(header.get("name") or "").strip() or name
+        description = " ".join(str(header.get("description") or "").split())
 
     if not description:
         # Extract first non-heading, non-empty text lines

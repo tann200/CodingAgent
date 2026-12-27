@@ -179,6 +179,31 @@ provider's models endpoint with the bundled catalog (sanitized, TTL-cached in
 memory); the bundled catalog is never rewritten and discovery failures never
 block startup.
 
+### Skills
+
+A skill is a folder with a `SKILL.md`, as in Claude Code, OpenCode and other agents
+that follow the [Agent Skills](https://agentskills.io) standard. Copy the folder to
+one of these places; no conversion is needed:
+
+- for one project: `.codingagent/skills/`, `.agents/skills/`, `.claude/skills/` or
+  `.opencode/skills/`
+- for all projects: the same places in your home folder (OpenCode: `~/.config/opencode/skills/`)
+
+Skills that live somewhere else, such as a cloned repository, are added in the user
+`config.json`. `disabled` takes names and patterns and also works for bundled skills:
+
+```json
+{"skills": {"paths": ["~/repositories/opencode-skills"], "disabled": ["marketing-*"]}}
+```
+
+A project skill hides a personal one of the same name, and both hide a bundled one.
+The model sees names and descriptions, loads a skill with `load_skill`, and reads its
+other files with `load_skill(name, file="references/api.md")`. Skills that do not ship
+with CodingAgent are treated as untrusted text and gain no extra permissions: scripts
+outside the project can be read this way, but running them stays subject to the
+sandbox and path rules. An untrusted project cannot change the `skills` settings.
+`codingagent skill list` shows what was found.
+
 ## Safety and execution boundaries
 
 - Model-controlled tools pass through `Orchestrator.execute_tool()` and the

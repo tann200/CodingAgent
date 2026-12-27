@@ -508,7 +508,8 @@ class ToolRegistry:
                 continue
             defn = entry.get("__tool_meta__") or getattr(fn, TOOL_ATTR, None)
             if defn is not None and hasattr(defn, "to_openai_schema"):
-                schema = defn.to_openai_schema()
+                orch = self.get_orchestrator() if name == "load_skill" else None
+                schema = defn.to_openai_schema(getattr(orch, "working_dir", None))
             elif isinstance(entry.get("schema"), dict):
                 schema = {
                     "type": "function",

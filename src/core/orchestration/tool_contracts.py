@@ -249,6 +249,7 @@ class AskUserContract(BaseModel):
 
 class LoadSkillInputContract(BaseModel):
     name: str
+    file: Optional[str] = None
 
 
 class LoadSkillContract(BaseModel):
