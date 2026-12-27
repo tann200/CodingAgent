@@ -49,6 +49,28 @@ def _parse_grep_output(raw: str) -> list:
     return results
 
 
+def _relative_hits(raw: str, workdir: Path) -> str:
+    """Search hits with paths relative to *workdir*, with forward slashes (FA26-38).
+
+    Every line carried the full path; in one run that was 40% of all tool output.
+    """
+    import os as _os
+
+    roots = sorted({str(workdir), str(workdir.resolve())}, key=len, reverse=True)
+    prefixes = [r.rstrip("\\/") + _os.sep for r in roots]
+
+    def shorten(line: str) -> str:
+        for prefix in prefixes:
+            if line.startswith(prefix):
+                rest = line[len(prefix):]
+                place = re.search(r"[:-]\d+[:-]", rest)
+                end = place.start() if place else len(rest)
+                return rest[:end].replace(_os.sep, "/") + rest[end:]
+        return line
+
+    return "\n".join(shorten(line) for line in raw.split("\n"))
+
+
 @tool(tags=["coding"], permission_kind=PermissionKind.READ_FILE)
 def grep(
     pattern: str,
@@ -68,7 +90,7 @@ def grep(
         context:  Number of lines of context to show before and after each match.
 
     Returns a dict with:
-        output   - raw grep output string
+        output   - grep output, paths relative to workdir
         matches  - structured list of {file_path, line_number, content} dicts
                    (only the matching lines, not context lines)
     """
@@ -236,7 +258,7 @@ def grep(
                 raw_lines.append(raw_line)
                 if len(raw_lines) >= _GREP_MAX_MATCHES * (1 + max(0, context) * 2):
                     break
-            raw = "\n".join(raw_lines)
+            raw = _relative_hits("\n".join(raw_lines), Path(workdir))
             return ToolResult.success(
                 {"output": raw, "matches": filtered_matches}
             ).to_dict()
@@ -302,10 +324,8 @@ def grep(
                         continue
                 with p.open("r", encoding="utf-8", errors="ignore") as fh:
                     file_lines = list(islice(fh, _GREP_MAX_FALLBACK_FILE_LINES))
-                if search_path.is_file():
-                    rel = search_path.name
-                else:
-                    rel = str(p.relative_to(search_path)) if p.exists() else str(p)
+                root = Path(workdir).resolve()
+                rel = p.relative_to(root).as_posix() if p.is_relative_to(root) else str(p)
                 out_budget = _GREP_MAX_MATCHES * (1 + max(0, context) * 2)
                 for i, line in enumerate(file_lines):
                     if len(out_lines) >= out_budget:

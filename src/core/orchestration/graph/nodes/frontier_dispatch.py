@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from src.core.orchestration.graph.completion_contract import _MODIFYING_TOOL_NAMES
+from src.core.orchestration.graph.nodes.model_view import for_model
 from src.core.orchestration.graph.nodes.frontier_toolcalls import _normalize_tool_call
 from src.core.orchestration.graph.policy import compute_action_digest
 from src.tools._tool import PermissionKind
@@ -229,7 +230,7 @@ def build_native_tool_message(
     truncate_fn: Callable[[Dict[str, Any]], Dict[str, Any]],
 ) -> Dict[str, Any]:
     """Construct a single ``role='tool'`` result message with truncated payload."""
-    truncated = truncate_fn(sanitized_result)
+    truncated = for_model(tool_name, truncate_fn(sanitized_result))
     return {
         "role": "tool",
         "tool_call_id": tool_call_id,

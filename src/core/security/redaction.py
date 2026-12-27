@@ -7,6 +7,7 @@ logs, session stores, events, or client responses.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Any, List, Optional, Set, Union
@@ -74,6 +75,10 @@ _PRIVATE_KEY_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 _URI_PASSWORD_PATTERN = re.compile(
     r"([a-zA-Z][a-zA-Z0-9+.-]{0,31}://[^:\s@]*)?:([^@\s]+)@([^\s/]+)"
 )
+
+#: ``path/file.py:12:`` before an ``@`` is a search hit in code, not ``user:password@host``.
+_SEARCH_HIT = re.compile(r"(?:[^@\s:]*[\\/][^@\s:]*\.\w{1,8}[:-])?\d{1,7}[:-]")
+_ENDS_WITH_FILE = re.compile(r"\.\w{1,8}$")
 
 # Key-Value assignments in environment files, config files, JSON, YAML
 # Matches: API_KEY="xyz", "api_key": "xyz", password: 'xyz', token = xyz
@@ -359,6 +364,51 @@ def is_secret_path(path: Union[str, Path, None]) -> bool:
     return False
 
 
+def _is_search_hit(match: "re.Match[str]") -> bool:
+    """True when a scheme-less URI match is ``<file>:<line>:`` from a search."""
+    if match.group(1) or not _SEARCH_HIT.fullmatch(match.group(2)):
+        return False
+    before = match.string[max(0, match.start() - 40) : match.start()]
+    # Either the path is inside the match (after ``C:``) or it ends right before it.
+    return bool(_ENDS_WITH_FILE.search(before)) or bool(
+        re.search(r"(?:^|[^A-Za-z0-9])[A-Za-z]$", before) and re.search(r"[\\/]", match.group(2))
+    )
+
+
+def _redact_json_text(text: str, replacement: str) -> Optional[str]:
+    """Redact inside the values of a JSON document; None when *text* is not one.
+
+    In JSON text a line break is the two characters ``\\n``.  The patterns took
+    them for part of a value and removed the following lines of code (FA26-37).
+    """
+    if text[:1] not in "{[" or "\n" in text:  # a formatted file keeps its layout
+        return None
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError):
+        return None
+
+    def walk(value: Any, key: str = "") -> Any:
+        if isinstance(value, dict):
+            return {redact_secrets(k, replacement): walk(v, k) for k, v in value.items()}
+        if isinstance(value, list):
+            return [walk(item, key) for item in value]
+        if value is None or isinstance(value, bool):
+            return value
+        plain = str(value)
+        if plain.strip() and isinstance(value, str) and _is_sensitive_key_name(key.lower().replace("-", "_").strip()):
+            return replacement
+        if key and _KV_SECRET_PATTERN.match(f"{key}={plain}"):
+            return replacement
+        return redact_secrets(value, replacement) if isinstance(value, str) else value
+
+    try:
+        clean = walk(data)
+        return text if clean == data else json.dumps(clean, ensure_ascii=False)
+    except (ValueError, RecursionError):
+        return None
+
+
 def detect_secrets(text: str) -> List[str]:
     """Return a list of detected secret types in text."""
     if not text or not isinstance(text, str):
@@ -367,7 +417,9 @@ def detect_secrets(text: str) -> List[str]:
     for pattern, label in _PRIVATE_KEY_PATTERNS:
         if pattern.search(text):
             findings.append(label)
-    if "@" in text and ":" in text and _URI_PASSWORD_PATTERN.search(text):
+    if "@" in text and ":" in text and any(
+        not _is_search_hit(m) for m in _URI_PASSWORD_PATTERN.finditer(text)
+    ):
         findings.append("uri_password")
     for pattern, label in _PROVIDER_SECRET_PATTERNS:
         if pattern.search(text):
@@ -396,7 +448,8 @@ def redact_secrets(text: str, replacement: str = REDACTED_PLACEHOLDER) -> str:
     # 2. URI passwords: preserve scheme, user, and host, redact password
     if "@" in redacted and ":" in redacted:
         redacted = _URI_PASSWORD_PATTERN.sub(
-            lambda m: f"{m.group(1) or ''}:{replacement}@{m.group(3)}", redacted
+            lambda m: m.group(0) if _is_search_hit(m) else f"{m.group(1) or ''}:{replacement}@{m.group(3)}",
+            redacted,
         )
 
     # 3. Specific provider tokens
@@ -409,6 +462,10 @@ def redact_secrets(text: str, replacement: str = REDACTED_PLACEHOLDER) -> str:
     # 4. Key-value assignments (API_KEY=..., "api_key": "...", password: ...)
     redacted = _KV_SECRET_PATTERN.sub(rf"\1\2\1\3\4{replacement}\4", redacted)
 
+    if redacted != text:
+        precise = _redact_json_text(text, replacement)
+        if precise is not None:
+            return precise
     return redacted
 
 

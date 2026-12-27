@@ -264,11 +264,15 @@ def read_skill_content(meta: SkillMeta) -> str:
     return redacted
 
 
+_OWN_CODE_SKILLS = frozenset({"agent-runner-workflow", "tool-authoring-safety"})
+
+
 def render_skill_catalog(
     skills: Mapping[str, SkillMeta],
     *,
     max_desc_chars: int = 80,
     compact_bundled: bool = False,
+    workdir: Optional[str | Path] = None,
 ) -> str:
     """Render compact progressive-disclosure skill index (~15 tokens/skill, KV-cache static).
 
@@ -276,6 +280,9 @@ def render_skill_catalog(
     skills keep their full ``- name: description`` entries while bundled skills collapse
     onto a single comma-separated line to save ~250 prompt tokens per turn.
     """
+    if workdir is not None and not (Path(workdir) / "src/config/skills/agent-runner-workflow").is_dir():
+        # About CodingAgent's own code; load_skill still finds them elsewhere.
+        skills = {n: m for n, m in skills.items() if m.provenance != "bundled" or m.name not in _OWN_CODE_SKILLS}
     if not skills:
         return ""
     lines = ["Available skills (call load_skill(name) when relevant):"]

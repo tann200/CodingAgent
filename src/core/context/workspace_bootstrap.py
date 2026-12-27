@@ -1,7 +1,7 @@
 """Turn-1 deterministic workspace bootstrap summary (TASK-34).
 
 Performs stat-only / lightweight root manifest reads (zero subprocesses!) to
-produce a compact <= 5-line ``<workspace_bootstrap>`` block injected once into
+produce a compact ``<workspace_bootstrap>`` block injected once into
 turn-1 context so small models skip 2-4 blind discovery turns.
 """
 
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -127,8 +128,26 @@ def _detect_make_targets(wd: Path) -> List[str]:
     return targets
 
 
+def _shell_operators_allowed() -> bool:
+    """Whether ``bash`` accepts ``&&``, ``|`` and the like here (see tool_preflight)."""
+    from src.tools._bash_safety import _is_os_sandbox_enforced
+    from src.tools._bash_steps import chains_enabled
+
+    return _is_os_sandbox_enforced() or chains_enabled()
+
+
+def _environment_lines(wd: Path) -> List[str]:
+    """Where the run is and how its shell works, in at most two lines (FA26-40)."""
+    system = {"win32": "Windows", "darwin": "macOS"}.get(sys.platform, "Linux")
+    in_git = any((p / ".git").exists() for p in (wd, *wd.parents))
+    lines = [f"Working directory: {wd.as_posix()} | Git repository: {'yes' if in_git else 'no'} | System: {system}"]
+    if not _shell_operators_allowed():
+        lines.append("bash: one command per call, already in the working directory; && ; | > < are refused")
+    return lines
+
+
 def build_workspace_bootstrap_summary(workdir: str | Path) -> str:
-    """Build a deterministic <= 5-line workspace summary without spawning subprocesses."""
+    """Build a deterministic workspace summary of a few lines without spawning subprocesses."""
     try:
         wd = Path(workdir).resolve()
     except OSError:
@@ -143,10 +162,7 @@ def build_workspace_bootstrap_summary(workdir: str | Path) -> str:
             stacks.append(hit)
 
     make_targets = _detect_make_targets(wd)
-    if not stacks and not make_targets:
-        return ""
-
-    lines: List[str] = ["<workspace_bootstrap>"]
+    lines: List[str] = ["<workspace_bootstrap>", *_environment_lines(wd)]
     if stacks:
         langs = ", ".join(s[0] for s in stacks)
         fws = ", ".join(s[1] for s in stacks if s[1])
@@ -157,5 +173,4 @@ def build_workspace_bootstrap_summary(workdir: str | Path) -> str:
     if make_targets:
         lines.append(f"Makefile targets: {', '.join(make_targets)}")
     lines.append("</workspace_bootstrap>")
-    # Guarantee <= 5 content lines (excluding wrapper tags -> total <= 7 lines, body <= 4 lines)
     return "\n".join(lines)

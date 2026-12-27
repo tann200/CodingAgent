@@ -12,7 +12,7 @@ from typing import Any, Dict
 
 from src.core.messaging.event_types import AgentStatus
 from src.core.orchestration.degenerate_governor import append_incomplete_turn_nudge, drain_patch_spiral_notices
-from src.core.orchestration.graph.completion_contract import _MODIFYING_TOOL_NAMES
+from src.core.orchestration.graph.completion_contract import _FILE_MUTATING_TOOL_NAMES, _MODIFYING_TOOL_NAMES
 from src.core.orchestration.graph.nodes.frontier_completion import (
     _filter_tools_for_tier,
     _is_context_overflow,
@@ -66,7 +66,7 @@ from src.core.orchestration.graph.nodes.tool_output_truncation import (
 )
 from src.core.orchestration.graph.nodes.tool_result_safety import sanitize_tool_result
 from src.core.orchestration.graph.runtime_policy import resolve_effective_tool_schemas
-from src.core.orchestration.graph.quality_phase import entry_phase, ordinary_phase
+from src.core.orchestration.graph.quality_phase import entry_phase, ordinary_phase, phase_after_tools
 from src.core.orchestration.graph.state import StateLike
 from src.core.orchestration.task_receipt import (
     TaskCancelledError,
@@ -526,15 +526,12 @@ async def frontier_loop_node(
             last_result = batch_result
         if batch_tool:
             last_tool_name = batch_tool
-            if lifecycle_clock is not None and batch_tool in _MODIFYING_TOOL_NAMES and isinstance(batch_result, dict) and batch_result.get("ok") is not False:
+            if lifecycle_clock is not None and batch_tool in _FILE_MUTATING_TOOL_NAMES and isinstance(batch_result, dict) and batch_result.get("ok") is not False:
                 lifecycle_clock.mark_edit(str(last_tool_args.get("path") or last_tool_args.get("file_path") or ""))
         # TG-15: drain patch-spiral steering notices into history (course correction after tool results).
         history = drain_patch_spiral_notices(orchestrator, history)
         inline_verifications.extend(batch_iv)
-        if any(r.get("status") == "failed" for r in batch_iv):
-            next_phase = "repair"
-        elif next_phase != "approval" and batch_tool in _MODIFYING_TOOL_NAMES:
-            next_phase = "review"
+        next_phase = phase_after_tools(next_phase, batch_tool, batch_result, failed_check=any(r.get("status") == "failed" for r in batch_iv))
 
         _iv_failures = [r for r in inline_verifications if r.get("status") == "failed"]
         if len(_iv_failures) >= _MAX_INLINE_VERIFICATION_FAILURES:

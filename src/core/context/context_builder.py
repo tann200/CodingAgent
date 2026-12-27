@@ -320,6 +320,7 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
         return render_skill_catalog(
             getattr(self, "skill_catalog", {}),
             compact_bundled=compact_bundled,
+            workdir=self._agent_context_dir.parent,
         )
 
     @staticmethod

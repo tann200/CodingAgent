@@ -283,6 +283,10 @@ For a 35B model on a local server with room beyond the 128,000-token working siz
 that budget comes from the server's size (`server_context.prompt_budget`), so
 compaction, which keeps facts and notes, starts before old outputs are shortened.
 
+Tool results are shortened for the model in `graph/nodes/model_view.py`: search
+paths are relative to the workspace and each hit is sent once. Secrets in JSON text
+are redacted value by value, so code around them stays intact.
+
 When the history is compacted, one checkpoint replaces the older turns
 (`graph/nodes/compact_node.py`, `compaction_notes.py`). It holds facts that the
 program recorded (files read, searches, commands with results) and notes that the
