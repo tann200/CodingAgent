@@ -430,6 +430,11 @@ def _build_success_response(orch: Any, final_state: Dict[str, Any]) -> Dict[str,
     assistant_message = _final_message(
         final_state, _build_assistant_message(assistant_msgs, tool_results, last_tool_name)
     )
+    if assistant_msgs and not str(assistant_msgs[-1] or "").strip() and not _limit_reason(final_state):
+        from src.core.orchestration.graph.unfinished_answer import answer_without_text
+
+        _changed = (final_state or {}).get("modified_files") or []
+        assistant_message = answer_without_text(map(str, _changed), str(orch.working_dir)) or assistant_message
 
     from src.core.orchestration.task_receipt import (
         TaskLifecycleClock,

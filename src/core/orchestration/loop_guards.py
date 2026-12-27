@@ -347,6 +347,16 @@ def build_incomplete_turn_nudge(
         return build_truncated_tool_call_feedback()
     if detect_degenerate_repetition(content_text):
         return build_degenerate_repetition_notice()
+    if err_code == "announced_next_step":
+        return (
+            "<system_reminder>\nYou said what you would do next, but made no tool call. Make that tool call now. "
+            "If nothing is left to do, say what you changed and which checks you ran.\n</system_reminder>"
+        )
+    if err_code == "no_final_answer":
+        return (
+            "<system_reminder>\nYour answer was empty. If work is left, go on with a tool call. Otherwise say in a "
+            "few sentences what you changed and which checks you ran.\n</system_reminder>"
+        )
     if err_code in ("unverified_text_only_completion", "unverified_mutation_missing"):
         return (
             f"<system_reminder>\nIncomplete turn ({err_code}): {error_msg}\n"

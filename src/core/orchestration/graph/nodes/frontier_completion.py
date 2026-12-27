@@ -245,8 +245,20 @@ def handle_no_tool_completion(
     last_tool_name: Optional[str] = None,
     mutating_tool_calls_count: int = 0,
     errors: Optional[List[str]] = None,
+    may_nudge: bool = False,
 ) -> Dict[str, Any]:
-    """Evaluate completion contracts when the model returns no tool calls."""
+    """Evaluate completion contracts when the model returns no tool calls.
+
+    With *may_nudge*, an announced step or an empty answer asks the model to go on.
+    """
+    from src.core.orchestration.graph.unfinished_answer import should_ask_again, unfinished_reason
+
+    reason = unfinished_reason(content_text, tool_call_count) if may_nudge else None
+    asked = int(getattr(orchestrator, "_incomplete_nudge_retries", 0) or 0)
+    if orchestrator is not None and should_ask_again(reason, asked):
+        orchestrator._incomplete_nudge_retries = asked + 1  # reset by the next tool call
+        return {"ok": False, "error": "The answer is not finished.", "error_code": reason, "_completion_detected": False}
+
     from src.core.orchestration.graph.completion_contract import evaluate_completion_contract
     from src.core.security.redaction import redact_secrets
 

@@ -436,18 +436,21 @@ async def frontier_loop_node(
 
         # ---- No tool calls -> evaluate completion contract --------------
         if not tool_calls:
-            last_result = handle_no_tool_completion(
+            verdict = handle_no_tool_completion(
                 task=raw_user_task,
                 content_text=content_text,
                 turns_taken=turns_taken,
                 tool_call_count=tool_call_count,
-                state=state,
-                orchestrator=orchestrator,
+                state=state, orchestrator=orchestrator,
                 last_result=last_result,
                 last_tool_name=last_tool_name,
                 mutating_tool_calls_count=mutating_tool_calls_count,
-                errors=errors,
+                errors=errors, may_nudge=use_native_tools and orchestrator is not None and turns_taken < effective_max_turns,
             )
+            if verdict.get("error_code") in ("announced_next_step", "no_final_answer"):  # keeps last_result: the work is fine
+                history = append_incomplete_turn_nudge(history, str(verdict["error_code"]), verdict, response=response, content_text=content_text, tool_calls_made=True)
+                continue
+            last_result = verdict
             if not last_result.get("ok"):
                 err_code = last_result.get("error_code") or "unverified_completion"
                 if (

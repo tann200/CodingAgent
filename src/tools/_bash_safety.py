@@ -730,7 +730,11 @@ def _validate_bash_segment(
     _gate3_digest_approved = _gate3_digest_relaxes_inline_code(
         first_cmd, cmd_parts, seg_str, workdir, _allow_sandboxed_python_c
     )
+    # After ``python -m pytest``, ``-r`` selects the report lines and runs nothing.
+    _is_pytest = os.path.basename(first_cmd).startswith("python") and cmd_parts[1:3] == ["-m", "pytest"]
     for part in cmd_parts[1:]:
+        if _is_pytest and _re.fullmatch(r"-r[a-zA-Z]*", part):
+            continue
         if _is_code_exec_flag(first_cmd, part):
             if _allow_sandboxed_python_c and part == "-c":
                 continue
