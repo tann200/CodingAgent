@@ -210,7 +210,9 @@ the user `config.json` turns this off, for example to measure its effect.
 The reviewer is one separate model call that sees only the task and the change, and has
 no tools. It reports at most three problems, and the model that made the change must
 reproduce a problem before fixing it. The reviewer has to quote the task, and the task
-decides: a point that contradicts it is left alone. Changes
+decides: a point that contradicts it is left alone. If the code changes after a review, a
+fresh call compares both versions with the task. When the new one contradicts it, the
+model goes back to the version before. Changes
 of up to ten lines without a new condition are not reviewed. If the reviewer does not answer, the model is asked to
 try its new conditions itself. By default the reviewer is the model of the run. The user
 `config.json` can choose another one or turn it off:

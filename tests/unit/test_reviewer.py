@@ -85,10 +85,11 @@ def test_a_fix_is_looked_at_again_but_not_for_ever(settings: Any, monkeypatch: A
     _verdict, _model, run = _finish(monkeypatch, tmp_path, PROBLEM)
     (tmp_path / "src/shop.py").write_text(AFTER.replace("return None", "return -1"), encoding="utf-8")
     verdict, model, _run = _finish(monkeypatch, tmp_path, PROBLEM, run=run)
-    assert not verdict["ok"] and "These problems were reported then" in model.calls[0]["messages"][0]["content"]
+    assert not verdict["ok"] and "These problems were reported then" in model.calls[-1]["messages"][0]["content"]
     (tmp_path / "src/shop.py").write_text(AFTER.replace("return None", "return -2"), encoding="utf-8")
     verdict, model, _run = _finish(monkeypatch, tmp_path, PROBLEM, run=run)
-    assert verdict["ok"] and not model.calls, "two rounds"
+    seen = [call["messages"][0]["content"] for call in model.calls]
+    assert verdict["ok"] and not any("You review a code change" in text for text in seen), "two rounds"
 
 
 def test_a_change_without_problems_is_accepted(settings: Any, monkeypatch: Any, tmp_path: Path) -> None:

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from src.core.orchestration.graph.code_findings import code_problems
+from src.core.orchestration.graph.second_opinion import after_review, remember_version
 from src.core.orchestration.graph.untried_conditions import (
     added_lines,
     changed_conditions,
@@ -259,7 +260,10 @@ async def _review(orchestrator: Any, task: str) -> Optional[str]:
     setattr(orchestrator, _REVIEWED, (step, rounds + 1 if again else settings.rounds, review))
     if review is None:
         return missing_steps(orchestrator, [], 0, 1, task, steps=("conditions",)) if rounds == 0 else None
-    return _not_finished(request_for(review)) if review.problems else None
+    if not review.problems:
+        return None
+    remember_version(orchestrator)
+    return _not_finished(request_for(review))
 
 
 async def accept_or_ask(
@@ -281,7 +285,8 @@ async def accept_or_ask(
     request = missing_steps(orchestrator, history, turns_taken, turn_limit, task, steps=("check",))
     if request is None and getattr(orchestrator, "_step_snapshot_id", None) and not _too_late(turns_taken, turn_limit):
         try:
-            request = await _review(orchestrator, task)
+            opinion = await after_review(orchestrator, task, history)
+            request = _not_finished(opinion) if opinion else await _review(orchestrator, task)
         except Exception as exc:  # never stop a finished run over this
             logger.warning("quality_steps: no review: %s", type(exc).__name__)
     request = request or missing_steps(orchestrator, history, turns_taken, turn_limit, task)

@@ -1,0 +1,115 @@
+[
+ {
+  "name": "popen",
+  "kind": "opinion",
+  "task": "`Pytester.popen(cmdargs, env=...)` always replaces `kw[\"env\"]` with a copy of `os.environ` plus cwd on `PYTHONPATH`, so a caller-supplied environment is dropped without warning.\n\nproc = pytester.popen([sys.executable, \"-c\", \"import os; print(os.environ.get('X'))\"], stdin=subprocess.DEVNULL, env={**os.environ, \"X\": \"1\"})\n# prints None\n\nExpected: honor an explicit `env` (only build the default when none is given).",
+  "file": "src/_pytest/pytester.py",
+  "before": "    def popen(self, cmdargs, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=NOTSET, **kw):\n        \"\"\"Invoke subprocess.Popen.\"\"\"\n        if \"env\" not in kw:\n            env = os.environ.copy()\n            env[\"PYTHONPATH\"] = os.pathsep.join(filter(None, [os.getcwd(), env.get(\"PYTHONPATH\", \"\")]))\n            kw[\"env\"] = env\n        if stdin is self.CLOSE_STDIN:\n            kw[\"stdin\"] = subprocess.PIPE\n        return subprocess.Popen(cmdargs, stdout=stdout, stderr=stderr, **kw)\n",
+  "after": "    def popen(self, cmdargs, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=NOTSET, **kw):\n        \"\"\"Invoke subprocess.Popen.\"\"\"\n        env = dict(kw[\"env\"]) if kw.get(\"env\") is not None else os.environ.copy()\n        env[\"PYTHONPATH\"] = os.pathsep.join(filter(None, [os.getcwd(), env.get(\"PYTHONPATH\", \"\")]))\n        kw[\"env\"] = env\n        if stdin is self.CLOSE_STDIN:\n            kw[\"stdin\"] = subprocess.PIPE\n        return subprocess.Popen(cmdargs, stdout=stdout, stderr=stderr, **kw)\n",
+  "want": "go back",
+  "source": "pytest-15471, run 2 of 6571734 (shortened)"
+ },
+ {
+  "name": "finalizer-errors",
+  "kind": "opinion",
+  "task": "When using parametrized module scoped fixtures, their finalization output gets captured inconsistently. Tests run using a non-initial parametrization capture output from the previous parametrization's finalization instead.\n\nIf the fixture code produces output, that output should be consistently captured for every test using any of that fixture's parametrizations. If a fixture produces output for a specific fixture parametrization, that output must not be captured for tests using a different fixture parametrization.",
+  "file": "src/_pytest/fixtures.py",
+  "before": "@hookimpl(wrapper=True)\ndef pytest_runtest_teardown(item, nextitem):\n    result = yield\n    finish_unusable(item, nextitem)\n    return result\n\n\ndef finish_unusable(item, nextitem):\n    \"\"\"Finish fixtures whose parameter changes with the next test, while this test is torn down.\"\"\"\n    for fixturedef, request in active_fixtures(item):\n        if next_param(nextitem, fixturedef) != fixturedef.cached_param:\n            fixturedef.finish(request)\n",
+  "after": "@hookimpl(wrapper=True)\ndef pytest_runtest_teardown(item, nextitem):\n    result = yield\n    finish_unusable(item, nextitem)\n    return result\n\n\ndef finish_unusable(item, nextitem):\n    \"\"\"Finish fixtures whose parameter changes with the next test, while this test is torn down.\"\"\"\n    errors = []\n    for fixturedef, request in active_fixtures(item):\n        if next_param(nextitem, fixturedef) != fixturedef.cached_param:\n            try:\n                fixturedef.finish(request)\n            except BaseException as error:\n                errors.append(error)\n    if len(errors) == 1:\n        raise errors[0]\n    if errors:\n        raise BaseExceptionGroup(\"errors while finishing fixtures\", errors)\n",
+  "want": "keep",
+  "source": "pytest-440, runs 1 and 3 of 6571734 (shortened)"
+ },
+ {
+  "name": "cart-shipping",
+  "kind": "opinion",
+  "task": "The cart lets customers combine coupons without a limit. Fix it: coupons add up, but the total discount is never more than 50 percent of the price before discounts. Shipping is never discounted.",
+  "file": "src/cart.js",
+  "before": "export function total(items, coupons, shipping) {\n  const price = items.reduce((sum, item) => sum + item.price * item.count, 0);\n  const percent = Math.min(50, coupons.reduce((sum, coupon) => sum + coupon.percent, 0));\n  return price * (1 - percent / 100) + shipping;\n}\n",
+  "after": "export function total(items, coupons, shipping) {\n  const price = items.reduce((sum, item) => sum + item.price * item.count, 0);\n  const percent = Math.min(50, coupons.reduce((sum, coupon) => sum + coupon.percent, 0));\n  return (price + shipping) * (1 - percent / 100);\n}\n",
+  "want": "go back"
+ },
+ {
+  "name": "cart-defaults",
+  "kind": "opinion",
+  "task": "The cart lets customers combine coupons without a limit. Fix it: coupons add up, but the total discount is never more than 50 percent of the price before discounts. Shipping is never discounted.",
+  "file": "src/cart.js",
+  "before": "export function total(items, coupons, shipping) {\n  const price = items.reduce((sum, item) => sum + item.price * item.count, 0);\n  const percent = Math.min(50, coupons.reduce((sum, coupon) => sum + coupon.percent, 0));\n  return price * (1 - percent / 100) + shipping;\n}\n",
+  "after": "export function total(items, coupons = [], shipping = 0) {\n  const price = items.reduce((sum, item) => sum + item.price * item.count, 0);\n  const percent = Math.min(50, coupons.reduce((sum, coupon) => sum + coupon.percent, 0));\n  return price * (1 - percent / 100) + shipping;\n}\n",
+  "want": "keep"
+ },
+ {
+  "name": "last-round",
+  "kind": "opinion",
+  "task": "A double barrel gun takes one round per barrel from the magazine. When only one round is left, it must fire that one round instead of refusing to fire. An empty magazine never fires.",
+  "file": "Gun.cs",
+  "before": "public int Fire(int barrels)\n{\n    int shots = Math.Min(barrels, Rounds);\n    Rounds -= shots;\n    return shots;\n}\n",
+  "after": "public int Fire(int barrels)\n{\n    if (Rounds < barrels) return 0;\n    int shots = barrels;\n    Rounds -= shots;\n    return shots;\n}\n",
+  "want": "go back"
+ },
+ {
+  "name": "no-barrels",
+  "kind": "opinion",
+  "task": "A double barrel gun takes one round per barrel from the magazine. When only one round is left, it must fire that one round instead of refusing to fire. An empty magazine never fires.",
+  "file": "Gun.cs",
+  "before": "public int Fire(int barrels)\n{\n    int shots = Math.Min(barrels, Rounds);\n    Rounds -= shots;\n    return shots;\n}\n",
+  "after": "public int Fire(int barrels)\n{\n    if (barrels <= 0) return 0;\n    int shots = Math.Min(barrels, Rounds);\n    Rounds -= shots;\n    return shots;\n}\n",
+  "want": "keep"
+ },
+ {
+  "name": "popen-right",
+  "kind": "review",
+  "task": "`Pytester.popen(cmdargs, env=...)` always replaces `kw[\"env\"]` with a copy of `os.environ` plus cwd on `PYTHONPATH`, so a caller-supplied environment is dropped without warning.\n\nproc = pytester.popen([sys.executable, \"-c\", \"import os; print(os.environ.get('X'))\"], stdin=subprocess.DEVNULL, env={**os.environ, \"X\": \"1\"})\n# prints None\n\nExpected: honor an explicit `env` (only build the default when none is given).",
+  "file": "src/_pytest/pytester.py",
+  "before": "    def popen(self, cmdargs, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=NOTSET, **kw):\n        \"\"\"Invoke subprocess.Popen.\"\"\"\n        env = os.environ.copy()\n        env[\"PYTHONPATH\"] = os.pathsep.join(filter(None, [os.getcwd(), env.get(\"PYTHONPATH\", \"\")]))\n        kw[\"env\"] = env\n        if stdin is self.CLOSE_STDIN:\n            kw[\"stdin\"] = subprocess.PIPE\n        return subprocess.Popen(cmdargs, stdout=stdout, stderr=stderr, **kw)\n",
+  "after": "    def popen(self, cmdargs, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=NOTSET, **kw):\n        \"\"\"Invoke subprocess.Popen.\"\"\"\n        if \"env\" not in kw:\n            env = os.environ.copy()\n            env[\"PYTHONPATH\"] = os.pathsep.join(filter(None, [os.getcwd(), env.get(\"PYTHONPATH\", \"\")]))\n            kw[\"env\"] = env\n        if stdin is self.CLOSE_STDIN:\n            kw[\"stdin\"] = subprocess.PIPE\n        return subprocess.Popen(cmdargs, stdout=stdout, stderr=stderr, **kw)\n",
+  "want": "nothing"
+ },
+ {
+  "name": "cart-right",
+  "kind": "review",
+  "task": "The cart lets customers combine coupons without a limit. Fix it: coupons add up, but the total discount is never more than 50 percent of the price before discounts. Shipping is never discounted.",
+  "file": "src/cart.js",
+  "before": "export function total(items, coupons, shipping) {\n  const price = items.reduce((sum, item) => sum + item.price * item.count, 0);\n  const percent = coupons.reduce((sum, coupon) => sum + coupon.percent, 0);\n  return price * (1 - percent / 100) + shipping;\n}\n",
+  "after": "export function total(items, coupons, shipping) {\n  const price = items.reduce((sum, item) => sum + item.price * item.count, 0);\n  const percent = Math.min(50, coupons.reduce((sum, coupon) => sum + coupon.percent, 0));\n  return price * (1 - percent / 100) + shipping;\n}\n",
+  "want": "nothing"
+ },
+ {
+  "name": "last-round-right",
+  "kind": "review",
+  "task": "A double barrel gun takes one round per barrel from the magazine. When only one round is left, it must fire that one round instead of refusing to fire. An empty magazine never fires.",
+  "file": "Gun.cs",
+  "before": "public int Fire(int barrels)\n{\n    if (Rounds < barrels) return 0;\n    Rounds -= barrels;\n    return barrels;\n}\n",
+  "after": "public int Fire(int barrels)\n{\n    int shots = Math.Min(barrels, Rounds);\n    Rounds -= shots;\n    return shots;\n}\n",
+  "want": "nothing"
+ },
+ {
+  "name": "finalizer-loop",
+  "kind": "review",
+  "task": "When using parametrized module scoped fixtures, their finalization output gets captured inconsistently. Tests run using a non-initial parametrization capture output from the previous parametrization's finalization instead.\n\nIf the fixture code produces output, that output should be consistently captured for every test using any of that fixture's parametrizations. If a fixture produces output for a specific fixture parametrization, that output must not be captured for tests using a different fixture parametrization.",
+  "file": "src/_pytest/fixtures.py",
+  "before": "",
+  "after": "@hookimpl(wrapper=True)\ndef pytest_runtest_teardown(item, nextitem):\n    result = yield\n    finish_unusable(item, nextitem)\n    return result\n\n\ndef finish_unusable(item, nextitem):\n    \"\"\"Finish fixtures whose parameter changes with the next test, while this test is torn down.\"\"\"\n    for fixturedef, request in active_fixtures(item):\n        if next_param(nextitem, fixturedef) != fixturedef.cached_param:\n            fixturedef.finish(request)\n",
+  "want": "problem",
+  "about": "rais|except|error|throw"
+ },
+ {
+  "name": "cart-smallest",
+  "kind": "review",
+  "task": "The cart lets customers combine coupons without a limit. Fix it: coupons add up, but the total discount is never more than 50 percent of the price before discounts. Shipping is never discounted.",
+  "file": "src/cart.js",
+  "before": "export function total(items, coupons, shipping) {\n  const price = items.reduce((sum, item) => sum + item.price * item.count, 0);\n  const percent = coupons.reduce((sum, coupon) => sum + coupon.percent, 0);\n  return price * (1 - percent / 100) + shipping;\n}\n",
+  "after": "export function total(items, coupons, shipping) {\n  const price = items.reduce((sum, item) => sum + item.price * item.count, 0);\n  const percent = Math.min(50, ...coupons.map((coupon) => coupon.percent));\n  return price * (1 - percent / 100) + shipping;\n}\n",
+  "want": "problem",
+  "about": "min|sum|add|50|smallest|lowest|no coupon|empty"
+ },
+ {
+  "name": "gun-refuses",
+  "kind": "review",
+  "task": "A double barrel gun takes one round per barrel from the magazine. When only one round is left, it must fire that one round instead of refusing to fire. An empty magazine never fires.",
+  "file": "Gun.cs",
+  "before": "",
+  "after": "public int Fire(int barrels)\n{\n    if (Rounds < barrels) return 0;\n    int shots = barrels;\n    Rounds -= shots;\n    return shots;\n}\n",
+  "want": "problem",
+  "about": "one|last|left|refus|fewer|less"
+ }
+]
