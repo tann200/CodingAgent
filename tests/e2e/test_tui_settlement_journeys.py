@@ -99,9 +99,11 @@ async def test_pending_gate_interrupt_and_other_session(workspace, monkeypatch, 
                 await a.press("escape", "escape")
                 assert await _wait_until(a, lambda: not first.agent_running, timeout=5)
                 assert first._latest_receipt["outcome"] == "cancelled"
-                assert not bars[0].pending_count
-                assert not first.query(".approval_row")
-                assert "Approvals:" not in screen_text(first)
+                # FA26-24: the UI cleanup lags the state flip under load; wait
+                # with the same predicates instead of bare assertions.
+                assert await _wait_until(a, lambda: not bars[0].pending_count, timeout=5)
+                assert await _wait_until(a, lambda: not first.query(".approval_row"), timeout=5)
+                assert await _wait_until(a, lambda: "Approvals:" not in screen_text(first), timeout=5)
             else:
                 await a.press("ctrl+q")
         assert not gates.is_tool_pending(ids[0]) and not (workspace / "count.txt").exists()

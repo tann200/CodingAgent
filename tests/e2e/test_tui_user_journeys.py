@@ -283,11 +283,19 @@ async def test_model_menu_empty_and_missing_provider(workspace, tmp_path, monkey
         app._settings.apply_system_settings({}, [{"name": "Local", "type": "openai_compat", "models": []}])
         await pilot.click("#user_input")
         await pilot.press("ctrl+m")
-        assert "Current model:" in visible_text(app)
+        # FA26-24: under load the menu render and the notice handlers lag the
+        # keypresses; wait with the same predicates instead of bare assertions.
+        assert await _wait_until(
+            pilot, lambda: "Current model:" in visible_text(app), timeout=5
+        )
         await pilot.press("slash", *"provider", "space", *"missing", "enter")
-        assert any("Provider not found" in text for text in notices)
+        assert await _wait_until(
+            pilot, lambda: any("Provider not found" in text for text in notices), timeout=5
+        )
         await pilot.press("slash", *"fast", "enter")
-        assert any("No fast model configured" in text for text in notices)
+        assert await _wait_until(
+            pilot, lambda: any("No fast model configured" in text for text in notices), timeout=5
+        )
         assert not any("Fast mode:" in text for text in notices)
         assert app._bridge._orchestrator.adapter is original
         assert not app._bridge.history
@@ -531,20 +539,22 @@ async def test_invalid_endpoint_and_failed_route_save_keep_active_adapter(worksp
         endpoint = await focus_input(app, pilot, "baseurl_strata")
         await pilot.press("end", "ctrl+u", *"file:///tmp")
         assert await pilot.click("#save_btn")
-        assert await _wait_until(pilot, lambda: "HTTP or HTTPS" in visible_text(app), timeout=3)
+        # FA26-24: the save-failure notices arrive asynchronously; under load
+        # 3 s was not enough patience — the predicates stay the same.
+        assert await _wait_until(pilot, lambda: "HTTP or HTTPS" in visible_text(app), timeout=5)
         assert not prefs.exists()
         await focus_input(app, pilot, "baseurl_strata")
         await pilot.press("end", "ctrl+u", *"http://127.0.0.1:12345")
         settings = data / "settings.json"
         settings.mkdir()
         await retry_click(pilot, "#save_btn")
-        assert await _wait_until(pilot, lambda: "Could not save display" in visible_text(app), timeout=3)
+        assert await _wait_until(pilot, lambda: "Could not save display" in visible_text(app), timeout=5)
         assert not prefs.exists()
         assert app._bridge._orchestrator.adapter is original
         settings.rmdir()
         prefs.mkdir()
         await retry_click(pilot, "#save_btn")
-        assert await _wait_until(pilot, lambda: "Could not save provider" in visible_text(app), timeout=3)
+        assert await _wait_until(pilot, lambda: "Could not save provider" in visible_text(app), timeout=5)
         assert endpoint.value == "http://127.0.0.1:12345"
         assert app.screen.query_one("#field_qa_lead_model").value == "qwen3.5-9b"
         assert app._bridge._orchestrator.adapter is original
