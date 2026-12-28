@@ -70,3 +70,62 @@ Size M. The TUI starts with its saved model. When another one is loaded on the l
 - The start is not slower: the window appears before the server answers.
 
 **Test:** `tests/e2e/test_tui_served_model.py`
+
+## TUI-7 — Settings, providers and models work
+
+Size L, in three commits. Today a user cannot add a provider, and `/model` prints every model into the chat.
+
+**Files:** `tui/tui_src/ui/features/settings/screen.py`, `tui/tui_src/ui/_bridge_provider_services.py`,
+`tui/tui_src/ui/_slash_model_commands_mixin.py`
+
+**Do**
+
+1. Add a provider: name, address, key if it needs one. "Test" asks the server for its models and shows the answer in words.
+   Edit and remove only providers that the user added.
+2. `F2`, `/model` and `/provider` without a word open one list with search. The model that the server has loaded is on top;
+   providers without key or connection are at the end and say why.
+3. Go through every option: change, save, restart, and see that it works, not only that it is stored. An option without
+   effect is removed. `context_window` shows the size of the server, and a smaller number only as a limit.
+
+**Traps:** the screen has 765 of 800 lines; providers go into a file of their own. A failed save keeps what was typed.
+
+**Done when** a new user connects a server at another address and runs a task without editing a file.
+
+**Test:** `tests/e2e/test_tui_providers.py`, `tests/e2e/test_tui_every_option.py`
+
+## TUI-8 — API keys are stored safely
+
+Size M, **review**. Keys are in the preferences of the user, readable only for the owner on Linux and macOS, but as plain text.
+
+**Files:** `src/core/user_prefs.py`, `src/core/security/key_store.py`
+
+**Do:** on Windows encrypt with the account of the user (DPAPI, no new package). Keys that exist are changed at the next
+save. Environment variables still win. Remove a key in the settings.
+
+**Traps:** a key that cannot be decrypted, such as after a copy to another computer, counts as missing and says so; it is
+never deleted. No key in the project folder, a log, an export, an error text or the settings file of the TUI.
+
+**Done when** the text of a key is in no file after saving on Windows, and the search over all written files proves it.
+
+**Test:** `tests/unit/test_key_store.py`; the part for Windows runs on the PC of the owner.
+
+## TUI-9 — Plan mode writes plan documents
+
+Size S. **Files:** `src/core/orchestration/graph/runtime_policy.py`, `src/core/orchestration/pipeline/permissions.py`
+
+**Do:** in plan mode the model may write Markdown files in `docs/plans/` or the folder that the user names, and nothing
+else. "Build this plan" changes to build mode and starts with that file.
+
+**Traps:** the path is checked after links are followed. No commands.
+
+**Test:** `tests/unit/test_plan_mode_documents.py`
+
+## TUI-10 — A test suite that works as a user does
+
+Size M. Today many tests set the inner state first, and so nobody saw that a fresh start could not edit.
+
+**Do:** journeys with only keys and a fake server, from the first start: connect, first task with an edit, approve and refuse,
+stop, go on, plan and build, open an old conversation, change the model, close. Each at 80x24 and 155x60. The tests that fail
+now and then get a real cause or are replaced. Tests that prove the same as a journey are removed, with a list for review.
+
+**Test:** `tests/e2e/test_tui_first_day.py`

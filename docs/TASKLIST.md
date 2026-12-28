@@ -507,6 +507,16 @@ Plan, rules and tickets: [packs plan](plans/packs/PLAN.md). Not while a benchmar
 | PK-21 / P1 / open | Stage C: Good practice for the kind of work, such as validation of a new field (owner, 2026-12-28). Review before the merge. | `tests/unit/test_pack_practices.py` | PK-5 |
 | PK-19 / P2 / done | Stage D: Benchmark for all stacks. — DELIVERED on `feat/fair-benchmark`: `scripts/bench_packs.py`; solved tasks and checks first, then turns and tokens (owner, 2026-12-28), seconds only noted; round by round, `--resume`. | `tests/unit/test_bench_packs.py` | PK-5 |
 | PK-20 / P2 / in progress | Stage D: The first twelve tasks. — Eight DELIVERED on `feat/fair-benchmark`: Python, JavaScript, C#, web page, game rules. Open: Godot, Blender, tasks from the owner's own projects. | `tests/unit/test_bench_packs_tasks.py` | PK-19 |
+| CI-1 / P1 / open | [CI plan](plans/ci/PLAN.md): Read Allure and JUnit files: folder, file or zip. | `tests/unit/test_ci_report_files.py` | — |
+| CI-2 / P1 / open | [CI plan](plans/ci/PLAN.md): Group failures by cause. | `tests/unit/test_ci_failure_groups.py` | CI-1 |
+| CI-3 / P1 / open | [CI plan](plans/ci/PLAN.md): Tool `test_report` and the skill. Review before the merge. | `tests/unit/test_ci_tool.py` | CI-1, CI-2 |
+| CI-4 / P1 / open | [CI plan](plans/ci/PLAN.md): Read one Jenkins build, read only. Review before the merge. | `tests/unit/test_ci_jenkins_reader.py` | CI-1, TUI-8 |
+| CI-5 / P1 / open | [CI plan](plans/ci/PLAN.md): The master job and its teams. Review before the merge. | `tests/unit/test_ci_jenkins_tree.py` | CI-4 |
+| CI-6 / P2 / open | [CI plan](plans/ci/PLAN.md): Compare with earlier builds. | `tests/unit/test_ci_history.py` | CI-5 |
+| CI-7 / P2 / open | [CI plan](plans/ci/PLAN.md): Pictures and logs of a failed test. | `tests/unit/test_ci_attachments.py` | CI-3, CI-4 |
+| CI-8 / P2 / open | [CI plan](plans/ci/PLAN.md): Packs for Maven, Gradle and npm. | `tests/unit/test_pack_java.py` | PK-5 |
+| CI-9 / P2 / open | [CI plan](plans/ci/PLAN.md): MCP: Basic sign-in and a preset for Jenkins that only reads. Review before the merge. | `tests/unit/test_mcp_basic_sign_in.py` | CI-3 |
+| CI-10 / P2 / open | [CI plan](plans/ci/PLAN.md): Benchmark tasks with invented reports. Review before the merge. | `tests/unit/test_bench_packs.py` | CI-3 |
 
 ## Headless tasks (HL) — proposed 2026-12-26
 
@@ -790,7 +800,7 @@ OpenCode downloaded the upstream fix in all four cells and CodingAgent did in on
 | TUI-7 / P1 / open | Settings: add a provider of your own (name, address, optional key), choose models in a searchable list instead of 64 lines in the chat, test the connection, a check of every option. | — | — |
 | TUI-8 / P1 / open | API keys are in the user folder with owner-only rights, but as plain text. On Windows encrypt them for the user account; never in the project folder, logs or exports. | — | — |
 | TUI-9 / P2 / open | Plan mode may write plan documents, and only those. | — | — |
-| PK-24 / P1 / open | Pack `ci`: read JUnit, Allure and Jenkins results with scripts, build tools per stack, and a skill for finding the cause of failed runs. | — | PK-21 |
+| TUI-10 / P1 / open | A TUI test suite that works as a user does, from the first start ([plan](plans/tui/PLAN.md)). | `tests/e2e/test_tui_first_day.py` | TUI-7 |
 | FA26-55 / P2 / open | GAP (same runs): `delete_file` on a folder answers "you must read it first", eight times in three runs. Say that it is a folder, and remove a folder whose files were all made in this run. | new test | — |
 | FA26-37 / P0 / done | BUG: the last secret filter ran over tool results that were already JSON text. A line break is `\\n` there, so `token = 0` lost the following lines, and search hits before `@` lost path and line number (25 places in the pytest-4497 run on 89eb455). JSON text is now filtered value by value. Real secrets are still removed. | `tests/unit/test_code_survives_redaction.py` | none |
 | FA26-38 / P1 / done | GAP: search hits carried the full path on every line (40% of all tool output in that run) and were sent twice. The model now gets paths relative to the workspace, once. | `tests/unit/test_tool_results_for_the_model.py` | none |
