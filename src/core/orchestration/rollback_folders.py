@@ -30,6 +30,8 @@ def remove_created_folder(folder: Path, root: Path) -> None:
     for child in list(folder.iterdir()):
         if child.is_dir() and not child.is_symlink() and is_build_folder(root.resolve(), child.resolve()):
             shutil.rmtree(child)
+        elif child.is_dir() and not child.is_symlink():
+            remove_created_folder(child, root)  # a folder in between, made along with a file
     folder.rmdir()
 
 
