@@ -66,11 +66,14 @@ def test_provider_manager_initialize_serializes_concurrent_callers(
     )
 
     def _fake_load_registered_providers(**kwargs):
+        if kwargs["providers_map"] is not pm._providers:
+            return  # another manager, left over in the background by an earlier test
         calls["load"] += 1
         time.sleep(0.05)
 
     def _fake_run_provider_probe_cycle(**kwargs):
-        calls["probe"] += 1
+        if kwargs["providers_map"] is pm._providers:
+            calls["probe"] += 1
 
     monkeypatch.setattr(
         llm_manager_module,
