@@ -113,7 +113,7 @@ def parse_verdict(text: str, task: str) -> Tuple[bool, str]:
 
     text = text.replace("**", "")
     if not re.search(r"(?im)^\W*VERDICT\W*:\W*GO\s+BACK\b", text):
-        return False, "keep"
+        return False, "keep" if re.search(r"(?im)^\W*VERDICT\W*:\W*KEEP\b", text) else "no verdict"
     quote = re.search(r"(?im)^\W*TASK SAYS\W*:(.*)$", text)
     words = quote.group(1).strip() if quote else ""
     if not is_quoted(words, task):
@@ -139,10 +139,11 @@ async def after_review(orchestrator: Any, task: str, history: Sequence[Mapping[s
     names = [name for name in before if before[name] != after.get(name, "")]
     started = time.perf_counter()
     prompt = build_opinion_prompt(task, difference)
-    back, reason = False, "no answer"
+    back, reason, reasons = False, "no answer", set()
     try:
         for _ in range(_TRIES):
             back, reason = parse_verdict(await ask_reviewer(prompt, reviewer_settings(), orchestrator), task)
+            reasons.add(reason)
             if back:
                 break
     except Exception as exc:  # without an opinion the new version stays
@@ -163,7 +164,7 @@ async def after_review(orchestrator: Any, task: str, history: Sequence[Mapping[s
             f"{shown}\n\n"
             "Change tests and text that you wrote for the version after the review in the same way. Then run the related tests."
         )
-    if not tried:
+    if not tried and reasons != {"keep"}:  # every opinion said keep: no need to undo and redo it for proof
         return (
             f"You changed {', '.join(names)} after the review without trying the reported situation first. "
             "Show now that the change is needed: write a small test for it, run it with your change, then put the old "

@@ -141,6 +141,8 @@ def _make_filter(text: str) -> Optional[Filter]:
         if name == "head":
             return lambda lines: lines[:count]
         return lambda lines: lines[-count:] if count else []
+    if name == "cat" and not args:
+        return lambda lines: lines
     if name == "wc" and args == ["-l"]:
         return lambda lines: [str(len(lines))]
     if name == "grep":

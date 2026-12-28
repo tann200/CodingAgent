@@ -94,8 +94,15 @@ def test_a_change_without_a_try_has_to_be_shown(world: _World) -> None:
     world.finish([*EDIT, *RUN], PROBLEM)
     world.file.write_text(RIGHT + "# more\n", encoding="utf-8")
     untried = [*EDIT, *RUN, *REVIEW, *EDIT, *RUN]
-    assert "without trying the reported situation" in world.finish(untried, *["VERDICT: KEEP"] * 3)["error"]
+    assert "without trying the reported situation" in world.finish(untried, *["I am not sure."] * 3)["error"]
     assert world.finish(untried)["ok"], "asked once"
+
+
+def test_a_change_that_every_opinion_keeps_needs_no_more_proof(world: _World) -> None:
+    """js-template, 2026-12-28: 21 calls to undo and redo a right change (FA26-69)."""
+    world.finish([*EDIT, *RUN], PROBLEM)
+    world.file.write_text(RIGHT + "# more\n", encoding="utf-8")
+    assert world.finish([*EDIT, *RUN, *REVIEW, *EDIT, *RUN], *["VERDICT: KEEP"] * 3)["ok"]
 
 
 @pytest.mark.parametrize("answer", ["", "I am not sure.", "VERDICT: GO BACK\nTASK SAYS: old behavior must stay as it was"])

@@ -543,6 +543,17 @@ _USE_INSTEAD: dict[str, str] = {
 }
 
 
+def needs_approval(name: str) -> str:
+    """Name the tool that does the same, where there is one."""
+    instead = {
+        "rm": "Use the delete_file tool to delete a file.", "del": "Use the delete_file tool to delete a file.",
+        "find": "Use the glob tool to find files.",
+    }.get(name.lower())
+    return f"Command '{name}' requires user approval or sandboxed execution. " + (instead or (
+        "Restricted commands include: pip, npm install, curl, wget, apt, sudo. "
+        "Use safe alternatives or request user approval."))
+
+
 def not_allowed(name: str, allowed: set[str]) -> str:
     instead = _USE_INSTEAD.get(name.lower())
     if instead:
