@@ -393,3 +393,112 @@ class BridgeProviderServicesMixin(AgentBridgeProtocol):
     @staticmethod
     def _project_root_config_path() -> Path:
         return _services_mod()._PROJECT_ROOT / "src" / "config" / "providers.json"
+
+    # ── TUI-3: start with a model that the server has ──────────────────────
+
+    def schedule_served_model_check(self) -> bool:
+        """After the start, ask the active local server for its models.
+
+        The question runs on the thread pool, so the window appears before
+        the server answers.  ``setup_subscriptions`` calls it once per app.
+        """
+        if getattr(self, "_served_model_check_pending", False):
+            return False
+        pool = getattr(self, "_thread_pool", None)
+        if pool is None:
+            return False
+        self._served_model_check_pending = True
+
+        def _run_check() -> None:
+            try:
+                self._check_served_model()
+            except Exception:
+                pass
+            finally:
+                self._served_model_check_pending = False
+
+        try:
+            pool.submit(_run_check)
+        except Exception:
+            self._served_model_check_pending = False
+            return False
+        return True
+
+    def _check_served_model(self) -> None:
+        """The worker half of TUI-3: ask, decide with ``choose``, hand over.
+
+        The saved model on the server means nothing happens.  No answer, an
+        empty list or a server on the internet means nothing happens too.
+        The decision is made with ``served_model.choose`` — one set of rules.
+        """
+        try:
+            svc = _services_mod()
+            llm_manager = svc._load_backend_module(
+                "src.core.inference.llm_manager", "src/core/inference/llm_manager.py"
+            )
+            served_model = svc._load_backend_module(
+                "src.core.inference.served_model", "src/core/inference/served_model.py"
+            )
+            manager = llm_manager.get_provider_manager()
+            adapter = manager.get_active_adapter()
+            if adapter is None:
+                return
+            wanted = str(getattr(adapter, "default_model", None) or "").strip()
+            if not wanted:
+                return
+            served = served_model.served_names(adapter)
+            if not served:
+                return
+            chosen, note = served_model.choose(wanted, served, False)
+            if not note:
+                return  # the saved model is on the server
+            provider = str(manager.get_active_provider_name() or "")
+            self._schedule_callback(
+                self._apply_served_model, chosen, wanted, note, served, provider
+            )
+        except Exception:
+            pass
+
+    def _apply_served_model(
+        self, chosen: str, wanted: str, note: str, served: list, provider: str
+    ) -> None:
+        """The UI half of TUI-3: re-check the traps, then use or only tell.
+
+        A task that runs already keeps its model, and a model the user chose
+        while the question ran throws the answer away.
+        """
+        try:
+            if getattr(self, "_agent_running", False):
+                return
+            svc = _services_mod()
+            llm_manager = svc._load_backend_module(
+                "src.core.inference.llm_manager", "src/core/inference/llm_manager.py"
+            )
+            adapter = llm_manager.get_provider_manager().get_active_adapter()
+            if adapter is None:
+                return
+            if str(getattr(adapter, "default_model", None) or "").strip() != wanted:
+                return  # the user chose a model while the question ran
+            if chosen != wanted:
+                # Use it for this session; the saved choice stays as it is.
+                event_types = svc._load_backend_module(
+                    "src.core.messaging.event_types", "src/core/messaging/event_types.py"
+                )
+                self.publish_typed(
+                    event_types.ModelRouting(
+                        provider=provider,
+                        selected=chosen,
+                        available_models=list(served),
+                        persist=False,
+                    )
+                )
+            from tui.tui_src.ui.bus import NotificationEvent
+
+            self._post(
+                NotificationEvent(
+                    level="warning" if chosen == wanted else "info",
+                    message=note.replace("Choose one with --model:", "Choose one with /model:"),
+                )
+            )
+        except Exception:
+            pass
