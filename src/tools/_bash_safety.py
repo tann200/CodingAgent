@@ -34,10 +34,11 @@ from src.tools._bash_gate1 import (  # noqa: F401  (re-exported for compatibilit
     _gate3_digest_relaxes_inline_code,
     _is_code_exec_flag,
     _mask_quoted_shell_text,
+    _plain_inline_code,
 )
 from src.tools._security import (
     BASH_STRICT_ALLOWLIST,
-    GATE5_DENY_HINT,
+    GATE5_DENY_HINT,  # noqa: F401
     GIT_SAFE_SUBCOMMANDS,
     RESTRICTED_ALLOWED_SUBCOMMANDS,
     RESTRICTED_COMMANDS,
@@ -45,6 +46,7 @@ from src.tools._security import (
     TAR_CREATE_FLAGS,
     TAR_EXTRACT_FLAGS,
     TEST_COMPILE_COMMANDS,
+    not_allowed,
     is_workspace_venv_python,
 )
 from src.tools.command_approval import (  # noqa: F401
@@ -732,7 +734,7 @@ def _validate_bash_segment(
     )
     # After ``python -m pytest``, ``-r`` selects the report lines and runs nothing.
     _is_pytest = os.path.basename(first_cmd).startswith("python") and cmd_parts[1:3] == ["-m", "pytest"]
-    for part in cmd_parts[1:]:
+    for part in cmd_parts[1:] if _plain_inline_code(shlex.join(cmd_parts)) is None else ():
         if _is_pytest and _re.fullmatch(r"-r[a-zA-Z]*", part):
             continue
         if _is_code_exec_flag(first_cmd, part):
@@ -805,7 +807,7 @@ def _validate_bash_segment(
     else:
         return {
             "status": "error",
-            "error": f"Command '{cmd_parts[0]}' not allowed. Allowed: {sorted(SAFE_COMMANDS | TEST_COMPILE_COMMANDS)}. {GATE5_DENY_HINT}",
+            "error": not_allowed(cmd_parts[0], SAFE_COMMANDS | TEST_COMPILE_COMMANDS),
         }
 
     # Tier-3 approval gate

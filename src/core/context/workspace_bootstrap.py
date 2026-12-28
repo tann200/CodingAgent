@@ -136,13 +136,27 @@ def _shell_operators_allowed() -> bool:
     return _is_os_sandbox_enforced() or chains_enabled()
 
 
+def _shell_line() -> str:
+    """What ``bash`` accepts here; empty when it is an ordinary shell."""
+    from src.tools._bash_safety import _is_os_sandbox_enforced
+
+    if not _shell_operators_allowed():
+        return "bash: one command per call, already in the working directory; && ; | > < are refused"
+    if _is_os_sandbox_enforced():
+        return ""
+    return (
+        "bash: already in the working directory, no shell; a && b, a ; b, 2>&1 and | head/tail/grep/wc -l work, "
+        "other pipes, > and < do not"
+    )
+
+
 def _environment_lines(wd: Path) -> List[str]:
     """Where the run is and how its shell works, in at most two lines (FA26-40)."""
     system = {"win32": "Windows", "darwin": "macOS"}.get(sys.platform, "Linux")
     in_git = any((p / ".git").exists() for p in (wd, *wd.parents))
     lines = [f"Working directory: {wd.as_posix()} | Git repository: {'yes' if in_git else 'no'} | System: {system}"]
-    if not _shell_operators_allowed():
-        lines.append("bash: one command per call, already in the working directory; && ; | > < are refused")
+    if shell := _shell_line():
+        lines.append(shell)
     return lines
 
 

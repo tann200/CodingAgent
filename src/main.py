@@ -474,13 +474,12 @@ def main(argv: Optional[list] = None) -> int:
     if getattr(args, "unfinished", None) is not None:
         from pathlib import Path
 
-        from src.core.orchestration.unfinished import overview, task_of
+        from src.core.orchestration.unfinished import answer
 
-        _root = Path(args.workdir or ".").resolve()
-        args.task = task_of(_root, args.unfinished) if args.unfinished else None
+        args.task, _text = answer(Path(args.workdir or ".").resolve(), args.unfinished)
         if not args.task:
-            print((f"There is no unfinished work {args.unfinished}.\n" if args.unfinished else "") + overview(_root))
-            return 1 if args.unfinished else 0
+            print(_text)
+            return 1 if _text.startswith("There is no unfinished work ") and args.unfinished else 0
 
     # TASK-36: Optional --parallel timestamped git worktree isolation
     _parallel_session = None

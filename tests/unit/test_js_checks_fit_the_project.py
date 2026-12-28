@@ -62,6 +62,21 @@ def test_eslint_that_breaks_off_is_no_failure_of_the_code(tmp_path, tools):
     tools[1].append((2, "Cannot find module 'eslint-plugin-x'"))
     result = vt.run_eslint(str(tmp_path))
     assert (result["status"], result["unchecked"]) == ("skipped", True)
+    tools[1].extend([(1, "a.js: line 1, col 1, Error - formatter is undefined"), (2, "")])
+    assert vt.run_eslint(str(tmp_path))["status"] == "fail"  # not lost by a second try
+    tools[1][:] = [(3, "")]
+    assert vt.run_eslint(str(tmp_path))["status"] == "error"
+
+
+def test_the_runner_of_the_project_is_used(tmp_path, tools):
+    (tmp_path / "package.json").write_text('{"scripts": {"test": "node test.js --jest-mode"}}')
+    assert "unchecked" not in vt.run_js_tests(str(tmp_path)) and not tools[0]
+    (tmp_path / "package.json").write_text('{"scripts": {"test": "vitest run"}}')
+    result = vt.run_js_tests(str(tmp_path))
+    assert (result["unchecked"], result["reason"]) == (True, "vitest is not installed in the project") and not tools[0]
+    _install(tmp_path, "vitest", "jest")
+    vt.run_js_tests(str(tmp_path))
+    assert tools[0][0] == ["npx", "--no-install", "vitest", "run"]
 
 
 @pytest.mark.parametrize("name", ["template.js", "src/temperature.py", "debugger.ts", "reproject.py", "tempo/beat.py", "tryout.py"])

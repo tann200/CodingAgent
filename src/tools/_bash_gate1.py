@@ -14,13 +14,16 @@ from typing import List, Optional
 
 from src.core.orchestration.approval_gate import is_bash_digest_approved
 from src.tools._security import (
+    BASH_STRICT_ALLOWLIST,
     CODE_EXEC_FLAGS,
     CODE_EXEC_INTERPRETERS,
     DANGEROUS_PATTERNS as _DANGEROUS_PATTERNS,
 )
+from src.tools.bash_security import split_shell_segments
 from src.tools.command_approval import (
     compute_bash_action_digest as _compute_bash_action_digest,
 )
+from src.tools.sandbox_setting import counts_without_sandbox
 
 
 # ---------------------------------------------------------------------------
@@ -156,13 +159,43 @@ def _check_gate1_dangerous_patterns(command: str) -> Optional[str]:
     normalized = _re.sub(r"\s+", " ", command).lower()
     stripped = normalized.replace("'", "").replace('"', "")
     masked = _mask_quoted_shell_text(normalized)
+    inline = _plain_inline_code(command)
+    if inline is not None:  # started without a shell, so the code itself is no shell text
+        normalized = stripped = masked = " ".join(inline[:2] + inline[3:]).lower()
     for pattern in _DANGEROUS_PATTERNS:
         if pattern in _GATE1_OPERATOR_PATTERNS:
             if pattern in masked:
                 return pattern
         else:
-            if pattern in stripped:
+            word = _WORDS.get(pattern)
+            if word.search(stripped) if word else pattern in stripped:
                 return pattern
+    return None
+
+
+# As parts of other words these are harmless: "model x", "--format json", "asphalt".
+_WORDS = {
+    word: _re.compile(rf"(?<![\w-]){word}(?!\w)" if word[-1] != " " else rf"(?<![\w-]){word}")
+    for word in ("del ", "rmdir ", "format ", "shutdown", "reboot", "halt", "poweroff")
+}
+_INLINE = {"python": ("-c",), "python3": ("-c",), "node": ("-e", "-p", "-pe", "--eval", "--print")}
+
+
+def _plain_inline_code(command: str) -> Optional[List[str]]:
+    """The words of ``python -c CODE`` or ``node -e CODE`` when the user runs without a sandbox.
+
+    ``"sandbox": "optional"`` lets the model write a script and run it; the same code as an
+    argument can do nothing more.  No shell is started for it (FA26-66).
+    """
+    if BASH_STRICT_ALLOWLIST or not counts_without_sandbox():
+        return None
+    try:
+        segments, operators = split_shell_segments(command)
+    except ValueError:
+        return None
+    words = segments[0] if len(segments) == 1 and not operators else []
+    if len(words) > 2 and words[1] in _INLINE.get(words[0], ()):
+        return words
     return None
 
 

@@ -534,3 +534,17 @@ GIT_SAFE_SUBCOMMANDS: set[str] = {
     "help",
     "version",
 }
+
+# Parts of cmd.exe and PowerShell are no programs; what to use for them.
+_USE_INSTEAD: dict[str, str] = {
+    "dir": "ls", "copy": "cp", "move": "mv", "ren": "mv", "where": "which", "get-childitem": "ls",
+    "type": "the read_file tool", "get-content": "the read_file tool", "select-string": "the grep tool",
+    "del": "the delete_file tool", "erase": "the delete_file tool",
+}
+
+
+def not_allowed(name: str, allowed: set[str]) -> str:
+    instead = _USE_INSTEAD.get(name.lower())
+    if instead:
+        return f"There is no program '{name}' here. Use {instead}."
+    return f"Command '{name}' not allowed. Allowed: {sorted(allowed)}. {GATE5_DENY_HINT}"

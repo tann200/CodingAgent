@@ -27,7 +27,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from src.core.security.asset_types import ASSET_SIGNATURES
+from src.core.security.asset_types import ASSET_SIGNATURES, is_asset
 from src.core.security.finding_baseline import (
     baseline_counts_for_text,
     line_text,
@@ -642,8 +642,9 @@ def _read_verification_text(path: Path) -> tuple[str | None, str]:
             return None, "oversized"
         with path.open("rb") as stream:
             prefix = stream.read(8)
-            if signatures and prefix.startswith(signatures):
+            if signatures and prefix.startswith(signatures) and is_asset(prefix + stream.read(65_536), path.suffix.lower()):
                 return None, "asset"
+            stream.seek(len(prefix))
             if metadata.st_size > _MAX_FILE_BYTES:
                 return None, "oversized"
             raw = prefix + stream.read(_MAX_FILE_BYTES + 1 - len(prefix))

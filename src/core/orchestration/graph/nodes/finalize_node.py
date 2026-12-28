@@ -341,7 +341,8 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
 
             stopped = str(run_state.get("stopped_at") or "")
             if run_state.get("status") != "cancelled" and keep_unfinished(
-                orchestrator, state, state.get("verification_result") or {}, f"Stopped: {stopped}" if stopped else ""
+                orchestrator, state, state.get("verification_result") or {}, f"Stopped: {stopped}" if stopped else "",
+                cancelled=lambda: bool(cancel_event is not None and cancel_event.is_set() is True),
             ):
                 settlement = KEPT
             else:

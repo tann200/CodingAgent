@@ -35,4 +35,20 @@ ASSET_SIGNATURES: Dict[str, Tuple[bytes, ...]] = {
     ".blend": (b"BLENDER", b"\x28\xb5\x2f\xfd", b"\x1f\x8b"),
 }
 
-__all__ = ["ASSET_SIGNATURES"]
+_RIFF_KINDS = {".webp": b"WEBP", ".wav": b"WAVE"}
+
+
+def is_asset(start: bytes, ending: str) -> bool:
+    """Real media is not readable as text; text behind a few right bytes has to be scanned."""
+    if ending in _RIFF_KINDS and start[8:12] != _RIFF_KINDS[ending]:
+        return False
+    if b"\0" in start:
+        return True
+    try:
+        start.decode("utf-8")
+    except UnicodeDecodeError as error:
+        return error.start < len(start) - 4  # not only a sign that is cut off at the end
+    return False
+
+
+__all__ = ["ASSET_SIGNATURES", "is_asset"]

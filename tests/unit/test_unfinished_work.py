@@ -20,7 +20,9 @@ def run(tmp_path, monkeypatch):
     (root / "a.py").write_text("x = 2\n")
     committed = []
     orch = SimpleNamespace(working_dir=str(root), _current_task_id="t1", committed=committed, commit_step_transaction=lambda: committed.append(1) or True)
-    monkeypatch.setattr("src.core.orchestration.graph.untried_conditions.files_of_the_run", lambda _: [("a.py", "x = 1\n"), ("same.py", None)])
+    before = [SimpleNamespace(path="a.py", content="x = 1\n", exists=True, encoding="utf-8"), SimpleNamespace(path="same.py", content="", exists=False, encoding="utf-8")]
+    orch._step_snapshot_id = "step_1"
+    orch.rollback_manager = SimpleNamespace(_load_snapshot_data=lambda _: (before, {}), workdir=root)
     return orch, root
 
 
@@ -52,8 +54,9 @@ def test_a_finished_follow_up_closes_the_note(run):
     keep_unfinished(orch, {"task": "First."}, FAILED)
     task = task_of(root, "1")
     orch._current_task_id = "t2"
-    assert "is done" not in closing_words(orch, {"task": task}, False)
-    assert "Unfinished work 1 is done" in closing_words(orch, {"task": task}, True)
+    checked = {"task": task, "verification_passed": True, "verification_result": {"tests": {"status": "ok"}}}
+    assert "is done" not in closing_words(orch, checked, False)
+    assert "Unfinished work 1 is done" in closing_words(orch, checked, True)
     assert "no unfinished work" in overview(root) and not close(root, 1)
     keep_unfinished(orch, {"task": "Next."}, FAILED)
     assert task_of(root, "2")  # numbers are not used twice
@@ -62,7 +65,7 @@ def test_a_finished_follow_up_closes_the_note(run):
 @pytest.mark.parametrize("security", [{"status": "fail"}, {"status": "error", "unverified": {"protected": 1}}, {"status": "error", "unverified": {"out_of_scope": 1}}])
 def test_dangerous_changes_are_undone_as_before(run, security):
     orch, root = run
-    assert not keep_unfinished(orch, {"task": "x"}, {**FAILED, "security": security})
+    assert not keep_unfinished(orch, {"task": "x"}, {**FAILED, "security": security}, scanned=True)
     assert not orch.committed and not (root / ".codingAgent").exists()
 
 
@@ -92,7 +95,7 @@ def test_secrets_do_not_get_into_the_note(run):
     [
         ("eslint", {"status": "error", "error": "sandbox: Windows Job Object backend failed: [WinError 2] x"}, "skipped"),
         ("go_test", {"status": "error", "error": "verifier_unavailable", "hint": "needs a sandbox"}, "skipped"),
-        ("security", {"status": "error", "checked_files": 2, "unverified": {"non_text": 3}}, "ok"),
+        ("security", {"status": "error", "checked_files": 2, "unverified": {"non_text": 3}}, "incomplete"),
         ("security", {"status": "error", "checked_files": 2, "unverified": {"non_text": 3, "protected": 1}}, "error"),
         ("security", {"status": "error", "checked_files": 2, "unverified": {"invalid_python": 1}}, "error"),
         ("tests", {"status": "error", "error": "tests timed out after 120 seconds"}, "error"),
@@ -113,8 +116,14 @@ def test_a_project_cannot_choose():
     assert "on_failure" in config_loader.UNTRUSTED_WORKSPACE_KEYS
 
 
-def test_an_error_here_means_undo(run, monkeypatch):
+def test_without_a_note_the_work_still_stays(run, monkeypatch):
     monkeypatch.setattr(unfinished, "_write", lambda *_: 1 / 0)
+    assert keep_unfinished(run[0], {"task": "x"}, FAILED) and run[0].committed
+    assert "There is no note" in closing_words(run[0], {}, False)
+
+
+def test_an_error_before_it_is_kept_means_undo(run, monkeypatch):
+    monkeypatch.setattr(unfinished, "_changes", lambda *_: 1 / 0)
     assert not keep_unfinished(run[0], {"task": "x"}, FAILED) and not run[0].committed
 
 

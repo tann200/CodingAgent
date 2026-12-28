@@ -219,7 +219,7 @@ def _needs_a_package(error: str, workdir: Path) -> bool:
 
 
 _WANTS_GREEN_TESTS = re.compile(
-    r"\btests?\b[^.\n]{0,40}\b(?:pass|passes|green|succeed)\b|\b(?:fix|repair)\b[^.\n]{0,30}\b(?:failing |broken )?tests?\b(?! ?data)",
+    r"\b(?:tests?|suite)\b[^.\n]{0,40}\b(?:pass(?:es|ing)?|green|succeed\w*)\b|\b(?:passing|green)\b[^.\n]{0,20}\b(?:tests?|suite)\b|\b(?:fix|repair)\b[^.\n]{0,30}\b(?:failing |broken )?tests?\b(?! ?data)",
     re.IGNORECASE,
 )
 

@@ -84,35 +84,19 @@ def run_js_tests(
     """Run JS/TypeScript tests using jest, vitest, or mocha (whichever is available)."""
     vt = _vt()
     try:
-        pkg_path = os.path.join(workdir, "package.json")
-        preferred: Optional[str] = None
-        if os.path.exists(pkg_path):
-            try:
-                pkg = json.loads(Path(pkg_path).read_text(encoding="utf-8"))
-                scripts = pkg.get("scripts", {})
-                test_script = scripts.get("test", "")
-                for runner in ("vitest", "jest", "mocha", "jasmine"):
-                    if runner in test_script:
-                        preferred = runner
-                        break
-            except Exception:
-                pass
-
-        runner_order = [preferred] if preferred and vt.shutil.which(preferred) else []
-        runner_order += [
-            "npx --no-install jest",
-            "npx --no-install vitest run",
-            "npx --no-install mocha",
-        ]
-
-        for runner_cmd in runner_order:
-            if runner_cmd is None:
+        scripts = _package(workdir).get("scripts")
+        script = str(scripts.get("test") or "") if isinstance(scripts, dict) else ""
+        # The runner has to be a command of the script, not a word in an argument.
+        named = [
+            word for part in re.split(r"&&|\|\||[;|&]", script) for word in part.split()[:3]
+            if word in ("vitest", "jest", "mocha", "jasmine")
+        ][:1]
+        starts = {"vitest": "npx --no-install vitest run"}
+        for runner in [*named, "jest", "vitest", "mocha"]:
+            if not vt.shutil.which("npx") or not _is_installed(workdir, runner):
                 continue
+            runner_cmd = starts.get(runner, f"npx --no-install {runner}")
             parts = runner_cmd.split()
-            if not vt.shutil.which(parts[0]):
-                continue
-            if parts[0] == "npx" and not _is_installed(workdir, parts[2]):
-                continue
             cmd = parts[:]
             if test_files:
                 cmd.append("--")
@@ -139,6 +123,8 @@ def run_js_tests(
                 "summary": stdout[-1000:],
             }
 
+        if named:
+            return {"status": "skipped", "unchecked": True, "reason": f"{named[0]} is not installed in the project"}
         return {
             "status": "skipped",
             "reason": "No JS test runner found (jest/vitest/mocha). Install via npm.",
@@ -172,7 +158,7 @@ def run_ts_check(workdir: str) -> Dict[str, Any]:
     """Run TypeScript type-checking via tsc --noEmit."""
     vt = _vt()
     try:
-        if not any((Path(workdir) / name).is_file() for name in ("tsconfig.json", "jsconfig.json")):
+        if not (Path(workdir) / "tsconfig.json").is_file():
             return {"status": "skipped", "reason": "the project has no tsconfig.json"}
         has_local_tsc = _is_installed(workdir, "tsc")
         has_global_tsc = bool(vt.shutil.which("tsc"))
@@ -280,10 +266,12 @@ def run_eslint(workdir: str, paths: Optional[List[str]] = None) -> Dict[str, Any
             stdout = proc.stdout + proc.stderr
             errors = parse(stdout)
             # ESLint 9 has no "compact" any more.
-            if proc.returncode == 0 or "formatter" not in stdout:
+            if proc.returncode != 2 or not re.search(r"formatter", stdout, re.IGNORECASE):
                 break
-        if proc.returncode not in (0, 1):  # 1: problems in the code; 2: ESLint itself failed
+        if proc.returncode == 2:  # 1: problems in the code; 2: ESLint itself failed
             return {"status": "skipped", "reason": "eslint could not run", "unchecked": True, "summary": stdout[-1000:]}
+        if proc.returncode not in (0, 1):
+            return {"status": "error", "error": f"eslint ended with exit code {proc.returncode}", "summary": stdout[-1000:]}
         error_count = sum(1 for e in errors if e.get("severity") == "error")
         warning_count = sum(1 for e in errors if e.get("severity") == "warning")
         return {

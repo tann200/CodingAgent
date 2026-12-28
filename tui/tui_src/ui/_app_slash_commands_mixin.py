@@ -330,12 +330,12 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
 
     async def _slash_unfinished(self: AgentAppProtocol, args: str) -> None:
         """List unfinished work of this project, or start the follow-up task of one entry."""
-        from src.core.orchestration.unfinished import overview, task_of
+        from src.core.orchestration.unfinished import answer
 
         root = Path(str(getattr(self._bridge, "working_dir", None) or "."))
-        task = task_of(root, args) if args else None
+        task, text = answer(root, args)
         if task is None:
-            await self._mount_chat_widget(Static(overview(root), classes="system_msg", markup=False))
+            await self._mount_chat_widget(Static(text, classes="system_msg", markup=False))
         elif self.agent_running:
             self.notify("Wait for the current task to finish first", severity="warning")
         else:

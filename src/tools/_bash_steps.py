@@ -11,8 +11,9 @@ So a chain can do nothing that the same commands could not do one by one.
 Filters (``head``, ``tail``, ``grep``, ``wc -l``) are applied here to the captured
 text; no process is started for them.
 
-Off by default: ``CODINGAGENT_COMMAND_CHAINS=1`` turns it on.  Without it, every
-unquoted operator is refused as before.
+On when the user runs without a sandbox (``"sandbox": "optional"``, FA26-66).
+``CODINGAGENT_COMMAND_CHAINS=1`` or ``0`` decides otherwise.  When off, every unquoted
+operator is refused.
 
 Everything else stays refused: writing to files, reading from files, background
 jobs, ``||``, newlines, substitution, grouping and pipes into other programs.
@@ -27,6 +28,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from src.tools.sandbox_setting import counts_without_sandbox
 
 _STDERR = re.compile(r"2>(?P<to>&1|\s?/dev/null)(?=\s|$|[|;&])")
 _UNSUPPORTED = frozenset("<>`(){}\n\r")
@@ -50,7 +53,8 @@ def enabled_steps(command: str) -> Optional[List[Step]]:
 
 
 def chains_enabled() -> bool:
-    return os.environ.get("CODINGAGENT_COMMAND_CHAINS", "") == "1"
+    chosen = os.environ.get("CODINGAGENT_COMMAND_CHAINS", "")
+    return chosen == "1" or (not chosen and counts_without_sandbox())
 
 
 def parse_steps(command: str) -> Optional[List[Step]]:

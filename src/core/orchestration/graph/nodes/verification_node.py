@@ -488,7 +488,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
         else:
             # Recovery exhausted or legacy non-canonical graph: keep the work, or undo it
             try:
-                kept = is_canonical_run and keep_unfinished(orch, state, results)
+                kept = is_canonical_run and keep_unfinished(orch, state, results, scanned=True, cancelled=_is_cancelled)
                 settlement = KEPT if kept else settlement
                 orchestrator = _resolve_orchestrator(state, config)
                 if not kept and orchestrator and hasattr(orchestrator, "rollback_step_transaction"):
