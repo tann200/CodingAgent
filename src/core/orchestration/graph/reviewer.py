@@ -133,16 +133,23 @@ def _context_window(settings: ReviewerSettings) -> int:
     return int(get_live_context_window() or 0)
 
 
-def describe_change(orchestrator: Any) -> Tuple[str, int]:
-    """The change as a diff with some code around it, and the number of new lines."""
+def describe_change(orchestrator: Any) -> Tuple[str, int, bool]:
+    """The change as a diff with some code around it, the number of new lines, and
+    whether the run deleted a file (a deletion is a change the small-change gate must
+    not skip: removing code changes behaviour, however few lines were added)."""
     root = Path(str(getattr(orchestrator, "working_dir", "") or "."))
     changed: List[Tuple[str, List[str], List[str]]] = []
     hidden: List[str] = []
     size = 0
+    deleted = False
     for name, before in files_of_the_run(orchestrator):
-        if not (root / name).is_file():
-            continue
-        after = (root / name).read_text(encoding="utf-8", errors="replace")
+        on_disk = (root / name).is_file()
+        if on_disk:
+            after = (root / name).read_text(encoding="utf-8", errors="replace")
+        elif before is not None:
+            after = ""  # the run deleted the file; the diff must show the removal
+        else:
+            continue  # a file the run created and deleted again: no change at all
         if not is_shown(name) or "\0" in after or "\0" in (before or ""):
             if not is_scratch(name) and after != before:
                 hidden.append(name)
@@ -151,6 +158,8 @@ def describe_change(orchestrator: Any) -> Tuple[str, int]:
         if old == new:
             continue
         size += len(added_lines(before or "", after))
+        if not on_disk:
+            deleted = True
         changed.append((name, old, new))
     most = current_effort().review_chars
     window = _context_window(reviewer_settings())
@@ -169,7 +178,7 @@ def describe_change(orchestrator: Any) -> Tuple[str, int]:
         text = text[:most] + "\n[the rest of the change is left out]"
     if text and hidden:
         text += f"\n[changed too, but not shown: {', '.join(sorted(hidden)[:20])}]"
-    return text, size
+    return text, size, deleted
 
 
 def build_review_prompt(task: str, change: str, places: List[str], before: Sequence[str] = ()) -> str:
@@ -291,9 +300,9 @@ async def review_change(orchestrator: Any, task: str, earlier: Optional[Review] 
 
     After an *earlier* review there is only something to look at when the change differs.
     """
-    change, size = describe_change(orchestrator)
+    change, size, deleted = describe_change(orchestrator)
     places = [condition.describe() for condition in changed_conditions(orchestrator)]
-    if not change or (size <= current_effort().review_from_lines and not places):
+    if not change or (size <= current_effort().review_from_lines and not places and not deleted):
         return Review()
     if earlier is not None and earlier.change == change:
         return Review(change=change)
