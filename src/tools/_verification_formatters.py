@@ -421,7 +421,15 @@ def _get_cmd(ext: str, file_path: str) -> Optional[List[str]]:
 
 def run_formatter(file_path: str, timeout: float = 15.0) -> bool:
     """Run the configured auto-formatter for *file_path* (merged from formatter.py)."""
+    from src.tools.project_formatter import KNOWN, format_after_edit
+
     ext = Path(file_path).suffix.lower()
+    if ext in KNOWN:  # only what the project uses (FA26-76)
+        try:
+            return bool(format_after_edit(file_path, "")["status"] == "ok")
+        except Exception as exc:
+            _logger.debug("formatter: %s was not formatted: %s", file_path, exc)
+            return False
     cmd = _get_cmd(ext, str(Path(file_path).resolve()))
     if cmd is None:
         return False

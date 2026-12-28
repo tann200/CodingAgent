@@ -3,7 +3,8 @@
 # Maps file extensions to formatter commands.  The placeholder ``{file}``
 # is replaced by the absolute path of the file to format.
 #
-# Formatters are run after every successful ``write_file`` / ``edit_file``
+# Python, JavaScript, TypeScript, Go and Rust follow the project instead, see
+# ``src/tools/project_formatter.py``.  The others run after every ``write_file``
 # call.  Formatter failure is treated as a warning (not an error) so that
 # missing formatters never block writes.
 

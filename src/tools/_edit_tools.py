@@ -350,8 +350,8 @@ def edit_file(
     _invalidate_context_cache(p)
     if not reviewed:
         try:
-            from src.tools.verification_tools import format_file as _fmt
-            if _fmt(str(p)).get("status") == "ok":
+            from src.tools.project_formatter import format_after_edit as _fmt
+            if _fmt(str(p), original_content).get("status") == "ok":
                 new_content = p.read_text(encoding="utf-8")
                 original_lines = _normalize_newlines(original_content).splitlines(keepends=True)
                 new_lines = _normalize_newlines(new_content).splitlines(keepends=True)
@@ -476,8 +476,8 @@ def edit_by_line_range(
     _invalidate_context_cache(p)
     if not reviewed:
         try:
-            from src.tools.verification_tools import format_file as _fmt
-            if _fmt(str(p)).get("status") == "ok":
+            from src.tools.project_formatter import format_after_edit as _fmt
+            if _fmt(str(p), original_content).get("status") == "ok":
                 new_content_str = p.read_text(encoding="utf-8")
                 diff = _gen_diff(
                     _normalize_newlines(original_content),
@@ -629,9 +629,9 @@ def edit_file_atomic(
     # P9: Auto-format after write (best-effort; never blocks)
     if not reviewed:
         try:
-            from src.tools.verification_tools import format_file as _fmt
+            from src.tools.project_formatter import format_after_edit as _fmt
 
-            if _fmt(str(p)).get("status") == "ok":
+            if _fmt(str(p), original_content).get("status") == "ok":
                 new_content = p.read_text(encoding="utf-8")
                 diff = _gen_diff(
                     _normalize_newlines(original_content),
@@ -776,9 +776,9 @@ def multiedit(
     # P9: Auto-format after write only when no human approval was required.
     if not reviewed:
         try:
-            from src.tools.verification_tools import format_file as _fmt
+            from src.tools.project_formatter import format_after_edit as _fmt
 
-            _fmt_result = _fmt(str(p))
+            _fmt_result = _fmt(str(p), original_content)
             if _fmt_result.get("status") == "ok":
                 working_content = p.read_text(encoding="utf-8")
                 original_lines = _normalize_newlines(original_content).splitlines(keepends=True)

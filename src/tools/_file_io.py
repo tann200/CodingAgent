@@ -50,6 +50,7 @@ from src.tools.guardrails import (
     check_read_before_write as _check_read_before_write,
     mark_file_read as _mark_file_read,
 )
+from src.tools.project_formatter import format_after_edit
 from src.tools.verification_tools import run_formatter as _run_formatter
 from src.core.security.redaction import (
     is_secret_path as _is_secret_path,
@@ -417,8 +418,7 @@ def write_file(
     # S2-C: Auto-formatter — run after write; failures are warnings only.
     if not reviewed:
         try:
-            _formatted = _run_formatter(str(p))
-            if _formatted:
+            if format_after_edit(str(p), original_content)["status"] == "ok" if original_content else _run_formatter(str(p)):
                 result["formatted"] = True
         except Exception:
             pass  # Never block an unreviewed write on formatter failure
