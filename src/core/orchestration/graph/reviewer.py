@@ -141,7 +141,7 @@ def describe_change(orchestrator: Any) -> Tuple[str, int, bool]:
     changed: List[Tuple[str, List[str], List[str]]] = []
     hidden: List[str] = []
     size = 0
-    deleted = False
+    gone: set[str] = set()
     for name, before in files_of_the_run(orchestrator):
         on_disk = (root / name).is_file()
         if on_disk:
@@ -159,7 +159,7 @@ def describe_change(orchestrator: Any) -> Tuple[str, int, bool]:
             continue
         size += len(added_lines(before or "", after))
         if not on_disk:
-            deleted = True
+            gone.add(name)
         changed.append((name, old, new))
     most = current_effort().review_chars
     window = _context_window(reviewer_settings())
@@ -168,7 +168,7 @@ def describe_change(orchestrator: Any) -> Tuple[str, int, bool]:
     text = ""
     for around in _AROUND:  # a difference alone is not enough: as much of the file as fits
         text = "\n".join(
-            "\n".join(difflib.unified_diff(old, new, f"a/{name}", f"b/{name}", lineterm="", n=around))
+            "\n".join(difflib.unified_diff(old, new, f"a/{name}", "/dev/null (deleted)" if name in gone else f"b/{name}", lineterm="", n=around))
             for name, old, new in changed
         )
         if len(text) <= most:
@@ -178,7 +178,7 @@ def describe_change(orchestrator: Any) -> Tuple[str, int, bool]:
         text = text[:most] + "\n[the rest of the change is left out]"
     if text and hidden:
         text += f"\n[changed too, but not shown: {', '.join(sorted(hidden)[:20])}]"
-    return text, size, deleted
+    return text, size, bool(gone)
 
 
 def build_review_prompt(task: str, change: str, places: List[str], before: Sequence[str] = ()) -> str:
