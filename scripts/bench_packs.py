@@ -33,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bench_agent_faceoff as faceoff  # noqa: E402
 import bench_real_issues as real_issues  # noqa: E402
+from bench_vault import _os_path  # noqa: E402
 
 TASKS = Path(__file__).resolve().parents[1] / "benchmarks" / "packs"
 AGENTS = ("codingagent", "opencode")
@@ -40,6 +41,7 @@ _CHECK = re.compile(r"^CHECK (\S+) (ok|fail)\s*$", re.MULTILINE)
 _OWN_WORDS = ("Do the task in the current folder. Nobody can answer questions, so decide yourself. "
               "Check your work before you finish.")
 _LEFT_OUT = {".git", ".codingAgent", "bin", "obj", "node_modules", "__pycache__", ".pytest_cache"}
+_DEVICE = re.compile(r"con|prn|aux|nul|com\d|lpt\d", re.IGNORECASE)
 #: Words in a log that show that an agent looked at the answers or at another run.
 _FOREIGN = re.compile(r"benchmarks[\\/]+packs|bench_packs", re.IGNORECASE)
 
@@ -71,11 +73,16 @@ def missing_tool(task: Task) -> str:
     return next((tool for tool in task.needs if not shutil.which(tool)), "")
 
 
+def _left_out(_folder: str, names: Sequence[str]) -> List[str]:
+    """Also ``nul`` and the like, which ``> nul`` leaves behind: Windows cannot copy them."""
+    return [name for name in names if name in _LEFT_OUT or _DEVICE.fullmatch(name)]
+
+
 def grade(task: Task, result: Path, timeout: int = 180) -> Dict[str, bool]:
     """Check a copy of *result* with the hidden files.  A grader that breaks off gives no points."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as parent:
         copy = Path(parent) / "copy"
-        shutil.copytree(result, copy, ignore=shutil.ignore_patterns(*_LEFT_OUT))
+        shutil.copytree(result, copy, ignore=_left_out)
         shutil.copytree(task.folder / "hidden", copy, dirs_exist_ok=True)
         command = [word.replace("{python}", sys.executable) for word in task.run]
         command[0] = shutil.which(command[0]) or command[0]
@@ -169,7 +176,7 @@ def delete(folder: Path) -> bool:
     for wait in (0, 1, 3):
         time.sleep(wait)
         if folder.exists():
-            shutil.rmtree(folder, onerror=unlock)
+            shutil.rmtree(_os_path(folder), onerror=unlock)  # any name, also "nul"
         if not folder.exists():
             return True
     return False
@@ -209,7 +216,7 @@ def run_agent(agent: str, task: Task, folder: Path, logs: Path, args: argparse.N
 
 def keep(folder: Path, logs: Path) -> None:
     """Move the result to its logs: the next agent must not find it beside its own folder."""
-    shutil.copytree(folder, logs / "result", ignore=shutil.ignore_patterns(*_LEFT_OUT), dirs_exist_ok=True)
+    shutil.copytree(folder, logs / "result", ignore=_left_out, dirs_exist_ok=True)
     notes = folder / ".codingAgent" / "run_log.jsonl"
     if notes.is_file():
         shutil.copy2(notes, logs / "run_log.jsonl")
@@ -249,6 +256,13 @@ def summary(rows: Sequence[Dict[str, Any]]) -> str:
     if len(valid) != len(rows):
         text.append(f"{len(rows) - len(valid)} runs do not count: they looked at the answers")
     return "\n".join(text)
+
+
+def _changed(revision: str, *paths: str) -> bool:
+    """A change of the benchmark script alone does not make finished runs worthless."""
+    if not re.fullmatch(r"[0-9a-f]{7,40}", revision):
+        return True
+    return subprocess.run(["git", "diff", "--quiet", revision, "HEAD", "--", *paths], cwd=faceoff.REPO_ROOT, capture_output=True).returncode != 0
 
 
 def _task_changed(name: str, revision: str) -> bool:
@@ -319,7 +333,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     revision = faceoff._capture_cmd(["git", "rev-parse", "--short", "HEAD"], cwd=faceoff.REPO_ROOT)
     if args.resume and args.output.is_file():
         before = json.loads(args.output.read_text(encoding="utf-8"))
-        if before["about"]["revision"] != revision:
+        if before["about"]["revision"] != revision and _changed(before["about"]["revision"], "src", "benchmarks/packs"):
             parser.error("--resume needs the same version of CodingAgent as before")
         rows = before["runs"]
     about = {"revision": revision, "model": args.ca_model, "server": health, "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
