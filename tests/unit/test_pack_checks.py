@@ -74,3 +74,60 @@ def test_related_and_missing(setup, monkeypatch):
 def test_list_placeholder_must_stand_alone(arg):
     with pytest.raises(ValueError, match="command"):
         _check({"name": "x", "command": ["demo", arg]}, 0)
+
+
+def test_a_python_placeholder_check_runs_the_running_interpreter(tmp_path, monkeypatch):
+    """A check written the natural way -- command starting with {python} -- takes the
+    placeholder as its default needs; sys.executable is always there, so it must run.
+    Bug-hunt: it was skipped as "{python} is not installed" on every machine."""
+    root = tmp_path / "work"
+    root.mkdir()
+    user = tmp_path / "data"
+    folder = user / "packs" / "pycheck"
+    folder.mkdir(parents=True)
+    monkeypatch.setenv("CODINGAGENT_DATA_DIR", str(user))
+    monkeypatch.setattr("src.tools.sandbox.sandbox_enforces_fs_and_network", lambda: True)
+    (root / "demo.ini").touch()
+    (folder / "pack.json").write_text(json.dumps(dict(
+        name="pycheck", description="d", detect=["demo.ini"],
+        checks=[dict(name="inline", command=["{python}", "-c", "print(1)"])])), encoding="utf-8")
+    calls = []
+    monkeypatch.setattr(runner, "run_required_check",
+                        lambda wd, argv, timeout: calls.append(list(argv)) or {"status": "pass", "output": "1\n"})
+    monkeypatch.setattr(runner, "log_event", lambda *a, **k: None)
+    result = runner.run_pack_checks(SimpleNamespace(trusted=True), root, ["demo.ini"], True, lambda: False)
+    entry, = result.values()
+    assert entry["status"] == "pass", entry
+    assert calls == [[sys.executable, "-c", "print(1)"]]
+
+
+def test_a_repeated_check_name_keeps_every_result(tmp_path, monkeypatch):
+    """The loader accepts a repeated check name; the run must keep a result for every
+    check. The collision suffix used to name an existing key and overwrite its result.
+    Bug-hunt: three checks ran, one result silently disappeared."""
+    root = tmp_path / "work"
+    root.mkdir()
+    user = tmp_path / "data"
+    folder = user / "packs" / "dup"
+    folder.mkdir(parents=True)
+    monkeypatch.setenv("CODINGAGENT_DATA_DIR", str(user))
+    monkeypatch.setenv("MYTOOL_BIN", sys.executable)
+    monkeypatch.setattr("src.tools.sandbox.sandbox_enforces_fs_and_network", lambda: True)
+    (root / "demo.ini").touch()
+    (folder / "pack.json").write_text(json.dumps(dict(
+        name="dup", description="d", detect=["demo.ini"],
+        checks=[dict(name="test_3", command=["mytool", "-c", "T3"]),
+                dict(name="test", command=["mytool", "-c", "T1"]),
+                dict(name="test", command=["mytool", "-c", "T2"])])), encoding="utf-8")
+    calls = []
+
+    def fake(wd, argv, timeout):
+        calls.append(list(argv))
+        return {"status": "pass", "output": str(len(calls)) + "\n"}
+
+    monkeypatch.setattr(runner, "run_required_check", fake)
+    monkeypatch.setattr(runner, "log_event", lambda *a, **k: None)
+    results = runner.run_pack_checks(SimpleNamespace(trusted=True), root, ["demo.ini"], True, lambda: False)
+    assert len(calls) == 3
+    assert len(results) == 3, results
+    assert [r["output"].strip() for r in results.values()] == ["1", "2", "3"]
