@@ -45,6 +45,35 @@ def _get_ctx_read_files() -> Set[str]:
         return s
 
 
+def _file_version(path: str) -> tuple[int, ...] | None:
+    try:
+        info = Path(path).stat()
+    except FileNotFoundError:
+        return None
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def remember_file_version(orch: Any, path: str) -> None:
+    """Tie session knowledge to the version seen at a successful read or mutation."""
+    if not isinstance(getattr(orch, "_known_file_versions", None), dict):
+        orch._known_file_versions = {}
+    try:
+        orch._known_file_versions[path] = _file_version(path)
+    except OSError:
+        orch._known_file_versions[path] = None
+
+
+def version_matches(orch: Any, path: str) -> bool:
+    versions = getattr(orch, "_known_file_versions", None)
+    if not isinstance(versions, dict) or path not in versions:
+        # Older session state may contain only the read/written path sets.
+        remember_file_version(orch, path)
+    try:
+        return orch._known_file_versions[path] == _file_version(path)
+    except OSError:
+        return False
+
+
 def mark_file_read(path: str) -> None:
     """Mark a file as read. Called by read_file/read_file_chunk on success.
 
@@ -61,6 +90,7 @@ def mark_file_read(path: str) -> None:
     orch_reads = getattr(active_orch, "_session_read_files", None) if active_orch is not None else None
     with _global_lock:
         if isinstance(orch_reads, set):
+            remember_file_version(active_orch, p)
             orch_reads.add(p)
         else:
             _get_ctx_read_files().add(p)
@@ -108,7 +138,7 @@ def check_read_before_write(path: str, workdir: Optional[str] = None) -> Dict[st
                 (p in orch_reads)
                 or (p in _get_ctx_read_files())
                 or (p in known_written)
-            )
+            ) and version_matches(active_orch, p)
         else:
             was_read = (p in _get_ctx_read_files()) or (p in _global_read_files)
         file_exists = Path(p).exists()
