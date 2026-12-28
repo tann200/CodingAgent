@@ -234,9 +234,13 @@ Project dispatch recognizes Python, JS/TS through `package.json`, Rust through
 It stages regular root JS/TS sources and `tsconfig.json` (512 files, 16 MiB
 total), compiles before `node test.cjs`, and checks staged and original
 inputs for changes. Nested projects and arbitrary package scripts need
-separate verification. Go vet and final Go tests run in the module root.
-These fixed checks use the network-disabled sandbox with a minimal environment.
-Missing tools, unchecked execution and edits during validation block success.
+separate verification. `core/packs/run_checks.py` runs checks from bundled
+and user packs in trusted workspaces alongside language checks. Go and Rust
+use `go.mod` and `Cargo.toml` to select the nearest project. Targeted tests
+narrow to changed packages unless validation debt requires the full command.
+Checks use the network-disabled sandbox or the user's explicit optional
+sandbox setting. Missing programs are reported as unchecked. Skips, nested
+project commands and unenforced checks cannot clear root command debt.
 They do not grant approval to model-submitted shell commands.
 
 When targeted Python tests fail, `preexisting_failures.py` reruns the same files
