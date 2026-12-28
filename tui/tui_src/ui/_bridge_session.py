@@ -174,7 +174,12 @@ class BridgeSessionMixin(AgentBridgeProtocol):
                     and len(hist_entry) >= 2
                     and hist_entry[0] == "user"
                 ):
-                    removed = self.history.pop(i)
+                    # Remove the whole trailing turn — the user message plus every
+                    # entry after it — mirroring the msg_mgr sync below.  Popping
+                    # only the user tuple orphaned the reply, and a caller-side
+                    # cleanup loop then ate earlier turns' replies too.
+                    removed = self.history[i]
+                    del self.history[i:]
                     break
         if removed is None:
             return False
