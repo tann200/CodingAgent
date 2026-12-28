@@ -55,7 +55,7 @@ def _check_read_before_write(
             return refused
         if name == "delete_file" and target.is_dir() and is_build_folder(Path(eff_wd).resolve(), target.resolve()):
             return None  # caches and build output: nothing in them has to be read first
-        from src.tools.guardrails import _get_ctx_read_files, _global_lock
+        from src.tools.guardrails import _get_ctx_read_files, _global_lock, version_matches
 
         with _global_lock:
             in_guardrails = resolved_path in _get_ctx_read_files()
@@ -69,13 +69,10 @@ def _check_read_before_write(
             getattr(orch, "_session_modified_files", None) or ()
         )
 
-        if (
-            target.exists()
-            and resolved_path not in orch._session_read_files
-            and not session_written
-        ):
+        known = resolved_path in orch._session_read_files or session_written
+        if target.exists() and not (known and version_matches(orch, resolved_path)):
             from src.core.orchestration.tool_output_reducer import is_surgical_preview_edit_allowed
-            if is_surgical_preview_edit_allowed(orch, name, args, resolved_path):
+            if not known and is_surgical_preview_edit_allowed(orch, name, args, resolved_path):
                 return None
             return {
                 "ok": False,
