@@ -1,0 +1,17 @@
+{
+  "name": "godot",
+  "description": "Godot projects: headless import and a short main-scene run",
+  "detect": ["project.godot"],
+  "sources": [".gd", ".gdshader", ".tscn", ".tres", ".cs"],
+  "visual": false,
+  "tools": [],
+  "checks": [
+    {
+      "name": "check",
+      "command": ["{python}", "{pack}/scripts/godot_check.py", "{needs}", "{project}"],
+      "when": "always",
+      "timeout_s": 600,
+      "needs": "godot"
+    }
+  ]
+}
