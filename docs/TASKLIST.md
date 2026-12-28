@@ -515,8 +515,14 @@ Plan, rules and tickets: [packs plan](plans/packs/PLAN.md). Not while a benchmar
 | CI-6 / P2 / open | [CI plan](plans/ci/PLAN.md): Compare with earlier builds. | `tests/unit/test_ci_history.py` | CI-5 |
 | CI-7 / P2 / open | [CI plan](plans/ci/PLAN.md): Pictures and logs of a failed test. | `tests/unit/test_ci_attachments.py` | CI-3, CI-4 |
 | CI-8 / P2 / open | [CI plan](plans/ci/PLAN.md): Packs for Maven, Gradle and npm. | `tests/unit/test_pack_java.py` | PK-5 |
-| CI-9 / P2 / open | [CI plan](plans/ci/PLAN.md): MCP: Basic sign-in and a preset for Jenkins that only reads. Review before the merge. | `tests/unit/test_mcp_basic_sign_in.py` | CI-3 |
+| CI-9 / P2 / open | [CI plan](plans/ci/PLAN.md): Jenkins through an MCP server that the user added; nothing is bundled. Review before the merge. | `tests/unit/test_ci_with_mcp_server.py` | CI-3, MCP-3, MCP-4 |
 | CI-10 / P2 / open | [CI plan](plans/ci/PLAN.md): Benchmark tasks with invented reports. Review before the merge. | `tests/unit/test_bench_packs.py` | CI-3 |
+| MCP-1 / P1 / open | [MCP plan](plans/mcp/PLAN.md): Add, test, turn off and remove a server in the TUI; suggestions are checked and stay off. | `tests/e2e/test_tui_mcp.py` | TUI-7 |
+| MCP-2 / P2 / open | [MCP plan](plans/mcp/PLAN.md): Paste or import a configuration. Review before the merge. | `tests/unit/test_mcp_import.py` | MCP-1 |
+| MCP-3 / P1 / open | [MCP plan](plans/mcp/PLAN.md): Sign-in: key, Basic, OAuth. Review before the merge. | `tests/unit/test_mcp_sign_in.py` | TUI-8 |
+| MCP-4 / P1 / open | [MCP plan](plans/mcp/PLAN.md): Choose tools; many servers do not make a small model slow. Review before the merge. | `tests/unit/test_mcp_tool_choice.py` | PK-13 |
+| MCP-5 / P2 / open | [MCP plan](plans/mcp/PLAN.md): Search the official registry. Review before the merge. | `tests/unit/test_mcp_registry_search.py` | MCP-1 |
+| MCP-6 / P2 / open | [MCP plan](plans/mcp/PLAN.md): Tried with the servers people use. | `tests/integration/test_mcp_servers_people_use.py` | MCP-1, MCP-2, MCP-3, MCP-4 |
 
 ## Headless tasks (HL) — proposed 2026-12-26
 

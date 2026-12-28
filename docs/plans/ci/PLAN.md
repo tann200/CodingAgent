@@ -42,7 +42,7 @@ master build ── downstream builds ── per team: result, JUnit, Allure fil
 | CI-6 Compare with earlier builds | S | CI-5 |  |
 | CI-7 Pictures and logs of a failed test | S | CI-3, CI-4 |  |
 | CI-8 Build tools: Maven, Gradle, npm | M | PK-5 |  |
-| CI-9 MCP: Basic sign-in and a preset for Jenkins | S | CI-3 | review |
+| CI-9 Jenkins through an MCP server that the user added | S | CI-3, MCP-3, MCP-4 | review |
 | CI-10 Benchmark tasks | M | CI-3 | review |
 
 CI-1 to CI-3 are useful alone: download the reports, ask. CI-4 and CI-5 remove the download.
@@ -191,21 +191,19 @@ JUnit files of the run read with CI-1. Skills say how to run one test of a faile
 
 **Test:** `tests/unit/test_pack_java.py`, `tests/unit/test_pack_node.py`
 
-### CI-9 — MCP: Basic sign-in and a preset for Jenkins
+### CI-9 — Jenkins through an MCP server that the user added
 
-**Files:** `src/core/mcp/manager.py`, `src/config/mcp/presets/catalog.json`
+Nothing is bundled (owner, 2026-12-29): the user adds the server with the [MCP plan](../mcp/PLAN.md), MCP-1 to MCP-4.
 
-**Do**
+**Files:** `src/config/packs/ci/`
 
-1. Remote servers: user name and token from environment variables as Basic sign-in, beside Bearer. No values in the file.
-2. A preset `jenkins-read` for the official plugin that offers only tools that read: `getJob`, `getJobs`, `getBuild`,
-   `getBuildLog`, `searchBuildLog`, `getTestResults`, `getFlakyFailures`, `getBuildChangeSets`.
-3. The refusal of a private address names the setting that allows this one server.
-4. A tool group in the pack `ci` (PK-13): log search and flaky tests are what it adds to CI-4.
+**Do:** the skill of the pack uses the tools of an added Jenkins server for searching logs and flaky tests when there is one, and
+works without it. Only tools that read are chosen when it is added: `getJob`, `getJobs`, `getBuild`, `getBuildLog`,
+`searchBuildLog`, `getTestResults`, `getFlakyFailures`, `getBuildChangeSets`.
 
-**Done when** the tools that change something are not offered, also when the server names them.
+**Done when** the same task works with and without the server, and no tool that starts or changes a build is offered.
 
-**Test:** `tests/unit/test_mcp_basic_sign_in.py`
+**Test:** `tests/unit/test_ci_with_mcp_server.py`
 
 ### CI-10 — Benchmark tasks
 
