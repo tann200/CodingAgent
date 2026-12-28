@@ -432,17 +432,34 @@ class _ContextPromptSectionsMixin:
             sanitize_text=self._sanitize_text,
         )
 
+        task = self._sanitize_text(task_description)
+        today = _today_iso()
+        prompt_content = build_task_prompt_content(task, today, use_native_tools=use_native_tools)
+        if conversation_quota > 0:
+            overhead = build_task_prompt_content("", today, use_native_tools=use_native_tools)
+            task_budget = conversation_quota - self.token_estimator(overhead)
+            if task_budget > 0 and self.token_estimator(prompt_content) > conversation_quota:
+                task = self._truncate_text(task, task_budget)
+                prompt_content = build_task_prompt_content(task, today, use_native_tools=use_native_tools)
+            if self.token_estimator(prompt_content) > conversation_quota:
+                prompt_content = self._truncate_to_token_budget(prompt_content, conversation_quota)
+
         truncated_conversation = truncate_conversation_to_quota(
             conversation=filtered_conv,
             conversation_quota=conversation_quota,
             token_estimator=self.token_estimator,
         )
 
-        prompt_content = build_task_prompt_content(
-            self._sanitize_text(task_description),
-            _today_iso(),
-            use_native_tools=use_native_tools,
-        )
+        # Only reserve a separate task when assembly will insert it.
+        if truncated_conversation and (
+            truncated_conversation[0].get("role") == "assistant"
+            or truncated_conversation[-1].get("role") == "assistant"
+        ):
+            truncated_conversation = truncate_conversation_to_quota(
+                conversation=filtered_conv,
+                conversation_quota=max(0, conversation_quota - self.token_estimator(prompt_content)),
+                token_estimator=self.token_estimator,
+            )
         return append_task_message(
             built_messages=built_messages,
             truncated_conversation=truncated_conversation,
