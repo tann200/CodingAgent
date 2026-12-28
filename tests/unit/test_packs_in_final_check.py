@@ -61,3 +61,12 @@ def test_nested_cargo_no_root_receipt(workspace):
     results = run_pack_checks(orch, root, ["app/lib.rs"], True, lambda: False)
     assert calls == [["check", "--quiet"], ["test", "--quiet"]]
     assert all("command" not in entry for entry in results.values())
+
+
+def test_the_report_names_the_checks_of_a_pack():
+    from src.core.orchestration.graph.quality_report import build_quality_report
+
+    results = {"custom_cmd_go_vet": {"status": "ok"}, "custom_cmd_go_test": {"status": "fail"}, "custom_cmd_1": {"status": "ok"},
+               "custom_cmd_dotnet_build": {"status": "skipped"}, "custom_cmd_../x y": {"status": "ok"}}
+    checks = build_quality_report({"verification_result": results}, "commit_requested")["checks"]
+    assert checks == {"custom_cmd_1": "passed", "go_vet": "passed", "go_test": "failed", "dotnet_build": "skipped"}
