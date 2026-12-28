@@ -14,6 +14,7 @@ A task is a folder with ``task.md``, ``check.json``, ``start/``, ``hidden/`` (th
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -122,17 +123,28 @@ def cost_of_codingagent(result: Dict[str, Any]) -> Dict[str, Optional[int]]:
 
 
 def cost_of_opencode(database: Path) -> Dict[str, Optional[int]]:
-    """Sum of all sessions in the database of this run, subagents included."""
+    """The newest session with its subagents.
+
+    Not the whole database: on Windows it could not be deleted while it was open here, so the
+    sums of 2026-12-28 grew from task to task.
+    """
     nothing: Dict[str, Optional[int]] = dict.fromkeys(("turns", "read", "new", "written", "tools"))
     if not database.is_file():
         return nothing
     try:
-        with sqlite3.connect(f"file:{database}?mode=ro", uri=True) as connection:
+        with contextlib.closing(sqlite3.connect(f"file:{database}?mode=ro", uri=True)) as connection:
+            sessions = connection.execute("SELECT id, parent_id FROM session ORDER BY time_created").fetchall()
+            wanted = [identity for identity, parent in sessions if not parent][-1:]
+            for identity, parent in sessions:
+                if parent in wanted:
+                    wanted.append(identity)
+            marks = ",".join("?" * len(wanted))
             fresh, cached, stored, written, thought = connection.execute(
-                "SELECT SUM(tokens_input), SUM(tokens_cache_read), SUM(tokens_cache_write), SUM(tokens_output), SUM(tokens_reasoning) FROM session"
+                "SELECT SUM(tokens_input), SUM(tokens_cache_read), SUM(tokens_cache_write), SUM(tokens_output), SUM(tokens_reasoning) "
+                f"FROM session WHERE id IN ({marks})", wanted,
             ).fetchone()
-            messages = [json.loads(row[0]) for row in connection.execute("SELECT data FROM message")]
-            parts = [json.loads(row[0]) for row in connection.execute("SELECT data FROM part")]
+            messages = [json.loads(row[0]) for row in connection.execute(f"SELECT data FROM message WHERE session_id IN ({marks})", wanted)]
+            parts = [json.loads(row[0]) for row in connection.execute(f"SELECT data FROM part WHERE session_id IN ({marks})", wanted)]
     except (sqlite3.Error, ValueError):
         return nothing
     new = (fresh or 0) + (stored or 0)
@@ -239,13 +251,17 @@ def summary(rows: Sequence[Dict[str, Any]]) -> str:
     return "\n".join(text)
 
 
-def reusable(older: Dict[str, Any], about: Dict[str, Any], rows: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def reusable(older: Dict[str, Any], about: Dict[str, Any], rows: Sequence[Dict[str, Any]], logs: Path) -> List[Dict[str, Any]]:
     """Runs of OpenCode with the same model and version that *rows* does not have yet."""
     if any(older["about"].get(key) != about[key] for key in ("model", "opencode", "timeout")):
         print("The older runs of OpenCode are not used: other model, version or time limit.", flush=True)
         return []
     have = {(row["task"], row["agent"], row["run"]) for row in rows}
     found = [row for row in older["runs"] if row["agent"] == "opencode" and (row["task"], row["agent"], row["run"]) not in have]
+    for row in found:
+        database = logs / f"{row['task']}_opencode_{row['run']}" / "opencode.db"
+        if database.is_file():  # count again: older versions added up all tasks
+            row["cost"] = cost_of_opencode(database)
     print(f"{len(found)} finished runs of OpenCode are used again", flush=True)
     return found
 
@@ -299,7 +315,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     about = {"revision": revision, "model": args.ca_model, "server": health, "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
              "opencode": faceoff._capture_cmd([shutil.which("opencode") or "opencode", "--version"]), "timeout": args.timeout}
     if args.reuse and args.reuse.is_file():
-        rows += reusable(json.loads(args.reuse.read_text(encoding="utf-8")), about, rows)
+        rows += reusable(json.loads(args.reuse.read_text(encoding="utf-8")), about, rows, args.reuse.with_suffix(""))
     done = {(row["task"], row["agent"], row["run"]) for row in rows}
     args.workdir.mkdir(parents=True, exist_ok=True)
     # Round by round, so that a run that is stopped early still compares everything once.

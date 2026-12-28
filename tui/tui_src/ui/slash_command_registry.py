@@ -26,6 +26,7 @@ _SIMPLE_COMMANDS: dict[str, tuple[str, bool]] = {
     "provider": ("_slash_provider", True),
     "model": ("_slash_model", True),
     "diff": ("_slash_diff", False),
+    "unfinished": ("_slash_unfinished", True),
     "fork": ("_slash_fork", False),
     "copy": ("_slash_copy", True),
     "share": ("_slash_share", False),

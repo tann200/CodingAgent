@@ -1,5 +1,6 @@
 """PK-19 and PK-20: a fair comparison on several stacks."""
 
+import contextlib
 import json
 import sqlite3
 
@@ -56,17 +57,27 @@ def test_cost_of_codingagent():
     assert cost_of_codingagent({})["read"] is None
 
 
-def test_cost_of_opencode_includes_subagents(tmp_path):
+def _database(path):
+    with contextlib.closing(sqlite3.connect(path)) as db:
+        db.execute("CREATE TABLE session (id, parent_id, time_created, tokens_input, tokens_cache_read, tokens_cache_write, tokens_output, tokens_reasoning)")
+        db.executemany("INSERT INTO session VALUES (?,?,?,?,?,?,?,?)", [
+            ("old", None, 1, 9999, 9999, 0, 9999, 0), ("new", None, 2, 100, 900, 0, 40, 10), ("helper", "new", 3, 50, 0, 0, 5, 0),
+        ])
+        db.execute("CREATE TABLE message (session_id, data)")
+        db.execute("CREATE TABLE part (session_id, data)")
+        db.executemany("INSERT INTO message VALUES (?,?)", [
+            ("old", '{"role":"assistant"}'), ("new", '{"role":"user"}'), ("new", '{"role":"assistant"}'), ("helper", '{"role":"assistant"}'),
+        ])
+        db.executemany("INSERT INTO part VALUES (?,?)", [("old", '{"type":"tool"}'), ("new", '{"type":"tool"}')])
+        db.commit()
+
+
+def test_cost_of_opencode_is_one_run_with_its_subagents(tmp_path):
     path = tmp_path / "opencode.db"
-    with sqlite3.connect(path) as db:
-        db.execute("CREATE TABLE session (tokens_input, tokens_cache_read, tokens_cache_write, tokens_output, tokens_reasoning)")
-        db.executemany("INSERT INTO session VALUES (?,?,?,?,?)", [(100, 900, 0, 40, 10), (50, 0, 0, 5, 0)])
-        db.execute("CREATE TABLE message (data)")
-        db.execute("CREATE TABLE part (data)")
-        db.executemany("INSERT INTO message VALUES (?)", [('{"role":"user"}',), ('{"role":"assistant"}',), ('{"role":"assistant"}',)])
-        db.execute("INSERT INTO part VALUES (?)", ('{"type":"tool"}',))
+    _database(path)
     assert cost_of_opencode(path) == {"turns": 2, "read": 1050, "new": 150, "written": 55, "tools": 1}
-    assert cost_of_opencode(tmp_path / "missing.db")["turns"] is None
+    path.unlink()  # not open any more
+    assert cost_of_opencode(path)["turns"] is None
 
 
 def _row(task, agent, score, turns, peeked=False):
@@ -116,9 +127,12 @@ def test_read_only_files_of_git_are_deleted(tmp_path):
     assert bench_packs.free_folder(tmp_path) == folder
 
 
-def test_runs_of_opencode_are_used_again():
+def test_runs_of_opencode_are_used_again(tmp_path):
     about = {"model": "m", "opencode": "1", "timeout": 5, "revision": "new"}
-    older = {"about": {**about, "revision": "old"}, "runs": [{"task": "a", "agent": agent, "run": run} for agent in ("codingagent", "opencode") for run in (1, 2)]}
-    have = [{"task": "a", "agent": "opencode", "run": 2}]
-    assert bench_packs.reusable(older, about, have) == [{"task": "a", "agent": "opencode", "run": 1}]
-    assert bench_packs.reusable({**older, "about": {**about, "opencode": "2"}}, about, []) == []
+    runs = [{"task": "a", "agent": agent, "run": run, "cost": {}} for agent in ("codingagent", "opencode") for run in (1, 2)]
+    older = {"about": {**about, "revision": "old"}, "runs": runs}
+    (tmp_path / "a_opencode_1").mkdir()
+    _database(tmp_path / "a_opencode_1" / "opencode.db")
+    found = bench_packs.reusable(older, about, [{"task": "a", "agent": "opencode", "run": 2}], tmp_path)
+    assert [(row["run"], row["cost"]["turns"]) for row in found] == [(1, 2)]
+    assert bench_packs.reusable({**older, "about": {**about, "opencode": "2"}}, about, [], tmp_path) == []

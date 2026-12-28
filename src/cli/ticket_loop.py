@@ -443,7 +443,7 @@ def _default_spawn(
     existing = env.get("PYTHONPATH")
     env["PYTHONPATH"] = root if not existing else os.pathsep.join([root, existing])
     env["PYTHONIOENCODING"] = "utf-8"
-    env["PYTHONUTF8"] = "1"
+    env.update(PYTHONUTF8="1", CODINGAGENT_ON_FAILURE="undo")  # the next attempt needs a clean start
     env[RUN_REPORT_ENV] = str(run_report_path(cwd))
     popen_kwargs: Dict[str, Any] = {}
     if os.name == "nt":

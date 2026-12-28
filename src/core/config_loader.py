@@ -259,6 +259,7 @@ _UNTRUSTED_WORKSPACE_PRIVILEGED_KEYS: frozenset[str] = frozenset(
         "effort",
         "quality_steps",
         "sandbox",
+        "on_failure",
         "reviewer",
         "run_log",
         "custom_tools",

@@ -30,6 +30,7 @@ def _run_child(
     tmp_path: Path, boundary: str, session_id: str, *, private: bool = False
 ) -> str:
     env = {k: v for k, v in os.environ.items() if k != "CODINGAGENT_PRIVATE"}
+    env["CODINGAGENT_ON_FAILURE"] = "undo"  # the strict mode; "keep" is the default (FA26-63)
     if private:
         env["CODINGAGENT_PRIVATE"] = "1"
     proc = subprocess.run(

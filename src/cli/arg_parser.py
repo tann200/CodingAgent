@@ -759,11 +759,9 @@ def parse_args(argv: list) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
-        "--debug",
-        action="store_true",
-        default=False,
-        help="Enable debug logging (sets CODINGAGENT_DEBUG=1).",
+        "--debug", action="store_true", default=False, help="Enable debug logging (sets CODINGAGENT_DEBUG=1).",
     )
+    parser.add_argument("--unfinished", metavar="N", nargs="?", const="", help="List unfinished work, or go on with number N.")
     parser.add_argument(
         "--trusted",
         action="store_true",

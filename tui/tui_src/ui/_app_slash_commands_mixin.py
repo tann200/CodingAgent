@@ -7,6 +7,7 @@ AgentApp to a ≤400-line core.
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from difflib import get_close_matches
 from typing import Any
 
@@ -34,6 +35,7 @@ Available commands:
   /undo          — undo last user message (removes it from history)
   /revert [id]   — list snapshots, or restore an existing saved workspace snapshot
   /continue      — restore & re-run previous task
+  /unfinished [N] — list work that was not finished, or go on with number N
   /interrupt     — cancel running agent
   /status        — show agent/provider/model status & runtime policy
   /doctor        — diagnose running local models & flat tool schemas
@@ -325,6 +327,21 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
                     self._bridge.send_prompt(f"/{val}")
                 else:
                     self.notify(f"Unknown command: /{cmd}", severity="warning")
+
+    async def _slash_unfinished(self: AgentAppProtocol, args: str) -> None:
+        """List unfinished work of this project, or start the follow-up task of one entry."""
+        from src.core.orchestration.unfinished import overview, task_of
+
+        root = Path(str(getattr(self._bridge, "working_dir", None) or "."))
+        task = task_of(root, args) if args else None
+        if task is None:
+            await self._mount_chat_widget(Static(overview(root), classes="system_msg", markup=False))
+        elif self.agent_running:
+            self.notify("Wait for the current task to finish first", severity="warning")
+        else:
+            words = Label(f"[bold #3b82f6]You:[/] /unfinished {escape(args)}", classes="user_msg", markup=True)
+            await self._mount_chat_widget(words)
+            self._bridge.send_prompt(task)
 
     async def _slash_security(self: AgentAppProtocol, args: str) -> None:
         """Run deterministic workspace security scan via BridgeUiServicesMixin."""

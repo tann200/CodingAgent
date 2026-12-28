@@ -436,6 +436,11 @@ def _build_success_response(orch: Any, final_state: Dict[str, Any]) -> Dict[str,
         _changed = (final_state or {}).get("modified_files") or []
         assistant_message = answer_without_text(map(str, _changed), str(orch.working_dir)) or assistant_message
 
+    from src.core.orchestration.unfinished import closing_words
+
+    _more = closing_words(orch, final_state, _derive_run_status(final_state)[0] == "completed")
+    assistant_message = "\n\n".join(part for part in (assistant_message, _more) if part)
+
     from src.core.orchestration.task_receipt import (
         TaskLifecycleClock,
         build_task_receipt,

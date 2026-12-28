@@ -267,6 +267,23 @@ list means that no model of it can see.
 as a screenshot that a test just made. `--image FILE` (repeatable) adds pictures to a
 `--task`; these files may lie outside the project.
 
+### Work that is not finished
+
+When the checks still fail after two repairs, or a run reaches its limit, the changed files
+stay as they are and the answer says **Not finished**. The work is noted in
+`.codingAgent/unfinished/`: `3.md` is a complete follow-up task with the original request, the
+changed files and what failed. You can also give it to another agent. `3.patch` holds the change.
+
+- `/unfinished` or `codingagent --unfinished` lists the notes of the project.
+- `/unfinished 3` or `codingagent --unfinished 3` reviews the change and finishes it as a new
+  task. The note moves to `unfinished/done/` when its checks pass.
+
+Changes are still undone when the security scan finds something dangerous, when a file lies
+where the run may not write, and when you cancel. A check that could not run is named in the
+answer and does not count as a failure. `"on_failure": "undo"` in the user `config.json` undoes
+all work that failed its checks. `ticket-loop` always works that way, because every attempt has
+to start clean.
+
 ### Sandbox
 
 `"sandbox"` in the user `config.json` says what a computer without a sandbox may do.
@@ -274,7 +291,7 @@ Windows has none of its own.
 
 | Value | Meaning |
 | --- | --- |
-| `"required"` | The default. Only results from a sandbox prove that a failing test is fixed; Go, Node and TypeScript checks end with an error without one. Without a sandbox, correct work can be undone. |
+| `"required"` | The default. Only results from a sandbox prove that a failing test is fixed; without one, a run can end as "not finished" although its tests pass, and Go, Node and TypeScript checks are left out. |
 | `"optional"` | Do without where there is none: checks run with your own rights, as in most coding agents, and their results count. An existing sandbox is still used. |
 | `"wsl"` | Windows: run commands in WSL2 with bubblewrap. The tools of the project must be installed inside WSL. |
 
@@ -344,7 +361,8 @@ sandbox and path rules. An untrusted project cannot change the `skills` settings
   exists, but its availability probe is not policy-parity certification.
   `CODINGAGENT_SANDBOX_ALLOW_UNENFORCED=1` is an explicit unsafe opt-out.
 - Supported declared file mutations require preimages before dispatch.
-  Unverified/failed/cancelled open steps roll back; a failed rollback is reported
+  Cancelled steps and dangerous changes roll back, others that failed are kept (see
+  "Work that is not finished"); a failed rollback is reported
   as recovery-required with residual metadata. Use
   `codingagent session errors SESSION_ID --json` to inspect persisted errors.
   Arbitrary shell and remote side effects are **not transactional**. `git_commit`

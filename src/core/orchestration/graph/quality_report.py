@@ -24,6 +24,7 @@ SETTLEMENTS = (
     "rollback_failed",
     "commit_requested",
     "commit_unconfirmed",
+    "kept_unfinished",
 )
 
 

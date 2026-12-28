@@ -179,6 +179,7 @@ def test_crash_after_check_before_commit_keeps_unsettled_and_rejects_stale_evide
 async def test_commit_and_rollback_and_failed_rollback_survive_restart(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("CODINGAGENT_ON_FAILURE", "undo")  # the strict mode; "keep" is the default (FA26-63)
     # 1. Clean commit through finalize_node
     f1 = tmp_path / "committed.py"
     f1.write_text("A = 1\n", encoding="utf-8")

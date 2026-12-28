@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 _SETTLEMENT_TO_STATUS = {
     "commit_requested": "committed",
     "committed": "committed",
+    "kept_unfinished": "committed",
     "commit_unconfirmed": "commit_unconfirmed",
     "rolled_back": "rolled_back",
     "rollback_failed": "rollback_failed",

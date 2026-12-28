@@ -337,7 +337,15 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
                 run_state.update(status="cancelled", outcome="cancelled")
                 can_commit = False
         if not can_commit:
-            settlement, residual_files = rollback_open_step(orchestrator, state, snap_id)
+            from src.core.orchestration.unfinished import SETTLEMENT as KEPT, keep_unfinished
+
+            stopped = str(run_state.get("stopped_at") or "")
+            if run_state.get("status") != "cancelled" and keep_unfinished(
+                orchestrator, state, state.get("verification_result") or {}, f"Stopped: {stopped}" if stopped else ""
+            ):
+                settlement = KEPT
+            else:
+                settlement, residual_files = rollback_open_step(orchestrator, state, snap_id)
             if settlement == "rollback_failed" or run_state.get("status") != "cancelled":
                 run_state["status"] = "failed"
                 run_state["outcome"] = "failed"

@@ -200,6 +200,10 @@ SLASH_COVERAGE: dict[str, Coverage] = {
         test=f"{_STREAM}::test_stream_and_recovery",
         error=f"{_STREAM}::test_stream_and_recovery",
     ),
+    "unfinished": Coverage(
+        test="tests/e2e/test_tui_unfinished.py::test_list_and_go_on",
+        error="tests/e2e/test_tui_unfinished.py::test_unknown_number_shows_the_list",
+    ),
     "interrupt": Coverage(
         test=f"{_PILOT}::test_tui_pilot_slash_interrupt_reasoning_mcp_and_skill_commands",
         error=f"{_SYSTEM}::test_tui_e2e_mid_run_cancel_recovers_cleanly",

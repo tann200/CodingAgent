@@ -82,6 +82,7 @@ def test_verifier_exposes_scan_gaps_and_blocks_autonomous_settlement(tmp_path, m
     from src.core.security import static_scanner
     from src.tools import tools_config
 
+    monkeypatch.setenv("CODINGAGENT_ON_FAILURE", "undo")  # the strict mode; "keep" is the default (FA26-63)
     monkeypatch.setattr(static_scanner, "_MAX_FILE_BYTES", 128)
     monkeypatch.setattr(tools_config, "_AUTONOMOUS_MODE", autonomous)
     small = tmp_path / "small.txt"

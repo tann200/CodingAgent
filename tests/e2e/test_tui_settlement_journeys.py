@@ -12,6 +12,7 @@ pytestmark = pytest.mark.asyncio
 
 @pytest.mark.parametrize("failure", [False, True])
 async def test_failed_edit_receipt_matches_disk(workspace, monkeypatch, failure):  # noqa: F811
+    monkeypatch.setenv("CODINGAGENT_ON_FAILURE", "undo")  # the strict mode; "keep" is the default (FA26-63)
     app = AgentApp(working_dir=workspace, trusted=True)
     orch = app._bridge._orchestrator
     path = workspace / "calc.py"

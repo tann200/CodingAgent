@@ -10,7 +10,8 @@ Fail closed -- the original failing result is kept -- whenever:
 * any failure is new, or its error changed, or it cannot be compared;
 * a changed file has no pre-edit content (missing journal entry);
 * the copy imported project code from the real workspace;
-* the failing test was changed by the session or is named in the task;
+* the failing test was changed by the session or is named in the task, or the task
+  asks for tests that pass (FA26-63);
 * it is the first verification failure of the run: the agent is told first, except
   when the only cause is a package that is not installed (FA26-53).
 
@@ -217,10 +218,16 @@ def _needs_a_package(error: str, workdir: Path) -> bool:
     return not any((place / top).exists() or (place / f"{top}.py").exists() for place in places)
 
 
+_WANTS_GREEN_TESTS = re.compile(
+    r"\btests?\b[^.\n]{0,40}\b(?:pass|passes|green|succeed)\b|\b(?:fix|repair)\b[^.\n]{0,30}\b(?:failing |broken )?tests?\b(?! ?data)",
+    re.IGNORECASE,
+)
+
+
 def _must_count(test_id: str, changed: Dict[str, Any], task: str) -> bool:
     """True for tests the session changed or the task names: these never count as old."""
     test_file = test_id.split("::", 1)[0]
-    if test_file in changed:
+    if test_file in changed or _WANTS_GREEN_TESTS.search(task):
         return True
     names = {Path(test_file).name, Path(test_file).stem}
     if "::" in test_id:

@@ -23,6 +23,7 @@ from src.core.orchestration.graph.nodes.verification_helpers import (
 )
 from src.core.orchestration.graph.quality_steps import verification_scope
 from src.core.orchestration.graph.state import RunnerConfig, StateLike, replace_state_list
+from src.core.orchestration.unfinished import SETTLEMENT as KEPT, keep_unfinished, set_aside_unchecked
 from src.core.security.finding_baseline import preimage_texts
 from src.core.security.redaction import redact_secrets
 from src.core.security.static_scanner import scan_files_for_verification
@@ -389,6 +390,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
 
     if _is_cancelled():
         return _cancelled_result(results)
+    set_aside_unchecked(results)
     if debt.revision != started_at:
         results["revision"] = {"status": "fail", "error": "workspace_changed"}
     verification_passed = "error" not in results
@@ -467,12 +469,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                 orch._last_verification_retries = attempt
             run_state["status"] = "recovering"
             run_state["outcome"] = "continue"
-            results["step_rollback"] = {
-                "triggered": False,
-                "deferred": True,
-                "attempt": attempt,
-                "recovery_limit": recovery_limit,
-            }
+            results["step_rollback"] = dict(triggered=False, deferred=True, attempt=attempt, recovery_limit=recovery_limit)
             feedback = build_deferred_rollback_feedback(
                 results=results,
                 attempt=attempt,
@@ -489,10 +486,12 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                 recovery_limit,
             )
         else:
-            # Recovery exhausted or legacy non-canonical graph: rollback immediately
+            # Recovery exhausted or legacy non-canonical graph: keep the work, or undo it
             try:
+                kept = is_canonical_run and keep_unfinished(orch, state, results)
+                settlement = KEPT if kept else settlement
                 orchestrator = _resolve_orchestrator(state, config)
-                if orchestrator and hasattr(orchestrator, "rollback_step_transaction"):
+                if not kept and orchestrator and hasattr(orchestrator, "rollback_step_transaction"):
                     snap_id = getattr(orchestrator, "_step_snapshot_id", None)
                     if isinstance(snap_id, str) and snap_id:
                         from src.core.orchestration.graph.nodes.finalize_node import (

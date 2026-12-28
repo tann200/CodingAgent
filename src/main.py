@@ -471,6 +471,17 @@ def main(argv: Optional[list] = None) -> int:
     elif _output_override in ("json", "stream-json"):
         _effective_output_format = _output_override
 
+    if getattr(args, "unfinished", None) is not None:
+        from pathlib import Path
+
+        from src.core.orchestration.unfinished import overview, task_of
+
+        _root = Path(args.workdir or ".").resolve()
+        args.task = task_of(_root, args.unfinished) if args.unfinished else None
+        if not args.task:
+            print((f"There is no unfinished work {args.unfinished}.\n" if args.unfinished else "") + overview(_root))
+            return 1 if args.unfinished else 0
+
     # TASK-36: Optional --parallel timestamped git worktree isolation
     _parallel_session = None
     _effective_workdir = args.workdir
