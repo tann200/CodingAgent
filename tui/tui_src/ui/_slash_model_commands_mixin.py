@@ -370,6 +370,8 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
         else:
             q.append(raw)
             msg = f"Queued prompt #{len(q)}: {raw}"
+            if not getattr(self, "agent_running", True):
+                msg += "\nNothing is running now. It is sent after the next run ends; to start now, type it without /queue."
 
         self._update_queue_display()
         await self._mount_chat_widget(Static(msg, classes="system_msg queue_msg", markup=False))

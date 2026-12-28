@@ -285,9 +285,9 @@ class BridgeAgentMixin(AgentBridgeProtocol):
 
                 _safe_exc = redact_secrets(str(exc))
             except Exception:
-                _safe_exc = "[log message redacted: redaction unavailable]"
+                _safe_exc = f"{type(exc).__name__} [details hidden: redaction unavailable]"
             _logger.exception(f"Agent error: {_safe_exc}")
-            self._post(WorkerError(message=str(exc), traceback=""))
+            self._post(WorkerError(message=_safe_exc, traceback=""))
         finally:
             try:
                 from src.core.orchestration.event_bus import (  # type: ignore[import]
