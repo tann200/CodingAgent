@@ -159,5 +159,31 @@
     "research_mode": "repo",
     "depends_on": [],
     "ticket_id": "T-006"
+  },
+  {
+    "description": "PK-21: Good practice for the kind of work. A pack brings rules for things that a task does not mention, such as validation of a new field.\nDo:\n1. A pack may hold `practices.json`: a list of `{name, when, rules}`. `when` is a list of patterns for added lines, such as `<input`, `<form`, `<textarea`. `rules` are at most six sentences that can be answered with yes or no by reading the change.\n2. After an edit whose added lines match for the first time in a run, the reply of the edit tool names the rules, once.\n3. Before the answer is accepted, the reviewer gets only the rules that match the change, as a separate list after the requirements of the task.\n4. The reviewer may ask for a repair only if a user would meet the problem, such as a wrong value that is saved. It never asks for something that the task or the project rules out.\n5. How the project does it wins: the rules say \"as the fields beside it do\", and `AGENTS.md` comes before a pack.\n6. First set, web forms: the browser type and limits fit the value; the server or the saving code checks it again; a wrong value shows a message at the field; the field has a label; what was typed stays after an error; saving, loading and showing know the new field.\nTraps:\n- No general advice such as \"write clean code\". A rule without a yes or no answer is left out.\n- Rules cost context: at most 400 tokens per run. A change without a match costs nothing.\n- Never more work than the change is worth: a rule is about the lines that were added, not about the old code.\n- The project folder supplies no `practices.json`; its own rules belong into `AGENTS.md`.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "done": false,
+    "acceptance_criteria": [
+      "A new input brings the form rules once; a change of a color brings nothing.",
+      "The reviewer sees the matching rules only.",
+      "scripts/eval_review.py has four new cases.",
+      "bench_packs.py has a task that says only: add a field."
+    ],
+    "verify": [
+      ".venv/Scripts/python.exe -m pytest tests/unit/test_pack_practices.py -q",
+      ".venv/Scripts/python.exe scripts/gates.py lint",
+      ".venv/Scripts/python.exe scripts/gates.py types"
+    ],
+    "deliverables": [
+      "src/core/packs/practices.py",
+      "src/config/packs/web/practices.json",
+      "tests/unit/test_pack_practices.py"
+    ],
+    "assumptions": [
+      "PK-5 is merged"
+    ],
+    "research_mode": "repo",
+    "depends_on": [],
+    "ticket_id": "T-007"
   }
 ]

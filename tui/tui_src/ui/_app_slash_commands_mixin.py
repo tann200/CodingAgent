@@ -7,7 +7,6 @@ AgentApp to a ≤400-line core.
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 from difflib import get_close_matches
 from typing import Any
 
@@ -330,10 +329,7 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
 
     async def _slash_unfinished(self: AgentAppProtocol, args: str) -> None:
         """List unfinished work of this project, or start the follow-up task of one entry."""
-        from src.core.orchestration.unfinished import answer
-
-        root = Path(str(getattr(self._bridge, "working_dir", None) or "."))
-        task, text = answer(root, args)
+        task, text = self._bridge.unfinished_work(args)
         if task is None:
             await self._mount_chat_widget(Static(text, classes="system_msg", markup=False))
         elif self.agent_running:

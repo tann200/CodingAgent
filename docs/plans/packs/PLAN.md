@@ -90,6 +90,7 @@ then a new folder and no change in CodingAgent.
 | PK-16 Pack: Blender | M | PK-12, PK-13 |  |
 | PK-17 Pack: CAD with SolidCraft | M | PK-13 | review |
 | PK-18 Make your own pack | S | PK-5 |  |
+| PK-21 Good practice for the kind of work | M | PK-5 | review |
 
 **Stage D — Measure.** After this stage: CodingAgent and OpenCode can be compared on every stack.
 
@@ -230,7 +231,7 @@ Size M, needs PK-1, PK-3, **review**.
 
 One function runs the checks of the found packs and returns results in the form that the final check already uses.
 
-**Files:** `src/core/packs/run_checks.py`
+**Files:** `src/core/packs/run_checks.py`, `src/tools/_verification_formatters.py`, `src/core/packs/pack_file.py`
 
 **Do**
 
@@ -239,6 +240,15 @@ One function runs the checks of the found packs and returns results in the form 
 3. Run commands the way `run_required_check` does after PK-1, with the time limit of the check.
 4. A missing program gives `skipped` with the reason `<program> is not installed`. The answer to the user must show it.
 5. Write each check to the run log with `log_event(orchestrator, "check", ...)`: name, status, seconds, last 500 characters.
+
+**Decided after the technical review (2026-12-28)**
+
+- `run_required_check(workdir, argv, timeout=120)` gets the time limit as a parameter and passes it on; the default stays, so Go and Rust behave as before.
+- The sandbox setting of the user is `"sandbox": "optional"` (PK-1); `run_required_check` obeys it already.
+- An argument that is only a placeholder with several values, such as `{changed}`, becomes one argument per value. Inside a longer argument only `{project}`, `{pack}`, `{needs}` and `{python}` are allowed; the loader refuses the others there.
+- Two more placeholders: `{needs}` is the whole path of the program in `needs`, `{python}` the Python that runs CodingAgent.
+- Where a program is: user config `packs.programs.<name>` (a whole path), then the variable `<NAME>_BIN`, then `PATH` by `trusted_program`. Never a file of the project.
+- `tests/unit/test_dead_code.py` lists modules that nothing uses yet. Add `src.core.packs.run_checks` to `_KNOWN_DEAD` in the same way as the other pack modules.
 
 **Traps**
 
@@ -261,7 +271,7 @@ Size M, needs PK-4, **review**.
 
 New stacks need only a folder. Two built-in languages prove it.
 
-**Files:** `src/core/orchestration/graph/nodes/verification_node.py`, `src/core/orchestration/graph/nodes/verification_helpers.py`, `src/config/packs/go/pack.json`, `src/config/packs/rust/pack.json`, `ARCHITECTURE.md`
+**Files:** `src/core/orchestration/graph/nodes/verification_node.py`, `src/core/orchestration/graph/nodes/verification_helpers.py`, `src/config/packs/go/pack.json`, `src/config/packs/rust/pack.json`, `ARCHITECTURE.md`, `src/core/packs/pack_file.py`, `src/core/packs/run_checks.py`
 
 **Do**
 
@@ -269,6 +279,14 @@ New stacks need only a folder. Two built-in languages prove it.
 2. Write the packs `go` and `rust` with the same commands as today, for the changed packages only (`changed_go_packages`, `changed_crates` move into placeholders `{go_packages}` and `{crates}`).
 3. A project that has both a pack and Python or JavaScript files runs both kinds of checks.
 4. Remove the code that is no longer used.
+
+**Decided after the technical review (2026-12-28)**
+
+- The loader permits `{go_packages}` and `{crates}`, and the runner fills them with the helpers that exist today.
+- `changed_go_packages` and `changed_crates` keep their names and places: `tests/unit/test_whole_suite.py` imports them. Item 4 is about the branches in the node only.
+- Go and Cargo are not on every computer. The tests use fake programs; the real ones run where they are installed.
+- `verification_node.py` has 599 of 600 lines. The branches that go away make the room.
+- Take the pack modules out of `_KNOWN_DEAD` in `tests/unit/test_dead_code.py`: from now on they are used.
 
 **Traps**
 
@@ -290,13 +308,18 @@ Size S, needs PK-5.
 
 C# projects are built and tested at the end of a run. Today nothing checks them.
 
-**Files:** `src/config/packs/dotnet/pack.json`, `src/config/packs/dotnet/skills/dotnet-checks/SKILL.md`
+**Files:** `src/config/packs/dotnet/pack.json`, `src/config/packs/dotnet/skills/dotnet-checks/SKILL.md`, `src/core/orchestration/graph/untried_conditions.py`
 
 **Do**
 
 1. Detect `*.sln`, `*.slnx`, `*.csproj`.
 2. Checks: `dotnet build --nologo -v q` (always) and `dotnet test --nologo -v q` limited to related tests with `--filter` (small).
 3. A skill of at most 60 lines: how to build, run one test, and read the usual compiler errors.
+
+**Decided after the technical review (2026-12-28)**
+
+- `untried_conditions.py` may be changed: `FooTests.cs`, `FooTest.cs` and a folder `Foo.Tests/` are tests, in `_TEST` and in `_NOT_THE_CHANGE`. Capital `T` only, so that `Contests.cs` and `Latest.cs` stay ordinary code. Cases for both go into `tests/unit/test_pack_dotnet.py`.
+- .NET is installed on the PC of the owner, so also run the real commands once and say what they printed.
 
 **Traps**
 
@@ -324,9 +347,16 @@ A Godot project is imported and its main scene runs for a moment without script 
 
 1. Detect `project.godot`.
 2. A check imports the project without a window; another runs the main scene for a few seconds without a window and ends by itself.
-3. Godot can end with 0 although a script failed. So a small script of the pack reads the output and fails on `SCRIPT ERROR`, `ERROR:` and `Parse Error`, with a list of allowed messages in `pack.json`.
+3. Godot can end with 0 although a script failed. So a small script of the pack reads the output and fails on `SCRIPT ERROR`, `ERROR:` and `Parse Error`, with a list of allowed messages.
 4. The program is called differently on each PC: user config `packs.programs.godot` holds its path; without it, the variable `GODOT_BIN` counts.
 5. In a Godot .NET project, run `dotnet build` on the `.csproj` next to `project.godot` before the scene.
+
+**Decided after the technical review (2026-12-28)**
+
+- The manifest gets no new field. The allowed messages are lines in `scripts/allowed.txt` of the pack; the script reads the file beside itself.
+- The checks start `{python} {pack}/scripts/...py {needs} {project}` with `needs: godot`. The path of Godot comes from `packs.programs.godot` or `GODOT_BIN` (PK-4).
+- The build of item 5 happens in the script too: first `dotnet build`, then the import, then the scene. One script, one result.
+- Godot is installed on the PC of the owner: run it once on a small project made in a temporary folder and say what it printed.
 
 **Traps**
 
@@ -661,6 +691,41 @@ A new stack or tool takes an hour, not a change in CodingAgent.
 - A broken `pack.json` is explained with file and field.
 
 **Test:** `tests/unit/test_pack_cmd.py`
+
+### PK-21 — Good practice for the kind of work
+
+Size M, needs PK-5, **review**.
+
+A task says "add a phone field". It does not say "with validation, a label and an error message". A good developer adds
+these without being asked; a small model often does not. A pack brings such rules, and the harness brings them up at the
+right moment, so nobody has to repeat them in every task.
+
+**Files:** `src/core/packs/practices.py`, `src/core/packs/pack_file.py`, `src/core/orchestration/graph/second_opinion.py`, `src/config/packs/web/practices.json`
+
+**Do**
+
+1. A pack may hold `practices.json`: a list of `{name, when, rules}`. `when` is a list of patterns for **added lines**, such as `<input`, `<form`, `<textarea`. `rules` are at most six sentences that can be answered with yes or no by reading the change.
+2. After an edit whose added lines match for the first time in a run, the reply of the edit tool names the rules, once.
+3. Before the answer is accepted, the reviewer gets only the rules that match the change, as a separate list after the requirements of the task.
+4. The reviewer may ask for a repair only if a user would meet the problem, such as a wrong value that is saved. It never asks for something that the task or the project rules out.
+5. How the project does it wins: the rules say "as the fields beside it do", and `AGENTS.md` comes before a pack.
+6. First set, web forms: the browser type and limits fit the value; the server or the saving code checks it again; a wrong value shows a message at the field; the field has a label; what was typed stays after an error; saving, loading and showing know the new field.
+
+**Traps**
+
+- No general advice such as "write clean code". A rule without a yes or no answer is left out.
+- Rules cost context: at most 400 tokens per run. A change without a match costs nothing.
+- Never more work than the change is worth: a rule is about the lines that were added, not about the old code.
+- The project folder supplies no `practices.json`; its own rules belong into `AGENTS.md`.
+
+**Done when**
+
+- A new `<input>` brings the form rules once; a change of a color brings nothing.
+- The reviewer sees the matching rules only.
+- `scripts/eval_review.py` has at least four new cases: a missing check is found, a complete field passes, a rule that does not fit is ignored, a task that rules something out is respected.
+- `bench_packs.py` has a task that says only "add a field"; its checks try wrong values.
+
+**Test:** `tests/unit/test_pack_practices.py`
 
 ### PK-19 — Benchmark for all stacks
 

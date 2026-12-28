@@ -12,19 +12,26 @@ from src.core.orchestration.whole_suite import _SKIP
 from src.core.packs.pack_file import Pack, load_packs
 
 
+# IO_REPARSE_TAG_SYMLINK and IO_REPARSE_TAG_MOUNT_POINT (a junction)
+_LINKS = frozenset({0xA000000C, 0xA0000003})
+
+
 def _skip(name: str) -> bool:
     return os.path.normcase(name) in _SKIP
 
 
 def _kind(path: Path) -> int:
-    """Inspect one component without following symlinks or Windows junctions."""
+    """Inspect one component without following symlinks or Windows junctions.
+
+    Files that OneDrive manages are reparse points too, but no links.
+    """
     try:
         info = path.lstat()
     except FileNotFoundError:
         return 0
     except (OSError, ValueError):
         return -1
-    if getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+    if getattr(info, "st_reparse_tag", 0) in _LINKS:
         return -1
     return stat.S_IFMT(info.st_mode)
 
@@ -79,7 +86,9 @@ def packs_for(workdir: str | Path, changed: Iterable[str | Path]) -> list[tuple[
             ]
         return cache[folder]
 
-    paths = {root / path for path in changed}
+    # The workspace itself may be given through a link; its files then are too.
+    given = Path(os.path.abspath(workdir))
+    paths = {root / (path.relative_to(given) if path.is_relative_to(given) else path) for path in map(Path, changed)}
     counts: dict[Path, int] = {}
     if not paths:
         counts[root] = 0

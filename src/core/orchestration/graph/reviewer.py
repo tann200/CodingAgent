@@ -25,7 +25,8 @@ from src.core.orchestration.graph.untried_conditions import (
     added_lines,
     changed_conditions,
     files_of_the_run,
-    is_source,
+    is_scratch,
+    is_shown,
 )
 from src.core.orchestration.run_log import log_event
 from src.core.security.redaction import redact_secrets
@@ -33,6 +34,7 @@ from src.core.security.redaction import redact_secrets
 logger = logging.getLogger(__name__)
 
 _MOST_PROBLEMS = 3
+_TRIES = 2
 #: Lines of code shown around a change; the first number means the whole file.
 _AROUND = (1_000_000, 200, 60, 12)
 #: Begins the request that brings a review to the model.
@@ -135,11 +137,16 @@ def describe_change(orchestrator: Any) -> Tuple[str, int]:
     """The change as a diff with some code around it, and the number of new lines."""
     root = Path(str(getattr(orchestrator, "working_dir", "") or "."))
     changed: List[Tuple[str, List[str], List[str]]] = []
+    hidden: List[str] = []
     size = 0
     for name, before in files_of_the_run(orchestrator):
-        if not is_source(name) or not (root / name).is_file():
+        if not (root / name).is_file():
             continue
         after = (root / name).read_text(encoding="utf-8", errors="replace")
+        if not is_shown(name) or "\0" in after or "\0" in (before or ""):
+            if not is_scratch(name) and after != before:
+                hidden.append(name)
+            continue
         old, new = (before or "").splitlines(), after.splitlines()
         if old == new:
             continue
@@ -160,6 +167,8 @@ def describe_change(orchestrator: Any) -> Tuple[str, int]:
     text = redact_secrets(text)
     if len(text) > most:
         text = text[:most] + "\n[the rest of the change is left out]"
+    if text and hidden:
+        text += f"\n[changed too, but not shown: {', '.join(sorted(hidden)[:20])}]"
     return text, size
 
 
@@ -187,6 +196,14 @@ def parse_review(text: str) -> Optional[Review]:
     if problems:
         return Review(tuple(problems[:_MOST_PROBLEMS]))
     return Review() if re.search(r"(?i)\bNO PROBLEMS\b", text) else None
+
+
+def read_checks(text: str) -> Optional[Review]:
+    """An answer that holds only CHECK lines, and none of them broken: no problems."""
+    checks = re.findall(r"(?im)^\W*CHECK\W*:(.+)$", text)
+    if len(checks) < 2 or re.search(r"(?i)\bbreaks it\b|\bPROBLEM\W*:", text):
+        return None
+    return Review() if sum("does it" in check.lower() for check in checks) >= len(checks) - 1 else None
 
 
 def is_quoted(quote: str, task: str) -> bool:
@@ -256,7 +273,12 @@ async def review_change(orchestrator: Any, task: str, earlier: Optional[Review] 
     prompt = build_review_prompt(task, change, places, earlier.problems if earlier else ())
     started = time.perf_counter()
     try:
-        review = parse_review(await ask_reviewer(prompt, reviewer_settings(), orchestrator))
+        review = None
+        for _ in range(_TRIES):  # a second try costs seconds; without a review the model works for minutes
+            answer = await ask_reviewer(prompt, reviewer_settings(), orchestrator)
+            review = parse_review(answer) or read_checks(answer)
+            if review is not None or not answer:
+                break
     except Exception as exc:  # a missing review never stops a finished run
         logger.warning("reviewer: no review: %s", type(exc).__name__)
         log_event(orchestrator, "review", found=f"no review: {type(exc).__name__}", problems=[])

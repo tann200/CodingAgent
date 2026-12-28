@@ -95,6 +95,12 @@ class BridgeUiServicesMixin(BridgeProviderServicesMixin, AgentBridgeProtocol):
 
     # ── Canonical paths ────────────────────────────────────────────────────
 
+    def unfinished_work(self, words: str) -> tuple[Optional[str], str]:
+        """The follow-up task that *words* ask for, or ``None`` and a text to show."""
+        from src.core.orchestration.unfinished import answer
+
+        return answer(Path(str(getattr(self, "working_dir", None) or ".")), words)
+
     @staticmethod
     def load_core_paths_module() -> Any:
         try:

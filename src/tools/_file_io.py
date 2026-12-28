@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Dict, Any
 
 from src.core.memory.session_ids import resolve_session_id
+from src.tools._kept_endings import with_endings_of
 from src.tools._glob_and_list import (  # noqa: F401
     _GLOB_PRUNED_DIRS,
     _GLOB_RESULT_LIMIT,
@@ -261,9 +262,11 @@ def write_file(
         except Exception:
             original_content = ""
 
+        content = with_endings_of(p, content)
+
     # D-04: Idempotency guard — skip write ONLY when an existing file already
     # has identical content (never skip creating a brand-new empty file like __init__.py).
-    if existed and original_content == content:
+    if existed and original_content == content.replace("\r\n", "\n"):
         return {
             "path": str(p),
             "status": "no_change",

@@ -37,6 +37,7 @@ class ThinkingMode(str, Enum):
 _REASONING_MODEL_PATTERNS = (
     "qwen4",  # Covers qwen4-35b-a3b and Qwen4 reasoning/MoE variants
     "qwen3",  # Covers qwen3, qwen3.5, qwen3.5-9b, qwen3.8-27b
+    "muse-glimmer",
     "deepseek-r1",
     "deepseek_r1",
     "deepseek-reasoner",

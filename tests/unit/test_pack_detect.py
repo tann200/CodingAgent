@@ -110,3 +110,24 @@ def test_linked_marker_is_ignored(repo):
     except OSError:
         pytest.skip("File symlinks unavailable")
     assert found(repo, "main.go") == found(repo) == []
+
+
+def test_a_workspace_that_is_given_through_a_link(repo):
+    files(repo, "api/go.mod", "api/main.go")
+    link = repo.parent / "link"
+    try:
+        link.symlink_to(repo, target_is_directory=True)
+    except OSError:
+        pytest.skip("Directory symlinks unavailable")
+    assert [(p.name, f) for p, f in packs_for(link, [link / "api/main.go"])] == [("go", repo / "api")]
+
+
+def test_cloud_files_are_files_and_links_are_not():
+    """OneDrive marks its files as reparse points."""
+    from types import SimpleNamespace
+
+    from src.core.packs import detect
+
+    for tag, kind in ((0x9000001A, 0o100000), (0xA000000C, -1), (0xA0000003, -1)):
+        info = SimpleNamespace(st_mode=0o100644, st_reparse_tag=tag, st_file_attributes=0x400)
+        assert detect._kind(SimpleNamespace(lstat=lambda info=info: info)) == kind
