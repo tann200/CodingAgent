@@ -52,16 +52,24 @@ class BridgeContextMixin(AgentBridgeProtocol):
             or payload.get("max_tokens", _default_limit)
             or _default_limit
         )
-        pct = payload.get("percent") or payload.get("usage_ratio", 0.0)
-        # usage_ratio is 0..1, percent is 0..100 — normalise to 0..100
-        if pct and pct <= 1.0:
-            pct = pct * 100
+        # TokenBudget carries an integer percent already on a 0..100 scale;
+        # TokenBudgetUpdate carries a 0..1 usage_ratio.  Only the ratio is
+        # normalised — multiplying an explicit percent=1 (1% usage) by 100
+        # would show a nearly-empty session as full.
+        if "percent" in payload:
+            pct = float(payload.get("percent") or 0.0)
+        else:
+            pct = float(payload.get("usage_ratio", 0.0) or 0.0)
+            if pct and pct <= 1.0:
+                pct = pct * 100
         self._post(
             TokenBudgetEvent(
                 used=int(used),
                 limit=int(limit),
                 percent=float(pct),
-                warning=False,
+                # Preserve the emitter's warning=pct>=80 flag; the live
+                # TokenBudgetUpdate shape carries no warning and defaults False.
+                warning=bool(payload.get("warning", False)),
             )
         )
 
