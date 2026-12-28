@@ -192,6 +192,11 @@ provider's models endpoint with the bundled catalog (sanitized, TTL-cached in
 memory); the bundled catalog is never rewritten and discovery failures never
 block startup.
 
+A new model on a local server needs no configuration. Without `--model`, a headless run uses
+the default model of the provider, or the only model that the server has. `--model` also takes
+a part of the name, such as `--model glimmer`. If nothing fits, the models of the server are listed.
+In the TUI, `/model` shows them.
+
 ### Quality steps
 
 A model can say "done" too early. CodingAgent looks at what really happened and sends it
@@ -277,6 +282,10 @@ changed files and what failed. You can also give it to another agent. `3.patch` 
 - `/unfinished` or `codingagent --unfinished` lists the notes of the project.
 - `/unfinished 3` or `codingagent --unfinished 3` reviews the change and finishes it as a new
   task. The note moves to `unfinished/done/` when its checks pass.
+- `/unfinished 3 done` or `codingagent --unfinished "3 done"` closes a note without a run.
+
+Secrets and the contents of binary files are left out of the notes. In private mode the
+changed files stay, but no note is written.
 
 Changes are still undone when the security scan finds something dangerous, when a file lies
 where the run may not write, and when you cancel. A check that could not run is named in the
@@ -292,7 +301,7 @@ Windows has none of its own.
 | Value | Meaning |
 | --- | --- |
 | `"required"` | The default. Only results from a sandbox prove that a failing test is fixed; without one, a run can end as "not finished" although its tests pass, and Go, Node and TypeScript checks are left out. |
-| `"optional"` | Do without where there is none: checks run with your own rights, as in most coding agents, and their results count. An existing sandbox is still used. |
+| `"optional"` | Do without where there is none: checks run with your own rights, as in most coding agents, and their results count. The model may also use `python -c`, `node -e` and simple command chains. An existing sandbox is still used. |
 | `"wsl"` | Windows: run commands in WSL2 with bubblewrap. The tools of the project must be installed inside WSL. |
 
 With `"optional"` programs of the project run unprotected on Windows, so work only on
@@ -351,7 +360,8 @@ sandbox and path rules. An untrusted project cannot change the `skills` settings
   cannot enable the policy. The TUI switches persist to the user `config.json`
   and render live `[auto]` / `[permissive]` markers in the status bar.
 - Without an enforcing OS sandbox (always on native Windows) shell operators
-  are refused. `CODINGAGENT_COMMAND_CHAINS=1` opts in to simple chains:
+  are refused. `"sandbox": "optional"` or `CODINGAGENT_COMMAND_CHAINS=1` allows simple
+  chains (`0` turns them off again):
   `a && b`, `a ; b`, `2>&1` and `| head/tail/grep/wc -l`. No shell is started;
   each command passes the same checks as a separate call, all before the first
   one runs. Redirection to files, `||`, `&` and other pipes stay refused.

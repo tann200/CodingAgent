@@ -138,9 +138,45 @@ def test_project_cannot_supply_user_packs(roots, monkeypatch):
     assert pack_file.load_packs(project) == []
 
 
-def test_linked_manifest_is_ignored(roots):
+def test_a_link_into_the_project_is_ignored(roots):
     _, user, project = roots
     path = manifest(project)
     (user / "dotnet").mkdir(parents=True)
-    (user / "dotnet/pack.json").hardlink_to(path)
+    try:
+        (user / "dotnet/pack.json").symlink_to(path)
+    except OSError:
+        pytest.skip("File symlinks unavailable")
     assert pack_file.load_packs(project) == []
+
+
+def test_files_installed_by_uv_are_read(roots):
+    """uv installs a package as hard links to its cache."""
+    bundled, _, project = roots
+    (project.parent / "cache.json").hardlink_to(manifest(bundled))
+    assert [p.name for p in pack_file.load_packs(project)] == ["dotnet"]
+
+
+def test_a_short_pack_with_a_bom_is_enough(roots):
+    """A pack that somebody writes by hand, saved by Notepad."""
+    _, user, project = roots
+    data = {"name": "mine", "description": "x", "detect": ["a.b"], "checks": [{"name": "c", "command": ["tool", "{project}"]}]}
+    path = manifest(user, "mine")
+    path.write_text(json.dumps(data), encoding="utf-8-sig")
+    pack = pack_file.load_packs(project)[0]
+    check = pack.checks[0]
+    assert (pack.sources, pack.tools, pack.visual) == ((), (), False)
+    assert (check.when, check.timeout_s, check.needs) == ("always", 300, "tool")
+
+
+def test_a_linked_home_folder_works_but_not_into_the_project(roots, monkeypatch):
+    _, user, project = roots
+    manifest(user)
+    manifest(project / "data/packs", "bad")
+    for target, names in ((user.parent, ["dotnet"]), (project / "data", [])):
+        link = project.parent / f"home-{len(names)}"
+        try:
+            link.symlink_to(target, target_is_directory=True)
+        except OSError:
+            pytest.skip("Directory symlinks unavailable")
+        monkeypatch.setenv("CODINGAGENT_DATA_DIR", str(link))
+        assert [p.name for p in pack_file.load_packs(project)] == names

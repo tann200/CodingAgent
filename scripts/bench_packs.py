@@ -251,6 +251,12 @@ def summary(rows: Sequence[Dict[str, Any]]) -> str:
     return "\n".join(text)
 
 
+def _task_changed(name: str, revision: str) -> bool:
+    """Whether the files of a task differ from those of the older run."""
+    command = ["git", "diff", "--quiet", revision, "HEAD", "--", f"benchmarks/packs/{name}"]
+    return bool(revision) and subprocess.run(command, cwd=faceoff.REPO_ROOT, capture_output=True).returncode == 1
+
+
 def reusable(older: Dict[str, Any], about: Dict[str, Any], rows: Sequence[Dict[str, Any]], logs: Path) -> List[Dict[str, Any]]:
     """Runs of OpenCode with the same model and version that *rows* does not have yet."""
     if any(older["about"].get(key) != about[key] for key in ("model", "opencode", "timeout")):
@@ -258,6 +264,10 @@ def reusable(older: Dict[str, Any], about: Dict[str, Any], rows: Sequence[Dict[s
         return []
     have = {(row["task"], row["agent"], row["run"]) for row in rows}
     found = [row for row in older["runs"] if row["agent"] == "opencode" and (row["task"], row["agent"], row["run"]) not in have]
+    changed = {name for name in {row["task"] for row in found} if _task_changed(name, str(older["about"].get("revision") or ""))}
+    if changed:
+        print(f"New runs, because the task was changed since: {', '.join(sorted(changed))}", flush=True)
+        found = [row for row in found if row["task"] not in changed]
     for row in found:
         database = logs / f"{row['task']}_opencode_{row['run']}" / "opencode.db"
         if database.is_file():  # count again: older versions added up all tasks

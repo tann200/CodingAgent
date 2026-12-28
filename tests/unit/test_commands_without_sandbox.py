@@ -39,7 +39,8 @@ def test_inline_code_runs_as_it_is(choose):
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")
 def test_node_too_and_in_a_chain(choose):
-    result = bash('node -e "console.log('x ' + (1 + 1))" 2>&1 && node -p "3 > 2" | head -1', workdir=choose("optional"))
+    command = """node -e "console.log('x ' + (1 + 1))" 2>&1 && node -p "3 > 2" | head -1"""
+    result = bash(command, workdir=choose("optional"))
     assert result["status"] == "ok" and "x 2" in result["stdout"] and "true" in result["stdout"], result
 
 

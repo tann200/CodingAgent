@@ -404,6 +404,11 @@ def run_headless(
         # Phase 3.7: apply --provider/--model overrides for THIS RUN ONLY
         # (persist=False so the user's saved default is untouched for the next run).
         _run_override_restore: Optional[tuple[Any, Any, Any, Optional[str]]] = None
+        from src.core.inference.served_model import model_for_run
+
+        model, _model_note = model_for_run(provider, model)
+        if _model_note:
+            print(_model_note, file=_sys.stderr)
         if provider or model:
             try:
                 from src.core.inference.llm_manager import get_provider_manager

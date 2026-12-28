@@ -70,7 +70,7 @@
     "ticket_id": "T-003"
   },
   {
-    "description": "PK-4: Run the checks of a pack. One function runs the checks of the found packs and returns results in the form that the final check already uses.\nDo:\n1. `run_pack_checks(orchestrator, workdir, changed, small, cancelled) -> dict[str, dict]`. Keys: `custom_cmd_<pack>_<check>`; `mark_debt_paid_by_verifier` already accepts that prefix.\n2. Fill in the placeholders. `{related_tests}` comes from `whole_suite.tests_named_like` and `_related`; without related tests, skip a check that needs them and say so.\n3. Run commands the way `run_required_check` does after PK-1, with the time limit of the check.\n4. A missing program gives `skipped` with the reason `<program> is not installed`. The answer to the user must show it.\n5. Write each check to the run log with `log_event(orchestrator, \"check\", ...)`: name, status, seconds, last 500 characters.\nTraps:\n- `skipped` is never shown as passed.\n- After a change that `is_small_change` calls small, run only checks with `when: small` or `always`.\n- Stop between checks when `cancelled()` is true.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "description": "PK-4: Run the checks of a pack. One function runs the checks of the found packs and returns results in the form that the final check already uses.\nDo:\n1. `run_pack_checks(orchestrator, workdir, changed, small, cancelled) -> dict[str, dict]`. Keys: `custom_cmd_<pack>_<check>`; `mark_debt_paid_by_verifier` already accepts that prefix.\n2. Fill in the placeholders. `{related_tests}` comes from `whole_suite.tests_named_like` and `_related`; without related tests, skip a check that needs them and say so.\n3. Run commands the way `run_required_check` does after PK-1, with the time limit of the check.\n4. A missing program gives `skipped` with the reason `<program> is not installed`. The answer to the user must show it.\n5. Write each check to the run log with `log_event(orchestrator, \"check\", ...)`: name, status, seconds, last 500 characters.\nDecided after the technical review:\n- `run_required_check(workdir, argv, timeout=120)` gets the time limit as a parameter and passes it on; the default stays, so Go and Rust behave as before.\n- The sandbox setting of the user is `\"sandbox\": \"optional\"` (PK-1); `run_required_check` obeys it already.\n- An argument that is only a placeholder with several values, such as `{changed}`, becomes one argument per value. Inside a longer argument only `{project}`, `{pack}`, `{needs}` and `{python}` are allowed; the loader refuses the others there.\n- Two more placeholders: `{needs}` is the whole path of the program in `needs`, `{python}` the Python that runs CodingAgent.\n- Where a program is: user config `packs.programs.<name>` (a whole path), then the variable `<NAME>_BIN`, then `PATH` by `trusted_program`. Never a file of the project.\n- `tests/unit/test_dead_code.py` lists modules that nothing uses yet. Add `src.core.packs.run_checks` to `_KNOWN_DEAD` in the same way as the other pack modules.\nTraps:\n- `skipped` is never shown as passed.\n- After a change that `is_small_change` calls small, run only checks with `when: small` or `always`.\n- Stop between checks when `cancelled()` is true.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
     "done": false,
     "acceptance_criteria": [
       "A failing check gives `fail` with the end of its output.",
@@ -84,8 +84,11 @@
       ".venv/Scripts/python.exe scripts/gates.py types"
     ],
     "deliverables": [
+      "src/tools/_verification_formatters.py",
+      "src/core/packs/pack_file.py",
       "src/core/packs/run_checks.py",
-      "tests/unit/test_pack_checks.py"
+      "tests/unit/test_pack_checks.py",
+      "tests/unit/test_dead_code.py"
     ],
     "research_mode": "repo",
     "depends_on": [
@@ -95,7 +98,7 @@
     "ticket_id": "T-004"
   },
   {
-    "description": "PK-5: The final check uses packs; Go and Rust become packs. New stacks need only a folder. Two built-in languages prove it.\nDo:\n1. Replace the `has_rust_project` / `has_go_project` branches in `verification_node` by one call of `run_pack_checks`. Python and JavaScript stay as they are.\n2. Write the packs `go` and `rust` with the same commands as today, for the changed packages only (`changed_go_packages`, `changed_crates` move into placeholders `{go_packages}` and `{crates}`).\n3. A project that has both a pack and Python or JavaScript files runs both kinds of checks.\n4. Remove the code that is no longer used.\nTraps:\n- `verification_node.py` has exactly 600 of 600 lines. It must not grow.\n- An open failure of `go test ./...` is settled only by the same command. `verification_scope` handles that; keep using it.\n- `tests/unit/test_polyglot_verification.py` must pass unchanged. If it cannot, stop and report.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "description": "PK-5: The final check uses packs; Go and Rust become packs. New stacks need only a folder. Two built-in languages prove it.\nDo:\n1. Replace the `has_rust_project` / `has_go_project` branches in `verification_node` by one call of `run_pack_checks`. Python and JavaScript stay as they are.\n2. Write the packs `go` and `rust` with the same commands as today, for the changed packages only (`changed_go_packages`, `changed_crates` move into placeholders `{go_packages}` and `{crates}`).\n3. A project that has both a pack and Python or JavaScript files runs both kinds of checks.\n4. Remove the code that is no longer used.\nDecided after the technical review:\n- The loader permits `{go_packages}` and `{crates}`, and the runner fills them with the helpers that exist today.\n- `changed_go_packages` and `changed_crates` keep their names and places: `tests/unit/test_whole_suite.py` imports them. Item 4 is about the branches in the node only.\n- Go and Cargo are not on every computer. The tests use fake programs; the real ones run where they are installed.\n- `verification_node.py` has 599 of 600 lines. The branches that go away make the room.\n- Take the pack modules out of `_KNOWN_DEAD` in `tests/unit/test_dead_code.py`: from now on they are used.\nTraps:\n- `verification_node.py` has exactly 600 of 600 lines. It must not grow.\n- An open failure of `go test ./...` is settled only by the same command. `verification_scope` handles that; keep using it.\n- `tests/unit/test_polyglot_verification.py` must pass unchanged. If it cannot, stop and report.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
     "done": false,
     "acceptance_criteria": [
       "`test_polyglot_verification.py` passes unchanged.",
@@ -108,12 +111,15 @@
       ".venv/Scripts/python.exe scripts/gates.py types"
     ],
     "deliverables": [
+      "src/core/packs/pack_file.py",
+      "src/core/packs/run_checks.py",
       "src/core/orchestration/graph/nodes/verification_node.py",
       "src/core/orchestration/graph/nodes/verification_helpers.py",
       "src/config/packs/go/pack.json",
       "src/config/packs/rust/pack.json",
       "ARCHITECTURE.md",
-      "tests/unit/test_packs_in_final_check.py"
+      "tests/unit/test_packs_in_final_check.py",
+      "tests/unit/test_dead_code.py"
     ],
     "research_mode": "repo",
     "depends_on": [
@@ -122,7 +128,7 @@
     "ticket_id": "T-005"
   },
   {
-    "description": "PK-6: Pack: .NET. C# projects are built and tested at the end of a run. Today nothing checks them.\nDo:\n1. Detect `*.sln`, `*.slnx`, `*.csproj`.\n2. Checks: `dotnet build --nologo -v q` (always) and `dotnet test --nologo -v q` limited to related tests with `--filter` (small).\n3. A skill of at most 60 lines: how to build, run one test, and read the usual compiler errors.\nTraps:\n- Try each command on a real small project first; check the options with `dotnet build --help`.\n- The first build downloads packages. Give it 300 s and say so when it fails without network.\n- `FooTests.cs` next to `Foo.cs` is a test. `untried_conditions._TEST` may not know that form; add it there with a test.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "description": "PK-6: Pack: .NET. C# projects are built and tested at the end of a run. Today nothing checks them.\nDo:\n1. Detect `*.sln`, `*.slnx`, `*.csproj`.\n2. Checks: `dotnet build --nologo -v q` (always) and `dotnet test --nologo -v q` limited to related tests with `--filter` (small).\n3. A skill of at most 60 lines: how to build, run one test, and read the usual compiler errors.\nDecided after the technical review:\n- `untried_conditions.py` may be changed: `FooTests.cs`, `FooTest.cs` and a folder `Foo.Tests/` are tests, in `_TEST` and in `_NOT_THE_CHANGE`. Capital `T` only, so that `Contests.cs` and `Latest.cs` stay ordinary code. Cases for both go into `tests/unit/test_pack_dotnet.py`.\n- .NET is installed on the PC of the owner, so also run the real commands once and say what they printed.\nTraps:\n- Try each command on a real small project first; check the options with `dotnet build --help`.\n- The first build downloads packages. Give it 300 s and say so when it fails without network.\n- `FooTests.cs` next to `Foo.cs` is a test. `untried_conditions._TEST` may not know that form; add it there with a test.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
     "done": false,
     "acceptance_criteria": [
       "A project with a compiler error fails the final check.",
@@ -135,6 +141,7 @@
       ".venv/Scripts/python.exe scripts/gates.py types"
     ],
     "deliverables": [
+      "src/core/orchestration/graph/untried_conditions.py",
       "src/config/packs/dotnet/pack.json",
       "src/config/packs/dotnet/skills/dotnet-checks/SKILL.md",
       "tests/unit/test_pack_dotnet.py"
@@ -146,7 +153,7 @@
     "ticket_id": "T-006"
   },
   {
-    "description": "PK-7: Pack: Godot, without pictures. A Godot project is imported and its main scene runs for a moment without script errors.\nDo:\n1. Detect `project.godot`.\n2. A check imports the project without a window; another runs the main scene for a few seconds without a window and ends by itself.\n3. Godot can end with 0 although a script failed. So a small script of the pack reads the output and fails on `SCRIPT ERROR`, `ERROR:` and `Parse Error`, with a list of allowed messages in `pack.json`.\n4. The program is called differently on each PC: user config `packs.programs.godot` holds its path; without it, the variable `GODOT_BIN` counts.\n5. In a Godot .NET project, run `dotnet build` on the `.csproj` next to `project.godot` before the scene.\nTraps:\n- Check the options with `godot --help` for the installed version. Do not write them from memory.\n- Never write to `.godot/` in the project of the user from a test.\n- Godot loads C# from `.godot/mono/temp/bin/`. Only a build of the game project renews it; `dotnet test` and a run without a window do not. Without the build, the check looks at old code (seen in Neon City Crashers).\n- `project.godot` can be in a subfolder, such as `game/`.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
+    "description": "PK-7: Pack: Godot, without pictures. A Godot project is imported and its main scene runs for a moment without script errors.\nDo:\n1. Detect `project.godot`.\n2. A check imports the project without a window; another runs the main scene for a few seconds without a window and ends by itself.\n3. Godot can end with 0 although a script failed. So a small script of the pack reads the output and fails on `SCRIPT ERROR`, `ERROR:` and `Parse Error`, with a list of allowed messages in `pack.json`.\n4. The program is called differently on each PC: user config `packs.programs.godot` holds its path; without it, the variable `GODOT_BIN` counts.\n5. In a Godot .NET project, run `dotnet build` on the `.csproj` next to `project.godot` before the scene.\nDecided after the technical review:\n- The manifest gets no new field. The allowed messages are lines in `scripts/allowed.txt` of the pack; the script reads the file beside itself.\n- The checks start `{python} {pack}/scripts/...py {needs} {project}` with `needs: godot`. The path of Godot comes from `packs.programs.godot` or `GODOT_BIN` (PK-4).\n- The build of item 5 happens in the script too: first `dotnet build`, then the import, then the scene. One script, one result.\n- Godot is installed on the PC of the owner: run it once on a small project made in a temporary folder and say what it printed.\nTraps:\n- Check the options with `godot --help` for the installed version. Do not write them from memory.\n- Never write to `.godot/` in the project of the user from a test.\n- Godot loads C# from `.godot/mono/temp/bin/`. Only a build of the game project renews it; `dotnet test` and a run without a window do not. Without the build, the check looks at old code (seen in Neon City Crashers).\n- `project.godot` can be in a subfolder, such as `game/`.\nRules: follow AGENTS.md. Write the test first and see it fail. Run only related tests. Do not edit existing tests or docs/TASKLIST.md. The whole plan: docs/plans/packs/PLAN.md.",
     "done": false,
     "acceptance_criteria": [
       "Output with `SCRIPT ERROR` fails although the program ended with 0.",
@@ -159,6 +166,7 @@
       ".venv/Scripts/python.exe scripts/gates.py types"
     ],
     "deliverables": [
+      "src/config/packs/godot/scripts/",
       "src/config/packs/godot/pack.json",
       "src/config/packs/godot/skills/godot-checks/SKILL.md",
       "tests/unit/test_pack_godot.py"

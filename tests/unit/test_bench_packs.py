@@ -127,7 +127,7 @@ def test_read_only_files_of_git_are_deleted(tmp_path):
     assert bench_packs.free_folder(tmp_path) == folder
 
 
-def test_runs_of_opencode_are_used_again(tmp_path):
+def test_runs_of_opencode_are_used_again(tmp_path, monkeypatch):
     about = {"model": "m", "opencode": "1", "timeout": 5, "revision": "new"}
     runs = [{"task": "a", "agent": agent, "run": run, "cost": {}} for agent in ("codingagent", "opencode") for run in (1, 2)]
     older = {"about": {**about, "revision": "old"}, "runs": runs}
@@ -136,3 +136,5 @@ def test_runs_of_opencode_are_used_again(tmp_path):
     found = bench_packs.reusable(older, about, [{"task": "a", "agent": "opencode", "run": 2}], tmp_path)
     assert [(row["run"], row["cost"]["turns"]) for row in found] == [(1, 2)]
     assert bench_packs.reusable({**older, "about": {**about, "opencode": "2"}}, about, [], tmp_path) == []
+    monkeypatch.setattr(bench_packs, "_task_changed", lambda name, revision: (name, revision) == ("a", "old"))
+    assert bench_packs.reusable(older, about, [], tmp_path) == []

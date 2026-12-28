@@ -29,6 +29,8 @@ _TEST = re.compile(
 )
 #: Whole words only: ``template.js`` and ``debugger.py`` are no scratch files.
 _SCRATCH = re.compile(r"(^|/)_*(?:(?i:repro(?:duce|duction|ducer)?|scratch|tmp|temp|debug|final_check)(?![a-z])|(?i:try_))[^/]*(/|$)")
+#: Written by a tool, long, and nothing to review.
+_MADE = re.compile(r"(^|/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|[^/]+\.(lock|min\.js|min\.css|map|svg|csv|log|patch))$", re.IGNORECASE)
 _OTHER_LANGUAGES = re.compile(r"^\s*(?:\}\s*)?(if|else\s+if|elsif|unless|guard|catch|rescue|for|foreach|while)\b")
 
 
@@ -145,6 +147,12 @@ def is_source(name: str) -> bool:
     )
 
 
+def is_shown(name: str) -> bool:
+    """Whether a reviewer has to see *name*: also pages, styles, settings and documents."""
+    name = name.replace("\\", "/")
+    return not (_NOT_THE_CHANGE.search(name) or is_scratch(name) or _MADE.search(name))
+
+
 def is_test(name: str) -> bool:
     return Path(name).suffix.lower() in _SOURCE_SUFFIXES and bool(_TEST.search(name.replace("\\", "/")))
 
@@ -184,6 +192,7 @@ __all__ = [
     "files_of_the_run",
     "find_conditions",
     "is_scratch",
+    "is_shown",
     "is_source",
     "is_test",
 ]

@@ -44,10 +44,11 @@ class Pack:
     folder: Path
 
 
-def _fields(value: Any, expected: set[str], field: str) -> dict[str, Any]:
+def _fields(value: Any, needed: set[str], defaults: dict[str, Any], field: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError(field)
-    difference = expected.symmetric_difference(value)
+    value = {**defaults, **value}
+    difference = (needed | set(defaults)).symmetric_difference(value)
     if difference:
         raise ValueError(f"{field}.{redact_secrets(min(difference))[:100]!r}")
     return value
@@ -67,7 +68,7 @@ def _strings(value: Any, field: str) -> list[str]:
 
 def _check(value: Any, index: int) -> Check:
     field = f"checks[{index}]"
-    data = _fields(value, {"name", "command", "when", "timeout_s", "needs"}, field)
+    data = _fields(value, {"name", "command"}, {"when": "always", "timeout_s": 300, "needs": None}, field)
     command = _strings(data["command"], f"{field}.command")
     if not command or any(re.search(r"[{}]", _PLACEHOLDER.sub("", arg)) for arg in command):
         raise ValueError(f"{field}.command")
@@ -77,22 +78,23 @@ def _check(value: Any, index: int) -> Check:
     if type(timeout) is not int or timeout <= 0:
         raise ValueError(f"{field}.timeout_s")
     return Check(_text(data["name"], f"{field}.name"), command, data["when"], timeout,
-                 _text(data["needs"], f"{field}.needs"))
+                 _text(command[0] if data["needs"] is None else data["needs"], f"{field}.needs"))
 
 
 def _read(path: Path) -> Pack:
     info = path.lstat()
-    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or path.resolve(strict=True) != path:
+    if not stat.S_ISREG(info.st_mode) or path.resolve(strict=True) != path:
         raise ValueError("file")
     with path.open("rb") as stream:
         raw = stream.read(_MAX_BYTES + 1)
     if len(raw) > _MAX_BYTES:
         raise ValueError("size")
     try:
-        value = json.loads(raw.decode("utf-8"))
+        value = json.loads(raw.decode("utf-8-sig"))
     except (ValueError, RecursionError) as exc:
         raise ValueError("json") from exc
-    data = _fields(value, {"name", "description", "detect", "sources", "checks", "tools", "visual"}, "pack")
+    data = _fields(
+        value, {"name", "description", "detect"}, {"sources": [], "checks": [], "tools": [], "visual": False}, "pack")
     name = _text(data["name"], "name")
     if name != path.parent.name:
         raise ValueError("name")
@@ -138,7 +140,11 @@ def load_packs(workdir: str | Path | None = None) -> list[Pack]:
     packs: dict[str, Pack] = {}
     for root in (user / "packs", _BUNDLED):
         try:
-            if not root.is_absolute() or root.is_relative_to(project) or root.resolve(strict=True) != root:
+            if root.is_relative_to(project):
+                continue
+            root = root.resolve(strict=True)  # the home folder may be a link
+            if root.is_relative_to(project):
+                logger.warning("%s: packs inside the project are not used", root)
                 continue
             folders = sorted(root.iterdir())
         except FileNotFoundError:
