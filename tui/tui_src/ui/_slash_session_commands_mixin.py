@@ -61,11 +61,10 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
                 return
             removed = self._bridge.undo_last_user_message()
             if removed:
-                with self._bridge._history_lock:
-                    hist = self._bridge.history
-                    while hist and hist[-1][0] != "user":
-                        hist.pop()
-                self._bridge._save_history()
+                # undo_last_user_message already removed the whole trailing turn
+                # and persisted it; no extra cleanup loop is needed here.  The old
+                # loop ("pop every trailing non-user entry") ate the previous
+                # turn's assistant reply as well, desyncing history from msg_mgr.
                 w = Static(
                     "[dim]↩ Undone: last user message removed[/]",
                     classes="system_msg",

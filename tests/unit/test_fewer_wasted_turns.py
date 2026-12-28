@@ -33,11 +33,38 @@ def test_the_reviewer_sees_pages_and_styles(run):
         README_dot_md=("old", "new words"), tests__test_a_dot_js=("a", "b"), scratch_dot_js=(None, "x"),
         **{"package-lock_dot_json": ("{}", '{"lock": 1}')},
     )
-    change, size = describe_change(orch)
+    change, size, _deleted = describe_change(orch)
     for text in ('lang="en"', "color:red", "+b;", "new words"):
         assert text in change
     assert "scratch" not in change and '"lock"' not in change and size == 4
     assert change.endswith("[changed too, but not shown: package-lock.json, tests/test_a.js]")
+
+
+def test_a_deletion_is_reviewed_not_skipped(tmp_path, monkeypatch):
+    """The run deleted a file: the reviewer must see the deletion in the diff, and a
+    deletion-only change must not pass review vacuously.  Bug-hunt: the deleted file
+    was invisible and review_change returned "no problems" without ever asking a model."""
+    (tmp_path / "project").mkdir()
+    snapshot = [SimpleNamespace(path="deprecated.py", content="def old():\n    return 1\n", exists=True)]
+    orch = SimpleNamespace(
+        working_dir=str(tmp_path / "project"), _step_snapshot_id="step_1",
+        rollback_manager=SimpleNamespace(_load_snapshot_data=lambda _: (snapshot, {})),
+    )
+    # The file existed before the run; the run deleted it, so it is not on disk now.
+    text, size, deleted = describe_change(orch)
+    assert "-def old():" in text and "deprecated.py" in text
+    assert deleted is True
+    asked = []
+
+    async def ask(*_):
+        asked.append(1)
+        return "NO PROBLEMS"
+
+    monkeypatch.setattr(reviewer, "ask_reviewer", ask)
+    review = asyncio.run(review_change(orch, "Delete the deprecated module."))
+    assert asked, "a deletion-only change must be looked at, not passed vacuously"
+    assert review is not None and review.problems == ()
+    assert "deprecated.py" in review.change
 
 
 def _answers(monkeypatch, *answers):

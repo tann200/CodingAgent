@@ -244,6 +244,22 @@ def _format_change_summary(
     return "\n".join(lines)
 
 
+def _format_question_result(result: Any) -> str:
+    """The question tool's result carries the operator's answer.  The generic dict
+    formatter would collapse it to "✓ Done", and the TUI's # Questions block reads
+    the answer from a JSON payload, so keep the answer in the shape the block reads.
+    A dismissed or timed-out question has no answer: its error stays readable."""
+    import json as _json
+    if isinstance(result, dict):
+        if result.get("status", "ok") == "ok":
+            answer = str(result.get("answer") or "")
+            if answer:
+                return _json.dumps({"answer": answer}, ensure_ascii=False)
+            return "✓ Done"
+        return f"✗ {result.get('error', 'Unknown error')}"
+    return str(result) if result else ""
+
+
 # ---------------------------------------------------------------------------
 # Formatter registry and top-level dispatcher
 # ---------------------------------------------------------------------------
@@ -267,6 +283,8 @@ TOOL_RESULT_FORMATTERS: Dict[str, Any] = {
     "write_file": lambda r: _format_change_summary(
         r, r.get("path", "unknown"), is_write=True
     ),
+    "question": _format_question_result,
+    "ask_user": _format_question_result,
 }
 
 

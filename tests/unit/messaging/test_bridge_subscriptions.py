@@ -230,6 +230,7 @@ class TestSetupTypedSubscriptions:
             def _on_subagent_cost(self_fake, p): pass
             def _on_doom_loop_detected(self_fake, p): pass
             def _on_agent_message(self_fake, p): pass
+            def _on_agent_status(self_fake, p): pass
             def _on_waiting_for_user(self_fake, p): pass
             def _on_delegation_start(self_fake, p): pass
             def _on_delegation_finish(self_fake, p): pass

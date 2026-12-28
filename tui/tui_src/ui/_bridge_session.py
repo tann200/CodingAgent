@@ -37,7 +37,11 @@ def _resolve_data_dir() -> Path:
         return _AGENT_DIR
     env_dir = os.environ.get("CODINGAGENT_DATA_DIR", "").strip()
     if env_dir:
-        return Path(env_dir)
+        # Expand '~' exactly like the core get_data_dir() we fall back to; a
+        # '~' set programmatically (env file, systemd unit) is never
+        # shell-expanded, and without this the TUI would write history under a
+        # literal '~' directory while core writes under the home-expanded one.
+        return Path(env_dir).expanduser()
     return get_data_dir()
 
 
@@ -174,7 +178,12 @@ class BridgeSessionMixin(AgentBridgeProtocol):
                     and len(hist_entry) >= 2
                     and hist_entry[0] == "user"
                 ):
-                    removed = self.history.pop(i)
+                    # Remove the whole trailing turn — the user message plus every
+                    # entry after it — mirroring the msg_mgr sync below.  Popping
+                    # only the user tuple orphaned the reply, and a caller-side
+                    # cleanup loop then ate earlier turns' replies too.
+                    removed = self.history[i]
+                    del self.history[i:]
                     break
         if removed is None:
             return False

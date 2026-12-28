@@ -261,7 +261,21 @@ def run_steps(
         if step.command.split()[0] == "cd":
             result = {"status": "ok", "returncode": 0}
             continue
-        result = run_one(step.command, directory, max(1.0, deadline - time.monotonic()))
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            # The chain is one command with one timeout: once the shared budget is gone
+            # the chain stops, instead of handing every remaining step a fresh second.
+            return {
+                "status": "error", "command": command, "stdout": stdout, "stderr": stderr,
+                "returncode": -1, "interrupted": True,
+                "return_code_interpretation": "timeout",
+                "error": (
+                    f"Command stopped after {timeout_secs:g} seconds; the output so far is kept. Run less "
+                    "(for tests: only the files near your change), or set timeout_secs up to 600."
+                ),
+                "no_output_expected": not stdout.strip() and not stderr.strip(),
+            }
+        result = run_one(step.command, directory, max(1.0, remaining))
         out, err = str(result.get("stdout") or ""), str(result.get("stderr") or "")
         if step.stderr == "merge":
             out, err = out + err, ""
