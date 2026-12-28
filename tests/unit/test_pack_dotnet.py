@@ -21,10 +21,10 @@ def test_detect_patterns():
     assert data["name"] == "dotnet" and data["visual"] is False
     assert set(data["detect"]) == {"*.sln", "*.slnx", "*.csproj"}
     checks = {c["name"]: c for c in data["checks"]}
-    assert checks["build"]["command"] == ["dotnet", "build", "{project}", "--nologo", "-v", "q"]
+    assert checks["build"]["command"] == ["dotnet", "build", "{project_file}", "--nologo", "-v", "q"]
     assert checks["build"]["when"] == "always" and checks["build"]["timeout_s"] == 300
     assert checks["build"]["needs"] == "dotnet"
-    assert checks["test"]["command"][:4] == ["dotnet", "test", "--nologo", "-v"]
+    assert checks["test"]["command"][:4] == ["dotnet", "test", "{project_file}", "--nologo"]
     assert checks["test"]["when"] == "small" and checks["test"]["timeout_s"] == 300
 
 
@@ -39,6 +39,7 @@ def test_skill_at_most_sixty_lines():
 
 @pytest.mark.parametrize("name,expected", [
     ("FooTests.cs", True), ("FooTest.cs", True), ("src/Foo.Tests/Thing.cs", True),
+    ("Tests/Foo.cs", True), ("Assets/Test/a.gd", True), ("TEST_a.py", True),
     ("Contests.cs", False), ("Latest.cs", False), ("Foo.cs", False),
 ])
 def test_test_naming(name, expected):
@@ -106,9 +107,11 @@ def test_real_dotnet_green_then_red(tmp_path, monkeypatch):
     project = tmp_path / "RealCs"
     project.mkdir()
     (project / "RealCs.csproj").write_text(
-        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>',
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net$(BundledNETCoreAppTargetFrameworkVersion)</TargetFramework>'
+        '<UseAppHost>false</UseAppHost><OutputType>Exe</OutputType></PropertyGroup></Project>',
         encoding="utf-8",
     )
+    (project / "NuGet.config").write_text("<configuration><packageSources><clear/></packageSources></configuration>", encoding="utf-8")
     (project / "Class1.cs").write_text(
         "namespace RealCs; public class Class1 { public int Add(int a, int b) => a + b; }", encoding="utf-8")
     (project / "Class1Tests.cs").write_text(
@@ -149,3 +152,57 @@ def test_dotnet_missing_is_skipped(tmp_path, monkeypatch):
     entry = results["custom_cmd_dotnet_build"]
     assert entry["status"] == "skipped" and entry["reason"] == "dotnet is not installed"
     assert entry["unchecked"]
+
+
+def _checks(monkeypatch, tmp_path, returncode=0, stdout=""):
+    calls = []
+
+    def run(argv, **_):
+        calls.append(argv)
+        return SimpleNamespace(returncode=returncode, sandbox_enforced=True, stdout=stdout, stderr="")
+
+    monkeypatch.setenv("CODINGAGENT_DATA_DIR", str(tmp_path / "user"))
+    monkeypatch.setenv("DOTNET_BIN", sys.executable)
+    monkeypatch.setattr("src.tools.sandbox.sandbox_enforces_fs_and_network", lambda: True)
+    monkeypatch.setattr("src.tools.verification_tools._run_subprocess", run)
+    root = tmp_path / "repo"
+    root.mkdir()
+    return root, calls, lambda *names: run_pack_checks(SimpleNamespace(trusted=True), root, names, True, lambda: False)
+
+
+def test_a_solution_beside_a_project_is_named(tmp_path, monkeypatch):
+    """`dotnet build FOLDER` ends with MSB1050 there; every Godot project with C# looks like this."""
+    root, calls, check = _checks(monkeypatch, tmp_path)
+    (root / "My Game.sln").touch()
+    (root / "Game.csproj").touch()
+    check("Unit.cs")
+    assert calls[0][1:3] == ["build", str(root / "My Game.sln")]
+    (root / "Other.sln").touch()
+    check("Unit.cs")
+    assert calls[-1][1:3] == ["build", str(root / "Game.csproj")]
+    (root / "Other.csproj").touch()
+    count = len(calls)
+    entry = check("Unit.cs")["custom_cmd_dotnet_build"]
+    assert entry["status"] == "skipped" and entry["unchecked"] and len(calls) == count
+
+
+def test_no_network_is_not_the_fault_of_the_change(tmp_path, monkeypatch):
+    root, _, check = _checks(monkeypatch, tmp_path, 1, "App.csproj : error NU1301: Unable to load the service index")
+    (root / "App.csproj").touch()
+    entry = check("Unit.cs")["custom_cmd_dotnet_build"]
+    assert entry["status"] == "skipped" and entry["unchecked"] and "fetched" in entry["reason"]
+
+
+def test_a_script_beside_the_project_builds_nothing(tmp_path, monkeypatch):
+    root, calls, check = _checks(monkeypatch, tmp_path)
+    (root / "App.csproj").touch()
+    assert check("tools/export.py", "readme.html") == {} and not calls
+    assert check("App.csproj") and calls
+
+
+def test_the_reason_of_a_missing_program_stays():
+    from src.core.orchestration.unfinished import set_aside_unchecked
+
+    results = {"custom_cmd_dotnet_build": {"status": "skipped", "error": "missing_toolchain", "reason": "dotnet is not installed"}}
+    set_aside_unchecked(results)
+    assert results["custom_cmd_dotnet_build"]["reason"] == "dotnet is not installed"

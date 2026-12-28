@@ -357,6 +357,9 @@ A Godot project is imported and its main scene runs for a moment without script 
 - The checks start `{python} {pack}/scripts/...py {needs} {project}` with `needs: godot`. The path of Godot comes from `packs.programs.godot` or `GODOT_BIN` (PK-4).
 - The build of item 5 happens in the script too: first `dotnet build`, then the import, then the scene. One script, one result.
 - Godot is installed on the PC of the owner: run it once on a small project made in a temporary folder and say what it printed.
+- Use `sources` in the manifest: `.gd`, `.tscn`, `.tres`, `.gdshader`, `.cs`. A pack runs only when one of its files changed (PK-5).
+- `{project_file}` is the one file that made the pack fit. The .NET pack builds the solution already; the script builds only when there is a `.csproj` beside `project.godot`.
+- A `SKILL.md` begins with `name` and `description` between `---` lines, as in `src/config/packs/dotnet/skills/dotnet-checks/SKILL.md`.
 
 **Traps**
 

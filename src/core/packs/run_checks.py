@@ -8,6 +8,7 @@ import shutil
 import sys
 import time
 from collections.abc import Callable, Iterable
+from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +46,26 @@ def _skip(reason: str) -> dict[str, Any]:
     return dict(status="skipped", unchecked=True, reason=reason)
 
 
+# NuGet had no network or, in a sandbox, no place for its lock: the code was never looked at.
+_NOT_FETCHED = re.compile(r"\bNU1301\b|Unable to load the service index|NuGet-Migrations")
+
+
+def _project_file(pack: Pack, project: Path) -> str | None:
+    """The file that made the pack fit; its first pattern with exactly one file decides."""
+    names = [path.name for path in project.iterdir() if path.is_file()]
+    for pattern in pack.detect:
+        found = [name for name in names if fnmatch(name, pattern)]
+        if len(found) == 1:
+            return str(project / found[0])
+    return None
+
+
+def _concerns(pack: Pack, files: list[str]) -> bool:
+    """Whether a changed file is source or project file of the pack; a tool script beside it is not."""
+    return not pack.sources or any(
+        name.endswith(pack.sources) or any(fnmatch(Path(name).name, pattern) for pattern in pack.detect) for name in files)
+
+
 def _related(project: Path, files: list[str]) -> list[str]:
     named = [p.relative_to(project).as_posix() for p in whole_suite.tests_named_like(files, project)]
     others = whole_suite._related(whole_suite._test_files(project), files)
@@ -58,6 +79,11 @@ def _run(root: Path, project: Path, pack: Pack, check: Check, files: list[str], 
     if not program:
         return {**_skip(f"{check.needs} is not installed"), "error": "missing_toolchain"}
     values = {"{project}": str(project), "{pack}": str(pack.folder), "{needs}": program, "{python}": sys.executable}
+    if any("{project_file}" in arg for arg in check.command):
+        file = _project_file(pack, project)
+        if file is None:
+            return _skip("it is not clear which project file to use")
+        values["{project_file}"] = file
     argv: list[str] = []
     for arg in check.command:
         if arg == "{changed}":
@@ -88,6 +114,8 @@ def _run(root: Path, project: Path, pack: Pack, check: Check, files: list[str], 
     if os.name == "nt":
         windows_program(argv)
     result = run_required_check(project, argv, timeout=check.timeout_s)
+    if result["status"] == "fail" and _NOT_FETCHED.search(str(result.get("output") or "")):
+        return {**_skip("the packages of the project could not be fetched here"), "output": result["output"]}
     if project != root:
         # A check in a nested project cannot settle a root command.
         result.pop("command", None)
@@ -98,11 +126,13 @@ def _run(root: Path, project: Path, pack: Pack, check: Check, files: list[str], 
 
 def run_pack_checks(orchestrator: Any, workdir: Path, changed: Iterable[str | Path], small: bool,
                     cancelled: Callable[[], bool], *, final: bool = True) -> dict[str, dict[str, Any]]:
-    root = Path(workdir).resolve()
-    paths = [root / name for name in changed]
+    root, given = Path(workdir).resolve(), Path(os.path.abspath(workdir))
+    paths = [root / (path.relative_to(given) if path.is_relative_to(given) else path) for path in map(Path, changed)]
     results: dict[str, dict[str, Any]] = {}
     for pack, project in packs_for(root, paths):
         files = [p.relative_to(project).as_posix() for p in paths if _start(project, p) is not None]
+        if paths and not _concerns(pack, files):
+            continue
         for check in pack.checks:
             if cancelled():
                 return results
@@ -122,7 +152,7 @@ def run_pack_checks(orchestrator: Any, workdir: Path, changed: Iterable[str | Pa
             results[key] = result
             output = result.get("output") or result.get("reason") or result.get("error", "")
             log_event(orchestrator, "check", name=key, status=result["status"],
-                      seconds=time.monotonic() - start, output=redact_secrets(output)[-500:])
+                      seconds=round(time.monotonic() - start, 1), output=redact_secrets(output)[-500:])
             if result["status"] in ("error", "fail"):
                 break
     return results

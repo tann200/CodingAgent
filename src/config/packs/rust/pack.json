@@ -2,7 +2,7 @@
   "name": "rust",
   "description": "Cargo projects",
   "detect": ["Cargo.toml"],
-  "sources": [".rs"],
+  "sources": [".rs", "Cargo.lock"],
   "checks": [
     {"name": "check", "command": ["cargo", "check", "--quiet"], "timeout_s": 120},
     {"name": "test", "command": ["cargo", "test", "--quiet", "{crates}"], "when": "small", "timeout_s": 120}

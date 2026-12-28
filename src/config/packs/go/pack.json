@@ -2,7 +2,7 @@
   "name": "go",
   "description": "Go modules",
   "detect": ["go.mod"],
-  "sources": [".go"],
+  "sources": [".go", "go.sum", "go.work"],
   "checks": [
     {"name": "vet", "command": ["go", "vet", "./..."], "timeout_s": 120},
     {"name": "test", "command": ["go", "test", "{go_packages}"], "when": "small", "timeout_s": 120}
