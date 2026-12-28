@@ -312,7 +312,7 @@ class ChatDisplayMixin(AgentAppProtocol):
         try:
             ta = self.query_one("#user_input", ChatTextArea)
             current = ta.text
-            new_text = re.sub(r"@\S*$", f"@{chosen} ", current)
+            new_text = re.sub(r"@\S*$", lambda _: f"@{chosen} ", current)  # "\\" in a path is no escape
             ta.load_text(new_text)
             ta.move_cursor(ta.document.end)
         except Exception:
@@ -507,7 +507,7 @@ class ChatDisplayMixin(AgentAppProtocol):
             _safe_msg = "[log message redacted: redaction unavailable]"
         logger.error(f"Worker error: {_safe_msg}")
         widget = Static(
-            f"[bold red]✗ Error:[/] {escape(str(event.message))}",
+            f"[bold red]✗ Error:[/] {escape(_safe_msg)}",
             classes="error_msg",
             markup=True,
         )
@@ -661,7 +661,7 @@ class ChatDisplayMixin(AgentAppProtocol):
     async def _chat_handle_retry_failed(self: AgentAppProtocol, event) -> None:
         logger.error(f"All retries failed: {event.error_type}")
         self.notify("All retry attempts failed", severity="error", markup=False)
-        prov = f"  [{escape(str(event.provider))}]" if event.provider else ""
+        prov = f"  {escape(f'[{event.provider}]')}" if event.provider else ""
         w = Static(
             f"[bold #ff5555]✗ All {event.total_attempts} retries failed:[/] "
             f"{escape(str(event.error_type))}{prov}",

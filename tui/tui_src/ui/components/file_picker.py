@@ -13,6 +13,9 @@ from rich.markup import escape
 from textual.widgets import Static
 
 
+_ROWS = 8
+
+
 class FilePickerOverlay(Static):
     """Floating file picker shown above the prompt input when the user types '@'.
 
@@ -41,7 +44,8 @@ class FilePickerOverlay(Static):
             self.display = False
             return
         lines: list[str] = []
-        for i, path in enumerate(matches[:8]):
+        first = max(0, min(selected, len(matches) - 1) - _ROWS + 1)  # the selected one stays in view
+        for i, path in enumerate(matches[first:first + _ROWS], first):
             safe_path = escape(path)
             if i == selected:
                 lines.append(f"[bold white on #003f6f] {safe_path} [/bold white on #003f6f]")

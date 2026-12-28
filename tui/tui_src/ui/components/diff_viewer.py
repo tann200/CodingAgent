@@ -21,6 +21,31 @@ from textual.message import Message
 from textual import on
 
 
+def _body_lines(diff: str) -> list[str]:
+    """The lines without file headers.
+
+    A removed SQL comment looks like a header, ``--- note``.  Headers stand before the
+    first hunk, or later as a pair that a new hunk follows.
+    """
+    lines = diff.splitlines()
+    body: list[str] = []
+    in_hunk = False
+    i = 0
+    while i < len(lines):
+        pair = lines[i].startswith("--- ") and lines[i + 1 : i + 2] and lines[i + 1].startswith("+++ ")
+        if pair and (not in_hunk or "".join(lines[i + 2 : i + 3]).startswith("@@")):
+            i += 2
+            in_hunk = False
+            continue
+        if not in_hunk and lines[i].startswith(("---", "+++")):
+            i += 1
+            continue
+        in_hunk = in_hunk or lines[i].startswith("@@")
+        body.append(lines[i])
+        i += 1
+    return body
+
+
 def _parse_sidebyside(diff: str) -> tuple[list[str], list[str]]:
     """
     Convert a unified diff into parallel (left, right) line lists.
@@ -33,15 +58,10 @@ def _parse_sidebyside(diff: str) -> tuple[list[str], list[str]]:
     left: list[str] = []
     right: list[str] = []
 
-    lines = diff.splitlines()
+    lines = _body_lines(diff)
     i = 0
     while i < len(lines):
         ln = lines[i]
-
-        # Skip file headers
-        if ln.startswith("---") or ln.startswith("+++"):
-            i += 1
-            continue
 
         if ln.startswith("@@"):
             left.append(f"[bold #00b4d8]{_markup.escape(ln)}[/]")
@@ -194,9 +214,7 @@ class SideBySideDiff(Widget):
 def _render_inline(diff: str) -> list[str]:
     """Convert a unified diff into a single-column list of markup lines."""
     lines: list[str] = []
-    for ln in diff.splitlines():
-        if ln.startswith("---") or ln.startswith("+++"):
-            continue
+    for ln in _body_lines(diff):
         if ln.startswith("@@"):
             lines.append(f"[bold #00b4d8]{_markup.escape(ln)}[/]")
         elif ln.startswith("-"):
