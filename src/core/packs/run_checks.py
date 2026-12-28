@@ -75,7 +75,9 @@ def _related(project: Path, files: list[str]) -> list[str]:
 def _run(root: Path, project: Path, pack: Pack, check: Check, files: list[str], small: bool) -> dict[str, Any]:
     from src.core.orchestration.graph.nodes.verification_helpers import changed_crates, changed_go_packages
 
-    program = _program(check.needs, root)
+    # The {python} placeholder names the interpreter this process runs on: it is
+    # always there, so a check that starts with it never waits for a toolchain.
+    program = sys.executable if check.needs == "{python}" else _program(check.needs, root)
     if not program:
         return {**_skip(f"{check.needs} is not installed"), "error": "missing_toolchain"}
     values = {"{project}": str(project), "{pack}": str(pack.folder), "{needs}": program, "{python}": sys.executable}
@@ -140,7 +142,11 @@ def run_pack_checks(orchestrator: Any, workdir: Path, changed: Iterable[str | Pa
                 continue
             key = f"custom_cmd_{pack.name}_{check.name}"
             if key in results:
-                key += f"_{len(results) + 1}"
+                # A repeated name must not land on a key another check already holds.
+                base, suffix = key, len(results) + 1
+                while key in results:
+                    key = f"{base}_{suffix}"
+                    suffix += 1
             start = time.monotonic()
             try:
                 if not is_trusted(orchestrator):
