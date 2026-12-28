@@ -351,6 +351,14 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
                 run_state["status"] = "failed"
                 run_state["outcome"] = "failed"
 
+    if settlement == "rollback_failed" and not snap_id:
+        residual_files = _redacted_residual_manifest(
+            snapshot_paths=list(state.get("settlement_residual_files") or []),
+            rollback_result=None,
+        )
+        snap_id = state.get("settlement_snapshot_id")
+    if settlement in ("commit_unconfirmed", "rollback_failed"):
+        run_state.update(status="failed", outcome="failed")
     if _clock is not None:
         _clock.mark_settlement_end(settlement)
 
@@ -360,7 +368,7 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
     mem_state = dict(state)
     mem_state["evaluation_result"] = eval_verdict
     mem_state["settlement_residual_files"] = residual_files
-    if settlement == "rollback_failed":
+    if settlement == "rollback_failed" and snap_id:
         mem_state["settlement_snapshot_id"] = redact_secrets(str(snap_id))[:200]
     if "_should_distill" not in state and not state.get("_force_compact"):
         mem_state["_should_distill"] = False
