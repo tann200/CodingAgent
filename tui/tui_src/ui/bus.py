@@ -17,7 +17,8 @@ class StreamChunkEvent(Message):
 
 
 class DisplayReasoning(Message):
-    def __init__(self, content: str, start_time: float) -> None:
+    def __init__(self, content: str, start_time: float, complete: bool = False) -> None:
+        self.complete = complete  # a whole thought, not a piece of a stream
         self.content = content
         self.start_time = start_time
         super().__init__()
@@ -268,8 +269,9 @@ class ToolCallFinishEvent(Message):
     """§4.5 tool.execute.finish — formatted result ready."""
 
     def __init__(
-        self, tool_name: str, tool_id: str, result_text: str, ok: bool = True
+        self, tool_name: str, tool_id: str, result_text: str, ok: bool = True, data: dict | None = None
     ) -> None:
+        self.data = data  # the result itself, when the event carries it
         self.tool_name = tool_name
         self.tool_id = tool_id
         self.result_text = result_text

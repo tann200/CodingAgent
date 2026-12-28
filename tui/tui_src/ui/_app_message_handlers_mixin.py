@@ -249,7 +249,8 @@ class AppMessageHandlersMixin(AgentAppProtocol):
 
     @on(UsageTurnSummaryEvent)
     def handle_usage_turn_summary(self: AgentAppProtocol, event) -> None:
-        self._chat_handle_usage_turn_summary(event)
+        if event.cost_usd > 0:  # a local model costs nothing; the sidebar shows the tokens
+            self._chat_handle_usage_turn_summary(event)
         try:
             in_tok = int(getattr(event, "input_tokens", 0) or 0)
             out_tok = int(getattr(event, "output_tokens", 0) or 0)

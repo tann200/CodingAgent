@@ -118,8 +118,8 @@ async def _drive(interface, exercise, workspace, model) -> Turn:
 
         await get_provider_manager().initialize(force=True, probe=False)
         app = AgentApp(working_dir=workspace, trusted=True)
-        app.active_role = "full_stack_engineer"
-        app._bridge.set_active_role("full_stack_engineer")
+        app.active_role = "operational"
+        app._bridge.set_active_role("operational")
         orch = app._bridge._orchestrator
         async with app.run_test(size=(120, 40)) as pilot:
             if orch is None or not isinstance(orch.adapter, GeminiAdapter) or orch.adapter.default_model != model:

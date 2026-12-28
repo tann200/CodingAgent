@@ -240,6 +240,22 @@ SLASH_COVERAGE: dict[str, Coverage] = {
         test=f"{_MENUS}::test_help_aliases_and_unknown_submission",
         error_na="Documented alias of /reasoning; same handler.",
     ),
+    "thoughts": Coverage(
+        test="tests/e2e/test_tui_shows_the_work.py::test_thinking_tools_files_and_tasks_are_shown",
+        error_na="Only shows or hides lines; another word is refused with a note.",
+    ),
+    "tasks": Coverage(
+        test="tests/e2e/test_tui_shows_the_work.py::test_thinking_tools_files_and_tasks_are_shown",
+        error_na="Read-only list.",
+    ),
+    "models": Coverage(
+        test="tests/e2e/test_tui_shows_the_work.py::test_new_command_names",
+        error_na="Documented alias of /model; same handler.",
+    ),
+    "exit": Coverage(
+        test="tests/e2e/test_tui_shows_the_work.py::test_new_command_names",
+        error_na="Same action as /quit.",
+    ),
     "theme": Coverage(
         test=f"{_SYSTEM}::test_tui_e2e_real_settings_and_setup_screens_and_theme_persist",
         error=f"{_JOURNEYS}::test_settings_save_cancel_restart",
@@ -325,12 +341,10 @@ SCREEN_CONTROLS: tuple[tuple[str, str], ...] = (
     ("settings", "field_conceal_sensitive"),
     ("settings", "field_autonomous"),
     ("settings", "field_autonomous_permissive"),
-    ("settings", "field_lead_architect_provider"),
-    ("settings", "field_lead_architect_model"),
-    ("settings", "field_full_stack_engineer_provider"),
-    ("settings", "field_full_stack_engineer_model"),
-    ("settings", "field_qa_lead_provider"),
-    ("settings", "field_qa_lead_model"),
+    ("settings", "field_operational_provider"),
+    ("settings", "field_operational_model"),
+    ("settings", "field_strategic_provider"),
+    ("settings", "field_strategic_model"),
     ("settings", "field_context_window"),
     ("settings", "save_btn"),
     ("settings", "cancel_btn"),
@@ -418,9 +432,8 @@ SCREEN_COVERAGE: dict[tuple[str, str], Coverage] = {
             error=f"{_JOURNEYS}::test_invalid_endpoint_and_failed_route_save_keep_active_adapter",
         )
         for role, journey in (
-            ("lead_architect", "test_settings_route_used_by_next_request"),
-            ("full_stack_engineer", "test_role_models_survive_mount_and_unrelated_save"),
-            ("qa_lead", "test_settings_provider_route_persists_restarts_and_redacts"),
+            ("operational", "test_settings_route_used_by_next_request"),
+            ("strategic", "test_settings_provider_route_persists_restarts_and_redacts"),
         )
         for field in ("provider", "model")
     },
@@ -581,6 +594,7 @@ DOCUMENTED_SLASH_ALIASES: dict[str, str] = {
     "skill": "skills",
     "effort": "reasoning",
     "thinking": "reasoning",
+    "models": "model",
 }
 
 

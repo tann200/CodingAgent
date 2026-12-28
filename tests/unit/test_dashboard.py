@@ -141,7 +141,7 @@ class TestSystemSettingsEvents:
     def test_system_settings_posts_system_settings_loaded(self):
         bridge, bus, typed_bus, mock_app = _make_bridge()
         typed_bus.publish(SystemSettings(
-            active_mode="lead_architect",
+            active_mode="operational",
             theme="textual-dark",
             context_window=65536,
             default_provider="copilot",

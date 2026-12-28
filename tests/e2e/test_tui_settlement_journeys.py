@@ -73,8 +73,8 @@ async def test_pending_gate_interrupt_and_other_session(workspace, monkeypatch, 
     other_dir.mkdir()
     second = AgentApp(working_dir=other_dir, trusted=True)
     for app in (first, second):
-        app.active_role = "full_stack_engineer"
-        app._bridge.set_active_role("full_stack_engineer")
+        app.active_role = "operational"
+        app._bridge.set_active_role("operational")
     command = (
         "```yaml\nname: bash\narguments:\n"
         "  command: python3 -c \"from pathlib import Path; Path('count.txt').open('a').write('x')\"\n```"

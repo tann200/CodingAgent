@@ -45,6 +45,7 @@ from .tool_formatting import (
     render_question_block as _render_question_block,
     safe_dom_id as _safe_dom_id,
 )
+from .tool_view import base_name, command_lines, command_state, short_path, tasks_of, title_of, view_of
 from .approval_ui import approval_button_id_for_item, is_handled_approval_button_id, parse_approval_button
 
 class AppToolHandlersMixin(AgentAppProtocol):
@@ -69,7 +70,8 @@ class AppToolHandlersMixin(AgentAppProtocol):
     def handle_tool_start(self: AgentAppProtocol, event) -> None:
         logger.info(f"Tool start: {event.tool_name}  id={event.tool_id}")
         self._tool_call_count += 1
-        icon = _TOOL_ICONS.get(event.tool_name.lower(), "⠿")
+        self._active_thinking = None  # the next thought is a new one
+        icon = _TOOL_ICONS.get(base_name(event.tool_name), "⠿")
 
         if event.tool_id:
             self._tool_args[event.tool_id] = event.tool_args
@@ -81,8 +83,9 @@ class AppToolHandlersMixin(AgentAppProtocol):
             cmd_line = f"$ {cmd[:120]}{'…' if len(cmd) > 120 else ''}" if cmd else ""
             label = header + (f"\n{cmd_line}" if cmd_line else "")
         else:
-            args_fmt = _fmt_args(event.tool_args)
-            label = f"{icon} {event.tool_name}  {args_fmt}".rstrip()
+            title = title_of(event.tool_name, event.tool_args, self._workdir_text())
+            label = f"{icon} {title or event.tool_name + '  ' + _fmt_args(event.tool_args)}".rstrip()
+        self._now_doing = label.splitlines()[-1].lstrip("# ")[:60]
 
         widget = Static(
             f"[bold #facc15]{escape(label)}[/]",
@@ -93,24 +96,40 @@ class AppToolHandlersMixin(AgentAppProtocol):
             self._tool_widgets[event.tool_id] = widget
         try:
             self.query_one("#sb_tool_activity", Static).update(
-                f"{icon} {event.tool_name}"
+                escape(self._now_doing)
             )
             self.query_one("#sb_tool_count", Static).update(str(self._tool_call_count))
         except Exception:
             pass
         self._sched_chat_widget(widget)
 
+    def _workdir_text(self: AgentAppProtocol) -> str:
+        return str(getattr(self._bridge, "working_dir", "") or "")
+
     @on(ToolCallFinishEvent)
     def handle_tool_finish(self: AgentAppProtocol, event) -> None:
         logger.info(f"Tool finish: {event.tool_name}  ok={event.ok}")
-        icon = _TOOL_ICONS.get(event.tool_name.lower(), "✓" if event.ok else "✗")
+        icon = _TOOL_ICONS.get(base_name(event.tool_name), "✓" if event.ok else "✗")
         ok_icon = "✓" if event.ok else "✗"
         color = "#22c55e" if event.ok else "#ff5555"
         result_lines = event.result_text.strip().splitlines()
 
         cached_args = self._tool_args.pop(event.tool_id, {}) if event.tool_id else {}
+        data = getattr(event, "data", None)
+        self._count_file_changes(data)
 
         tool_lower = event.tool_name.lower()
+        tasks = tasks_of(event.tool_name, cached_args, data)
+        if tasks is not None:
+            self._show_tasks(tasks)
+            done = sum(state == "done" for state, _ in tasks)
+            row = f"[bold {color}]⚙ Tasks[/]  {done} of {len(tasks)} done" if tasks else f"[bold {color}]⚙ Tasks cleared[/]"
+            if event.tool_id and event.tool_id in self._tool_widgets:
+                self._tool_widgets.pop(event.tool_id).update(row)
+                self.query_one("#sb_tool_activity", Static).update("✓ Tasks")
+            else:
+                self._sched_chat_widget(Static(row, classes="tool_msg", markup=True))
+            return
         if tool_lower in ("todowrite", "manage_todo") and event.ok:
             try:
                 import json
@@ -175,8 +194,8 @@ class AppToolHandlersMixin(AgentAppProtocol):
             desc = cached_args.get("description", "")
             from .components import BashBlock
 
-            block = BashBlock(command=command, description=desc)
-            block.set_output(result_lines)
+            block = BashBlock(command=command, description=desc, state=command_state(data, event.ok), tail=10)
+            block.set_output(command_lines(data, event.result_text))
             if event.tool_id and event.tool_id in self._tool_widgets:
                 old_w = self._tool_widgets.pop(event.tool_id)
                 old_w.remove()
@@ -190,7 +209,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
                 self._sched_chat_widget(header)
                 self._sched_chat_widget(block)
             try:
-                self.query_one("#sb_tool_activity", Static).update("# bash done")
+                self.query_one("#sb_tool_activity", Static).update(f"{ok_icon} {escape(self._now_doing)}")
             except Exception:
                 pass
             return
@@ -200,6 +219,11 @@ class AppToolHandlersMixin(AgentAppProtocol):
             result_lines = result_lines[:60] + [f"… {extra} more lines"]
         result_display = "\n".join(result_lines)
         label = f"{icon} {event.tool_name}"
+        view = view_of(event.tool_name, cached_args, data, event.result_text, self._workdir_text())
+        if view is not None:
+            label = f"{icon} {view.title}" + (f"  ({view.note})" if view.note else "")
+            result_display = "\n".join(f"  {line}" for line in view.body)
+            color = color if not view.body else "#ff5555"
 
         sep = "\n" if result_display else ""
         lbl_escaped = escape(label)
@@ -221,7 +245,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
 
         try:
             self.query_one("#sb_tool_activity", Static).update(
-                f"{ok_icon} {event.tool_name}"
+                f"{ok_icon} {escape(self._now_doing)}"
             )
         except Exception:
             pass
@@ -253,7 +277,8 @@ class AppToolHandlersMixin(AgentAppProtocol):
     @on(DiffPreviewEvent)
     async def handle_diff_preview(self: AgentAppProtocol, event) -> None:
         logger.info(f"Diff preview: {event.path}")
-        use_inline = self._settings.get("diff_style", "side-by-side") == "inline"
+        # Side by side needs room, else every line is cut off.
+        use_inline = self._settings.get("diff_style", "side-by-side") == "inline" or self.size.width < 120
         requires_conf = bool(getattr(event, "requires_confirmation", False))
         if use_inline:
             from .components import InlineDiff
@@ -277,7 +302,11 @@ class AppToolHandlersMixin(AgentAppProtocol):
                 truncated=bool(getattr(event, "truncated", False)),
                 redacted=bool(getattr(event, "redacted", False)),
             )
-        await self._mount_chat_widget(widget)
+        widget._path = short_path(event.path, self._workdir_text()) if not requires_conf else event.path  # type: ignore[attr-defined]
+        if requires_conf:
+            await self._mount_chat_widget(widget)
+        else:
+            self._sched_chat_widget(widget)  # in line behind the row of its tool call
 
     @on(SideBySideDiff.Accepted)
     async def handle_diff_accepted(self: AgentAppProtocol, event) -> None:

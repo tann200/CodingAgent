@@ -156,6 +156,9 @@ class BridgeSubscriptionsMixin(AgentBridgeProtocol):
     def setup_subscriptions(self) -> None:
         """Subscribe to every event (via MessageBus only, Phase 5)."""
         self._setup_typed_subscriptions()
+        thought = _resolve_event_class("AgentThought")
+        if thought is not None and hasattr(self, "_typed_subscriptions"):
+            self._subscribe_typed(thought, self._make_typed_adapter("_on_agent_thought"))
 
         # RACE-FIX: Immediately seed the token monitor and sidebar with the
         # context length from providers.json so the TOKEN BUDGET max is correct

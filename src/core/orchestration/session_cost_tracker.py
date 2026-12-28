@@ -177,7 +177,9 @@ class SessionCostTracker:
 
         Publishes a ``usage.turn_summary`` event on the EventBus.
         """
-        cost = self._estimate_cost(
+        from src.core.security.placeholders import talks_to_local_server
+
+        cost = 0.0 if talks_to_local_server() else self._estimate_cost(  # a model of the user costs nothing
             prompt_tokens,
             completion_tokens,
             model,

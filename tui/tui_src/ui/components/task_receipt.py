@@ -11,6 +11,13 @@ from textual.containers import Vertical
 from textual.widgets import Collapsible, Static
 
 
+_SETTLEMENTS = {
+    "commit_requested": "changes kept", "committed": "changes kept", "commit_unconfirmed": "changes kept, not confirmed",
+    "kept_unfinished": "changes kept, work not finished", "rolled_back": "changes undone",
+    "rollback_failed": "could not undo everything", "no_open_snapshot": "nothing was changed",
+}
+
+
 def format_receipt_text(receipt: Mapping[str, Any]) -> str:
     """Format the main plain-text terminal receipt block (no reliance on color)."""
     outcome = str(receipt.get("outcome") or "blocked")
@@ -30,7 +37,8 @@ def format_receipt_text(receipt: Mapping[str, Any]) -> str:
     if failed:
         lines.append(f"  Checks FAIL:  {', '.join(failed)}")
     lines.append(f"  Not run:      {', '.join(not_run) if not_run else 'none'}")
-    lines.append(f"  Settlement:   {settlement}")
+    words = _SETTLEMENTS.get(settlement)
+    lines.append(f"  Settlement:   {settlement}" + (f" ({words})" if words else ""))
     if residual:
         lines.append(f"  Residual:     {', '.join(residual)}")
     if reason:

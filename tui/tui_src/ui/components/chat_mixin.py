@@ -107,6 +107,8 @@ class ChatDisplayMixin(AgentAppProtocol):
     def _should_auto_scroll(chat_log: VerticalScroll) -> bool:
         """Return True when the user is at (or within 2 lines of) the bottom of chat_log (TASK-38)."""
         try:
+            if getattr(chat_log, "_anchored", False) is True:  # follows until the user scrolls up
+                return getattr(chat_log, "_anchor_released", False) is not True
             if getattr(chat_log, "is_vertical_scroll_end", False):
                 return True
             max_y = float(getattr(chat_log, "max_scroll_y", 0) or 0)
@@ -448,6 +450,8 @@ class ChatDisplayMixin(AgentAppProtocol):
 
     async def _chat_handle_reasoning(self: AgentAppProtocol, event) -> None:
         self._finalize_stream()
+        if getattr(event, "complete", False):
+            self._active_thinking = None  # a finished thought never continues the one before
         from tui.tui_src.ui.components.thinking import ThinkingProcess  # type: ignore[import]
 
         active = getattr(self, "_active_thinking", None)
@@ -455,7 +459,8 @@ class ChatDisplayMixin(AgentAppProtocol):
             active.append_chunk(event.content)
             return
         widget = ThinkingProcess(event.content, event.start_time)
-        self._active_thinking = widget  # type: ignore[attr-defined]
+        widget.display = bool(getattr(self, "_show_thoughts", True))
+        self._active_thinking = None if getattr(event, "complete", False) else widget  # type: ignore[attr-defined]
         await self._mount_chat_widget(widget)
 
     async def _chat_handle_final_response(self: AgentAppProtocol, event) -> None:

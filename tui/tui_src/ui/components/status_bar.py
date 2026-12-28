@@ -32,16 +32,14 @@ logger = get_logger("status_bar")
 
 # Imported by the mixin so callers don't have to duplicate these dicts.
 ROLE_LABELS: dict[str, str] = {
-    "lead_architect": "LEAD ARCHITECT",
-    "full_stack_engineer": "FULL STACK ENGINEER",
-    "qa_lead": "QA LEAD",
+    "operational": "BUILD",
+    "strategic": "PLAN (reads only)",
     "system": "SYSTEM",
 }
 
 ROLE_COLORS: dict[str, str] = {
-    "lead_architect": "#a855f7",
-    "full_stack_engineer": "#3b82f6",
-    "qa_lead": "#22c55e",
+    "operational": "#3b82f6",
+    "strategic": "#a855f7",
     "system": "#666666",
 }
 

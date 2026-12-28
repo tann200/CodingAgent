@@ -150,13 +150,13 @@ saved sessions, persisted prompt recall and transcript exports.
 | Key | Action |
 | --- | --- |
 | `Ctrl+P` / `Ctrl+O` | Command palette |
-| `F2` | List models (`Ctrl+M` is sent as Enter by many terminals) |
+| `F2` | List models |
 | `Alt+C` | Copy the last answer |
 | `Ctrl+S` | Settings |
 | `Ctrl+B` | Toggle sidebar |
 | `Ctrl+L` | Console drawer |
 | `Ctrl+R` | Sessions |
-| `Shift+Tab` | Toggle plan mode |
+| `Shift+Tab` | Build or plan mode; in plan mode the model only reads |
 | `Esc` twice | Interrupt current work from chat (within 500 ms) |
 | `Alt+Y` / `Alt+A` / `Alt+N` | Allow / always allow where supported / deny |
 

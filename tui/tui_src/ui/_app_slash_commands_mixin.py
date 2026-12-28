@@ -27,37 +27,48 @@ logger = get_logger("app_slash")
 
 SLASH_HELP = """\
 Available commands:
-  /help          — show this list
-  /clear         — clear chat output (keeps history)
-  /new  /reset   — new session (clears history)
-  /compact       — compact conversation context
-  /undo          — undo last user message (removes it from history)
-  /revert [id]   — list snapshots, or restore an existing saved workspace snapshot
-  /continue      — restore & re-run previous task
-  /unfinished [N] — list work that was not finished, or go on with number N
-  /interrupt     — cancel running agent
-  /status        — show agent/provider/model status & runtime policy
-  /doctor        — diagnose running local models & flat tool schemas
-  /security [all|diff|secrets|sast|deps] [path] — run deterministic workspace security scan
-  /skills [name] — inspect packaged/workspace skills (alias: /skill); run /<skill-name> <request>
-  /reasoning [off|low|medium|high|unset|status] — set reasoning effort (aliases: /effort, /thinking)
-  /theme [name]  — list or switch built-in Textual TUI theme
-  /queue [ls|pop|clear|<prompt>] — manage queued follow-up prompts
-  /fast          — switch to fastest/smallest model (NANO tier)
-  /provider [n]  — list or switch provider by index/name
-  /model [n]     — list or switch model for active provider
-  /settings      — open settings screen
-  /setup         — guided first-run local runtime setup
-  /sessions      — browse saved sessions
-  /timeline      — view session message timeline
-  /diff          — show working-directory diff since last snapshot
-  /fork          — fork current session to a new independent copy
-  /copy [code [N]|all] — copy the last answer, a code block, or the whole conversation
-  /share  /export — copy the conversation as Markdown, or save it to a file
-  /rename <name> — rename the current session
-  /worktree [list|create|remove <id>] — manage git worktree isolation
-  /mcp [list|add <name> <cmd…>|status] — manage MCP servers
-  /quit          — exit the application"""
+
+Task
+  /interrupt       stop the running task (Esc twice)
+  /queue [ls|pop|clear|<text>]   follow-up tasks, run one after the other
+  /continue        go on with the previous task
+  /unfinished [N]  list work that was not finished, or go on with number N
+  /tasks           the to-do list of the agent (also in the sidebar)
+  /status          what is running, with which model and settings
+
+Changes
+  /diff            what was changed in the project
+  /revert [id]     list saved states of the project, or go back to one
+  /undo            remove your last message from the conversation
+  /worktree [list|create|remove <id>]   work in a separate copy of the project
+
+Conversation
+  /new             start a new conversation (also /reset)
+  /clear           empty the screen; the conversation goes on
+  /compact         shorten the conversation to free context
+  /sessions        open a saved conversation
+  /timeline        jump to a message
+  /fork, /rename <name>     copy or name this conversation
+  /copy [code [N]|all]      copy the last answer, a code block or everything
+  /share, /export           the conversation as Markdown
+
+Model
+  /model [n]       list the models, or choose one (also /models)
+  /provider [n]    list the providers, or choose one
+  /fast            choose the smallest model
+  /thoughts        show or hide the thoughts of the model
+  /reasoning [off|low|medium|high|unset]   how much the model thinks (also /effort, /thinking)
+
+Setup
+  /settings        providers, API keys, models, autonomy, display
+  /setup           connect a model server on this computer
+  /doctor          find problems with the setup
+  /theme [name]    colors
+  /mcp [list|add <name> <cmd…>|status]   more tools from MCP servers
+  /skills [name]   list the skills; run one with /<skill-name> <task> (also /skill)
+  /security [all|diff|secrets|sast|deps] [path]   look for security problems
+
+/help shows this list, /quit (or /exit) ends the program."""
 
 
 class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin):

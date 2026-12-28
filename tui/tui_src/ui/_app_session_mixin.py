@@ -180,6 +180,7 @@ class AppSessionMixin(AgentAppProtocol):
 
     def _reset_sidebar(self: AgentAppProtocol) -> None:
         self._modified_files.clear()
+        self._line_counts.clear()
         self.total_tokens = 0
         self.pending_tasks = 0
         self._queued_messages.clear()
@@ -194,6 +195,7 @@ class AppSessionMixin(AgentAppProtocol):
         self._latest_receipt = {}
         self._latest_status_line = ""
         try:
+            self._show_tasks([])
             self.query_one("#sb_task_status", Static).update("idle")
             self.query_one("#sb_plan_bar", Static).update("—")
             self.query_one("#sb_plan_desc", Static).update("")

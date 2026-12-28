@@ -148,6 +148,38 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
             w = Static(f"[red]Failed to switch theme:[/] {escape(str(exc))}", classes="error_msg", markup=True)
             await self._mount_chat_widget(w)
 
+    def _use_model_of_mode(self: AgentAppProtocol) -> None:
+        """Plan mode may have a model of its own in the settings."""
+        if self._settings.get("strategic_model", "none") in ("none", ""):
+            return
+        model = self._settings.get(f"{self.active_role}_model", "none")
+        provider = self._settings.get(f"{self.active_role}_provider", "none")
+        if model in ("none", ""):
+            model, provider = self._settings.get("default_model", "none"), self._settings.get("default_provider", "none")
+        if model not in ("none", ""):
+            self._bridge.update_role_model(model, provider_id="" if provider == "none" else provider)
+
+    async def _slash_thoughts(self: AgentAppProtocol, args: str) -> None:
+        """Show or hide what the model thinks."""
+        word = args.strip().lower()
+        if word not in ("", "show", "hide"):
+            self.notify("Use /thoughts, /thoughts show or /thoughts hide", severity="warning")
+            return
+        from .components.thinking import ThinkingProcess
+
+        self._show_thoughts = not self._show_thoughts if not word else word != "hide"
+        for widget in self.query(ThinkingProcess):
+            widget.display = self._show_thoughts
+        self._settings.set("show_thoughts", self._show_thoughts)
+        self._settings.save()
+        self.notify("Thoughts are shown" if self._show_thoughts else "Thoughts are hidden")
+
+    async def _slash_tasks(self: AgentAppProtocol) -> None:
+        """The to-do list in the chat, for a narrow window without the sidebar."""
+        words = {"done": "done", "in_progress": "now", "blocked": "blocked"}
+        text = "\n".join(f"  [{words.get(state, 'open'):>7}] {task}" for state, task in self._tasks)
+        await self._mount_chat_widget(Static(text or "The agent has no to-do list.", classes="system_msg", markup=False))
+
     async def _slash_reasoning(self: AgentAppProtocol, args: str) -> None:
         """TASK-29: /reasoning [off|low|medium|high|unset|reset|status] (aliases: /effort, /thinking)."""
         arg = (args or "").strip().lower()

@@ -82,6 +82,8 @@ class BridgeToolsMixin(AgentBridgeProtocol):
 
         tool_name = payload.get("title") or payload.get("tool", "unknown")
         tool_id = payload.get("tool_call_id") or payload.get("toolCallId", "")
+        if self._shown_already(str(tool_name), str(tool_id)):
+            return
         content = payload.get("content", [])
         result_text = ""
         if content and isinstance(content, list) and isinstance(content[0], dict):
@@ -122,15 +124,42 @@ class BridgeToolsMixin(AgentBridgeProtocol):
             ok = False
         self._post(
             ToolCallFinishEvent(
-                tool_name=tool_name, tool_id=tool_id, result_text=result_text, ok=ok
+                tool_name=tool_name, tool_id=tool_id, result_text=result_text, ok=ok,
+                data=next((d for d in (payload.get("rawOutput"), payload.get("raw_output"), raw_res_obj) if isinstance(d, dict)), None),
             )
         )
+
+    def _on_agent_thought(self, payload: dict) -> None:
+        """One finished thought: a line of its own, before the tools that follow it."""
+        import time
+
+        from tui.tui_src.ui.bus import DisplayReasoning
+
+        text = _ANSI_ESCAPE_RE.sub("", str(payload.get("text") or ""))
+        if text:
+            self._post(DisplayReasoning(content=text, start_time=time.monotonic(), complete=True))
+
+    def _shown_already(self, tool_name: str, tool_id: str) -> bool:
+        """A tool reports its end with its id, and the loop reports the same call once more without."""
+        from tui.tui_src.ui.tool_view import base_name
+
+        name = base_name(tool_name)
+        waiting: dict[str, int] = getattr(self, "_finished_calls", None) or {}
+        if tool_id:
+            waiting[name] = waiting.get(name, 0) + 1
+        elif waiting.get(name):
+            waiting[name] -= 1
+            return True
+        self._finished_calls = waiting
+        return False
 
     def _on_tool_error(self, payload: dict) -> None:
         from tui.tui_src.ui.bus import ToolCallErrorEvent
 
         tool_name = payload.get("title") or payload.get("tool", "unknown")
         tool_id = payload.get("tool_call_id") or payload.get("toolCallId", "")
+        if self._shown_already(str(tool_name), str(tool_id)):
+            return
         err_msg = str(payload.get("error", "Unknown error"))
         err_msg = _ANSI_ESCAPE_RE.sub("", err_msg)
         if len(err_msg) > _MAX_TUI_OUTPUT_CHARS:

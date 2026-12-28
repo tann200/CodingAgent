@@ -13,7 +13,7 @@ from tui.tui_src.ui.screens.session_list import SessionListScreen
 def test_core_bridge_active_role_property_and_setter():
     mock_app = MagicMock()
     bridge = AgentBridge(app=mock_app)
-    assert bridge.active_role == "lead_architect"
+    assert bridge.active_role == "operational"
 
     bridge.set_active_role("security_auditor")
     assert bridge.active_role == "security_auditor"
@@ -23,7 +23,7 @@ def test_core_bridge_active_role_property_and_setter():
 
     # Default fallback
     bridge.set_active_role("")
-    assert bridge.active_role == "lead_architect"
+    assert bridge.active_role == "operational"
 
 
 def test_session_list_offset_accounting_when_show_new_session_is_true(tmp_path: Path):

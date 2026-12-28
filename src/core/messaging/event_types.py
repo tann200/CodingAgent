@@ -91,6 +91,12 @@ class AgentPlanCommitted(Event):
 
 
 @dataclass
+class AgentThought(Event):
+    """Published with what the model thought in a finished turn; stays in order with the tool events."""
+    text: str
+
+
+@dataclass
 class AgentMessage(Event):
     """Published when the agent sends a human-readable status message."""
     message: str

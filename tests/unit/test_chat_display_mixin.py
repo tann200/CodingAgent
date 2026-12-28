@@ -46,7 +46,7 @@ class _StubApp:
 
     def __init__(self) -> None:
         self.is_streaming: bool = False
-        self.active_role: str = "lead_architect"
+        self.active_role: str = "operational"
         self.agent_running: bool = False
         self._current_stream = None
         self._tool_widgets: dict[str, Any] = {}

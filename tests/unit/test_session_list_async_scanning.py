@@ -13,7 +13,7 @@ async def test_session_list_screen_async_loading(tmp_path):
         "task_name": "Fix TypeScript bug",
         "timestamp": 1730678400,
         "message_count": 5,
-        "role": "lead_architect",
+        "role": "operational",
     }), encoding="utf-8")
 
     s2 = tmp_path / "session_20261103_02.json"

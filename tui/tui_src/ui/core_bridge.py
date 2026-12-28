@@ -183,7 +183,7 @@ class AgentBridge(
         self._thread_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="bridge")
 
         # AUTO-03: track active TUI role for system-prompt routing
-        self._active_role: str = "lead_architect"
+        self._active_role: str = "operational"
         self._deferred_init_done: bool = False
 
         if self.mock_backend:
@@ -230,11 +230,11 @@ class AgentBridge(
     @active_role.setter
     def active_role(self, role: str) -> None:
         """Set the active TUI execution role."""
-        self._active_role = str(role or "lead_architect")
+        self._active_role = str(role or "operational")
 
     def set_active_role(self, role: str) -> None:
         """Set the active TUI execution role."""
-        self._active_role = str(role or "lead_architect")
+        self._active_role = str(role or "operational")
 
     def _ensure_deferred_init(self) -> None:
         """Run trusted-gated deferred init once per bridge lifetime.

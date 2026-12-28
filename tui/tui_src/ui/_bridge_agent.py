@@ -22,11 +22,8 @@ logger = get_logger("bridge")
 
 # AUTO-03: Map TUI role names to CodingAgent system prompt names.
 TUI_ROLE_TO_PROMPT: dict[str, str] = {
-    "lead_architect": "strategic",  # planning, design
-    "strategic": "strategic",  # Shift+Tab Plan Mode direct mapping
-    "full_stack_engineer": "operational",  # execution, coding
-    "operational": "operational",
-    "qa_lead": "reviewer",  # review, testing
+    "operational": "operational",  # build: reads, changes and runs
+    "strategic": "strategic",  # Shift+Tab, plan: reads only
     "reviewer": "reviewer",
 }
 

@@ -24,6 +24,8 @@ TOOL_ICONS: dict[str, str] = {
     "websearch": "◈",
     "codesearch": "◇",
     "todowrite": "⚙",
+    "manage_todo": "⚙",
+    "delete_file": "✗",
     "question": "→",
     "skill": "→",
 }

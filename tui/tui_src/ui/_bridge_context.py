@@ -167,7 +167,7 @@ class BridgeContextMixin(AgentBridgeProtocol):
         self._post(
             RoleTransitionEvent(
                 from_role=payload.get("role") or payload.get("from_role", "system"),
-                to_role=payload.get("to_role", "lead_architect"),
+                to_role=payload.get("to_role", "operational"),
                 run_id=payload.get("run_id", ""),
             )
         )

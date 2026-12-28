@@ -189,8 +189,8 @@ async def test_tui_e2e_real_read_edit_verify_commit_and_sqlite_persistence(
 
     app = AgentApp(working_dir=ws, trusted=True)
     # Switch to operational coding role so workspace_write edits run cleanly.
-    app.active_role = "full_stack_engineer"
-    app._bridge.set_active_role("full_stack_engineer")
+    app.active_role = "operational"
+    app._bridge.set_active_role("operational")
 
     scenario = [
         "```yaml\nname: read_file\narguments:\n  path: calc.py\n```",
@@ -266,8 +266,8 @@ async def test_tui_e2e_interactive_bash_approval_deny_and_allow_buttons(
     _init_git_repo(ws)
 
     app = AgentApp(working_dir=ws, trusted=True)
-    app.active_role = "full_stack_engineer"
-    app._bridge.set_active_role("full_stack_engineer")
+    app.active_role = "operational"
+    app._bridge.set_active_role("operational")
 
     canary = ws / "should_not_exist.txt"
     allowed_file = ws / "approved_output.txt"
@@ -443,8 +443,8 @@ async def test_tui_e2e_mid_run_cancel_recovers_cleanly(
     _init_git_repo(ws)
 
     app = AgentApp(working_dir=ws, trusted=True)
-    app.active_role = "full_stack_engineer"
-    app._bridge.set_active_role("full_stack_engineer")
+    app.active_role = "operational"
+    app._bridge.set_active_role("operational")
 
     entered_llm = threading.Event()
 
@@ -491,8 +491,8 @@ async def test_tui_e2e_real_session_screen_timeline_fork_and_git_revert(
     _init_git_repo(ws)
 
     app = AgentApp(working_dir=ws, trusted=True)
-    app.active_role = "full_stack_engineer"
-    app._bridge.set_active_role("full_stack_engineer")
+    app.active_role = "operational"
+    app._bridge.set_active_role("operational")
     _bind_scripted_llm(
         monkeypatch,
         app,
@@ -841,8 +841,8 @@ async def test_tui_e2e_keyboard_approval_bar_alt_y_and_alt_n_without_mouse(
     from tui.tui_src.ui.components import ApprovalBar
 
     app = AgentApp(working_dir=ws, trusted=True)
-    app.active_role = "full_stack_engineer"
-    app._bridge.set_active_role("full_stack_engineer")
+    app.active_role = "operational"
+    app._bridge.set_active_role("operational")
 
     canary = ws / "kb_denied.txt"
     allowed_file = ws / "kb_allowed.txt"

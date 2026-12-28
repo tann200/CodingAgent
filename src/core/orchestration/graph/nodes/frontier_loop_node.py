@@ -136,19 +136,19 @@ async def _call_llm_for_turn(
     tools_schema: "list | None" = None,
 ) -> "tuple[Any, str, list]":
     """Call the LLM and extract ``(response, content_text, tool_calls)``."""
-    return await call_llm_for_turn_impl(
+    from src.core.orchestration.graph.thought_event import show_thought
+
+    answer = await call_llm_for_turn_impl(
         messages=messages,
-        provider_name=provider_name,
-        model_name=model_name,
-        orchestrator=orchestrator,
-        turns_taken=turns_taken,
+        provider_name=provider_name, model_name=model_name,
+        orchestrator=orchestrator, turns_taken=turns_taken,
         call_model_fn=call_model,
         model_tier=model_tier,
-        role=role,
-        runtime_policy=runtime_policy,
-        thinking_mode=thinking_mode,
-        tools_schema=tools_schema,
+        role=role, runtime_policy=runtime_policy,
+        thinking_mode=thinking_mode, tools_schema=tools_schema,
     )
+    show_thought(orchestrator, answer[0], answer[1], bool(answer[2]))
+    return answer
 
 
 async def _dispatch_tool_calls(

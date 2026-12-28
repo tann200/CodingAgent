@@ -46,8 +46,11 @@ SLASH_COMMANDS: list[str] = [
     "/reasoning",
     "/effort",
     "/thinking",
+    "/thoughts",
+    "/tasks",
     "/provider",
     "/model",
+    "/models",
     "/settings",
     "/setup",
     "/sessions",
@@ -62,6 +65,7 @@ SLASH_COMMANDS: list[str] = [
     "/worktree",
     "/mcp",
     "/quit",
+    "/exit",
 ]
 
 SLASH_COMMAND_DESCRIPTIONS: dict[str, str] = {
@@ -86,8 +90,11 @@ SLASH_COMMAND_DESCRIPTIONS: dict[str, str] = {
     "/reasoning": "set thinking/reasoning budget (off|low|medium|high|unset|status)",
     "/effort": "alias for /reasoning",
     "/thinking": "alias for /reasoning",
+    "/thoughts": "show or hide the thoughts of the model",
+    "/tasks": "show the to-do list of the agent",
     "/provider": "list or switch provider",
     "/model": "list or switch model",
+    "/models": "alias for /model",
     "/settings": "open settings screen",
     "/setup": "guided first-run local runtime setup",
     "/sessions": "browse saved sessions",
@@ -101,6 +108,7 @@ SLASH_COMMAND_DESCRIPTIONS: dict[str, str] = {
     "/worktree": "manage isolated git worktrees for tasks",
     "/mcp": "manage MCP servers: list | add <name> <cmd…> | status",
     "/quit": "exit the application",
+    "/exit": "alias for /quit",
 }
 
 

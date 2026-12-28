@@ -48,6 +48,9 @@ _TELEMETRY_EVENT_TYPES = frozenset(
 # Lifecycle events use reliable admission plus category-local FIFO dispatch.
 # ToolInvoked is included because it persists invocation state.
 _ORDERED_EVENT_CATEGORIES = {
+    "AgentThought": "tool",
+    "FileDiffPreview": "tool",
+    "ToolResult": "tool",
     "ToolExecuteStart": "tool",
     "ToolInvoked": "tool",
     "ToolExecuteFinish": "tool",

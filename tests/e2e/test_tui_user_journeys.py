@@ -284,7 +284,7 @@ async def test_model_menu_empty_and_missing_provider(workspace, tmp_path, monkey
         await pilot.click("#user_input")
         # A key that is pressed before the click has moved the focus is lost; no waiting brings it back.
         assert await _wait_until(pilot, lambda: app.query_one("#user_input").has_focus, timeout=5)
-        await pilot.press("ctrl+m")
+        await pilot.press("f2")
         # FA26-24: under load the menu render and the notice handlers lag the
         # keypresses; wait with the same predicates instead of bare assertions.
         assert await _wait_until(
@@ -368,9 +368,8 @@ async def test_role_models_survive_mount_and_unrelated_save(workspace, tmp_path)
     settings = data / "settings.json"
     prefs = data / "prefs.json"
     roles = {
-        "lead_architect": ("strata", "qwen4-35b-a3b"),
-        "full_stack_engineer": ("basalt", "qwen4-35b-a3b"),
-        "qa_lead": ("strata", "qwen3.5-9b"),
+        "operational": ("strata", "qwen4-35b-a3b"),
+        "strategic": ("strata", "qwen3.5-9b"),
     }
     original = {
         f"{role}_{field}": value
@@ -396,12 +395,12 @@ async def test_role_models_survive_mount_and_unrelated_save(workspace, tmp_path)
         assert original.items() <= json.loads(settings.read_text()).items()
         assert prefs.read_bytes() == before
         await pilot.press("ctrl+s")
-        await pick_select(pilot, "#field_qa_lead_provider", provider_option_index(app, "llama_server"))
-        assert app.screen.query_one("#field_qa_lead_model").value == "none"
+        await pick_select(pilot, "#field_strategic_provider", provider_option_index(app, "llama_server"))
+        assert app.screen.query_one("#field_strategic_model").value == "none"
         assert await pilot.click("#save_btn")
         saved = json.loads(settings.read_text())
-        assert saved["qa_lead_model"] == "none"
-        assert saved["qa_lead_provider"] == "llama_server"
+        assert saved["strategic_model"] == "none"
+        assert saved["strategic_provider"] == "llama_server"
         assert prefs.read_bytes() == before
 
 
@@ -418,10 +417,10 @@ async def test_settings_route_used_by_next_request(workspace, tmp_path, chat_end
         # list is published asynchronously, so wait for it before opening.
         assert await _wait_until(pilot, lambda: bool(app._settings.available_providers), timeout=10)
         await pilot.press("ctrl+s")
-        await pick_select(pilot, "#field_lead_architect_provider", provider_option_index(app, "strata"))
-        assert app.screen.query_one("#field_lead_architect_provider").value == "strata"
-        await pick_select(pilot, "#field_lead_architect_model", 1)
-        model = app.screen.query_one("#field_lead_architect_model").value
+        await pick_select(pilot, "#field_operational_provider", provider_option_index(app, "strata"))
+        assert app.screen.query_one("#field_operational_provider").value == "strata"
+        await pick_select(pilot, "#field_operational_model", 1)
+        model = app.screen.query_one("#field_operational_model").value
         assert model == "qwen4-35b-a3b"
         await focus_input(app, pilot, "baseurl_strata")
         await pilot.press("end", "ctrl+u", *endpoint)
@@ -437,7 +436,7 @@ async def test_settings_route_used_by_next_request(workspace, tmp_path, chat_end
         assert prefs["selected_model_name"] == model
         await pilot.press("ctrl+s")
         assert app.screen.query_one("#baseurl_strata").value == endpoint
-        assert app.screen.query_one("#field_lead_architect_model").value == model
+        assert app.screen.query_one("#field_operational_model").value == model
         await pilot.press("escape")
         assert await pilot.click("#user_input")
         await pilot.press(*"number", "enter")
@@ -470,10 +469,10 @@ async def test_settings_provider_route_persists_restarts_and_redacts(workspace, 
         await pilot.press("ctrl+s")
         assert await _wait_until(pilot, lambda: isinstance(app.screen, SettingsScreen), timeout=5)
 
-        await pick_select(pilot, "#field_qa_lead_provider", provider_option_index(app, "strata"))
-        qa_model = app.screen.query_one("#field_qa_lead_model")
+        await pick_select(pilot, "#field_strategic_provider", provider_option_index(app, "strata"))
+        qa_model = app.screen.query_one("#field_strategic_model")
         assert qa_model.value == "none"
-        await pick_select(pilot, "#field_qa_lead_model", 2)
+        await pick_select(pilot, "#field_strategic_model", 2)
         assert qa_model.value == model
 
         url_input = await focus_input(app, pilot, "baseurl_strata")
@@ -491,8 +490,8 @@ async def test_settings_provider_route_persists_restarts_and_redacts(workspace, 
         assert await _wait_until(pilot, lambda: not isinstance(app.screen, SettingsScreen), timeout=5)
 
         saved = json.loads(settings_path.read_text(encoding="utf-8"))
-        assert saved["qa_lead_provider"] == "strata"
-        assert saved["qa_lead_model"] == model
+        assert saved["strategic_provider"] == "strata"
+        assert saved["strategic_model"] == model
 
         prefs = json.loads(prefs_path.read_text(encoding="utf-8"))
         assert prefs["providers"]["strata"]["base_url"] == local_url
@@ -515,8 +514,8 @@ async def test_settings_provider_route_persists_restarts_and_redacts(workspace, 
         assert await _wait_until(
             pilot, lambda: isinstance(reopened.screen, SettingsScreen), timeout=5
         )
-        assert reopened.screen.query_one("#field_qa_lead_provider").value == "strata"
-        assert reopened.screen.query_one("#field_qa_lead_model").value == model
+        assert reopened.screen.query_one("#field_strategic_provider").value == "strata"
+        assert reopened.screen.query_one("#field_strategic_model").value == model
         assert reopened.screen.query_one("#baseurl_strata").value == local_url
         assert reopened.screen.query_one("#apikey_openai").value == ""
         summary = str(reopened.screen.query_one("#active_route_summary").render())
@@ -536,8 +535,8 @@ async def test_invalid_endpoint_and_failed_route_save_keep_active_adapter(worksp
         assert await _wait_until(pilot, lambda: bool(app._settings.available_providers), timeout=10)
         original = app._bridge._orchestrator.adapter
         await pilot.press("ctrl+s")
-        await pick_select(pilot, "#field_qa_lead_provider", provider_option_index(app, "strata"))
-        await pick_select(pilot, "#field_qa_lead_model", 2)
+        await pick_select(pilot, "#field_strategic_provider", provider_option_index(app, "strata"))
+        await pick_select(pilot, "#field_strategic_model", 2)
         endpoint = await focus_input(app, pilot, "baseurl_strata")
         await pilot.press("end", "ctrl+u", *"file:///tmp")
         assert await pilot.click("#save_btn")
@@ -558,13 +557,13 @@ async def test_invalid_endpoint_and_failed_route_save_keep_active_adapter(worksp
         await retry_click(pilot, "#save_btn")
         assert await _wait_until(pilot, lambda: "Could not save provider" in visible_text(app), timeout=5)
         assert endpoint.value == "http://127.0.0.1:12345"
-        assert app.screen.query_one("#field_qa_lead_model").value == "qwen3.5-9b"
+        assert app.screen.query_one("#field_strategic_model").value == "qwen3.5-9b"
         assert app._bridge._orchestrator.adapter is original
         assert not (data / "settings.json").exists()
         prefs.rmdir()
         assert await pilot.click("#cancel_btn")
         await pilot.press("ctrl+s")
-        assert app.screen.query_one("#field_qa_lead_model").value == "none"
+        assert app.screen.query_one("#field_strategic_model").value == "none"
         assert app.screen.query_one("#baseurl_strata").value == "http://127.0.0.1:8080/v1"
         assert not prefs.exists()
 
@@ -951,10 +950,8 @@ async def test_edit_updates_sidebar_and_expandable_evidence(workspace, monkeypat
         "Fixed addition in calc.py.",
     ])
     async with app.run_test(size=(150, 60)) as pilot:
-        await pilot.press("shift+tab")
-        assert "STRATEGIC" in str(app.query_one("#sb_role").render())
-        await pilot.press("shift+tab")
-        assert "OPERATIONAL" in str(app.query_one("#sb_role").render())
+        # No key before the task: a fresh start must be able to change files.
+        assert "BUILD" in str(app.query_one("#sb_role").render())
         assert await pilot.click("#user_input")
         await pilot.press(*"fix", "space", *"addition", "enter")
         assert await _wait_until(pilot, lambda: bool(app.query(".task_receipt_summary")), timeout=15)

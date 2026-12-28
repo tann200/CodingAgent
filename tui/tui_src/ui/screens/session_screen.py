@@ -123,7 +123,7 @@ class SessionScreen(SessionListScreen):
     BINDINGS = [
         ("escape", "close_sessions", "Close"),
         Binding("ctrl+f", "fork_session", "Fork", priority=True),
-        Binding("ctrl+r", "revert_session", "Revert", priority=True),
+        Binding("ctrl+z", "revert_session", "Revert", priority=True),
         Binding("ctrl+d", "delete_session", "Delete", priority=True),
         Binding("ctrl+n", "new_session", "New", priority=True),
         ("f", "fork_session", "Fork"),
@@ -131,7 +131,7 @@ class SessionScreen(SessionListScreen):
     ]
 
     # Override hint text to show new keybindings
-    _HINT_TEXT = "↑/↓ navigate  Enter resume  Ctrl+F fork  Ctrl+R revert  Ctrl+D delete  Ctrl+N new  Esc close"
+    _HINT_TEXT = "↑/↓ navigate  Enter resume  Ctrl+F fork  Ctrl+Z revert  Ctrl+D delete  Ctrl+N new  Esc close"
 
     def compose(self) -> ComposeResult:
         with Container(id="sessions_dialog"):
@@ -300,7 +300,7 @@ class SessionScreen(SessionListScreen):
             self.action_fork_session()
             event.prevent_default()
             return
-        if event.key == "ctrl+r":
+        if event.key == "ctrl+z":
             self.action_revert_session()
             event.prevent_default()
             return

@@ -34,7 +34,7 @@ class _StubApp:
     """Minimal host class that satisfies StatusBarMixin's attribute contract."""
 
     def __init__(self) -> None:
-        self.active_role: str = "lead_architect"
+        self.active_role: str = "operational"
         self.is_streaming: bool = False
         self.agent_running: bool = False
         self.total_tokens: int = 0
@@ -71,9 +71,8 @@ class _App(_StubApp, StatusBarMixin):
 class TestRoleDicts:
     def test_role_labels_keys(self):
         assert set(ROLE_LABELS) == {
-            "lead_architect",
-            "full_stack_engineer",
-            "qa_lead",
+            "operational",
+            "strategic",
             "system",
         }
 
@@ -141,24 +140,24 @@ class TestUpdateRoleDisplay:
         self.app._make("sb_role")
 
     def test_known_role_uses_label(self):
-        self.app._update_role_display("lead_architect")
-        assert "LEAD ARCHITECT" in self.app._widgets["sb_role"]._content
+        self.app._update_role_display("operational")
+        assert "BUILD" in self.app._widgets["sb_role"]._content
 
     def test_known_role_uses_color(self):
-        self.app._update_role_display("qa_lead")
-        assert ROLE_COLORS["qa_lead"] in self.app._widgets["sb_role"]._content
+        self.app._update_role_display("strategic")
+        assert ROLE_COLORS["strategic"] in self.app._widgets["sb_role"]._content
 
     def test_unknown_role_uppercases(self):
         self.app._update_role_display("custom_role")
         assert "CUSTOM ROLE" in self.app._widgets["sb_role"]._content
 
     def test_sets_sub_title(self):
-        self.app._update_role_display("full_stack_engineer")
-        assert "FULL STACK ENGINEER" in self.app.sub_title
+        self.app._update_role_display("strategic")
+        assert "PLAN" in self.app.sub_title
 
     def test_missing_widget_does_not_raise(self):
         app = _App()
-        app._update_role_display("lead_architect")  # must not raise
+        app._update_role_display("operational")  # must not raise
 
 
 # ---------------------------------------------------------------------------
@@ -170,13 +169,13 @@ class TestUpdateStatusBar:
     def setup_method(self):
         self.app = _App()
         self.app._make("status_left")
-        self.app.active_role = "lead_architect"
+        self.app.active_role = "operational"
         self.app.total_tokens = 1000
         self.app.context_window = 8192
 
     def test_shows_role_label(self):
         self.app._update_status_bar()
-        assert "LEAD ARCHITECT" in self.app._widgets["status_left"]._content
+        assert "BUILD" in self.app._widgets["status_left"]._content
 
     def test_shows_token_counts(self):
         self.app._update_status_bar()
@@ -221,7 +220,7 @@ class TestAutonomyVisibility:
         set_autonomous(False)
         self.app = _App()
         self.app._make("status_left")
-        self.app.active_role = "lead_architect"
+        self.app.active_role = "operational"
         self.app.total_tokens = 0
         self.app.context_window = 8192
 

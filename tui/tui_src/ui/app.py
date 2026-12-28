@@ -83,7 +83,6 @@ class AgentApp(
         ("ctrl+l", "toggle_console", "console"),
         ("ctrl+o", "show_commands", "commands"),
         ("ctrl+s", "open_settings", "settings"),
-        ("ctrl+m", "open_model_picker", "model"),  # many terminals send Enter for it
         ("f2", "open_model_picker", "model"),
         Binding("alt+c", "copy_answer", "copy", priority=True),
         ("ctrl+q", "quit_app", "quit"),
@@ -91,7 +90,7 @@ class AgentApp(
     ]
     CSS_PATH = "styles/app.tcss"
 
-    active_role = reactive("lead_architect")
+    active_role = reactive("operational")
     total_tokens = reactive(0)
     context_window = reactive(32000)
     pending_tasks = reactive(0)
@@ -118,14 +117,14 @@ class AgentApp(
         if plugin_dir is not None:
             self._initial_plugin_dir = plugin_dir
 
-        _init_wd: Optional[Path] = getattr(self, "_initial_working_dir", None)
-        self._bridge = AgentBridge(self, working_dir=_init_wd, mock_backend=mock_backend)
+        self._bridge = AgentBridge(self, working_dir=getattr(self, "_initial_working_dir", None), mock_backend=mock_backend)
         self._session_id: str = str(_uuid.uuid4())
         self._session_custom_title: Optional[str] = None
         self._current_stream = None  # type: ignore[assignment]
         self._active_stream_view = None  # type: ignore[assignment]
         self._active_thinking = None  # type: ignore[assignment]
         self._modified_files: list[str] = []
+        self._line_counts, self._tasks, self._show_thoughts, self._now_doing = {}, [], True, ""
         self._settings = SettingsStore()
         self._last_esc_time: float = 0.0
         self._tool_widgets: dict[str, Static] = {}
@@ -190,6 +189,8 @@ class AgentApp(
                 yield Static(str(self._bridge.working_dir or "."), id="sb_workdir", markup=False)
                 yield Static("○ —", id="sb_git")
                 yield Static("Pending: 0 | Queue: 0", id="sb_session")
+                yield Label("TASKS", id="sb_tasks_title", classes="sb_title")
+                yield Static("", id="sb_tasks")
                 yield Label("MODEL & BUDGET", classes="sb_title")
                 yield Static("disconnected", id="sb_provider", markup=False)
                 yield Static("—", id="sb_model_info", markup=False)
@@ -226,14 +227,13 @@ class AgentApp(
             self._at_picker_widget = self.query_one("#file_picker", FilePickerOverlay)
         except Exception:
             pass
-        self._update_role_display("system")
+        self._update_role_display(self.active_role)
         self._update_status_bar()
-        console = self.query_one("#console_panel", ConsolePanel)
+        self._start_display()
         if not self._settings.get("console_visible", False):
-            console.add_class("hidden")
-        saved_theme = self._settings.get("theme", "textual-dark")
+            self.query_one("#console_panel", ConsolePanel).add_class("hidden")
         try:
-            self.theme = saved_theme
+            self.theme = self._settings.get("theme", "textual-dark")
         except Exception:
             pass
         try:
@@ -284,7 +284,7 @@ class AgentApp(
     @on(Button.Pressed, "#jump_to_latest_btn")
     def _on_jump_to_latest(self) -> None:
         try:
-            self.query_one("#chat_log", VerticalScroll).scroll_end(animate=False)
+            self.query_one("#chat_log", VerticalScroll).anchor()
             self._set_jump_banner_visible(False)
         except Exception:
             pass
@@ -673,6 +673,7 @@ class AgentApp(
                 pass
         self._update_role_display(self.active_role)
         self._update_status_bar()
+        self._use_model_of_mode()
         self.notify(f"Mode: {mode_name}")
 
     def _decide_active_approval(self, decision: str) -> None:

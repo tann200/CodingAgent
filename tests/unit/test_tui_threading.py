@@ -58,7 +58,7 @@ def _make_bridge():
     mock_app._save_session_snapshot = MagicMock()
 
     # Suppress role-config lookup (no file system dependency)
-    bridge._active_role = "full_stack_engineer"
+    bridge._active_role = "operational"
 
     return bridge
 

@@ -20,10 +20,10 @@ def _get_config_dir() -> Path:
 CONFIG_DIR = None  # type: ignore[assignment]
 CONFIG_FILE = None  # type: ignore[assignment]
 
+_OLD_ROLES = ("lead_architect_", "full_stack_engineer_", "qa_lead_")
 AGENTS = [
-    {"id": "lead_architect", "label": "Lead Architect"},
-    {"id": "full_stack_engineer", "label": "Full Stack Engineer"},
-    {"id": "qa_lead", "label": "QA Lead"},
+    {"id": "operational", "label": "Model"},
+    {"id": "strategic", "label": "Model for plan mode (none: the same)"},
 ]
 
 TEXTUAL_THEMES = [
@@ -53,16 +53,14 @@ DEFAULTS: Dict[str, Any] = {
     "theme": "textual-dark",
     "default_provider": "none",
     "default_model": "none",
-    "lead_architect_provider": "none",
-    "lead_architect_model": "none",
-    "full_stack_engineer_provider": "none",
-    "full_stack_engineer_model": "none",
-    "qa_lead_provider": "none",
-    "qa_lead_model": "none",
+    "operational_provider": "none",
+    "operational_model": "none",
+    "strategic_provider": "none",
+    "strategic_model": "none",
     "console_visible": False,
     "sidebar_visible": True,
     "context_window": 32000,
-    "active_mode": "lead_architect",
+    "active_mode": "operational",
     # GAP-CONFIG-1: diff render style — "side-by-side" or "inline"
     "diff_style": "side-by-side",
     # GAP-CONFIG-2: mouse/keyboard scroll speed (lines per tick, 1–10)
@@ -103,7 +101,11 @@ class SettingsStore:
                 with open(self._path, "r", encoding="utf-8") as f:
                     saved = json.load(f)
                 if isinstance(saved, dict):
-                    self._data.update(saved)
+                    # The model of the old role "Lead Architect" was the one the tasks ran with.
+                    for key in ("provider", "model"):
+                        if f"lead_architect_{key}" in saved:
+                            saved.setdefault(f"operational_{key}", saved[f"lead_architect_{key}"])
+                    self._data.update({k: v for k, v in saved.items() if not k.startswith(_OLD_ROLES)})
                     window = saved.get("context_window")
                     if isinstance(window, int) and window > 0:
                         self.saved_context_window = window

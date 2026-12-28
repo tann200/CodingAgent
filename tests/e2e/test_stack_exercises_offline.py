@@ -78,8 +78,8 @@ async def test_scripted_stack(exercise, interface, monkeypatch, tmp_path, capsys
         receipt = json.loads(output)["receipt"]
     else:
         app = AgentApp(working_dir=root, trusted=True)
-        app.active_role = "full_stack_engineer"
-        app._bridge.set_active_role("full_stack_engineer")
+        app.active_role = "operational"
+        app._bridge.set_active_role("operational")
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.click("#user_input")
             app.query_one("#user_input").load_text(exercise.prompt)

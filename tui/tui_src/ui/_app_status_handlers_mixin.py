@@ -6,11 +6,12 @@ to a ≤400-line core.
 
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING, cast
 
 from rich.markup import escape
 from textual import on
-from textual.widgets import Static
+from textual.widgets import Label, Static
 
 from .bus import (
     ContextCompactedEvent,
@@ -37,6 +38,7 @@ from .components import SideBySideDiff
 from .logging import get_logger
 
 from ._app_protocol import AgentAppProtocol
+from .tool_view import inner, lines_changed, short_path
 
 if TYPE_CHECKING:
     from textual.notifications import SeverityLevel
@@ -237,12 +239,82 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         phase = str(getattr(event, "phase", "") or "idle")
         prog = str(getattr(event, "last_progress", "") or "—")[:80]
         act = str(getattr(event, "action", "") or "Ready")
-        line = f"Phase: {phase} | {secs:.1f}s | Last: {prog} | Action: {act}"
+        # The card in the chat shows the outcome in full; here it would be cut off.
+        last = "" if prog.startswith("Outcome:") else f" | Last: {prog}"
+        line = f"Phase: {phase} | {secs:.1f}s{last} | Action: {act}"
         self._latest_status_line = line
+        self._run_clock(phase == "starting")
         try:
             self.query_one("#sb_task_status", Static).update(escape(line))
         except Exception:
             pass
+
+    def _start_display(self: AgentAppProtocol) -> None:
+        self._show_tasks([])
+        self._show_thoughts = bool(self._settings.get("show_thoughts", True))
+        self.query_one("#chat_log").anchor()  # follow new output until the user scrolls up
+
+    def _run_clock(self: AgentAppProtocol, running: bool) -> None:
+        """Show every second that the task goes on, and with what."""
+        timer = getattr(self, "_clock_timer", None)
+        if timer is not None:
+            timer.stop()
+        self._clock_timer = None
+        if not running:
+            return
+        self._now_doing, started = "", time.monotonic()
+
+        def tick() -> None:
+            if not self.agent_running:
+                return
+            doing = getattr(self, "_now_doing", "") or "thinking"
+            self.query_one("#sb_task_status", Static).update(escape(f"Phase: working {int(time.monotonic() - started)} s | {doing} | Esc to cancel"))
+
+        try:
+            self.query_one("#sb_status", Static).update("Status: working")
+            self._clock_timer = self.set_interval(1.0, tick)
+        except Exception as exc:
+            logger.debug("no clock: %s", exc)
+
+    def _count_file_changes(self: AgentAppProtocol, data: object) -> None:
+        """Add up the changed lines of each file for the sidebar."""
+        added, removed = lines_changed(data)
+        path = short_path(inner(data).get("path"), str(self._bridge.working_dir or ""))
+        if path and (added or removed):
+            counts = self._line_counts
+            before = counts.get(path, (0, 0))
+            counts[path] = (before[0] + added, before[1] + removed)
+            self._show_modified_files()
+
+    def _show_tasks(self: AgentAppProtocol, tasks: list[tuple[str, str]]) -> None:
+        """The to-do list of the agent in the sidebar, hidden while there is none."""
+        self._tasks = tasks
+        marks = {"done": "[#22c55e]\\[✓][/]", "in_progress": "[bold #facc15]\\[•][/]", "blocked": "[#ff5555]\\[!][/]", "cancelled": "[dim]\\[-][/]"}
+        lines = []
+        for state, text in tasks:
+            mark = marks.get(state, "\\[ ]")
+            words = escape(text)
+            lines.append(f"{mark} " + (f"[dim]{words}[/]" if state in ("done", "cancelled") else f"[bold]{words}[/]" if state == "in_progress" else words))
+        done = sum(state == "done" for state, _ in tasks)
+        title, body = self.query_one("#sb_tasks_title", Label), self.query_one("#sb_tasks", Static)
+        title.update(f"TASKS {done}/{len(tasks)}")
+        body.update("\n".join(lines))
+        title.display = body.display = bool(tasks)
+
+    def _show_modified_files(self: AgentAppProtocol) -> None:
+        lines, workdir = [], str(getattr(self._bridge, "working_dir", "") or "")
+        shown = self._modified_files[-12:]
+        if len(self._modified_files) > len(shown):
+            lines.append(f"[dim]… {len(self._modified_files) - len(shown)} more[/]")
+        for fp in shown:
+            if fp.startswith("[deleted]"):
+                lines.append(f"[bold #ff5555]✗[/] {escape(short_path(fp[9:].strip(), workdir))}")
+                continue
+            path = short_path(fp, workdir)
+            added, removed = self._line_counts.get(path, (0, 0))
+            count = f"  [#22c55e]+{added}[/] [#ff5555]−{removed}[/]" if added or removed else ""
+            lines.append(f"[#22c55e]✓[/] {escape(path)}{count}")
+        self.query_one("#sb_files", Static).update("\n".join(lines) if lines else "None")
 
     @on(TaskReceiptEvent)
     async def handle_task_receipt(self: AgentAppProtocol, event) -> None:
@@ -264,7 +336,8 @@ class AppStatusHandlersMixin(AgentAppProtocol):
             self.query_one("#sb_status", Static).update(f"Settlement: {escape(str(receipt['settlement']))}")
         from .components.task_receipt import TaskReceiptCard
 
-        card = TaskReceiptCard(receipt)
+        workdir = str(getattr(self._bridge, "working_dir", "") or "")
+        card = TaskReceiptCard({**receipt, "files": [short_path(name, workdir) for name in receipt.get("files") or []]})
         await self._mount_chat_widget(card)
 
     # ── File modification ─────────────────────────────────────────────────
@@ -275,15 +348,7 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         if event.file_path and event.file_path not in self._modified_files:
             self._modified_files.append(event.file_path)
         try:
-            lines = []
-            for fp in self._modified_files[-5:]:
-                if fp.startswith("[deleted]"):
-                    lines.append(f"[bold #ff5555]✗[/] {escape(fp[9:].strip())}")
-                else:
-                    lines.append(f"[#22c55e]✓[/] {escape(fp)}")
-            self.query_one("#sb_files", Static).update(
-                "\n".join(lines) if lines else "None"
-            )
+            self._show_modified_files()
         except Exception:
             pass
         if event.diff:

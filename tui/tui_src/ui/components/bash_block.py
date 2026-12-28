@@ -47,22 +47,24 @@ class BashBlock(Vertical):
 
     collapsed: reactive[bool] = reactive(True)
 
-    def __init__(self, description: str = "", command: str = "", **kwargs: Any) -> None:
+    def __init__(self, description: str = "", command: str = "", state: str = "", tail: int = 0, **kwargs: Any) -> None:
         super().__init__(**kwargs)
+        self._state = state
+        self._tail = tail  # closed: the last lines, where tests report; 0 = the first ones
         self._description = strip_terminal_controls(description)
         self._command = strip_terminal_controls(command)
         self._output_lines: list[str] = []
 
     def _title_text(self) -> str:
-        desc = self._description or "bash"
+        desc = " ".join(part for part in (self._state, self._description or ("" if self._state else "bash")) if part)
         if self._command:
             short_cmd = self._command if len(self._command) <= 64 else self._command[:61] + "..."
-            return f"{desc} — $ {short_cmd}"
+            return f"{desc} $ {short_cmd}" if self._state and not self._description else f"{desc} — $ {short_cmd}"
         return desc
 
     def compose(self) -> ComposeResult:
         children: list[Any] = []
-        if self._command:
+        if self._command and not (self._state and len(self._command) <= 64):  # the title shows it
             children.append(Label(f"$ {self._command}", classes="bash-cmd", markup=False))
         children.append(Static("", classes="bash-output", markup=False))
         yield Collapsible(*children, title=Text(self._title_text()), collapsed=False, classes="bash-collapsible")  # type: ignore[arg-type]
@@ -89,7 +91,7 @@ class BashBlock(Vertical):
             self.collapsed = False
 
     def on_click(self) -> None:
-        if len(self._output_lines) > MAX_VISIBLE_LINES:
+        if len(self._output_lines) > (self._tail or MAX_VISIBLE_LINES):
             self.collapsed = not self.collapsed
 
     def watch_collapsed(self, value: bool) -> None:  # noqa: FBT001
@@ -107,7 +109,10 @@ class BashBlock(Vertical):
             return
 
         t = Text()
-        if self.collapsed and len(lines) > MAX_VISIBLE_LINES:
+        if self.collapsed and self._tail and len(lines) > self._tail:
+            t.append(f"({len(lines) - self._tail} earlier lines, click to show all)\n", style="dim")
+            t.append("\n".join(lines[-self._tail:]))
+        elif self.collapsed and len(lines) > MAX_VISIBLE_LINES:
             visible = lines[:MAX_VISIBLE_LINES]
             hidden = len(lines) - MAX_VISIBLE_LINES
             t.append("\n".join(visible))
