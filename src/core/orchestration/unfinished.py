@@ -74,7 +74,7 @@ def set_aside_unchecked(results: Dict[str, Any]) -> None:
         elif name != "security" and _NOT_STARTED.search(str(result.get("error") or "")):
             error = str(result.pop("error"))
             missing = f"{str(result.get('command') or name).split(' ')[0]} is not installed" if error == "missing_toolchain" else error
-            result.update(status="skipped", unchecked=True, error_code=error[:80], reason=str(result.get("hint") or missing))
+            result.update(status="skipped", unchecked=True, error_code=error[:80], reason=str(result.get("hint") or result.get("reason") or missing))
 
 
 def _details(result: Mapping[str, Any]) -> str:

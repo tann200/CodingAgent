@@ -21,11 +21,11 @@ _SOURCE_SUFFIXES = frozenset(
      ".hpp", ".rb", ".php", ".swift", ".scala", ".gd"}
 )
 _NOT_THE_CHANGE = re.compile(
-    r"(^|/)(tests?|testing|__tests__|specs?)/|(^|/)test_[^/]*$|(_test|\.test|\.spec)\.\w+$|(^|/)\."
+    r"(?i:(^|/)(tests?|testing|__tests__|specs?)/|(^|/)test_[^/]*$|(_test|\.test|\.spec)\.\w+$)|(^|/)\."
     r"|(?<![\w.])[A-Z]\w*Tests?\.cs$|(^|[./])[A-Z]\w*\.Tests/",
 )
 _TEST = re.compile(
-    r"(^|/)(tests?|testing|__tests__|specs?)/|(^|/)test_[^/]*$|(_test|\.test|\.spec)\.\w+$"
+    r"(?i:(^|/)(tests?|testing|__tests__|specs?)/|(^|/)test_[^/]*$|(_test|\.test|\.spec)\.\w+$)"
     r"|(?<![\w.])[A-Z]\w*Tests?\.cs$|(^|[./])[A-Z]\w*\.Tests/",
 )
 #: Whole words only: ``template.js`` and ``debugger.py`` are no scratch files.

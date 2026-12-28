@@ -20,7 +20,7 @@ _BUNDLED = Path(__file__).resolve().parents[2] / "config" / "packs"
 _MAX_BYTES = 64 * 1024
 _MAX_PACKS = 50
 _MAX_CHECKS = 10
-_PLACEHOLDER = re.compile(r"\{(?:project|pack|needs|python)\}")
+_PLACEHOLDER = re.compile(r"\{(?:project|project_file|pack|needs|python)\}")
 _LIST_ARGS = {"{changed}", "{related_tests}", "{go_packages}", "{crates}"}
 
 
