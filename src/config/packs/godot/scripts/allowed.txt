@@ -1,0 +1,3 @@
+# Godot lines that are known-benign on this check; one substring per line.
+# A line matching an entry here does not fail the check. Add entries only
+# with the reason in a comment above the line.

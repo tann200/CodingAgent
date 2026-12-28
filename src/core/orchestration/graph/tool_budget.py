@@ -54,9 +54,20 @@ def is_model_visible_mcp(entry: Any) -> bool:
     ``deferred``, or ``codemode`` — or explicitly allowlisted by a preset/group
     unlock — may enter a model-facing schema set. Everything else stays
     registered but hidden.
+
+    PK-13: a server whose tools a matching pack groups is pack-managed: its
+    entries never enter the plain MCP set (a loaded group's tools are exposed
+    by the runtime policy's group path instead), so tools that no group names
+    stay hidden.
     """
     if not isinstance(entry, Mapping):
         return False
+    server = str(entry.get("mcp_server") or "")
+    if server:
+        from src.tools.tool_group_tools import is_pack_managed_server
+
+        if is_pack_managed_server(server):
+            return False
     if str(entry.get("schema_visibility") or "").strip().lower() == "alias_only":
         return False
     exposure = str(
