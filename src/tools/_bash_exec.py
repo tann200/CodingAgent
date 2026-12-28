@@ -66,6 +66,7 @@ from src.tools._security import (
     SAFE_COMMANDS,  # noqa: F401
     SED_WRITE_FLAGS,
 )
+from src.tools._script_input import deletion_hint
 from src.tools._bash_steps import enabled_steps, run_steps
 from src.tools._tool import PermissionKind, tool
 from src.tools.bash_security import (
@@ -128,7 +129,7 @@ def _refuse_unsandboxed(command: str, workdir: Path) -> Optional[Dict[str, Any]]
     """The checks ``bash()`` applies to one command without a sandbox (FA26-19)."""
     hit = _check_gate1_dangerous_patterns(command)
     if hit is not None:
-        return {"status": "error", "error": f"Command contains dangerous pattern '{hit}'."}
+        return {"status": "error", "error": f"Command contains dangerous pattern '{hit}'.{deletion_hint(command)}"}
     level, reasons = analyze_bash_command(command, working_dir=str(workdir))
     if level in (BashRiskLevel.BLOCKED, BashRiskLevel.DANGEROUS):
         return {"status": "error", "error": f"Command blocked: {'; '.join(reasons)}"}

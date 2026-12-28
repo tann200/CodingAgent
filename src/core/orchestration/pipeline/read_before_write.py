@@ -12,6 +12,7 @@ the fail-closed contract is unchanged.
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from typing import Any, Collection, Dict, Optional, cast
 
@@ -31,6 +32,24 @@ def _extract_path_arg(args: dict) -> Optional[str]:
         if val:
             return cast(str, val)
     return None
+
+
+def _all_known(orch: Any, root: Path, folder: Path) -> bool:
+    """The session read or wrote every file in *folder*, build output aside (FA26-79)."""
+    from src.tools.guardrails import known_in_session, version_matches
+
+    found = 0
+    for place, folders, files in os.walk(folder.resolve()):
+        here = Path(place)
+        if any((here / name).is_symlink() for name in folders):
+            return False
+        folders[:] = [name for name in folders if not is_build_folder(root, here / name)]
+        for name in files:
+            path = str(here / name)
+            found += 1
+            if found > 200 or not known_in_session(orch, path) or not version_matches(orch, path):
+                return False
+    return found > 0
 
 
 def _check_read_before_write(
@@ -55,7 +74,7 @@ def _check_read_before_write(
             return refused
         if name == "delete_file" and target.is_dir() and is_build_folder(Path(eff_wd).resolve(), target.resolve()):
             return None  # caches and build output: nothing in them has to be read first
-        from src.tools.guardrails import _get_ctx_read_files, _global_lock, note_unseen_change, version_matches
+        from src.tools.guardrails import _get_ctx_read_files, _global_lock, note_unseen_change, remember_file_version, version_matches
 
         with _global_lock:
             in_guardrails = resolved_path in _get_ctx_read_files()
@@ -76,6 +95,10 @@ def _check_read_before_write(
         current = known and version_matches(orch, resolved_path)
         if known and by_text and not current and target.exists():
             note_unseen_change(orch, resolved_path)  # a later whole-file write still needs a read
+            return None
+        if name == "delete_file" and not current and target.is_dir() and _all_known(orch, Path(eff_wd).resolve(), target):
+            orch._session_read_files.add(resolved_path)  # the tool checks once more
+            remember_file_version(orch, resolved_path)
             return None
         if target.exists() and not current:
             from src.core.orchestration.tool_output_reducer import is_surgical_preview_edit_allowed

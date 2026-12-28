@@ -129,6 +129,7 @@ def preflight_check_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]
                 split_shell_segments,
             )
             from src.tools._bash_exec import _is_os_sandbox_enforced
+            from src.tools._script_input import deletion_hint
             from src.tools._bash_steps import chains_enabled, enabled_steps
 
             cmd_str = str(command)
@@ -140,7 +141,7 @@ def preflight_check_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]
                     "ok": False,
                     "error": (
                         f"Preflight: bash command blocked as dangerous: "
-                        f"{'; '.join(risk_reasons)}."
+                        f"{'; '.join(risk_reasons)}.{deletion_hint(cmd_str)}"
                     ),
                 }
             try:
