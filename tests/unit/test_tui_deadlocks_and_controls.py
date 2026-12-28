@@ -61,6 +61,45 @@ class TestUndoDeadlockAndSync:
         assert result["ok"] is True
         assert [m["content"] for m in bridge._orchestrator.msg_mgr.messages] == ["first", "a1"]
 
+    def test_undo_removes_the_whole_last_turn_and_mirrors_msg_mgr(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A real session ends every turn with an assistant reply.  Undoing the last
+        user message must remove that whole turn so the bridge history mirrors
+        msg_mgr.  Bug-hunt: popping only the user tuple left the reply orphaned, and
+        the caller's cleanup loop then ate the previous turn's reply too — the LLM
+        context and the persisted history diverged and _save_history made it stick."""
+        import tui.tui_src.ui._bridge_session as _bs
+
+        monkeypatch.setattr(_bs, "HISTORY_PATH", tmp_path / "history.json")
+
+        class _DummyBridge(BridgeSessionMixin):
+            def __init__(self) -> None:
+                self._history_lock = threading.Lock()
+                self.history = [
+                    ("user", "u1"), ("assistant", "a1"),
+                    ("user", "u2"), ("assistant", "a2"),
+                ]
+                self._orchestrator = SimpleNamespace(
+                    _msg_mgr_lock=threading.Lock(),
+                    msg_mgr=SimpleNamespace(messages=[
+                        {"role": "user", "content": "u1"},
+                        {"role": "assistant", "content": "a1"},
+                        {"role": "user", "content": "u2"},
+                        {"role": "assistant", "content": "a2"},
+                    ]),
+                )
+
+        bridge = _DummyBridge()
+        assert bridge.undo_last_user_message() is True
+        assert bridge.history == [("user", "u1"), ("assistant", "a1")], (
+            "undo must drop the whole last turn, not just the user tuple"
+        )
+        assert [m["content"] for m in bridge._orchestrator.msg_mgr.messages] == ["u1", "a1"]
+        assert bridge.history == [
+            (m["role"], m["content"]) for m in bridge._orchestrator.msg_mgr.messages
+        ], "the bridge history must mirror msg_mgr after an undo"
+
 
 class TestStreamViewAndBashBlockLive:
     @pytest.mark.asyncio
