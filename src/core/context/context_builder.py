@@ -376,7 +376,7 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
         if not path.exists():
             return None
         try:
-            key = str(path)
+            key = str(path.resolve())
             mtime = path.stat().st_mtime
             with _CACHE_LOCK:
                 if key in _TEXT_CACHE and _TEXT_CACHE[key][0] == mtime:
@@ -399,7 +399,7 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
         if not path.exists():
             return {}
         try:
-            key = str(path)
+            key = str(path.resolve())
             mtime = path.stat().st_mtime
             with _CACHE_LOCK:
                 if key in _JSON_CACHE and _JSON_CACHE[key][0] == mtime:
