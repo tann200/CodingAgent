@@ -2,7 +2,9 @@
 
 import contextlib
 import json
+import os
 import sqlite3
+from types import SimpleNamespace
 
 import pytest
 
@@ -125,6 +127,30 @@ def test_read_only_files_of_git_are_deleted(tmp_path):
     prepare(_task(tmp_path / "tasks"), folder)
     assert bench_packs.delete(folder) and not folder.exists()
     assert bench_packs.free_folder(tmp_path) == folder
+
+
+def test_a_file_named_nul_does_not_stop_the_benchmark(tmp_path):
+    """OpenCode left one in game-snake; Windows cannot copy or delete it in the usual way."""
+    folder, logs = tmp_path / "project", tmp_path / "logs"
+    task = _task(tmp_path / "tasks")
+    prepare(task, folder)
+    with open(bench_packs._os_path(folder / "nul"), "w") as out:
+        out.write("x")
+    (folder / "null.txt").write_text("kept")
+    grade(task, folder)
+    logs.mkdir()
+    bench_packs.keep(folder, logs)
+    assert not folder.exists()
+    kept = os.listdir(logs / "result")
+    assert "null.txt" in kept and "nul" not in kept
+
+
+def test_only_a_change_of_the_agent_or_the_tasks_ends_a_benchmark(monkeypatch):
+    seen = []
+    monkeypatch.setattr(bench_packs.subprocess, "run", lambda command, **_: seen.append(command) or SimpleNamespace(returncode=0))
+    assert not bench_packs._changed("4abeb785", "src", "benchmarks/packs")
+    assert seen == [["git", "diff", "--quiet", "4abeb785", "HEAD", "--", "src", "benchmarks/packs"]]
+    assert bench_packs._changed("--output=x", "src")
 
 
 def test_runs_of_opencode_are_used_again(tmp_path, monkeypatch):
