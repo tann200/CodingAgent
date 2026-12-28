@@ -5,6 +5,7 @@ Real rollback manager, verification node and finalize node; no model.
 
 import asyncio
 import base64
+import os
 import subprocess
 import threading
 from types import SimpleNamespace
@@ -160,7 +161,12 @@ def test_a_linked_folder_gets_no_note_and_the_work_stays(tmp_path):
     outside.mkdir()
     run = Run(tmp_path / "p")
     (run.root / ".codingAgent").mkdir(exist_ok=True)
-    run.notes.symlink_to(outside, target_is_directory=True)
+    if os.name == "nt":  # a junction needs no special rights
+        import _winapi
+
+        _winapi.CreateJunction(str(outside), str(run.notes))
+    else:
+        run.notes.symlink_to(outside, target_is_directory=True)
     assert run.finish() == "kept_unfinished" and not list(outside.iterdir())
 
 
