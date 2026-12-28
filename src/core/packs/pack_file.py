@@ -21,7 +21,7 @@ _MAX_BYTES = 64 * 1024
 _MAX_PACKS = 50
 _MAX_CHECKS = 10
 _PLACEHOLDER = re.compile(r"\{(?:project|pack|needs|python)\}")
-_LIST_ARGS = {"{changed}", "{related_tests}"}
+_LIST_ARGS = {"{changed}", "{related_tests}", "{go_packages}", "{crates}"}
 
 
 @dataclass(frozen=True)
