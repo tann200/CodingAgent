@@ -120,7 +120,11 @@ _DANGEROUS_PATTERNS: List[Tuple[re.Pattern, str]] = [
     (re.compile(r"\bsystemctl\b"), "systemctl (service management)"),
     (re.compile(r"\bkill(all)?\b"), "kill (process termination)"),
     (re.compile(r"\bpkill\b"), "pkill (process termination)"),
-    (re.compile(r"\bservice\b"), "service (system service)"),
+    # As a program, or anywhere with one of its actions; not in "tests/service/" or a text.
+    (re.compile(
+        r"(?:^|[;&|(`\n]|\b(?:sudo|env|exec|nohup|xargs|time|command)\s)\s*(?:\S*/)?service(?=\s|$)"
+        r"|\bservice\s+(?:--\S+|\S+\s+(?:start|stop|restart|reload|force-reload|status|enable|disable)\b)"
+    ), "service (system service)"),
     (re.compile(r"\bcrontab\b"), "crontab (scheduled tasks)"),
     # P1.3: irreversible work destruction that is NOT recursive rm.  These were
     # previously classified SAFE, so a single command could destroy the user's

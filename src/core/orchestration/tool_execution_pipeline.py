@@ -76,6 +76,7 @@ from src.core.orchestration.tool_constants import (
     _write_permission_audit,
 )
 from src.core.security.redaction import redact_data, redact_secrets
+from src.tools._script_input import script_as_argument
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +117,10 @@ def execute_tool_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
             "ok": False,
             "error": f"Tool alias normalization failed closed for '{name}': {alias_exc}",
         }
+
+    if name == "bash" and isinstance(args.get("command"), str):
+        args = {**args, "command": script_as_argument(args["command"])}
+        tool_call = {**tool_call, "arguments": args}  # what every check and approval sees
 
     if getattr(orch, "_dry_run", False) and name in DRY_RUN_BLOCKED_TOOLS:
         args = dict(args)
