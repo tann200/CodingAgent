@@ -100,6 +100,35 @@ class TestFormatToolResultDispatch:
 
 
 # ---------------------------------------------------------------------------
+# the question tool keeps the operator's answer
+# ---------------------------------------------------------------------------
+
+
+def test_the_question_tool_keeps_the_answer_for_the_tui_block():
+    """The question tool's result carries the operator's answer.  The generic dict
+    formatter collapsed it to "✓ Done", so the TUI's # Questions block — which reads
+    the answer from a JSON payload — showed the question with no reply.  The formatted
+    result must keep the answer in the shape the block reads.  Bug-hunt probe."""
+    from tui.tui_src.ui.tool_formatting import render_question_block
+
+    for tool_name in ("question", "ask_user"):
+        result = {"status": "ok", "question": "Proceed?", "answer": "yes, go ahead"}
+        formatted = format_tool_result(result, tool_name)
+        assert "yes, go ahead" in formatted, f"{tool_name}: the formatter must keep the answer"
+        block = render_question_block({"question": "Proceed?"}, formatted)
+        assert "yes, go ahead" in block, f"{tool_name}: the block must show the answer"
+
+
+def test_a_cancelled_question_shows_no_answer():
+    """A question that was dismissed or timed out has no answer to render; the
+    formatter must not invent one and must keep the error readable."""
+    out = format_tool_result({"status": "cancelled", "question": "Proceed?", "answer": "",
+                              "error": "User dismissed the question."}, "ask_user")
+    assert "User dismissed the question." in out
+    assert format_tool_result({"status": "ok", "question": "Q", "answer": ""}, "ask_user") == "✓ Done"
+
+
+# ---------------------------------------------------------------------------
 # _format_list_files_result
 # ---------------------------------------------------------------------------
 
