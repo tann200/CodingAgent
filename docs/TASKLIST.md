@@ -514,9 +514,10 @@ Plan, rules and tickets: [packs plan](plans/packs/PLAN.md). Not while a benchmar
 | CI-5 / P1 / open | [CI plan](plans/ci/PLAN.md): The master job and its teams. Review before the merge. | `tests/unit/test_ci_jenkins_tree.py` | CI-4 |
 | CI-6 / P2 / open | [CI plan](plans/ci/PLAN.md): Compare with earlier builds. | `tests/unit/test_ci_history.py` | CI-5 |
 | CI-7 / P2 / open | [CI plan](plans/ci/PLAN.md): Pictures and logs of a failed test. | `tests/unit/test_ci_attachments.py` | CI-3, CI-4 |
-| CI-8 / P2 / open | [CI plan](plans/ci/PLAN.md): Packs for Maven, Gradle and npm. | `tests/unit/test_pack_java.py` | PK-5 |
+| CI-8 / P1 / open | [CI plan](plans/ci/PLAN.md): Playwright and Selenide, run one failed test again here. Review before the merge. | `tests/unit/test_pack_playwright.py` | CI-1 |
 | CI-9 / P2 / open | [CI plan](plans/ci/PLAN.md): Jenkins through an MCP server that the user added; nothing is bundled. Review before the merge. | `tests/unit/test_ci_with_mcp_server.py` | CI-3, MCP-3, MCP-4 |
 | CI-10 / P2 / open | [CI plan](plans/ci/PLAN.md): Benchmark tasks with invented reports. Review before the merge. | `tests/unit/test_bench_packs.py` | CI-3 |
+| CI-11 / P1 / open | [CI plan](plans/ci/PLAN.md): Repair and write tests as a quality engineer does; the reviewer finds weakened tests. Review before the merge. | `tests/unit/test_review_of_changed_tests.py` | CI-8, PK-22 |
 | MCP-1 / P1 / open | [MCP plan](plans/mcp/PLAN.md): Add, test, turn off and remove a server in the TUI; suggestions are checked and stay off. | `tests/e2e/test_tui_mcp.py` | TUI-7 |
 | MCP-2 / P2 / open | [MCP plan](plans/mcp/PLAN.md): Paste or import a configuration. Review before the merge. | `tests/unit/test_mcp_import.py` | MCP-1 |
 | MCP-3 / P1 / open | [MCP plan](plans/mcp/PLAN.md): Sign-in: key, Basic, OAuth. Review before the merge. | `tests/unit/test_mcp_sign_in.py` | TUI-8 |

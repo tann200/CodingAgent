@@ -21,6 +21,21 @@ what failed and why. CodingAgent reads, explains and, when the tests are in the 
 3. **Read only.** Only GET requests. No tool that starts, stops, repeats or changes a build is offered.
 4. **Everything in a report is foreign text.** It goes through the same envelope as a web page, and secrets are removed.
 5. **It works without Jenkins too:** a folder or a zip of a report is enough.
+6. **Facts of the owner (2026-12-29):** the latest Allure; tests mostly in Playwright and Selenide, in TypeScript and Java; sign-in to
+   Jenkins with user name and API token. Quality engineering is a use of its own beside work on projects.
+
+## What Allure 3 brings (tried on 2026-12-29 with allure 3.34.1 and allure-playwright 3.17.0)
+
+- Raw results are `*-result.json` files; every try is a file of its own, and the tries of one test share the `historyId`.
+- A finished report has its tests in `data/test-results/*.json`, its files in `data/attachments/`, and groups by equal message in
+  `widgets/categories.json`. This is not the layout of Allure 2 (`data/test-cases/`).
+- `allure agent inspect` and `allure agent query` give short answers for AI tools. 3,000 results took 2 seconds. It reads raw results and
+  dumps, not finished reports. The list of 200 failed tests had 318 KB, without the error messages and without groups by cause: too much for a
+  35B model.
+- A refused connection was filed under "Product errors".
+
+So we keep our own small reader and the groups (CI-1, CI-2): they need no Node.js, read finished reports too, and fit a small model.
+Allure's own agent mode is used where it is better: to run tests here with a full record (CI-8), when the project has Allure 3.
 
 ```
 master build ── downstream builds ── per team: result, JUnit, Allure files, list of artifacts
@@ -41,9 +56,10 @@ master build ── downstream builds ── per team: result, JUnit, Allure fil
 | CI-5 The master job and its teams | M | CI-4 | review |
 | CI-6 Compare with earlier builds | S | CI-5 |  |
 | CI-7 Pictures and logs of a failed test | S | CI-3, CI-4 |  |
-| CI-8 Build tools: Maven, Gradle, npm | M | PK-5 |  |
+| CI-8 Playwright and Selenide: run one test again here | M | CI-1 | review |
 | CI-9 Jenkins through an MCP server that the user added | S | CI-3, MCP-3, MCP-4 | review |
 | CI-10 Benchmark tasks | M | CI-3 | review |
+| CI-11 Repair and write tests as a quality engineer does | M | CI-8, PK-22 | review |
 
 CI-1 to CI-3 are useful alone: download the reports, ask. CI-4 and CI-5 remove the download.
 
@@ -56,11 +72,12 @@ CI-1 to CI-3 are useful alone: download the reports, ask. CI-4 and CI-5 remove t
 **Do**
 
 1. Recognize by content, not by folder name: Allure results (`*-result.json`, `*-container.json`), the data of a finished
-   Allure report (`data/test-cases/*.json`), and JUnit XML. Take a folder, a file or a zip.
+   Allure report (Allure 3: `data/test-results/*.json`, Allure 2: `data/test-cases/*.json`), and JUnit XML. Take a folder, a file or a zip.
 2. One form for all: name, full name, suite, status (`failed`, `broken`, `passed`, `skipped`), message, trace, duration,
    start, labels, retries, history id, attachments with name, type and path.
 3. Files that cannot be read are counted and named, never skipped in silence.
-4. Allure 3 and reports in a single HTML file: look at a real example first. Not supported is an answer that says so.
+4. Both layouts of a finished report: Allure 3 and Allure 2. A report in a single HTML file: look at a real example first; not supported is
+   an answer that says so. The first examples come from Allure 3 itself, with Playwright and with Selenide.
 
 **Traps**
 
@@ -118,7 +135,8 @@ CI-1 to CI-3 are useful alone: download the reports, ask. CI-4 and CI-5 remove t
 
 **Do**
 
-1. Settings of the user, never of the project: address, user name, API token. The token is stored as other keys
+1. Settings of the user, never of the project: address, user name, API token, sent as Basic sign-in in the header, never in the address.
+   A password is not asked for. "Test" says who is signed in and whether jobs can be read. The token is stored as other keys
    (TUI-8) or comes from an environment variable. `codingagent ci add <address>` and a place in the settings screen.
 2. From an address of a build: result, duration, parameters without secrets, changes, stages if there are any, JUnit
    results, the end of the log, the list of artifacts.
@@ -180,16 +198,21 @@ a model that can see (PK-10, PK-11). Videos and traces are only named, with thei
 
 **Test:** `tests/unit/test_ci_attachments.py`
 
-### CI-8 — Build tools: Maven, Gradle, npm
+### CI-8 — Playwright and Selenide: run one test again here
 
-**Files:** `src/config/packs/java/`, `src/config/packs/node/`
+**Files:** `src/config/packs/playwright/`, `src/config/packs/java/`
 
-**Do:** packs with checks as in PK-6: wrapper before the installed program, build, then only the related tests, and the
-JUnit files of the run read with CI-1. Skills say how to run one test of a failed CI run here.
+**Do**
 
-**Traps:** no network is not a failure of the code. A build that needs an internal server says which one.
+1. Playwright: recognized by `playwright.config.*`; type check, then only the related tests, by file and title.
+2. Java: Maven and Gradle, wrapper before the installed program; build, then one class or method; Selenide is recognized by its dependency.
+3. The files of the run are read with CI-1. With Allure 3 in the project, run through `allure agent --`.
+4. From a failed test of a report to the command that runs it here: file and title for Playwright, class and method for Java.
 
-**Test:** `tests/unit/test_pack_java.py`, `tests/unit/test_pack_node.py`
+**Traps:** no network and no browser are not a failure of the code. A test environment that is needed is named. Never run a whole suite
+against a shared environment without asking.
+
+**Test:** `tests/unit/test_pack_playwright.py`, `tests/unit/test_pack_java.py`
 
 ### CI-9 — Jenkins through an MCP server that the user added
 
@@ -214,9 +237,24 @@ surroundings that must not lead to a change of the code. Graded by the named cau
 
 **Test:** `python scripts/bench_packs.py --dry-run`
 
+### CI-11 — Repair and write tests as a quality engineer does
+
+**Files:** `src/config/packs/playwright/skills/`, `src/config/packs/java/skills/`, `src/core/orchestration/graph/second_opinion.py`
+
+**Do**
+
+1. Skills, short: selectors that last (role, label, test id), waiting for a state and not for a time, own data per test, page objects as the
+   project has them. Screenshot, page source and trace are read before a selector is changed.
+2. The reviewer gets rules for changed tests: an expectation was not removed or made weaker, no fixed wait, no `skip`, no more retries, no
+   caught error. If the product is wrong, the test stays red and the answer is a bug report: steps, expected, seen, proof.
+3. A repaired unstable test is run several times before it counts as repaired.
+
+**Done when** the reviewer finds each of the five tricks in invented changes, and an honest repair passes.
+
+**Test:** `tests/unit/test_review_of_changed_tests.py`
+
 ## Questions for the owner
 
-1. An example that may be used: the zip of one Allure report and the list of artifacts of one master build. Company
-   data stays out of this public repository; the tests get invented reports with the same form.
-2. Allure 2 or 3? Which languages and test programs?
-3. May a personal API token be used, and is the MCP Server plugin installed there?
+1. An example that may be used: the file names of one Allure report and the list of artifacts of one team build. Company data stays out of
+   this public repository.
+2. How does the master job start the team jobs: as steps of a pipeline, or as jobs of their own?
