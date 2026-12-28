@@ -9,7 +9,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, List
+from typing import Any, Dict, List
 
 import pytest
 
@@ -141,6 +141,36 @@ def test_cd_applies_to_the_commands_after_it(
     monkeypatch.setattr(_bash_exec._sandbox, "run_sandboxed", run)
     _bash_exec.bash("cd sub && ls", workdir=tmp_path)
     assert seen == [(tmp_path / "sub").resolve()]
+
+
+def test_the_chain_stops_when_its_timeout_budget_is_spent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One timeout for the whole chain: once the shared budget is gone the chain stops
+    with a timeout, instead of handing every remaining step a fresh second and reporting
+    success.  Bug-hunt: a four-step chain on a 1 s budget ran 2.4 s and returned ok."""
+    from src.tools import _bash_steps
+
+    clock = [100.0]
+    monkeypatch.setattr(_bash_steps, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    granted: List[float] = []
+
+    def run_one(cmd: str, cwd: Path, limit: float) -> Dict[str, Any]:
+        granted.append(limit)
+        clock[0] += limit  # the step consumes exactly the time it was granted
+        return {"status": "ok", "returncode": 0, "stdout": "", "stderr": ""}
+
+    command = "one && two && three && four"
+    steps = parse_steps(command)
+    assert steps is not None and len(steps) == 4
+    result = _bash_steps.run_steps(
+        command, steps, tmp_path, 1.0, refuse=lambda c, d: None, run_one=run_one
+    )
+    assert granted == [1.0], "the second step must not get a fresh second past the budget"
+    assert result["status"] == "error"
+    assert result["return_code_interpretation"] == "timeout"
+    assert result["interrupted"] is True
+    assert result["command"] == command
 
 
 def test_real_processes(tmp_path: Path) -> None:
