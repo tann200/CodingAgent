@@ -133,7 +133,7 @@ class TestTypedEventRoutingTable:
 
     def test_routing_has_expected_count(self):
         """Subscribe to the canonical stream only, not its duplicate token alias."""
-        assert len(TYPED_EVENT_ROUTING) == 45
+        assert len(TYPED_EVENT_ROUTING) == 46
         assert ("ResponseStreamChunk", "_on_stream_chunk") in TYPED_EVENT_ROUTING
         assert "ModelToken" not in dict(TYPED_EVENT_ROUTING)
 
@@ -195,6 +195,7 @@ class TestSetupTypedSubscriptions:
             def _on_model_token(self_fake, p): pass
             def _on_stream_chunk(self_fake, p): pass
             def _on_provider_context_window(self_fake, p): pass
+            def _on_agent_status(self_fake, p): pass
             def _on_tool_start(self_fake, p): pass
             def _on_tool_finish(self_fake, p): pass
             def _on_tool_error(self_fake, p): pass
@@ -236,7 +237,7 @@ class TestSetupTypedSubscriptions:
         bridge = FakeBridge()
         bridge._setup_typed_subscriptions()
 
-        assert len(subscribed) == 45
+        assert len(subscribed) == 46
         subscribed_classes = {cls for cls, _ in subscribed}
         expected_classes = {
             _resolve_event_class(name) for name, _ in TYPED_EVENT_ROUTING
