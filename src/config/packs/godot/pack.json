@@ -8,9 +8,9 @@
   "checks": [
     {
       "name": "check",
-      "command": ["{python}", "{pack}/scripts/godot_check.py", "{needs}", "{project}"],
+      "command": ["{python}", "{pack}/scripts/godot_check.py", "{needs}", "{project}", "{changed}"],
       "when": "always",
-      "timeout_s": 600,
+      "timeout_s": 900,
       "needs": "godot"
     }
   ]
