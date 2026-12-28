@@ -158,10 +158,18 @@ def _line_count(args: List[str]) -> Optional[int]:
 
 
 def _make_grep(args: List[str]) -> Optional[Filter]:
-    flags = ""
+    flags, before, after = "", 0, 0
     patterns: List[str] = []
-    for arg in args:
-        if arg.startswith("-") and not patterns:
+    rest = list(args)
+    while rest:
+        arg = rest.pop(0)
+        if around := re.fullmatch(r"-([ABC])(\d{0,4})", arg):  # lines around a match
+            count = around[2] or (rest.pop(0) if rest else "")
+            if not re.fullmatch(r"\d{1,4}", count):
+                return None
+            before = int(count) if around[1] in "BC" else before
+            after = int(count) if around[1] in "AC" else after
+        elif arg.startswith("-") and not patterns:
             flags += arg[1:]
         else:
             patterns.append(arg)
@@ -187,7 +195,17 @@ def _make_grep(args: List[str]) -> Optional[Filter]:
         ]
         if "c" in flags:
             return [str(len(hits))]
-        return [f"{number}:{line}" if "n" in flags else line for number, line in hits]
+        if not before and not after:
+            return [f"{number}:{line}" if "n" in flags else line for number, line in hits]
+        found = {number for number, _ in hits}
+        shown = sorted({n for hit in found for n in range(max(1, hit - before), min(len(lines), hit + after) + 1)})
+        out: List[str] = []
+        for last, number in zip([0, *shown], shown, strict=False):
+            if out and number > last + 1:
+                out.append("--")
+            mark = ":" if number in found else "-"
+            out.append(f"{number}{mark}{lines[number - 1]}" if "n" in flags else lines[number - 1])
+        return out
 
     return apply
 

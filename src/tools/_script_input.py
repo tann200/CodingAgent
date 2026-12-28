@@ -32,4 +32,11 @@ def script_as_argument(command: str) -> str:
     return f"{found['before']}{found['program']} {option} {shlex.quote(body)}{found['after']}"
 
 
-__all__ = ["script_as_argument"]
+def deletion_hint(command: str) -> str:
+    """What to use instead, for a refused command that deletes files."""
+    if re.search(r"(?:^|[;&|]\s*)(?:rm|rmdir|del)\s", command):
+        return " To delete a file or a folder, use the delete_file tool."
+    return ""
+
+
+__all__ = ["deletion_hint", "script_as_argument"]
