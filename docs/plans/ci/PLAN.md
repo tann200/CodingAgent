@@ -23,6 +23,9 @@ what failed and why. CodingAgent reads, explains and, when the tests are in the 
 5. **It works without Jenkins too:** a folder or a zip of a report is enough.
 6. **Facts of the owner (2026-12-29):** the latest Allure; tests mostly in Playwright and Selenide, in TypeScript and Java; sign-in to
    Jenkins with user name and API token. Quality engineering is a use of its own beside work on projects.
+   Jenkins has the Allure plugin, and the pipeline of each test repository uses it. So the report belongs to the team build; CI-4 looks
+   first for the report of the plugin (expected: page `allure/` and file `allure-report.zip` of the build, to be confirmed on the real
+   server), then for other artifacts.
 
 ## What Allure 3 brings (tried on 2026-12-29 with allure 3.34.1 and allure-playwright 3.17.0)
 
