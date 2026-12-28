@@ -347,6 +347,18 @@ individual timings include some contention.
   sentence unless the request itself is a review; do not switch phase for scratch-only edits.
   *Files:* `quality_phase.py`, `SKILL.md` card text. *Test:* `tests/unit/test_review_phase_card_scope.py`.
   *Complexity:* S. *Impact:* medium.
+  Resolved in `39a54723` (2026-12-29). Evidence: the card no longer carries the
+  unconditional sentence — it scopes report-only guidance to review-only
+  requests and tells an agent that just edited to keep fixing (`SKILL.md`,
+  still within the profile word-count budgets). `phase_after_tools` keeps the
+  current phase for a successful edit of a scratch file of the run, decided
+  workspace-relative so system `Temp`/`tmp` path segments do not count
+  (`quality_phase.py`; the working dir is passed from `frontier_loop_node.py`).
+  The literal "show the sentence only when `ordinary_phase` is review" was not
+  possible: the implement→review token is pinned by
+  `test_only_a_real_edit_asks_for_a_review` and both loop files are at their
+  600-line ceilings. Test: `tests/unit/test_review_phase_card_scope.py`
+  (5 cases, incl. an absolute-path regression in the pytest workspace shape).
 - **FA26-7 (Low): tool results nest failure under success.** A failed `edit_file` returned
   `{"ok": true, "result": {"status": "error"}}` (probe P7). `is_tool_result_failure` handles it; other readers may not.
   *Offer:* normalise at the pipeline boundary. *Test:* `tests/unit/test_tool_result_ok_consistency.py`. *Complexity:* M.
