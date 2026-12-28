@@ -163,6 +163,12 @@ class BridgeSubscriptionsMixin(AgentBridgeProtocol):
         # event that may fire before subscriptions are registered.
         self._seed_context_window_from_config()
 
+        # TUI-3: after the start, ask the active local server for its models —
+        # off the UI thread, so the window appears before the server answers.
+        schedule = getattr(self, "schedule_served_model_check", None)
+        if callable(schedule):
+            schedule()
+
     def _seed_context_window_from_config(self) -> None:
         """Seed the token budget monitor and sidebar with the providers.json
         context_length immediately after setup_subscriptions() completes.
