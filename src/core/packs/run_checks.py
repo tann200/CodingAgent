@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import os
+import re
+import shlex
+import shutil
 import sys
 import time
 from collections.abc import Callable, Iterable
@@ -15,13 +18,21 @@ from src.core.packs.detect import _start, packs_for
 from src.core.packs.pack_file import Check, Pack, _PLACEHOLDER, user_settings
 from src.core.security.redaction import redact_secrets
 from src.tools._verification_formatters import run_required_check
+from src.tools import sandbox
 from src.tools.windows_programs import trusted_program, windows_program
 
 
 def _program(name: str, root: Path) -> str | None:
     programs = user_settings(root).get("programs")
     configured = programs.get(name) if isinstance(programs, dict) else None
-    value = configured or os.environ.get(f"{name.upper()}_BIN") or trusted_program(name)
+    value = configured or os.environ.get(f"{name.upper()}_BIN")
+    if not value:
+        # A sandbox may resolve a tool by its bare name in its own namespace.
+        if Path(name).name == name and sandbox.sandbox_enforces_fs_and_network():
+            resolved = shutil.which(name)
+            if resolved is None or resolved == name:
+                return resolved
+        value = trusted_program(name)
     if not isinstance(value, str) or not Path(value).is_absolute():
         return None
     path = Path(value)
@@ -40,7 +51,9 @@ def _related(project: Path, files: list[str]) -> list[str]:
     return [p for p in dict.fromkeys(named + others) if _start(project, project / p) is not None]
 
 
-def _run(root: Path, project: Path, pack: Pack, check: Check, files: list[str]) -> dict[str, Any]:
+def _run(root: Path, project: Path, pack: Pack, check: Check, files: list[str], small: bool) -> dict[str, Any]:
+    from src.core.orchestration.graph.nodes.verification_helpers import changed_crates, changed_go_packages
+
     program = _program(check.needs, root)
     if not program:
         return {**_skip(f"{check.needs} is not installed"), "error": "missing_toolchain"}
@@ -49,8 +62,17 @@ def _run(root: Path, project: Path, pack: Pack, check: Check, files: list[str]) 
     for arg in check.command:
         if arg == "{changed}":
             argv.extend(files)
+        elif arg == "{go_packages}":
+            argv.extend(changed_go_packages(files if small else [], project) or ["./..."])
+        elif arg == "{crates}":
+            for crate in changed_crates(files if small else [], project):
+                argv.extend(["-p", crate])
         elif arg == "{related_tests}":
             tests = _related(project, files)
+            if check.needs == "dotnet" and argv[-1:] == ["--filter"]:
+                # VSTest consumes one expression, not a list of source paths.
+                names = [Path(p).stem for p in tests if p.endswith(".cs") and re.fullmatch(r"\w+", Path(p).stem)]
+                tests = ["|".join(f"FullyQualifiedName~{name}" for name in names)] if names else []
             if not tests:
                 return _skip("no related tests")
             argv.extend(tests)
@@ -69,11 +91,13 @@ def _run(root: Path, project: Path, pack: Pack, check: Check, files: list[str]) 
     if project != root:
         # A check in a nested project cannot settle a root command.
         result.pop("command", None)
+    elif check.command[0] == check.needs and Path(program).stem == check.needs:
+        result["command"] = shlex.join([check.needs, *argv[1:]])
     return result
 
 
 def run_pack_checks(orchestrator: Any, workdir: Path, changed: Iterable[str | Path], small: bool,
-                    cancelled: Callable[[], bool]) -> dict[str, dict[str, Any]]:
+                    cancelled: Callable[[], bool], *, final: bool = True) -> dict[str, dict[str, Any]]:
     root = Path(workdir).resolve()
     paths = [root / name for name in changed]
     results: dict[str, dict[str, Any]] = {}
@@ -82,7 +106,7 @@ def run_pack_checks(orchestrator: Any, workdir: Path, changed: Iterable[str | Pa
         for check in pack.checks:
             if cancelled():
                 return results
-            if small and check.when not in ("small", "always"):
+            if not final and check.when != "always":
                 continue
             key = f"custom_cmd_{pack.name}_{check.name}"
             if key in results:
@@ -92,11 +116,13 @@ def run_pack_checks(orchestrator: Any, workdir: Path, changed: Iterable[str | Pa
                 if not is_trusted(orchestrator):
                     result = {"status": "error", "error": "blocked_approval"}
                 else:
-                    result = _run(root, project, pack, check, files)
+                    result = _run(root, project, pack, check, files, small)
             except (OSError, ValueError, RuntimeError) as exc:
                 result = {"status": "error", "error": type(exc).__name__}
             results[key] = result
             output = result.get("output") or result.get("reason") or result.get("error", "")
             log_event(orchestrator, "check", name=key, status=result["status"],
                       seconds=time.monotonic() - start, output=redact_secrets(output)[-500:])
+            if result["status"] in ("error", "fail"):
+                break
     return results

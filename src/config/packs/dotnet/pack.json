@@ -1,0 +1,12 @@
+{
+  "name": "dotnet",
+  "description": "C# and .NET projects",
+  "detect": ["*.sln", "*.slnx", "*.csproj"],
+  "sources": [".cs"],
+  "visual": false,
+  "tools": [],
+  "checks": [
+    {"name": "build", "command": ["dotnet", "build", "{project}", "--nologo", "-v", "q"], "when": "always", "timeout_s": 300, "needs": "dotnet"},
+    {"name": "test", "command": ["dotnet", "test", "--nologo", "-v", "q", "--filter", "{related_tests}"], "when": "small", "timeout_s": 300, "needs": "dotnet"}
+  ]
+}

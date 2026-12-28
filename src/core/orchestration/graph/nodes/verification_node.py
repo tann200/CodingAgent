@@ -14,14 +14,11 @@ from src.core.orchestration.graph.nodes.verification_helpers import (
     check_targeted_python_syntax,
     discover_targeted_pytest_files,
     filter_unverified_files,
-    has_go_project,
-    has_rust_project,
     run_custom_verify_yaml,
-    run_go_verification,
-    run_rust_verification,
     run_targeted_ruff,
 )
 from src.core.orchestration.graph.quality_steps import verification_scope
+from src.core.packs.run_checks import run_pack_checks
 from src.core.orchestration.graph.state import RunnerConfig, StateLike, replace_state_list
 from src.core.orchestration.unfinished import SETTLEMENT as KEPT, keep_unfinished, set_aside_unchecked
 from src.core.security.finding_baseline import preimage_texts
@@ -250,11 +247,17 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
             except Exception:
                 _ws_trusted = False
 
-            if (
-                custom_results := run_custom_verify_yaml(
-                    wd, session_modified, _is_cancelled, trusted=_ws_trusted
-                )
-            ) is not None:
+            if not is_purely_non_code:
+                results.update(run_pack_checks(orch, wd, all_mod_paths, bool(_narrow_to), _is_cancelled, final=run_full_suite))
+            if any(k.startswith("custom_cmd_") for k in results) and not (
+                unverified_paths or skipped_cached or (session_modified and (
+                    not all(p.endswith(".py") for p in all_mod_paths) or any(
+                        Path(p).name == "pyproject.toml" for p in all_mod_paths)))
+            ):
+                pass  # A pack checked every path; Python and JS need no fallback.
+            elif (custom_results := run_custom_verify_yaml(
+                wd, session_modified, _is_cancelled, trusted=_ws_trusted
+            )) is not None:
                 results.update(custom_results)
             elif is_purely_non_code:
                 logger.info(
@@ -302,10 +305,8 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                         results["eslint"] = verification_tools.run_eslint(
                             str(wd), paths=[modified_path]
                         )
-            elif has_rust_project(wd):
-                results.update(run_rust_verification(wd, run_full_suite, _is_cancelled, _narrow_to))
-            elif has_go_project(wd):
-                results.update(run_go_verification(wd, run_full_suite, _is_cancelled, _narrow_to))
+            elif any(k.startswith("custom_cmd_") for k in results) and not any(p.endswith(".py") for p in all_mod_paths):
+                pass  # Pack-only changes do not need the Python fallback.
             elif verification_mode == "targeted":
                 # Targeted Python verification: NEVER os.walk the full repository
                 results["syntax"] = check_targeted_python_syntax(

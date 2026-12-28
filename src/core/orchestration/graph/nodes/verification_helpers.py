@@ -186,14 +186,6 @@ def discover_targeted_pytest_files(
     return matched
 
 
-def has_rust_project(workdir: Path) -> bool:
-    return (workdir / "Cargo.toml").is_file()
-
-
-def has_go_project(workdir: Path) -> bool:
-    return (workdir / "go.mod").is_file()
-
-
 def changed_crates(changed: Iterable[str], workdir: Path) -> List[str]:
     """Names of the crates below the project folder that hold *changed* files."""
     names: Set[str] = set()
@@ -216,55 +208,6 @@ def changed_go_packages(changed: Iterable[str], workdir: Path) -> List[str]:
     folders = {resolve_modified_path(str(raw), workdir).parent for raw in changed if str(raw).endswith(".go")}
     inside = [f.relative_to(workdir).as_posix() for f in folders if f.is_relative_to(workdir) and f.is_dir()]
     return sorted("." if name == "." else f"./{name}" for name in inside)
-
-
-def run_rust_verification(
-    workdir: Path, run_full_suite: bool, is_cancelled: Callable[[], bool], changed: Iterable[str] = ()
-) -> Dict[str, Any]:
-    """Run cargo check (and cargo test when run_full_suite) inside sandbox."""
-    out: Dict[str, Any] = {}
-    if not shutil.which("cargo"):
-        return {"cargo": {"status": "skipped", "reason": "cargo not installed"}}
-    check_cmd = ["cargo", "check", "--quiet"]
-    proc = verification_tools._run_subprocess(
-        check_cmd, cwd=str(workdir), capture_output=True, text=True, check=False, timeout=120
-    )
-    out["cargo_check"] = {
-        "status": "ok" if proc.returncode == 0 else "fail",
-        "command": "cargo check --quiet",
-        "sandbox_enforced": getattr(proc, "sandbox_enforced", False) is True,
-        "returncode": proc.returncode,
-        "stdout": (proc.stdout or "")[-1200:],
-        "error": (proc.stderr or "")[-1500:] if proc.returncode != 0 else "",
-    }
-    if run_full_suite and proc.returncode == 0 and not is_cancelled():
-        test_cmd = ["cargo", "test", "--quiet"]
-        for crate in changed_crates(changed, workdir):
-            test_cmd += ["-p", crate]
-        tproc = verification_tools._run_subprocess(
-            test_cmd, cwd=str(workdir), capture_output=True, text=True, check=False, timeout=120
-        )
-        out["cargo_test"] = {
-            "status": "ok" if tproc.returncode == 0 else "fail",
-            "command": " ".join(test_cmd),
-            "sandbox_enforced": getattr(tproc, "sandbox_enforced", False) is True,
-            "returncode": tproc.returncode,
-            "stdout": (tproc.stdout or "")[-1200:],
-            "error": (tproc.stderr or tproc.stdout or "")[-1500:] if tproc.returncode != 0 else "",
-        }
-    return out
-
-
-def run_go_verification(
-    workdir: Path, run_full_suite: bool, is_cancelled: Callable[[], bool], changed: Iterable[str] = ()
-) -> Dict[str, Any]:
-    """Run go vet (and go test when run_full_suite) inside sandbox."""
-    from src.tools._verification_formatters import run_required_check
-
-    out = {"go_vet": run_required_check(workdir, ["go", "vet", "./..."])}
-    if run_full_suite and out["go_vet"]["status"] == "ok" and not is_cancelled():
-        out["go_test"] = run_required_check(workdir, ["go", "test", *(changed_go_packages(changed, workdir) or ["./..."])])
-    return out
 
 
 def run_custom_verify_yaml(
