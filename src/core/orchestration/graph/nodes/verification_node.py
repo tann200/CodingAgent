@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import py_compile as _pyc
 from pathlib import Path
 from typing import Any, Dict, Mapping
 
@@ -66,6 +65,7 @@ _WRITE_TOOLS_ALWAYS_VERIFY = {
     "apply_patch",
     "create_file",
     "delete_file",
+    "rename_file",
 }
 
 
@@ -135,6 +135,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
         not session_modified
         and not action_side_effects
         and _tier == "small"
+        and not _step_requests_verification(state)
         and not debt.unpaid_debt()
         and _last_tool not in _WRITE_TOOLS_ALWAYS_VERIFY
     ):
@@ -355,28 +356,17 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                     else:
                         results["syntax"] = verification_tools.syntax_check(str(wd))
                 else:
-                    # SCAN-2: intermediate step — use py_compile on single modified .py file
-                    _mod_path: str | None = None
-                    try:
-                        _lr = state.get("last_result") or {}
-                        _r = _lr.get("result") or _lr
-                        _mod_path = _r.get("path") or _r.get("file_path")
-                    except Exception:
-                        pass
-                    if _mod_path and str(_mod_path).endswith(".py"):
-                        try:
-                            _pyc.compile(str(_mod_path), doraise=True)
-                            results["syntax"] = {
-                                "status": "ok",
-                                "checked_files": 1,
-                                "syntax_errors": [],
-                            }
-                        except Exception as _se:
-                            results["syntax"] = {
-                                "status": "fail",
-                                "checked_files": 1,
-                                "syntax_errors": [{"file": _mod_path, "error": str(_se)}],
-                            }
+                    # Check every fresh hash before publishing it as verified.
+                    targets = list(unverified_paths)
+                    if not session_modified and isinstance(last_result, dict):
+                        action = last_result.get("result") or last_result
+                        if isinstance(action, dict):
+                            path = action.get("path") or action.get("file_path")
+                            if path:
+                                targets.append(str(wd / str(path)))
+                    results["syntax"] = check_targeted_python_syntax(
+                        targets, skipped_cached=skipped_cached
+                    )
             if current_hashes and filter_unverified_files(session_modified, {}, wd)[1] != current_hashes:
                 results["revision"] = {"status": "fail", "error": "workspace_changed"}
             sec_targets = all_mod_paths or unverified_paths
