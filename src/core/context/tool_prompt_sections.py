@@ -68,7 +68,7 @@ def build_active_tool_guidance_block(
     clauses: list[str] = []
 
     if "manage_todo" in active and tier not in ("nano", "compact"):
-        clauses.append("- Multi-step (3+ steps): track items with `manage_todo`; skip for simple tasks.")
+        clauses.append("- Multi-step (3+ steps): track items with `manage_todo` from the start; skip for simple tasks and for work that is already done.")
 
     has_lsp = "lsp" in active or "lsp_diagnostics" in active
     if "find_symbol" in active or has_lsp:

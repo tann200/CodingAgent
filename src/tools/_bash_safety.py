@@ -46,6 +46,7 @@ from src.tools._security import (
     TAR_CREATE_FLAGS,
     TAR_EXTRACT_FLAGS,
     TEST_COMPILE_COMMANDS,
+    needs_approval,
     not_allowed,
     is_workspace_venv_python,
 )
@@ -711,9 +712,7 @@ def _validate_bash_segment(
         if not allowed:
             return {
                 "status": "error",
-                "error": f"Command '{cmd_parts[0]}' requires user approval or sandboxed execution. "
-                f"Restricted commands include: pip, npm install, curl, wget, apt, sudo. "
-                f"Use safe alternatives or request user approval.",
+                "error": needs_approval(cmd_parts[0]),
                 "requires_approval": True,
             }
 

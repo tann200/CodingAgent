@@ -357,9 +357,30 @@ def _find_closest_block_hint(
     if len(snippet) > 650:
         snippet = snippet[:647] + "..."
     return (
+        f"{_first_difference(target_lines, raw_lines[best_start:end_idx], best_start + 1)}"
         f"Closest match near lines {best_start + 1}-{end_idx} "
         f"(similarity {best_ratio:.0%}):\n{snippet}"
     )
+
+
+def _first_difference(wanted: list[str], found: list[str], first_line: int) -> str:
+    """Where the text of the model leaves the file; empty when they have little in common.
+
+    "100% similar, but not found" sent a model through ten calls for one brace (FA26-69).
+    """
+    around = 25
+    for number, (mine, file_line) in enumerate(zip(wanted, found, strict=False), first_line):
+        line = file_line.strip()
+        if mine == line:
+            continue
+        if difflib.SequenceMatcher(None, mine, line).ratio() < 0.8:
+            return ""
+        at = next((i for i, (a, b) in enumerate(zip(mine, line, strict=False)) if a != b), min(len(mine), len(line)))
+        return (
+            f"First difference, line {number}: the file has {line[max(0, at - around):at + around]!r}, "
+            f"your old_string has {mine[max(0, at - around):at + around]!r}.\n"
+        )
+    return ""
 
 
 def _fuzzy_find(content: str, target: str) -> Optional[str]:
