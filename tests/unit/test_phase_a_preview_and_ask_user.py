@@ -246,6 +246,27 @@ def test_agent_waiting_for_user_is_routed_in_tui_bridge():
     assert ev.to_dict()["request_id"] == "abc123"
 
 
+def test_waiting_for_user_typed_event_keeps_the_raw_question():
+    """The question tool publishes raw_question next to the display question (whose
+    text carries the choices).  The typed event the TUI question bar is fed must carry
+    raw_question: an unknown key in the payload killed the typed build, so the bar
+    never opened for a model question.  Bug-hunt probe: _build_typed_event -> None."""
+    from src.core.orchestration.event_bus import _build_typed_event
+
+    ev = _build_typed_event(
+        "agent.waiting_for_user",
+        {
+            "request_id": "r1",
+            "question": "Proceed?\n\nOptions:\n  1. Yes\n  2. No",
+            "raw_question": "Proceed?",
+            "choices": ["Yes", "No"],
+        },
+    )
+    assert ev is not None, "the typed event must build from the published payload"
+    assert ev.raw_question == "Proceed?"
+    assert ev.to_dict().get("raw_question") == "Proceed?"
+
+
 def test_ask_user_correlates_request_id_and_handles_cancel():
     bus = EventBus()
     captured: List[Dict[str, Any]] = []
