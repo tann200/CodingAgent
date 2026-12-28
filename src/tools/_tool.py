@@ -117,7 +117,7 @@ class ToolDefinition:
     # ("primary") or keeps it hidden as an execution-only alias ("alias_only").
     schema_visibility: str = "primary"
 
-    def to_openai_schema(self, workdir: Any = None) -> dict:
+    def to_openai_schema(self, workdir: Any = None, orchestrator: Any = None) -> dict:
         """Return an OpenAI function-calling schema dict for this tool."""
         import inspect
         import re
@@ -225,16 +225,22 @@ class ToolDefinition:
         # Post-process: add dynamic enums for well-known parameters.
         # Example: for the load_skill tool we can enumerate available skill names
         # so function-calling LLMs can present a concrete set of choices.
+        offered: list = []
         if self.name == "load_skill":
             self._populate_skill_enum(params, workdir)
+        elif self.name == "load_tool_group":
+            # PK-13: the offered groups come from the orchestrator's MCP manager.
+            offered = self._populate_tool_group_enum(params, orchestrator)
         self._populate_toolset_enum(params)
 
+        description = self.description or (self.fn.__doc__ or "").strip().split("\n")[0]
+        if offered:
+            description = f"{description} Offered groups: {', '.join(offered)}."
         schema = {
             "type": "function",
             "function": {
                 "name": self.name,
-                "description": self.description
-                or (self.fn.__doc__ or "").strip().split("\n")[0],
+                "description": description,
                 "parameters": params,
             },
         }
@@ -293,8 +299,10 @@ class ToolDefinition:
                         f"field '{field_name}' expected {expected_type_name},"
                         f" got {type(val).__name__}"
                     )
-                elif self.name == "load_skill" and field_name == "name":
-                    continue  # The tool knows the project and answers with the names that exist.
+                elif (self.name, field_name) in (("load_skill", "name"),
+                                                 ("load_tool_group", "group")):
+                    # The tool knows the project and answers with the names that exist.
+                    continue
                 elif prop.get("enum") is not None and val not in prop["enum"]:
                     errors.append(
                         f"field '{field_name}' value {val!r} is not one of the"
@@ -323,6 +331,24 @@ class ToolDefinition:
         except Exception:
             # Fail softly: schema generation should never raise
             pass
+
+    def _populate_tool_group_enum(self, params: dict, orchestrator: Any) -> list:
+        """Populate the 'group' enum with the groups offered right now.
+
+        PK-13: the built-ins plus the pack groups whose MCP server the
+        orchestrator reports connected; with no orchestrator the built-ins
+        are the floor.  Never raises.
+        """
+        try:
+            from src.tools.tool_group_tools import offered_groups
+
+            names = offered_groups(orchestrator)
+            if names and "group" in params["properties"]:
+                params["properties"]["group"]["enum"] = list(names)
+            return list(names)
+        except Exception:
+            # Fail softly: schema generation should never raise
+            return []
 
     def _populate_toolset_enum(self, params: dict) -> None:
         """Populate toolset/toolset_name enums from available YAMLs."""
