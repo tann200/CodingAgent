@@ -185,9 +185,11 @@ approval-gate wait (register, announce, wait, reconcile) lives in
 
 1. Validate input and normalize aliases before policy.
 2. Enforce role/mode, read-before-write, scope and workspace confinement.
-   Read-before-write knowledge is version-tied (device, inode, size,
-   mtime_ns): a file replaced after the session's last read or write
-   requires a fresh read before the next write.
+   Read-before-write knowledge is tied to the file's version (device, inode,
+   size, mtime_ns, else a content digest): a file changed after the session's
+   last read or write requires a fresh read before it is written or deleted.
+   An edit by exact text is checked against the current file instead, and
+   does not make the unseen change known.
 3. Check permissions and pending session/digest-bound approvals.
 4. Validate contracts, candidate content and declared rollback preimages.
 5. Dispatch with shared timeout/cancellation/sandbox facilities.

@@ -957,7 +957,7 @@ class OpenAICompatibleAdapter(ServerContextMixin, LLMClient):
                 args = raw_args
                 if isinstance(raw_args, str):
                     try:
-                        args = json.loads(raw_args)
+                        args = json.loads(raw_args) if raw_args.strip() else {}  # a call without arguments
                     except (ValueError, RecursionError):
                         continue
                 if isinstance(name, str) and name and isinstance(args, dict):

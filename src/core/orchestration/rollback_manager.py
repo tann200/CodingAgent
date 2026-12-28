@@ -15,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from src.core.orchestration.rollback_folders import created_folders_last, remove_created_folder
 from src.core.orchestration._rollback_helpers import (
     JOURNAL_CORRUPT_KEY,
     FileSnapshot,
@@ -419,14 +420,6 @@ class RollbackManager:
                 conflicts.append({"path": snap.path, "reason": "path_escapes_workspace"})
                 continue
             current_fp = self._current_file_fingerprint(file_path)
-            if not snap.exists and file_path.is_dir():
-                try:
-                    if any(file_path.iterdir()):
-                        conflicts.append({"path": snap.path, "reason": "directory_not_empty"})
-                        continue
-                except OSError:
-                    conflicts.append({"path": snap.path, "reason": "directory_unreadable"})
-                    continue
             expected_post = post_hashes.get(snap.path)
             # Conflict when the file changed after the captured mutation (current != post-mutation state).
             # Legacy snapshots without post-mutation fingerprints are restorable but marked as legacy.
@@ -538,6 +531,7 @@ class RollbackManager:
             key=lambda s: len(Path(s.path).parts),
             reverse=True,
         )
+        snapshots = created_folders_last(snapshots, self.workdir)
         restored_files = []
         failed_files: list = []
         for snap in snapshots:
@@ -569,7 +563,7 @@ class RollbackManager:
                 if not snap.exists or snap.content is None:
                     if file_path.is_dir():
                         try:
-                            file_path.rmdir()
+                            remove_created_folder(file_path, self.workdir)
                             restored_files.append(snap.path)
                             logger.info(f"rollback: removed newly created directory {snap.path}")
                         except Exception as e:

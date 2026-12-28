@@ -90,3 +90,23 @@ def truncate_text_to_max_tokens(
         return truncated_text if est(truncated_text) <= max_tokens else ""
 
     return text
+
+
+def shorten_task(text: str, max_tokens: int, *, token_estimator: Optional[Callable[[str], int]] = None) -> str:
+    """A task too long for the context: its start and its end, with a note where text is missing.
+
+    What to do often stands after a pasted log or file, so the end is kept too (FA26-75).
+    """
+    est = _resolve_estimator(token_estimator)
+    total = est(text)
+    if total <= max_tokens:
+        return text
+    note = "\n\n[TASK SHORTENED: {0} characters in the middle did not fit the context. Say so in the answer.]\n\n"
+    room = int(max(0, max_tokens - est(note.format(len(text)))) * len(text) / total)
+    while room >= 200:
+        head, tail = text[: room * 2 // 3], text[-(room // 3):]
+        short = head + note.format(len(text) - len(head) - len(tail)) + tail
+        if est(short) <= max_tokens:
+            return short
+        room = room * 9 // 10
+    return truncate_text_to_max_tokens(text, max_tokens, token_estimator=token_estimator)

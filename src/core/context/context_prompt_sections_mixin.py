@@ -20,6 +20,7 @@ from src.core.context.prompt_blocks import (
     build_session_context_blocks,
     build_task_prompt_content,
 )
+from src.core.context.token_truncation import shorten_task
 from src.core.context.static_prompt_parts import (
     MODEL_ID_PARTIAL_MAP,
     build_instruction_files_block as _build_instruction_files_block_helper,
@@ -439,7 +440,8 @@ class _ContextPromptSectionsMixin:
             overhead = build_task_prompt_content("", today, use_native_tools=use_native_tools)
             task_budget = conversation_quota - self.token_estimator(overhead)
             if task_budget > 0 and self.token_estimator(prompt_content) > conversation_quota:
-                task = self._truncate_text(task, task_budget)
+                logger.warning("the task does not fit the context and is shortened (%d characters)", len(task))
+                task = shorten_task(task, task_budget, token_estimator=self.token_estimator)
                 prompt_content = build_task_prompt_content(task, today, use_native_tools=use_native_tools)
             if self.token_estimator(prompt_content) > conversation_quota:
                 prompt_content = self._truncate_to_token_budget(prompt_content, conversation_quota)

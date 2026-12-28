@@ -7,6 +7,7 @@ edits and corrupted files.
 """
 
 import contextvars
+import hashlib
 import logging
 import threading
 from pathlib import Path
@@ -53,14 +54,33 @@ def _file_version(path: str) -> tuple[int, ...] | None:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
 
-def remember_file_version(orch: Any, path: str) -> None:
-    """Tie session knowledge to the version seen at a successful read or mutation."""
+def _content_id(path: str) -> str | None:
+    """Digest of a file's bytes; ``None`` for folders and files over 8 MiB."""
+    target = Path(path)
+    try:
+        if not target.is_file() or target.stat().st_size > 8 * 1024 * 1024:
+            return None
+        return hashlib.sha256(target.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def remember_file_version(orch: Any, path: str, *, written: bool = False) -> None:
+    """Tie session knowledge to the version seen at a successful read or mutation.
+
+    A write into a file with changes the model has not seen does not make them known.
+    """
+    unseen = getattr(orch, "_unseen_changes", None)
+    if isinstance(unseen, set) and path in unseen:
+        if written and Path(path).exists():
+            return
+        unseen.discard(path)
     if not isinstance(getattr(orch, "_known_file_versions", None), dict):
         orch._known_file_versions = {}
     try:
-        orch._known_file_versions[path] = _file_version(path)
+        orch._known_file_versions[path] = (_file_version(path), _content_id(path))
     except OSError:
-        orch._known_file_versions[path] = None
+        orch._known_file_versions[path] = (None, None)
 
 
 def version_matches(orch: Any, path: str) -> bool:
@@ -68,10 +88,26 @@ def version_matches(orch: Any, path: str) -> bool:
     if not isinstance(versions, dict) or path not in versions:
         # Older session state may contain only the read/written path sets.
         remember_file_version(orch, path)
+    version, content = orch._known_file_versions[path]
     try:
-        return orch._known_file_versions[path] == _file_version(path)
+        if version == _file_version(path):
+            return True
     except OSError:
         return False
+    # A file that was only touched or written again with the same bytes is still known.
+    return content is not None and content == _content_id(path)
+
+
+def note_unseen_change(orch: Any, path: str) -> None:
+    """*path* changed outside the session; only a read makes the new content known."""
+    if not isinstance(getattr(orch, "_unseen_changes", None), set):
+        orch._unseen_changes = set()
+    orch._unseen_changes.add(path)
+
+
+def known_in_session(orch: Any, path: str) -> bool:
+    """The session read or wrote *path*, whatever happened to the file since."""
+    return any(path in (getattr(orch, name, None) or ()) for name in ("_session_read_files", "_session_modified_files"))
 
 
 def mark_file_read(path: str) -> None:

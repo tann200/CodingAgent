@@ -56,6 +56,7 @@ def start_new_task_impl(orch) -> str:
     orch._session_read_files = set()
     orch._session_modified_files = set()
     orch._known_file_versions = {}
+    orch._unseen_changes = set()
     orch._session_deleted_files = set()  # FA26-5: audited delete_file paths, per task
     orch._validation_debt_tracker = None
 
