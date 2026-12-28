@@ -259,6 +259,33 @@ async def ask_reviewer(prompt: str, settings: ReviewerSettings, orchestrator: An
     return redact_secrets(strip_thinking(_extract_content_text(response)).strip())
 
 
+def _announce(orchestrator: Any, text: str) -> None:
+    """TUI-1: publish the reviewer's fixed status text; never fail.
+
+    The text is vocabulary, not data: nothing of the task, the code or the
+    answer of the reviewer goes into the event.  A run without an event bus
+    works as before, and an error while publishing never stops the run.
+    """
+    try:
+        bus = getattr(orchestrator, "event_bus", None)
+        if not bus:
+            return
+        from src.core.messaging.event_types import AgentStatus
+
+        bus.publish_typed(AgentStatus(status="working", node="reviewer", task=text))
+    except Exception:
+        pass
+
+
+def _result_text(review: Optional[Review]) -> str:
+    """The review result in plain words for the status line."""
+    if review is None:
+        return "No review this time"
+    if not review.problems:
+        return "Review: no problems"
+    return f"Review: {len(review.problems)} points to check"
+
+
 async def review_change(orchestrator: Any, task: str, earlier: Optional[Review] = None) -> Optional[Review]:
     """Have the change reviewed; ``None`` when no review could be made.
 
@@ -271,6 +298,7 @@ async def review_change(orchestrator: Any, task: str, earlier: Optional[Review] 
     if earlier is not None and earlier.change == change:
         return Review(change=change)
     prompt = build_review_prompt(task, change, places, earlier.problems if earlier else ())
+    _announce(orchestrator, "Reviewing the change")
     started = time.perf_counter()
     try:
         review = None
@@ -282,12 +310,14 @@ async def review_change(orchestrator: Any, task: str, earlier: Optional[Review] 
     except Exception as exc:  # a missing review never stops a finished run
         logger.warning("reviewer: no review: %s", type(exc).__name__)
         log_event(orchestrator, "review", found=f"no review: {type(exc).__name__}", problems=[])
+        _announce(orchestrator, _result_text(None))
         return None
     found = "no usable answer" if review is None else f"{len(review.problems)} problem(s)"
     seconds = round(time.perf_counter() - started, 1)
     logger.info("reviewer: %s in %.1f s", found, seconds)
     log_event(orchestrator, "review", found=found, seconds=seconds, lines=size, places=len(places),
               problems=list(review.problems) if review else [])
+    _announce(orchestrator, _result_text(review))
     return None if review is None else replace(check_quotes(review, task), change=change)
 
 

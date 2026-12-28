@@ -121,9 +121,18 @@ def parse_verdict(text: str, task: str) -> Tuple[bool, str]:
     return True, words[:400]
 
 
+def _opinion_text(back: bool, reason: str) -> str:
+    """The opinion result in plain words, in the review vocabulary of TUI-1."""
+    if back:
+        return "Review: 1 point to check"
+    if reason in ("keep", "no words of the task"):
+        return "Review: no problems"
+    return "No review this time"
+
+
 async def after_review(orchestrator: Any, task: str, history: Sequence[Mapping[str, Any]]) -> Optional[str]:
     """The request that follows when a review has changed the code; ``None`` keeps it."""
-    from src.core.orchestration.graph.reviewer import ask_reviewer, reviewer_settings
+    from src.core.orchestration.graph.reviewer import _announce, ask_reviewer, reviewer_settings
 
     known = getattr(orchestrator, _ATTR, None)
     if not isinstance(known, tuple) or known[0] != getattr(orchestrator, "_step_snapshot_id", None):
@@ -139,6 +148,7 @@ async def after_review(orchestrator: Any, task: str, history: Sequence[Mapping[s
     names = [name for name in before if before[name] != after.get(name, "")]
     started = time.perf_counter()
     prompt = build_opinion_prompt(task, difference)
+    _announce(orchestrator, "Comparing both versions")
     back, reason, reasons = False, "no answer", set()
     try:
         for _ in range(_TRIES):
@@ -152,6 +162,7 @@ async def after_review(orchestrator: Any, task: str, history: Sequence[Mapping[s
     tried = tried_first(history, names)
     log_event(orchestrator, "second_opinion", result="go back" if back else "keep", reason=reason,
               tried_first=tried, files=names, seconds=seconds)
+    _announce(orchestrator, _opinion_text(back, reason))
     if back:
         undo = _difference({name: after.get(name, "") for name in names}, before, 3)
         undo = re.sub(r"(?m)^--- 1/(.*)\n\+\+\+ 2/.*$", r"File \1:", undo)

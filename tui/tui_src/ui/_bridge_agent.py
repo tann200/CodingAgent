@@ -376,3 +376,21 @@ class BridgeAgentMixin(AgentBridgeProtocol):
             return (int(budget.prompt_tokens), int(budget.completion_tokens))
         except Exception:
             return (0, 0)
+
+    def _on_agent_status(self, payload: dict) -> None:
+        """TUI-1: show the reviewer's status in the sidebar status line.
+
+        The frontier loop publishes ``AgentStatus`` too, with the text of the
+        task; only the reviewer's own events are shown here, in the existing
+        ``#sb_status`` line and without a pop-up.  The next status — the
+        settlement of a finished run or a new session — replaces it.
+        """
+        if str(payload.get("node") or "") != "reviewer":
+            return
+        text = str(payload.get("task") or "").strip()
+        if not text:
+            return
+        try:
+            self._schedule_callback(self.app._update_status_text, text)
+        except Exception:
+            pass
