@@ -19,7 +19,7 @@ from src.core.context.token_truncation import (
     truncate_to_token_budget,
 )
 from src.core.context.sanitization import sanitize_prompt_text
-from src.core.security.redaction import redact_data
+from src.core.security.placeholders import redact_for_model
 from src.core.context.tool_output_pruning import prune_stale_tool_outputs
 from src.core.context.agent_brain_loading import (
     SkillMeta,
@@ -750,7 +750,7 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
             # mid-prompt; only this reminder and the new turn are re-prefilled.
             built_messages.append({"role": "user", "content": turn_state_reminder})
 
-        built_messages = redact_data(built_messages)
+        built_messages = redact_for_model(built_messages)
         self._emit_context_built_hook(built_messages)
 
         return built_messages

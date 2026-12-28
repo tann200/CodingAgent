@@ -47,6 +47,18 @@ def _in_build_folder(root: Path, path: Path, known: Dict[Path, bool]) -> bool:
     return False
 
 
+_CACHES = frozenset({"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"})
+
+
+def is_build_folder(root: Path, folder: Path) -> bool:
+    """*folder* in *root* holds only what tools make again, and git tracks none of it."""
+    if folder == root or not folder.is_relative_to(root):
+        return False
+    if folder.name not in _CACHES and not _in_build_folder(root, folder / "x", {}):
+        return False
+    return not any(path.is_relative_to(folder) for path in _tracked(root, [folder]))
+
+
 def _is_compiled(path: Path) -> bool:
     try:
         with path.open("rb") as stream:
@@ -81,4 +93,4 @@ def without_build_output(workdir: str, changed: List[str]) -> List[str]:
     return [name for name in changed if str(Path(name)) not in left_out]
 
 
-__all__ = ["without_build_output"]
+__all__ = ["is_build_folder", "without_build_output"]

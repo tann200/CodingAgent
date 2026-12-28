@@ -365,6 +365,44 @@ def is_secret_path(path: Union[str, Path, None]) -> bool:
     return False
 
 
+#: ``email:ann@example.com`` is an address, not ``user:password@host``.
+_MAIL_KEY = re.compile(r"(?i)\b(?:e?mail\w*|mailto|from|to|cc|bcc|sips?)$")
+_CALL_OR_ITEM = re.compile(r"[A-Za-z_$][\w$.]*[(\[<].*")
+_MEMBER = re.compile(r"[A-Za-z_$][A-Za-z_$]*(?:\??\.[A-Za-z_$#][A-Za-z_$]*)+")
+_SECRET_WORD = re.compile(r"(?i)key|secret|password|passwd|pwd|token")
+_PLAIN_NAME = re.compile(r"[A-Za-z_$][A-Za-z_$]*")
+
+
+def _is_no_uri(match: "re.Match[str]") -> bool:
+    """Without a scheme, text with quotes or brackets before an ``@`` is code or JSON."""
+    if match.group(1):
+        return False
+    before = match.string[max(0, match.start() - 20) : match.start()]
+    return _is_search_hit(match) or bool(re.search(r"[\"'`,;(){}<>]", match.group(2))) or bool(_MAIL_KEY.search(before))
+
+
+def _is_code(match: "re.Match[str]") -> bool:
+    """``password = values.password`` and ``token: newToken,`` name a value, they hold none."""
+    key, sign, mark, value = match.group(2, 3, 4, 5)
+    if mark or (sign == "=" and key.isupper()):  # in quotes, or a line of an environment file
+        return False
+    after = match.string[match.end() : match.end() + 1]
+    value = value.rstrip(";)")
+    if _CALL_OR_ITEM.fullmatch(match.group(5)):
+        return True
+    ends = after in (",", "}") or value != match.group(5)
+    if _MEMBER.fullmatch(value):
+        return ends or "=" in sign or bool(_SECRET_WORD.search(value))
+    return bool(_PLAIN_NAME.fullmatch(value)) and (ends or sign in (" = ", " := ", " == ", " === "))
+
+
+def _hide_value(match: "re.Match[str]", replacement: str) -> str:
+    if _is_code(match):
+        return match.group(0)
+    quote, key, sign, mark = match.group(1), match.group(2), match.group(3), match.group(4)
+    return f"{quote}{key}{quote}{sign}{mark}{replacement}{mark}"
+
+
 def _is_search_hit(match: "re.Match[str]") -> bool:
     """True when a scheme-less URI match is ``<file>:<line>:`` from a search."""
     if match.group(1) or not _SEARCH_HIT.fullmatch(match.group(2)):
@@ -419,13 +457,13 @@ def detect_secrets(text: str) -> List[str]:
         if pattern.search(text):
             findings.append(label)
     if "@" in text and ":" in text and any(
-        not _is_search_hit(m) for m in _URI_PASSWORD_PATTERN.finditer(text)
+        not _is_no_uri(m) for m in _URI_PASSWORD_PATTERN.finditer(text)
     ):
         findings.append("uri_password")
     for pattern, label in _PROVIDER_SECRET_PATTERNS:
         if pattern.search(text):
             findings.append(label)
-    if _KV_SECRET_PATTERN.search(text):
+    if any(not _is_code(m) for m in _KV_SECRET_PATTERN.finditer(text)):
         findings.append("kv_secret")
     return findings
 
@@ -449,7 +487,7 @@ def redact_secrets(text: str, replacement: str = REDACTED_PLACEHOLDER) -> str:
     # 2. URI passwords: preserve scheme, user, and host, redact password
     if "@" in redacted and ":" in redacted:
         redacted = _URI_PASSWORD_PATTERN.sub(
-            lambda m: m.group(0) if _is_search_hit(m) else f"{m.group(1) or ''}:{replacement}@{m.group(3)}",
+            lambda m: m.group(0) if _is_no_uri(m) else f"{m.group(1) or ''}:{replacement}@{m.group(3)}",
             redacted,
         )
 
@@ -461,7 +499,7 @@ def redact_secrets(text: str, replacement: str = REDACTED_PLACEHOLDER) -> str:
             redacted = pattern.sub(replacement, redacted)
 
     # 4. Key-value assignments (API_KEY=..., "api_key": "...", password: ...)
-    redacted = _KV_SECRET_PATTERN.sub(rf"\1\2\1\3\4{replacement}\4", redacted)
+    redacted = _KV_SECRET_PATTERN.sub(lambda m: _hide_value(m, replacement), redacted)
 
     if redacted != text:
         precise = _redact_json_text(text, replacement)

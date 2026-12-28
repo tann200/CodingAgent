@@ -15,7 +15,9 @@ import logging
 from pathlib import Path
 from typing import Any, Collection, Dict, Optional, cast
 
+from src.core.orchestration.graph.build_output import is_build_folder
 from src.core.orchestration.pipeline.permissions import get_effective_workdir
+from src.core.security.placeholders import placeholder_error
 
 logger = logging.getLogger("src.core.orchestration.tool_execution_pipeline")
 
@@ -48,6 +50,11 @@ def _check_read_before_write(
         eff_wd = get_effective_workdir(orch) or Path(".")
         target = Path(eff_wd) / path_arg
         resolved_path = str(target.resolve())
+        refused = placeholder_error(args, target, getattr(getattr(orch, "msg_mgr", None), "messages", None))
+        if refused is not None:
+            return refused
+        if name == "delete_file" and target.is_dir() and is_build_folder(Path(eff_wd).resolve(), target.resolve()):
+            return None  # caches and build output: nothing in them has to be read first
         from src.tools.guardrails import _get_ctx_read_files, _global_lock
 
         with _global_lock:
