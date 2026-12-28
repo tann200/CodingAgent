@@ -20,6 +20,7 @@ _BUNDLED = Path(__file__).resolve().parents[2] / "config" / "packs"
 _MAX_BYTES = 64 * 1024
 _MAX_PACKS = 50
 _MAX_CHECKS = 10
+_MAX_GROUP_TOOLS = 8
 _PLACEHOLDER = re.compile(r"\{(?:project|project_file|pack|needs|python)\}")
 _LIST_ARGS = {"{changed}", "{related_tests}", "{go_packages}", "{crates}"}
 
@@ -34,6 +35,16 @@ class Check:
 
 
 @dataclass(frozen=True)
+class ToolGroup:
+    """PK-13: a named set of at most eight tools of one MCP server."""
+
+    name: str
+    description: str
+    server: str
+    tools: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Pack:
     name: str
     description: str
@@ -43,6 +54,7 @@ class Pack:
     tools: tuple[str, ...]
     visual: bool
     folder: Path
+    groups: tuple[ToolGroup, ...] = ()
 
 
 def _fields(value: Any, needed: set[str], defaults: dict[str, Any], field: str) -> dict[str, Any]:
@@ -84,6 +96,25 @@ def _check(value: Any, index: int) -> Check:
                  _text(command[0] if data["needs"] is None else data["needs"], f"{field}.needs"))
 
 
+def _group(value: Any, index: int) -> ToolGroup:
+    """PK-13: one ``tools`` entry — a group with a name, one line of
+    description, an MCP server name and between one and eight tools."""
+    field = f"tools[{index}]"
+    data = _fields(value, {"name", "description", "server", "tools"}, {}, field)
+    description = _text(data["description"], f"{field}.description")
+    if "\n" in description or "\r" in description:
+        raise ValueError(f"{field}.description")
+    tools = _strings(data["tools"], f"{field}.tools")
+    if not 1 <= len(tools) <= _MAX_GROUP_TOOLS:
+        raise ValueError(f"{field}.tools")
+    return ToolGroup(
+        _text(data["name"], f"{field}.name"),
+        description,
+        _text(data["server"], f"{field}.server"),
+        tuple(tools),
+    )
+
+
 def _read(path: Path) -> Pack:
     info = path.lstat()
     if not stat.S_ISREG(info.st_mode) or path.resolve(strict=True) != path:
@@ -106,12 +137,25 @@ def _read(path: Path) -> Pack:
     checks = data["checks"]
     if not isinstance(checks, list) or len(checks) > _MAX_CHECKS:
         raise ValueError("checks")
+    tools_raw = data["tools"]
+    if not isinstance(tools_raw, list):
+        raise ValueError("tools")
+    groups = tuple(_group(item, i) for i, item in enumerate(tools_raw))
+    group_names = [group.name for group in groups]
+    if len(set(group_names)) != len(group_names):
+        raise ValueError("tools")
+    flat_tools: list[str] = []
+    for group in groups:
+        for tool_name in group.tools:
+            if tool_name not in flat_tools:
+                flat_tools.append(tool_name)
     return Pack(
         name=name, description=_text(data["description"], "description"),
         detect=tuple(_strings(data["detect"], "detect")),
         sources=tuple(_strings(data["sources"], "sources")),
         checks=tuple(_check(item, i) for i, item in enumerate(checks)),
-        tools=tuple(_strings(data["tools"], "tools")), visual=data["visual"], folder=path.parent,
+        tools=tuple(flat_tools), visual=data["visual"], folder=path.parent,
+        groups=groups,
     )
 
 
