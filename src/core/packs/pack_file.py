@@ -20,7 +20,8 @@ _BUNDLED = Path(__file__).resolve().parents[2] / "config" / "packs"
 _MAX_BYTES = 64 * 1024
 _MAX_PACKS = 50
 _MAX_CHECKS = 10
-_PLACEHOLDER = re.compile(r"\{(?:project|changed|related_tests|pack)\}")
+_PLACEHOLDER = re.compile(r"\{(?:project|pack|needs|python)\}")
+_LIST_ARGS = {"{changed}", "{related_tests}"}
 
 
 @dataclass(frozen=True)
@@ -70,7 +71,9 @@ def _check(value: Any, index: int) -> Check:
     field = f"checks[{index}]"
     data = _fields(value, {"name", "command"}, {"when": "always", "timeout_s": 300, "needs": None}, field)
     command = _strings(data["command"], f"{field}.command")
-    if not command or any(re.search(r"[{}]", _PLACEHOLDER.sub("", arg)) for arg in command):
+    if not command or command[0] in _LIST_ARGS or any(
+        re.search(r"[{}]", _PLACEHOLDER.sub("", arg)) for arg in command if arg not in _LIST_ARGS
+    ):
         raise ValueError(f"{field}.command")
     if data["when"] not in ("always", "small"):
         raise ValueError(f"{field}.when")
@@ -112,13 +115,17 @@ def _read(path: Path) -> Pack:
     )
 
 
-def _disabled(project: Path) -> SkillSettings:
+def user_settings(project: Path) -> dict[str, Any]:
     path = config_loader._resolve_user_config_path()
     if not path.is_absolute() or path.is_relative_to(project) or path.resolve().is_relative_to(project):
-        return SkillSettings()
+        return {}
     config = config_loader._load_config_file(path)
     section = config.get("packs") if isinstance(config, dict) else None
-    names = section.get("disabled") if isinstance(section, dict) else None
+    return section if isinstance(section, dict) else {}
+
+
+def _disabled(project: Path) -> SkillSettings:
+    names = user_settings(project).get("disabled")
     if isinstance(names, str):
         names = [names]
     if not isinstance(names, list):

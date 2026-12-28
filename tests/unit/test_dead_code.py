@@ -85,6 +85,7 @@ _SKIP_DIRS = {
 # Phase 4 removed all dead cognitive nodes and compilers; the reachability walk
 # reports zero unreachable modules.  Any new entry is a regression.
 _KNOWN_DEAD: dict[str, str] = {
+    "src.core.packs.run_checks": "stage A of docs/plans/packs: PK-5 connects it to the final check and removes this entry",
     "src.core.packs": "stage A of docs/plans/packs: PK-5 connects it to the final check and removes this entry",
     "src.core.packs.detect": "stage A of docs/plans/packs: PK-5 connects it to the final check and removes this entry",
     "src.core.packs.pack_file": "stage A of docs/plans/packs: PK-5 connects it to the final check and removes this entry",
