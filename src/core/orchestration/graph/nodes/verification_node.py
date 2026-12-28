@@ -356,7 +356,8 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                     else:
                         results["syntax"] = verification_tools.syntax_check(str(wd))
                 else:
-                    # Check every fresh hash before publishing it as verified.
+                    # SCAN-2: py_compile of every changed file, without walking the folder;
+                    # each one is checked before its hash counts as verified.
                     targets = list(unverified_paths)
                     if not session_modified and isinstance(last_result, dict):
                         action = last_result.get("result") or last_result
