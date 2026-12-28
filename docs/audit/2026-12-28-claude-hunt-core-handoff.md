@@ -152,7 +152,7 @@ Commits in order (all on `hunt/core`, base `ddb7c4ed`):
 - Ranged `read_file` scans at most 8 MiB and then errors with explicit
   truncation; beyond that, `read_file_chunk` is required. This is disclosed
   behavior, not a silent cap.
-- Six TUI defects from the earlier hunt remain open and separate (WorkerError
+- (Review note: these six are fixed since `ddb7c4e`, TASKLIST FA26-72.) Six TUI defects from the earlier hunt remain open and separate (WorkerError
   redaction, Rich status badges, Windows picker replacement, diff header
   filtering, picker selection beyond eight, idle `/queue`).
 - `hunt/core` is **not merged** into `review/night`; merging is the owner's

@@ -196,7 +196,7 @@ def _record_file_side_effects(
             resolved_path = str((wd / path_arg).resolve())
             with lock_ctx:
                 orch._session_modified_files.add(resolved_path)
-                remember_file_version(orch, resolved_path)
+                remember_file_version(orch, resolved_path, written=True)
             if name == "delete_file" and not Path(resolved_path).exists():
                 with lock_ctx:
                     _del = getattr(orch, "_session_deleted_files", None)

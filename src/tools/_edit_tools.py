@@ -541,12 +541,14 @@ def edit_file_atomic(
 
     _check_read = True
     try:
-        from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
+        from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR, known_in_session
         from src.core.orchestration.tool_output_reducer import is_surgical_preview_edit_allowed
 
         _orch = _ACTIVE_ORCHESTRATOR_VAR.get(None)
-        if _orch is not None and is_surgical_preview_edit_allowed(
-            _orch, "edit_file_atomic", {"old_string": old_string}, str((Path(workdir) / path).resolve())
+        _target = str((Path(workdir) / path).resolve())
+        if _orch is not None and (
+            (old_string and known_in_session(_orch, _target))
+            or is_surgical_preview_edit_allowed(_orch, "edit_file_atomic", {"old_string": old_string}, _target)
         ):
             _check_read = False
     except Exception:
