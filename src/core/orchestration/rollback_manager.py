@@ -70,6 +70,7 @@ class RollbackManager:
                 pass
         self.current_snapshot: Optional[str] = None
         self.snapshots: Dict[str, List[FileSnapshot]] = {}
+        self._private_metadata: Dict[str, Dict[str, Any]] = {}
         self._step_to_snapshot: Dict[str, str] = {}
 
     def _compute_checksum(self, content: str) -> str:
@@ -124,7 +125,7 @@ class RollbackManager:
                         logger.debug("Skipping unsafe/symlink/secret child in snapshot: %s", child)
                         continue
                     try:
-                        rel_p = str(child.relative_to(self.workdir))
+                        rel_p = child.relative_to(self.workdir).as_posix()
                     except Exception:
                         rel_p = str(child)
                     if child.is_dir():
@@ -283,6 +284,8 @@ class RollbackManager:
             sid = _validate_snapshot_id(snapshot_id)
         except ValueError:
             return None, {}
+        if self.private:
+            return self.snapshots.get(sid), dict(self._private_metadata.get(sid, {}))
         if sid in self.snapshots:
             meta: Dict[str, Any] = {}
             snapshot_file = self.snapshot_dir / f"{sid}.json"
@@ -416,6 +419,14 @@ class RollbackManager:
                 conflicts.append({"path": snap.path, "reason": "path_escapes_workspace"})
                 continue
             current_fp = self._current_file_fingerprint(file_path)
+            if not snap.exists and file_path.is_dir():
+                try:
+                    if any(file_path.iterdir()):
+                        conflicts.append({"path": snap.path, "reason": "directory_not_empty"})
+                        continue
+                except OSError:
+                    conflicts.append({"path": snap.path, "reason": "directory_unreadable"})
+                    continue
             expected_post = post_hashes.get(snap.path)
             # Conflict when the file changed after the captured mutation (current != post-mutation state).
             # Legacy snapshots without post-mutation fingerprints are restorable but marked as legacy.
@@ -558,7 +569,7 @@ class RollbackManager:
                 if not snap.exists or snap.content is None:
                     if file_path.is_dir():
                         try:
-                            shutil.rmtree(file_path)
+                            file_path.rmdir()
                             restored_files.append(snap.path)
                             logger.info(f"rollback: removed newly created directory {snap.path}")
                         except Exception as e:
@@ -577,7 +588,8 @@ class RollbackManager:
                     continue
 
                 # Case 2: Path was a directory that existed -> ensure directory exists
-                if snap.content == "__DIRECTORY__":
+                # Only directory entries lack a checksum; a file may contain the marker.
+                if snap.content == "__DIRECTORY__" and not snap.checksum:
                     file_path.mkdir(parents=True, exist_ok=True)
                     restored_files.append(snap.path)
                     continue
@@ -688,8 +700,9 @@ class RollbackManager:
             else:
                 # The enclosing guard guarantees the key exists.
                 previous = self.snapshots.pop(snapshot_id)
+                self._private_metadata.pop(snapshot_id, None)
                 snapshot_file = self.snapshot_dir / f"{snapshot_id}.json"
-                if snapshot_file.exists():
+                if not self.private and snapshot_file.exists():
                     try:
                         snapshot_file.unlink()
                     except Exception:
@@ -827,6 +840,8 @@ class RollbackManager:
     def _persist_snapshot_disk(self, snapshot_id: str, snapshots: List[FileSnapshot], *, metadata: Optional[Dict[str, Any]] = None) -> bool:
         """Helper to write snapshot data to disk atomically (preserving binary encoding)."""
         if getattr(self, "private", False):
+            if metadata is not None:
+                self._private_metadata[snapshot_id] = dict(metadata)
             return True
         snapshot_file = self.snapshot_dir / f"{snapshot_id}.json"
         # Preserve existing metadata and the top-level capture timestamp when
@@ -1027,6 +1042,9 @@ class RollbackManager:
             snapshot_id = _validate_snapshot_id(snapshot_id)
         except ValueError:
             return False
+        if self.private:
+            self._private_metadata.pop(snapshot_id, None)
+            return self.snapshots.pop(snapshot_id, None) is not None
         snapshot_file = self.snapshot_dir / f"{snapshot_id}.json"
 
         if snapshot_file.exists():
@@ -1039,6 +1057,8 @@ class RollbackManager:
 
     def cleanup_old_snapshots(self, keep_last: int = 5) -> int:
         """Clean up old snapshots, keeping only the most recent ones."""
+        if self.private:
+            return 0
         snapshots = sorted(
             self.snapshot_dir.glob("*.json"),
             key=lambda p: p.stat().st_mtime,
@@ -1049,6 +1069,9 @@ class RollbackManager:
         for snapshot_file in snapshots[keep_last:]:
             try:
                 snapshot_file.unlink()
+                self.snapshots.pop(snapshot_file.stem, None)
+                if self.current_snapshot == snapshot_file.stem:
+                    self.current_snapshot = None
                 deleted += 1
             except Exception:
                 pass
@@ -1069,8 +1092,9 @@ class RollbackManager:
             snapshot_id = step_id
         if snapshot_id:
             self.snapshots.pop(snapshot_id, None)
+            self._private_metadata.pop(snapshot_id, None)
             snapshot_file = self.snapshot_dir / f"{snapshot_id}.json"
-            if snapshot_file.exists():
+            if not self.private and snapshot_file.exists():
                 snapshot_file.unlink()
             if self.current_snapshot == snapshot_id:
                 self.current_snapshot = None
