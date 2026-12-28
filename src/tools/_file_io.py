@@ -11,6 +11,7 @@ the authoritative public symbol for test compatibility.
 
 from __future__ import annotations
 
+import codecs
 import difflib
 import fnmatch
 import logging
@@ -184,33 +185,34 @@ def _pre_write_check(
 
 
 def _generate_write_diff(
-    p: Path, original_content: str, content: str
+    p: Path, original_content: str, content: str, *, existed: bool | None = None
 ) -> tuple[str, int, int]:
     """Generate a unified diff for a write_file operation.
 
     Returns (diff, lines_added, lines_removed).
     Handles both file updates and new file creation.
     """
-    original_lines = original_content.splitlines() if original_content else []
-    new_lines = content.splitlines()
+    original_lines = original_content.replace("\r\n", "\n").splitlines(keepends=True)
+    new_lines = content.replace("\r\n", "\n").splitlines(keepends=True)
 
-    if original_content:
+    if original_content or existed:
         diff_lines = list(
             difflib.unified_diff(
                 original_lines, new_lines, fromfile=str(p), tofile=str(p), lineterm="\n"
             )
         )
-        diff = "".join(diff_lines)
+        diff = "".join(row if row.endswith("\n") else row + "\n\\ No newline at end of file\n"
+                       for row in diff_lines)
         # MED-1 fix: exclude "+++" and "---" unified diff headers from line counts
         lines_added = sum(
             1
-            for line in diff_lines
-            if line.startswith("+") and not line.startswith("+++")
+            for line in diff_lines[2:]
+            if line.startswith("+")
         )
         lines_removed = sum(
             1
-            for line in diff_lines
-            if line.startswith("-") and not line.startswith("---")
+            for line in diff_lines[2:]
+            if line.startswith("-")
         )
     else:
         # New file — produce a single unified-diff hunk with all lines added
@@ -244,7 +246,9 @@ def write_file(
         return pre_err or {"path": path, "status": "error", "error": "Pre-write check failed"}
 
     # Read original content BEFORE modification for diff generation
-    existed = p.exists() and p.is_file()
+    if p.is_dir():
+        return {"path": str(p), "status": "error", "error": "Target is a directory"}
+    existed = p.is_file()
     orig_mode: int | None = None
     original_content = ""
     if existed:
@@ -278,7 +282,7 @@ def write_file(
 
     # Generate unified diff BEFORE writing so preview shows what *will* change (F14 fix)
     diff, lines_added, lines_removed = _generate_write_diff(
-        p, original_content, content
+        p, original_content, content, existed=existed
     )
 
     # GAP-S3: Hard file-size guard — block BEFORE writing (guard must run pre-write)
@@ -367,6 +371,8 @@ def write_file(
                 os.replace(_tmp_path, str(p))
             except Exception:
                 try:
+                    if p.is_dir():
+                        raise IsADirectoryError(str(p)) from None
                     shutil.move(_tmp_path, str(p))
                 except Exception as _mv_exc:
                     # Neither os.replace nor shutil.move succeeded — clean up and fail.
@@ -405,7 +411,7 @@ def write_file(
         "status": "ok",
         "lines_added": lines_added,
         "lines_removed": lines_removed,
-        "is_new_file": not bool(original_content),
+        "is_new_file": not existed,
         "diff": diff,
     }
     # S2-C: Auto-formatter — run after write; failures are warnings only.
@@ -544,12 +550,19 @@ def read_file(
 
     try:
         with p.open("rb") as _fh:
-            raw_bytes = _fh.read(_READ_FILE_MAX_CHARS * 4)
+            ranged = start_line is not None or end_line is not None
+            # Redact before slicing; never claim a bounded prefix is EOF.
+            cap = 8 * 1024 * 1024 if ranged else _READ_FILE_MAX_CHARS * 4
+            raw_bytes = _fh.read(cap + 1)
+            partial = len(raw_bytes) > cap
+            if ranged and partial:
+                return {"path": str(p), "status": "error", "truncated": True,
+                        "error": "File exceeds the 8 MiB range scan limit. Use read_file_chunk."}
     except Exception as _e:
         return {"path": str(p), "status": "error", "error": f"Failed to read: {_e}"}
 
     try:
-        content = raw_bytes.decode("utf-8")
+        content = codecs.getincrementaldecoder("utf-8")().decode(raw_bytes[:cap], final=not partial)
     except UnicodeDecodeError:
         return {
             "path": str(p),
@@ -660,7 +673,7 @@ def read_file(
         content = "".join(capped)
 
     # Total output cap
-    truncated = False
+    truncated = partial or any_capped
     if len(content) > _READ_FILE_MAX_CHARS:
         omitted = len(content) - _READ_FILE_MAX_CHARS
         content = (
@@ -897,11 +910,17 @@ def rename_file(
         except Exception:
             pass
 
-        if src_resolved == dst_resolved:
-            return {"ok": True, "status": "ok", "renamed": str(dst_resolved)}
+        same_path = src_resolved == dst_resolved
+        if same_path:
+            requested = Path(resolved_dst).name
+            if (os.name != "nt" or requested == src_resolved.name
+                    or requested.lower() != src_resolved.name.lower()):
+                return {"ok": True, "status": "ok", "renamed": str(dst_resolved)}
+            dst_resolved = src_resolved.with_name(requested)
         preview = f"--- {src_resolved}\n+++ {dst_resolved}\n@@\n-RENAME: {src_resolved}\n+RENAME TO: {dst_resolved}\n"
         _reviewed, rejection = review_write_preview(
-            src_resolved, preview, original=None, expect="exists", expected_absent=(dst_resolved,),
+            src_resolved, preview, original=None, expect="exists",
+            expected_absent=() if same_path else (dst_resolved,),
         )
         if rejection:
             return {"path": str(src_resolved), "status": "rejected", "error": rejection}
