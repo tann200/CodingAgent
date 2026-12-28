@@ -37,7 +37,11 @@ def _resolve_data_dir() -> Path:
         return _AGENT_DIR
     env_dir = os.environ.get("CODINGAGENT_DATA_DIR", "").strip()
     if env_dir:
-        return Path(env_dir)
+        # Expand '~' exactly like the core get_data_dir() we fall back to; a
+        # '~' set programmatically (env file, systemd unit) is never
+        # shell-expanded, and without this the TUI would write history under a
+        # literal '~' directory while core writes under the home-expanded one.
+        return Path(env_dir).expanduser()
     return get_data_dir()
 
 
