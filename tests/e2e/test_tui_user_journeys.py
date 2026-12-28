@@ -282,6 +282,8 @@ async def test_model_menu_empty_and_missing_provider(workspace, tmp_path, monkey
         original = app._bridge._orchestrator.adapter
         app._settings.apply_system_settings({}, [{"name": "Local", "type": "openai_compat", "models": []}])
         await pilot.click("#user_input")
+        # A key that is pressed before the click has moved the focus is lost; no waiting brings it back.
+        assert await _wait_until(pilot, lambda: app.query_one("#user_input").has_focus, timeout=5)
         await pilot.press("ctrl+m")
         # FA26-24: under load the menu render and the notice handlers lag the
         # keypresses; wait with the same predicates instead of bare assertions.
