@@ -177,7 +177,8 @@ def test_strange_notes_do_no_harm(tmp_path, entry):
     for name in ("meta.json", "7.json"):
         (run.notes / name).write_text(entry)
     assert run.finish() == "kept_unfinished" and run.path.read_bytes() == b"x = 2\n"
-    assert u.task_of(run.root, "8") and "7  " not in u.overview(run.root)
+    listed = [line.split()[0] for line in u.overview(run.root).splitlines() if line.strip()]
+    assert u.task_of(run.root, "8") and "8" in listed and "7" not in listed
 
 
 def test_a_cancel_while_the_note_is_made_undoes_the_work(tmp_path, monkeypatch):
