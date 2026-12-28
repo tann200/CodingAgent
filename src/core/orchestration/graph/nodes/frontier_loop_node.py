@@ -534,7 +534,7 @@ async def frontier_loop_node(
         # TG-15: drain patch-spiral steering notices into history (course correction after tool results).
         history = note_progress(orchestrator, drain_patch_spiral_notices(orchestrator, history))
         inline_verifications.extend(batch_iv)
-        next_phase = phase_after_tools(next_phase, batch_tool, batch_result, failed_check=any(r.get("status") == "failed" for r in batch_iv))
+        next_phase = phase_after_tools(next_phase, batch_tool, batch_result, failed_check=any(r.get("status") == "failed" for r in batch_iv), working_dir=getattr(orchestrator, "working_dir", None))
 
         _iv_failures = [r for r in inline_verifications if r.get("status") == "failed"]
         if len(_iv_failures) >= _MAX_INLINE_VERIFICATION_FAILURES:

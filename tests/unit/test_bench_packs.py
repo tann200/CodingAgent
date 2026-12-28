@@ -134,7 +134,11 @@ def test_a_file_named_nul_does_not_stop_the_benchmark(tmp_path):
     folder, logs = tmp_path / "project", tmp_path / "logs"
     task = _task(tmp_path / "tasks")
     prepare(task, folder)
-    with open(bench_packs._os_path(folder / "nul"), "w") as out:
+    nul = folder / "nul"
+    # os.path.abspath rewrites a trailing reserved name to the device namespace;
+    # on Windows the extended-length prefix must be built directly.
+    target = ("\\\\?\\" + str(nul)) if os.name == "nt" else str(nul)
+    with open(target, "w") as out:
         out.write("x")
     (folder / "null.txt").write_text("kept")
     grade(task, folder)
