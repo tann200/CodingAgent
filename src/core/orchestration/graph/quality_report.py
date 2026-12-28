@@ -6,6 +6,7 @@ a failed ``rollback_failed`` settlement, which exists to make an unsafe disk
 state visible rather than silently reporting success.
 """
 
+import re
 from typing import Any, Mapping
 
 from src.core.security.redaction import redact_secrets
@@ -17,6 +18,9 @@ _CHECKS = (
     "custom_verify", "command", "mutation", "red_green_debt", "revision", "standalone",
     *(f"custom_cmd_{i}" for i in range(1, 6)),
 )
+#: A check of a pack, such as ``custom_cmd_go_test``; it is reported as ``go_test``.
+_PACK_CHECK = re.compile(r"custom_cmd_([A-Za-z][\w-]{0,79})")
+_MOST_PACK_CHECKS = 30
 SETTLEMENTS = (
     "deferred",
     "rolled_back",
@@ -42,8 +46,10 @@ def build_quality_report(state: Mapping[str, Any], settlement: str) -> dict[str,
     results = state.get("verification_result") or {}
     verification = state.get("verification") or {}
     checks: dict[str, str] = {}
-    for name in _CHECKS:
-        result = results.get(name)
+    found = {name: results.get(name) for name in _CHECKS}
+    packs = [(match[1], key) for key in results if (match := _PACK_CHECK.fullmatch(str(key)))]
+    found.update({name: results[key] for name, key in packs[:_MOST_PACK_CHECKS] if found.get(name) is None})
+    for name, result in found.items():
         if result is None:
             continue
         status = result.get("status") if isinstance(result, Mapping) else result
