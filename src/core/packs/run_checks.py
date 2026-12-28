@@ -1,0 +1,102 @@
+"""Expand trusted pack manifests into required-check argv, never shell text."""
+from __future__ import annotations
+
+import os
+import sys
+import time
+from collections.abc import Callable, Iterable
+from pathlib import Path
+from typing import Any
+
+from src.core.orchestration import whole_suite
+from src.core.orchestration.deferred_init import is_trusted
+from src.core.orchestration.run_log import log_event
+from src.core.packs.detect import _start, packs_for
+from src.core.packs.pack_file import Check, Pack, _PLACEHOLDER, user_settings
+from src.core.security.redaction import redact_secrets
+from src.tools._verification_formatters import run_required_check
+from src.tools.windows_programs import trusted_program, windows_program
+
+
+def _program(name: str, root: Path) -> str | None:
+    programs = user_settings(root).get("programs")
+    configured = programs.get(name) if isinstance(programs, dict) else None
+    value = configured or os.environ.get(f"{name.upper()}_BIN") or trusted_program(name)
+    if not isinstance(value, str) or not Path(value).is_absolute():
+        return None
+    path = Path(value)
+    if path.is_relative_to(root) or path.resolve().is_relative_to(root) or not path.is_file():
+        return None
+    return str(path)
+
+
+def _skip(reason: str) -> dict[str, Any]:
+    return dict(status="skipped", unchecked=True, reason=reason)
+
+
+def _related(project: Path, files: list[str]) -> list[str]:
+    named = [p.relative_to(project).as_posix() for p in whole_suite.tests_named_like(files, project)]
+    others = whole_suite._related(whole_suite._test_files(project), files)
+    return [p for p in dict.fromkeys(named + others) if _start(project, project / p) is not None]
+
+
+def _run(root: Path, project: Path, pack: Pack, check: Check, files: list[str]) -> dict[str, Any]:
+    program = _program(check.needs, root)
+    if not program:
+        return {**_skip(f"{check.needs} is not installed"), "error": "missing_toolchain"}
+    values = {"{project}": str(project), "{pack}": str(pack.folder), "{needs}": program, "{python}": sys.executable}
+    argv: list[str] = []
+    for arg in check.command:
+        if arg == "{changed}":
+            argv.extend(files)
+        elif arg == "{related_tests}":
+            tests = _related(project, files)
+            if not tests:
+                return _skip("no related tests")
+            argv.extend(tests)
+        else:
+            argv.append(_PLACEHOLDER.sub(lambda m: values[m.group()], arg))
+    if argv[0] == check.needs:
+        argv[0] = program
+    elif argv[0] not in (program, sys.executable):
+        executable = _program(argv[0], root)
+        if not executable:
+            return _skip(f"{argv[0]} is not installed")
+        argv[0] = executable
+    if os.name == "nt":
+        windows_program(argv)
+    result = run_required_check(project, argv, timeout=check.timeout_s)
+    if project != root:
+        # A check in a nested project cannot settle a root command.
+        result.pop("command", None)
+    return result
+
+
+def run_pack_checks(orchestrator: Any, workdir: Path, changed: Iterable[str | Path], small: bool,
+                    cancelled: Callable[[], bool]) -> dict[str, dict[str, Any]]:
+    root = Path(workdir).resolve()
+    paths = [root / name for name in changed]
+    results: dict[str, dict[str, Any]] = {}
+    for pack, project in packs_for(root, paths):
+        files = [p.relative_to(project).as_posix() for p in paths if _start(project, p) is not None]
+        for check in pack.checks:
+            if cancelled():
+                return results
+            if small and check.when not in ("small", "always"):
+                continue
+            key = f"custom_cmd_{pack.name}_{check.name}"
+            if key in results:
+                key += f"_{len(results) + 1}"
+            start = time.monotonic()
+            try:
+                if not is_trusted(orchestrator):
+                    result = {"status": "error", "error": "blocked_approval"}
+                else:
+                    result = _run(root, project, pack, check, files)
+            except (OSError, ValueError, RuntimeError) as exc:
+                result = {"status": "error", "error": type(exc).__name__}
+            results[key] = result
+            output = result.get("output") or result.get("reason") or result.get("error", "")
+            log_event(orchestrator, "check", name=key, status=result["status"],
+                      seconds=time.monotonic() - start, output=redact_secrets(output)[-500:])
+    return results

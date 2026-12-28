@@ -32,23 +32,23 @@ _HINT = (
 )
 
 
-def _run_check(workdir: Path, argv: list[str], home: str, sandboxed: bool) -> Any:
+def _run_check(workdir: Path, argv: list[str], home: str, sandboxed: bool, timeout: int) -> Any:
     limits = {"GOTOOLCHAIN": "local", "GOPROXY": "off", "GOSUMDB": "off"}
     if sandboxed:
         env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "WINDIR", "LANG") if k in os.environ}
         env.update(HOME=home, TMPDIR=home, TMP=home, TEMP=home, GOCACHE=str(Path(home) / "go-build"), **limits)
         return _vt()._run_subprocess(argv, cwd=str(workdir), capture_output=True, text=True, env=env,
-                                     check=False, timeout=120, sandbox_level="full")
+                                     check=False, timeout=timeout, sandbox_level="full")
     from src.tools.sandbox import _scrub_sandbox_env
 
     # As run_tests does: the user's environment without secrets, so installed modules are found.
     # The whole path of the program, because Windows does not find tsc.cmd by the name tsc.
     program = _vt().shutil.which(argv[0]) or argv[0]
     return _vt()._run_subprocess([program, *argv[1:]], cwd=str(workdir), capture_output=True, text=True,
-                                 env={**_scrub_sandbox_env(os.environ), **limits}, check=False, timeout=120)
+                                 env={**_scrub_sandbox_env(os.environ), **limits}, check=False, timeout=timeout)
 
 
-def run_required_check(workdir: Path, argv: list[str]) -> Dict[str, Any]:
+def run_required_check(workdir: Path, argv: list[str], timeout: int = 120) -> Dict[str, Any]:
     """Run a fixed verifier stage. Never turn absent or unenforced checks green."""
     from src.tools.sandbox import sandbox_enforces_fs_and_network
     from src.tools.sandbox_setting import counts_without_sandbox
@@ -62,9 +62,9 @@ def run_required_check(workdir: Path, argv: list[str]) -> Dict[str, Any]:
     try:
         if sandboxed:
             with tempfile.TemporaryDirectory(dir=workdir) as home:
-                proc = _run_check(workdir, argv, home, True)
+                proc = _run_check(workdir, argv, home, True, timeout)
         else:
-            proc = _run_check(workdir, argv, "", False)
+            proc = _run_check(workdir, argv, "", False, timeout)
     except subprocess.TimeoutExpired:
         return {**receipt, "error": "timeout"}
     except Exception:
@@ -72,9 +72,13 @@ def run_required_check(workdir: Path, argv: list[str]) -> Dict[str, Any]:
     receipt.update(returncode=proc.returncode, sandbox_enforced=getattr(proc, "sandbox_enforced", False) is True)
     if sandboxed and not receipt["sandbox_enforced"]:
         return {**receipt, "error": "verifier_unavailable"}
+    from src.core.security.redaction import redact_secrets
+
+    output = f"{getattr(proc, 'stdout', '') or ''}\n{getattr(proc, 'stderr', '') or ''}".strip()
+    if output:
+        receipt["output"] = redact_secrets(output)[-1500:]
     if proc.returncode != 0:
-        output = f"{getattr(proc, 'stdout', '') or ''}\n{getattr(proc, 'stderr', '') or ''}".strip()
-        return {**receipt, "status": "fail", "error": "verifier_failed", "output": output[-1500:]}
+        return {**receipt, "status": "fail", "error": "verifier_failed"}
     return {**receipt, "status": "ok"}
 
 
