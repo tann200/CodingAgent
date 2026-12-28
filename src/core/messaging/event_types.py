@@ -104,6 +104,8 @@ class AgentWaitingForUser(Event):
     question: str
     choices: Optional[List[str]] = None
     request_id: str = ""
+    #: The question as asked, before the choices were appended to the display text.
+    raw_question: str = ""
 
 
 # ---------------------------------------------------------------------------
