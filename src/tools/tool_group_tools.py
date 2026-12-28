@@ -26,11 +26,9 @@ tool stays frontier-only.
 from __future__ import annotations
 
 import time
-from typing import Any, Dict, Literal, Tuple
+from typing import Any, Dict, Tuple
 
 from src.tools._tool import PermissionKind, tool
-
-ToolGroupName = Literal["git-write", "security"]
 
 TOOL_GROUPS: Dict[str, Tuple[str, ...]] = {
     "git-write": ("git_commit", "git_stash", "git_restore"),
@@ -48,7 +46,11 @@ def reset_pack_group_state() -> None:
     _group_cache.clear()
 
 
-def _project_dir() -> str:
+def _project_dir(orchestrator: Any = None) -> str:
+    """The folder of the project; it is often not the folder of the process."""
+    folder = getattr(orchestrator or _active_orchestrator(), "working_dir", None)
+    if folder:
+        return str(folder)
     try:
         from src.tools.tools_config import get_default_workdir
 
@@ -68,7 +70,7 @@ def _pack_groups(workdir: str) -> Tuple[Tuple[str, str, Tuple[str, ...]], ...]:
 
         groups: list = []
         for pack, _folder in packs_for(workdir, []):
-            groups.extend((group.name, group.server, group.tools) for group in pack.groups)
+            groups.extend((group.name.lower(), group.server, group.tools) for group in pack.groups)
     except Exception:
         return ()  # A failed scan is retried on the next call, not cached.
     result = tuple(groups)
@@ -98,7 +100,7 @@ def offered_groups(orchestrator: Any) -> list:
     connected = _connected_servers(orchestrator)
     if not connected:
         return names
-    for name, server, _tools in _pack_groups(_project_dir()):
+    for name, server, _tools in _pack_groups(_project_dir(orchestrator)):
         if name not in TOOL_GROUPS and server in connected:
             names.append(name)
     return names
@@ -164,7 +166,7 @@ def load_tool_group(
     key = (group or "").strip().lower()
     orch = _active_orchestrator()
     pack_group = None
-    for name, server, group_tools in _pack_groups(_project_dir()):
+    for name, server, group_tools in _pack_groups(_project_dir(orch)):
         if name == key:
             pack_group = (server, tuple(group_tools))
             break

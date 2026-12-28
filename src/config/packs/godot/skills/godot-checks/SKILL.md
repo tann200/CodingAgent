@@ -26,7 +26,9 @@ differs per PC, so never hardcode it.
    look at old code. The first build downloads packages: it gets 300 s.
 2. Import: `godot --headless --path <project> --import` (editor builds the
    import cache, then quits).
-3. Scene: `godot --headless --path <project> --fixed-fps 60 --quit-after 180`
+3. Load: every changed script and scene is loaded once, also those
+   that the main scene does not use.
+4. Scene: `godot --headless --path <project> --fixed-fps 60 --quit-after 180`
    runs the main scene about three seconds and ends by itself.
 
 `project.godot` may sit in a subfolder such as `game/`; the check runs on the
@@ -34,10 +36,11 @@ folder that holds it.
 
 ## Reading the result
 
-Godot can exit 0 although a script failed. The check therefore scans the
-output of every stage and fails on `SCRIPT ERROR`, `ERROR:` and
-`Parse Error` lines. Lines listed in `scripts/allowed.txt` of the pack are
-known-benign; add one only with the reason in a comment above it.
+Godot can exit 0 although a script failed, so the check reads the output. It
+fails on errors of scripts and on files that do not load. Without a window Godot
+does not compile shaders, so look at those yourself. Other
+`ERROR:` lines, such as a `push_error` of the game, are shown as a note. Lines
+in `scripts/allowed.txt` of the pack are ignored.
 
 - `SCRIPT ERROR: Parse Error: ...` — the GDScript does not parse; the line
   after it names the file and the position.
@@ -47,6 +50,7 @@ known-benign; add one only with the reason in a comment above it.
 ## Never
 
 - Never run the check against the user's project folder with the intent to
-  change it; the check writes only the project's own `.godot/` cache.
+  change it. The import writes `.godot/`, and `.uid` and `.import` files beside
+  new scripts and assets; these belong into git, as after opening the editor.
 - Never pass project paths through a shell; the script uses one argument per
   list item and refuses batch-file programs with unsafe characters.

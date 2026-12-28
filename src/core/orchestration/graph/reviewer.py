@@ -283,7 +283,8 @@ def _result_text(review: Optional[Review]) -> str:
         return "No review this time"
     if not review.problems:
         return "Review: no problems"
-    return f"Review: {len(review.problems)} points to check"
+    count = len(review.problems)
+    return f"Review: {count} point{'s' if count > 1 else ''} to check"
 
 
 async def review_change(orchestrator: Any, task: str, earlier: Optional[Review] = None) -> Optional[Review]:

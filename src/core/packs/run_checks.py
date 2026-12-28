@@ -50,6 +50,10 @@ def _skip(reason: str) -> dict[str, Any]:
 _NOT_FETCHED = re.compile(r"\bNU1301\b|Unable to load the service index|NuGet-Migrations")
 
 
+# A script of a pack ends with this when it could check nothing.
+_NOT_CHECKED = 77
+
+
 def _project_file(pack: Pack, project: Path) -> str | None:
     """The file that made the pack fit; its first pattern with exactly one file decides."""
     names = [path.name for path in project.iterdir() if path.is_file()]
@@ -114,6 +118,9 @@ def _run(root: Path, project: Path, pack: Pack, check: Check, files: list[str], 
     if os.name == "nt":
         windows_program(argv)
     result = run_required_check(project, argv, timeout=check.timeout_s)
+    if result["status"] == "fail" and result.get("returncode") == _NOT_CHECKED and "{pack}" in "".join(check.command):
+        lines = str(result.get("output") or "").strip().splitlines()
+        return _skip(lines[-1][:200] if lines else "the script of the pack could not check it")
     if result["status"] == "fail" and _NOT_FETCHED.search(str(result.get("output") or "")):
         return {**_skip("the packages of the project could not be fetched here"), "output": result["output"]}
     if project != root:
