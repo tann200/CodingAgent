@@ -23,7 +23,7 @@ Follow `atomic-edit-rollback` for actual file mutations: read before write, exac
 ## Review
 Compare the diff to the requested behavior. Check one normal case and the riskiest boundary or failure case. Distinguish an observed failure from a suspected gap.
 
-For review-only work, report findings without editing. Lead with impact, location, and a concrete input or sequence that exposes the problem. For test work, exercise the real contract; mock external boundaries, not the code under test. Include concurrency, compatibility, or security checks when the change touches those properties. A syntax pass is not a behavioral test.
+For review-only requests, report findings; after your own edit, keep fixing. Lead with impact, location, and a concrete input or sequence that exposes the problem. For test work, exercise the real contract; mock external boundaries, not the code under test. Include concurrency, compatibility, or security checks when the change touches those properties. A syntax pass is not a behavioral test.
 
 ## Repair
 Identify the first relevant failed check and its expected versus observed behavior. Verify current disk state, fix the cause, then rerun that check after the last edit.
