@@ -11,13 +11,14 @@ CLEAN = 'x = {"a": 1}\ny = 2\n'
 pytestmark = pytest.mark.skipif(not shutil.which("ruff"), reason="needs ruff")
 
 
-def _run(root, tool, **args):
+def _run(root, tool, keep_endings=False, **args):
     orch = Orchestrator(working_dir=str(root))
     if (root / args["path"]).exists():
         orch.execute_tool({"name": "read_file", "arguments": {"path": args["path"]}})
     assert orch.execute_tool({"name": tool, "arguments": args})["ok"]
     assert not list(root.rglob(".ruff_cache"))
-    return (root / args["path"]).read_bytes().decode()
+    text = (root / args["path"]).read_bytes().decode()
+    return text if keep_endings else text.replace("\r\n", "\n")  # Windows writes CRLF
 
 
 @pytest.mark.parametrize("config", ["", "[tool.ruff]\nline-length = 100\n"])
@@ -32,7 +33,7 @@ def test_a_formatted_file_of_a_project_with_ruff_stays_formatted(tmp_path):
     (tmp_path / "ruff.toml").write_text("")
     (tmp_path / "pkg").mkdir()
     (tmp_path / "pkg/a.py").write_bytes(CLEAN.replace("\n", "\r\n").encode())
-    text = _run(tmp_path, "edit_file", path="pkg/a.py", old_string="y = 2", new_string="y = 'ü'")
+    text = _run(tmp_path, "edit_file", path="pkg/a.py", old_string="y = 2", new_string="y = 'ü'", keep_endings=True)
     assert text == CLEAN.replace("y = 2", 'y = "ü"').replace("\n", "\r\n")
     assert _run(tmp_path, "write_file", path="pkg/new.py", content="x='1'\n") == 'x = "1"\n'
 
