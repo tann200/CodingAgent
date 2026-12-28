@@ -727,7 +727,7 @@ class OpenAICompatibleAdapter(ServerContextMixin, LLMClient):
         _ws_headers = session_headers_from_kwargs(kwargs)  # WS-1 header channel
         payload, ep = self._build_payload(messages, model_name, kwargs)
         if not ep:
-            return {"message": {"role": "assistant", "content": "", "parsed": None}}
+            return {"error": "no_endpoint_configured"}
         if stream and "stream" not in payload:
             payload["stream"] = True
 
@@ -763,9 +763,7 @@ class OpenAICompatibleAdapter(ServerContextMixin, LLMClient):
             try:
                 return r.json()
             except Exception:
-                return {
-                    "message": {"role": "assistant", "content": r.text, "parsed": None}
-                }
+                return {"error": "invalid_response_json"}
 
         except requests.exceptions.RequestException as exc:
             # CRED-1: str(exc) can contain the full request URL or a repr of the
@@ -843,7 +841,10 @@ class OpenAICompatibleAdapter(ServerContextMixin, LLMClient):
             completion_tokens = 0
             choices: List[Dict[str, Any]] = []
 
-            if raw_response and "choices" in raw_response and raw_response["choices"]:
+            if not isinstance(raw_response, dict) or not raw_response.get("choices"):
+                return {"ok": False, "provider": self.name, "model": model or self.default_model,
+                        "error": "missing_choices", "raw": {}}
+            if raw_response["choices"]:
                 for c in raw_response["choices"]:
                     msg = c.get("message", {})
                     # Reasoning models (e.g. qwen3.5-9b in thinking mode) sometimes
@@ -862,8 +863,10 @@ class OpenAICompatibleAdapter(ServerContextMixin, LLMClient):
                             "role": msg.get("role", "assistant"),
                             "content": content,
                         },
-                        "finish_reason": c.get("finish_reason", "stop"),
+                        "finish_reason": c.get("finish_reason"),
                     }
+                    if "function_call" in msg:
+                        choice_obj["message"]["function_call"] = msg["function_call"]
                     if "tool_calls" in msg:
                         choice_obj["tool_calls"] = msg["tool_calls"]
                         choice_obj["message"]["tool_calls"] = msg["tool_calls"]
@@ -925,27 +928,16 @@ class OpenAICompatibleAdapter(ServerContextMixin, LLMClient):
 
             # Check nested: response["choices"][0]["message"]["tool_calls"]
             choices = chat_response.get("choices", [])
-            if choices and len(choices) > 0:
-                msg = choices[0].get("message") or {}
-                calls = msg.get("tool_calls") or []
-                if isinstance(calls, list):
-                    return self._parse_tool_calls_list(calls)
-
+            if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+                msg = choices[0].get("message")
+                if isinstance(msg, dict):
+                    calls = msg.get("tool_calls")
+                    if isinstance(calls, list) and calls:
+                        return self._parse_tool_calls_list(calls)
+                    if "function_call" in msg:
+                        return self._parse_tool_calls_list([msg["function_call"]])
             if "function_call" in chat_response:
-                call = chat_response["function_call"]
-                if isinstance(call, dict):
-                    name = call.get("name")
-                    raw_args = call.get("arguments") or call.get("args")
-                    args = raw_args
-                    if isinstance(raw_args, str):
-                        try:
-                            import json
-
-                            args = json.loads(raw_args)
-                        except Exception:
-                            args = {}
-                    if name and isinstance(args, (dict, str)):
-                        return [{"name": name, "args": args}]
+                return self._parse_tool_calls_list([chat_response["function_call"]])
         return []
 
     def _parse_tool_calls_list(self, calls: List[Any]) -> List[Dict[str, Any]]:
@@ -957,16 +949,18 @@ class OpenAICompatibleAdapter(ServerContextMixin, LLMClient):
             if isinstance(c, dict):
                 # Handle both OpenAI format: {"function": {"name": ..., "arguments": ...}}
                 # and direct format: {"name": ..., "arguments": ...}}
-                func = c.get("function") or c
-                name = func.get("name") if isinstance(func, dict) else None
-                raw_args = func.get("arguments") or func.get("args")
+                func = c.get("function", c)
+                if not isinstance(func, dict):
+                    continue
+                name = func.get("name")
+                raw_args = func.get("arguments", func.get("args"))
                 args = raw_args
                 if isinstance(raw_args, str):
                     try:
                         args = json.loads(raw_args)
-                    except Exception:
-                        args = {}
-                if name and isinstance(args, (dict, str)):
+                    except (ValueError, RecursionError):
+                        continue
+                if isinstance(name, str) and name and isinstance(args, dict):
                     out.append({"name": name, "args": args})
         return out
 
