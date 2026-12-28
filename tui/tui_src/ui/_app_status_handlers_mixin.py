@@ -82,7 +82,10 @@ class AppStatusHandlersMixin(AgentAppProtocol):
             )
         except Exception:
             pass
-        if event.warning:
+        # The event comes after every tool call; one message is enough until there is room again.
+        warned = getattr(self, "_budget_warned", False)
+        setattr(self, "_budget_warned", bool(event.warning))  # noqa: B010 -- not in the protocol
+        if event.warning and not warned:
             self.notify(
                 f"Token budget at {event.percent:.0f}% — consider /compact",
                 severity="warning",

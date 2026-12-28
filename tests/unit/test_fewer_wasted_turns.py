@@ -53,7 +53,7 @@ def test_a_deletion_is_reviewed_not_skipped(tmp_path, monkeypatch):
     # The file existed before the run; the run deleted it, so it is not on disk now.
     text, size, deleted = describe_change(orch)
     assert "-def old():" in text and "deprecated.py" in text
-    assert deleted is True
+    assert deleted is True and "+++ /dev/null (deleted)" in text
     asked = []
 
     async def ask(*_):

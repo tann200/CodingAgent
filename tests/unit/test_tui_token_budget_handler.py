@@ -10,6 +10,8 @@ multiplied to 100, and the emitter's warning flag was discarded.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from tui.tui_src.ui._bridge_context import BridgeContextMixin
 
 
@@ -70,3 +72,27 @@ def test_token_budget_update_usage_ratio_is_scaled_to_percent() -> None:
     evt = bridge.posted[-1]
     assert evt.percent == 50.0, f"usage_ratio=0.5 must normalise to 50.0, got {evt.percent}"
     assert evt.warning is False
+
+
+def test_the_warning_comes_once_until_there_is_room_again():
+    """The event comes after every tool call."""
+    from tui.tui_src.ui._app_status_handlers_mixin import AppStatusHandlersMixin
+
+    class App:
+        def __init__(self):
+            self.notes = []
+
+        def query_one(self, *_):
+            raise LookupError
+
+        def notify(self, text, **_):
+            self.notes.append(text)
+
+        def _update_status_bar(self):
+            pass
+
+    app = App()
+    for percent in (50, 81, 85, 90, 30, 82):
+        event = SimpleNamespace(used=percent, limit=100, percent=float(percent), warning=percent >= 80)
+        AppStatusHandlersMixin.handle_token_budget(app, event)
+    assert [note.split(" \u2014")[0] for note in app.notes] == ["Token budget at 81%", "Token budget at 82%"]
