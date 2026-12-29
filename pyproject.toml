@@ -1,6 +1,8 @@
 [project]
 name = "codingagent"
 version = "0.1.0"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 description = "Local coding agent orchestration over OpenAI-compatible and cloud inference providers"
 readme = "README.md"
 requires-python = ">=3.11"

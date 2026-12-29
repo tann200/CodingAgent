@@ -256,8 +256,8 @@ def test_umlauts_survive_the_comparison() -> None:
 
 
 def test_a_file_of_another_language_has_no_rules() -> None:
-    assert language_of("tests/test_x.py") is None
-    assert find_weakening("assert 1 == 1\n", "assert 1\n", "python") == []
+    assert language_of("tests/test_x.gd") is None
+    assert find_weakening("assert 1 == 1\n", "assert 1\n", "gdscript") == []
     assert language_of("src/test/java/CheckoutTest.java") == "java"
     assert language_of("tests/checkout.spec.ts") == "typescript"
 

@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from src.core.orchestration.graph.code_findings import code_problems
 from src.core.orchestration.graph.second_opinion import after_review, remember_version
+from src.core.orchestration.graph.test_weakening import request_text, weakened_since_the_start
 from src.core.orchestration.graph.untried_conditions import (
     added_lines,
     changed_conditions,
@@ -33,9 +34,9 @@ ERROR_CODE = "quality_steps_missing"
 _ATTR = "_quality_steps_asked"
 _REVIEWED = "_quality_steps_reviewed"
 #: How often one run is asked for a step.  An unchecked edit may happen again.
-_MOST_REQUESTS = {"check": 2, "conditions": 1, "tests": 1, "code": 1, "scratch": 1}
+_MOST_REQUESTS = {"check": 2, "weaker": 1, "conditions": 1, "tests": 1, "code": 1, "scratch": 1}
 #: Facts that need no model.  "conditions" is only asked when the reviewer cannot answer.
-_FACTS = ("check", "tests", "code", "scratch")
+_FACTS = ("check", "weaker", "tests", "code", "scratch")
 _TINY_LINES = 3
 _NO_NEW_TESTS = re.compile(
     r"\b(?:do not|don't|never|no need to|without)\b[^.\n]{0,40}\btests?\b|\bnot the (?:unit |existing )?tests?\b"
@@ -103,6 +104,10 @@ def scratch_files(orchestrator: Any, task: str = "") -> List[str]:
     root = Path(str(getattr(orchestrator, "working_dir", "") or "."))
     return [n for n, before in files_of_the_run(orchestrator) if before is None and is_scratch(n) and (root / n).is_file()
             and Path(n).name not in task]  # a file that the task names is wanted
+
+
+def _root(orchestrator: Any) -> Path:
+    return Path(str(getattr(orchestrator, "working_dir", "") or "."))
 
 
 def is_small_change(orchestrator: Any) -> bool:
@@ -199,6 +204,9 @@ def _missing(orchestrator: Any, history: Sequence[Mapping[str, Any]], task: str)
             f"No test or script has run successfully since your last edit of {edited}. "
             "Run the related tests now, or a small script that shows the result."
         )
+    weaker = weakened_since_the_start(files_of_the_run(orchestrator), _root(orchestrator))
+    if weaker:
+        missing["weaker"] = request_text(weaker)
     conditions = changed_conditions(orchestrator)
     if conditions:
         missing["conditions"] = (

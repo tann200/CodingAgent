@@ -33,7 +33,7 @@ import os
 import re
 import xml.etree.ElementTree as ElementTree
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Iterator, List, Mapping, Optional, Tuple
 
@@ -98,6 +98,8 @@ class TestCase:
     #: keeps no history (CI-6 uses it to tell a new failure from an old
     #: one without a series of builds).
     history_statuses: Tuple[str, ...] = ()
+    #: The values that this case ran with, such as ``(("currency", "EUR"),)``.
+    parameters: Tuple[Tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -282,6 +284,7 @@ def _case(
     unstable: bool,
     attachments: List[Attachment],
     history_statuses: Tuple[str, ...] = (),
+    parameters: Tuple[Tuple[str, str], ...] = (),
 ) -> TestCase:
     """One case; no text of it keeps a terminal colour code (D1 row 9)."""
     return TestCase(
@@ -304,6 +307,7 @@ def _case(
         history_statuses=tuple(
             _status(value) for value in history_statuses if _status(value) != "unknown"
         ),
+        parameters=parameters,
     )
 
 
@@ -346,6 +350,7 @@ def _parse_raw(data: Any, path: str) -> _Attempt:
         unstable=False,
         attachments=attachments,
         history_statuses=_history_statuses(data),
+        parameters=_identity_params(data),
     )
     group = (case.history_id or case.full_name, _identity_params(data))
     return _Attempt(case, group, final=True, retry=False)
@@ -375,6 +380,7 @@ def _parse_allure3(data: Any, path: str) -> _Attempt:
         unstable=False,
         attachments=_attachments_of_allure3(data.get("attachments")),
         history_statuses=_history_statuses(data),
+        parameters=_identity_params(data),
     )
     group = (
         _opt(data.get("testCaseHash"))
@@ -412,6 +418,7 @@ def _parse_allure2(data: Any, path: str) -> _Attempt:
         unstable=False,
         attachments=attachments,
         history_statuses=_history_statuses(data),
+        parameters=_identity_params(data),
     )
     is_hidden = bool(data.get("hidden"))
     return _Attempt(case, (case.full_name, _identity_params(data)), final=not is_hidden, retry=is_hidden)
@@ -527,25 +534,8 @@ def _merge(attempts: List[_Attempt]) -> List[TestCase]:
         # rerunError and flakyError children of one element are extra
         # tries of it, on top of the elements of the group.
         extra = sum(max(member.case.tries - 1, 0) for member in members)
-        merged.append(
-            _case(
-                name=case.name,
-                full_name=case.full_name,
-                suite=case.suite,
-                status=case.status,
-                message=case.message,
-                trace=case.trace,
-                duration_ms=case.duration_ms,
-                start_ms=case.start_ms,
-                labels=case.labels,
-                history_id=case.history_id,
-                tries=len(members) + extra,
-                unstable=_unstable(case.status, others)
-                or (case.status == "passed" and extra > 0),
-                attachments=case.attachments,
-                history_statuses=case.history_statuses,
-            )
-        )
+        unstable = _unstable(case.status, others) or (case.status == "passed" and extra > 0)
+        merged.append(replace(case, tries=len(members) + extra, unstable=unstable))
     merged.sort(key=lambda item: (item.full_name, item.name, item.start_ms or 0))
     return merged
 

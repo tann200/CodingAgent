@@ -25,8 +25,8 @@ compares a series of builds — a folder of build folders
 the last ten.
 
 The identity of a test across builds is its Allure ``historyId`` when
-there is one, else its full name.  Parameters are not part of this
-cross-build key (recorded in the day report).
+there is one, else its full name, and the values that it ran with: "pays" with
+EUR may fail while "pays" with USD passes.
 """
 
 from __future__ import annotations
@@ -57,13 +57,16 @@ class BuildSnapshot:
 
 def identity_of(case: TestCase) -> str:
     """The key that recognises one test across builds."""
-    return case.history_id or case.full_name or case.name
+    values = ", ".join(f"{name}={value}" for name, value in case.parameters)
+    return (case.history_id or case.full_name or case.name) + (f" [{values}]" if values else "")
 
 
 def _status_map(cases: Sequence[TestCase]) -> Dict[str, str]:
     out: Dict[str, str] = {}
     for case in cases:
-        out[identity_of(case)] = case.status  # the last result of a build wins
+        # One name may stand for several results, as in two browsers. A failure is never hidden by them.
+        if out.get(identity_of(case)) not in FAILING:
+            out[identity_of(case)] = case.status
     return out
 
 
@@ -103,6 +106,7 @@ def _entry(
     return {
         "name": case.name if case else ident,
         "full_name": case.full_name if case else ident,
+        **({"with": dict(case.parameters)} if case and case.parameters else {}),
         "kind": kind,
         "since_build": since_build,
         "builds_seen": seen,

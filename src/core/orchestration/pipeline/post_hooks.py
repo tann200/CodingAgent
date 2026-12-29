@@ -244,8 +244,8 @@ def _run_post_execution(
     contract_lookup = get_tool_contract_fn or get_tool_contract
 
     res = orch._normalize_tool_result(res)
-    max_chars = resolve_tool_output_max_chars(orch)
-    from src.core.orchestration.tool_output_reducer import get_or_create_output_store, reduce_tool_result
+    from src.core.orchestration.tool_output_reducer import get_or_create_output_store, reduce_tool_result, room_for_result
+    max_chars = room_for_result(orch, name, resolve_tool_output_max_chars(orch))
     res = reduce_tool_result(
         res, tool_name=name, args=args, max_chars=max_chars, store=get_or_create_output_store(orch),
     )

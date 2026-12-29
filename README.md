@@ -48,6 +48,10 @@ It works on Windows, macOS and Linux, and needs no special terminal or font.
 | [Contributing](CONTRIBUTING.md) | How a change gets into `main` |
 | [Security](SECURITY.md) | What is protected, and how to report a problem |
 
+## License
+
+[Apache 2.0](LICENSE). What you send in with a pull request comes under the same license.
+
 ## Develop
 
 ```bash

@@ -334,26 +334,27 @@ back, one missing step at a time:
 
 1. a test or script ran successfully after the last edit
 2. a reviewer looked at the change, and the problems that it reported were tried
-3. the change has tests, when the project has tests and the task does not forbid it
-4. no hidden errors, debug code, open TODOs or functions over 80 lines in the change
-5. scratch files are gone
+3. tests that were there before do not check less now
+4. the change has tests, when the project has tests and the task does not forbid it
+5. no hidden errors, debug code, open TODOs or functions over 80 lines in the change
+6. scratch files are gone
 
 Each step is asked for once, the first one twice at most, and never in the last quarter
 of the turns. A step that is already done is not mentioned. `"quality_steps": false` in
 the user `config.json` turns this off, for example to measure its effect.
+
+For step 3 the tests are compared with how they were before the run, without a model, in Java, Kotlin, TypeScript, JavaScript,
+Python, C# and Go: a check was removed or says less, a fixed or longer wait, a skip, more retries, or an error that is caught and
+forgotten. The model undoes it or says why the test needs it. When the product is wrong, the test stays red and the answer is a
+bug report. Another expected value is not reported: whether it is right follows from the task.
 
 The reviewer is one separate model call that sees only the task and the change, and has
 no tools. It reports at most three problems, and the model that made the change must
 reproduce a problem before fixing it. The reviewer has to quote the task, and the task
 decides: a point that contradicts it is left alone. If the code changes after a review, a
 fresh call compares both versions with the task. When the new one contradicts it, the
-model goes back to the version before. When the review has changed Java or
-TypeScript test files, those files are also compared without a model: an
-expectation was not removed or made weaker, no fixed wait, no skip, no more
-retries, no caught error. Each broken rule is named with its file and line;
-the model undoes the trick or says in one sentence why the test needs it,
-and a repaired unstable test is run several times before it counts as
-repaired. Changes
+model goes back to the version before.
+Changes
 of up to ten lines without a new condition are not reviewed. If the reviewer does not answer, the model is asked to
 try its new conditions itself. By default the reviewer is the model of the run. The user
 `config.json` can choose another one or turn it off:
@@ -413,7 +414,7 @@ newest results, like the pictures folder). Reading it does not leak a
 secret: `read_file` redacts on the way.
 
 A `read_file` without a line range reads a file as far as there is room: a
-quarter of the free context, at least 500 characters. A file that fits
+quarter of the free context, at least 500 characters; with less than 16,000 tokens free no more than any other tool gets. A file that fits
 comes whole. A file that does not fit comes up to that room at whole
 lines, and the answer names the lines it holds, the total number of lines,
 and the `start_line` of the next ones — ask for those, or use grep. A cut

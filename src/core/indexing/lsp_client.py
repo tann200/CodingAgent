@@ -21,7 +21,6 @@ message instead.
 
 from __future__ import annotations
 
-import anyio
 import asyncio
 import json
 import logging
@@ -29,6 +28,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+from src.core.indexing.source_text import changed_at, text_of
 
 logger = logging.getLogger(__name__)
 
@@ -692,9 +693,9 @@ class LSPClient:
 
             parsed = urlparse(file_uri)
             if parsed.scheme == "file":
-                path = anyio.Path(url2pathname(parsed.path))
-                if await path.exists() and await path.is_file():
-                    content = await path.read_text(encoding="utf-8", errors="replace")
+                path = Path(url2pathname(parsed.path))
+                content = text_of(path)
+                if content is not None:
                     ext = path.suffix.lstrip(".").lower()
                     lang_map = {
                         "py": "python", "js": "javascript", "mjs": "javascript", "cjs": "javascript",
@@ -741,11 +742,11 @@ class LSPClient:
             parsed = urlparse(file_uri)
             if parsed.scheme != "file":
                 return
-            path = anyio.Path(url2pathname(parsed.path))
+            path = Path(url2pathname(parsed.path))
         except Exception:
             return
         try:
-            mtime_ns = (await path.stat()).st_mtime_ns
+            mtime_ns = changed_at(path)
         except FileNotFoundError:
             # Externally deleted: the server must not keep a stale document.
             await self.notify_file_closed(file_uri)
@@ -754,9 +755,8 @@ class LSPClient:
             return
         if self._document_mtimes.get(file_uri) == mtime_ns:
             return
-        try:
-            text = await path.read_text(encoding="utf-8", errors="replace")
-        except Exception:
+        text = text_of(path)
+        if text is None:
             return
         version = self._document_versions.get(file_uri, 1) + 1
         try:
@@ -802,9 +802,7 @@ class LSPClient:
 
                 parsed = urlparse(file_uri)
                 if parsed.scheme == "file":
-                    p = anyio.Path(url2pathname(parsed.path))
-                    if await p.exists() and await p.is_file():
-                        text = await p.read_text(encoding="utf-8", errors="replace")
+                    text = text_of(Path(url2pathname(parsed.path)))
             except Exception:
                 return
         if text is None:

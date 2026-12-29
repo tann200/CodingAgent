@@ -442,14 +442,14 @@ def write_file(
     return result
 
 
-def _resolve_read_guard_limits() -> tuple[int | None, int | None]:
-    """Return ``(char_limit, line_limit)`` for Context-Aware Read Guard when an orchestrator is active."""
-    try:
-        from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
+_LITTLE_ROOM = 64_000  # 16,000 tokens: with less free, a read gets no more than any other tool
 
-        orch = _ACTIVE_ORCHESTRATOR_VAR.get(None)
-    except Exception:
-        orch = None
+
+def _resolve_read_guard_limits(orch: Any = None) -> tuple[int | None, int | None]:
+    """Return ``(char_limit, line_limit)`` for Context-Aware Read Guard when an orchestrator is active."""
+    from src.tools.guardrails import _ACTIVE_ORCHESTRATOR_VAR
+
+    orch = orch or _ACTIVE_ORCHESTRATOR_VAR.get(None)
     if orch is None:
         return None, None
 
@@ -487,10 +487,10 @@ def _resolve_read_guard_limits() -> tuple[int | None, int | None]:
 
     char_limit = max_chars
     if remaining_chars is not None:
-        # D10 / FA26-85: a quarter of the free context.  The tier ceiling
-        # no longer caps the guard — the pipeline reducer bounds what
-        # enters the model context, and the output store keeps the rest.
+        # FA26-85: a quarter of the free context. ``room_for_result`` gives the same to the pipeline.
         char_limit = max(500, int(remaining_chars * 0.25))
+        if remaining_chars <= _LITTLE_ROOM:
+            char_limit = min(char_limit, max_chars)
 
     line_limit = 500 if policy_tier in ("compact", "nano") else None
     return char_limit, line_limit

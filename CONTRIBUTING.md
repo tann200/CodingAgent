@@ -16,6 +16,9 @@
 | `ready` | All of the above; the only one that the rule of `main` names |
 | `tui` | The window on Windows, macOS and Linux. It does not block, because Macs at GitHub can take long to start |
 
+What you send in comes under the [Apache License 2.0](LICENSE) of the project. Send only what you may give away, and name the
+source and the license of code from elsewhere.
+
 ## Turn the protection on
 
 Only the owner of the repository can do this, once, after `ready` has run on `main`:

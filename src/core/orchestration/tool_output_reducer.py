@@ -475,6 +475,20 @@ def reduce_tool_output(
     return reduced_body + marker, handle, content_type
 
 
+def room_for_result(orch: Any, tool_name: str, ceiling: int) -> int:
+    """How long a result may be.  A file that is read gets the room that ``read_file`` itself worked with."""
+    if tool_name != "read_file":
+        return ceiling
+    try:
+        from src.tools._file_io import _READ_FILE_MAX_LINE, _resolve_read_guard_limits
+
+        room, _lines = _resolve_read_guard_limits(orch)
+    except Exception:
+        return ceiling
+    # The cut ends at a whole line, and the used context moves a little between the two looks.
+    return max(ceiling, (room or 0) + _READ_FILE_MAX_LINE)
+
+
 def reduce_tool_result(
     result: Any,
     *,

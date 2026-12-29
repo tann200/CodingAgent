@@ -526,6 +526,7 @@ def _group_details(
             {
                 "name": case.name,
                 "full_name": case.full_name,
+                **({"with": dict(case.parameters)} if case.parameters else {}),
                 "suite": case.suite,
                 "status": case.status,
                 "tries": case.tries,
@@ -611,6 +612,7 @@ def _test_details(
         entry: Dict[str, Any] = {
             "name": case.name,
             "full_name": case.full_name,
+            **({"with": dict(case.parameters)} if case.parameters else {}),
             "suite": case.suite,
             "status": case.status,
             "tries": case.tries,
