@@ -99,7 +99,13 @@ def test_real_commands_run_and_only_the_listed_ones(tmp_path: Path) -> None:
     before = (tools_config.is_autonomous(), command_approval.get_autonomous_approve_commands())
     failed = run_checks([CHECK], str(tmp_path))
     assert [r.passed for r in failed] == [False] and "assert 1 == 2" in failed[0].output
-    (tmp_path / "test_part.py").write_text("def test_it():\n    assert 1 == 1\n", encoding="utf-8")
+    # A different SIZE as well as content: pytest's assertion-rewrite cache
+    # keys on int(mtime) + size, so a same-size rewrite inside one wall-clock
+    # second reuses the old bytecode (the gate flake of 2026-12-29; the check
+    # below still demands a real pass on the rewritten file).
+    (tmp_path / "test_part.py").write_text(
+        "def test_it():\n    assert 1 == 1\n    assert 2 == 2\n", encoding="utf-8"
+    )
     assert [r.passed for r in run_checks([CHECK], str(tmp_path))] == [True]
     (tmp_path / "keep.txt").write_text("x", encoding="utf-8")
     assert [r.passed for r in run_checks(["rm -rf ."], str(tmp_path))] == [False]
