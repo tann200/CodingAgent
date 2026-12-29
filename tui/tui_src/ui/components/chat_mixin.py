@@ -450,8 +450,16 @@ class ChatDisplayMixin(AgentAppProtocol):
         if event.is_complete:
             self._finalize_stream()
 
-    async def _chat_handle_reasoning(self: AgentAppProtocol, event) -> None:
+    def _end_stream_part(self: AgentAppProtocol) -> None:
+        """A thought or a tool follows: what was written so far stays, and later text gets a place of its own below."""
+        if self._current_stream is None:
+            return
         self._finalize_stream()
+        self._active_stream_view = None
+        self._stream_finalized = False
+
+    async def _chat_handle_reasoning(self: AgentAppProtocol, event) -> None:
+        self._end_stream_part()
         if getattr(event, "complete", False):
             self._active_thinking = None  # a finished thought never continues the one before
         from tui.tui_src.ui.components.thinking import ThinkingProcess  # type: ignore[import]

@@ -1,7 +1,8 @@
-"""Clean characters in the classic Windows console.
+"""Clean characters in consoles with a small font.
 
-That console draws "?" for every character its font lacks, such as round corners, ticks and arrows. The text is
-translated on its way to the screen, so no widget has to know about it. Windows Terminal and all others stay as they are.
+The classic Windows console and the text console of Linux draw "?" or a box for every character their font lacks, such as
+round corners, ticks and arrows. The text is translated on its way to the screen, so no widget has to know about it.
+Other terminals stay as they are.
 """
 
 from __future__ import annotations
@@ -21,11 +22,13 @@ _TABLE[ord("➕")] = "+ "  # two columns wide
 
 
 def needed(env: Mapping[str, str] | None = None, platform: str = sys.platform) -> bool:
-    """True in the classic console. ``CODINGAGENT_PLAIN_CHARS`` (1 or 0) decides otherwise."""
+    """True in a classic console. ``CODINGAGENT_PLAIN_CHARS`` (1 or 0) decides otherwise."""
     env = os.environ if env is None else env
     choice = env.get("CODINGAGENT_PLAIN_CHARS", "")
     if choice in ("0", "1"):
         return choice == "1"
+    if env.get("TERM", "") in ("linux", "vt100", "vt220", "cons25"):
+        return True
     modern = ("WT_SESSION", "TERM_PROGRAM", "ConEmuANSI", "WEZTERM_PANE", "ALACRITTY_WINDOW_ID", "TERM")
     return platform == "win32" and not any(env.get(name) for name in modern)
 

@@ -1,0 +1,2 @@
+GET /price
+ERROR price service answered 500

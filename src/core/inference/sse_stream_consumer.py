@@ -5,6 +5,7 @@ Extracted from ``src/core/inference/llm_manager.py`` (TASK-43).
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any, List, Optional
 
@@ -23,6 +24,26 @@ from src.core.inference.streaming import (
 )
 
 _fallback_logger = logging.getLogger("coding_agent")
+_MOST_OTHER_LINES = 100_000
+
+
+def _whole_answer(lines: List[Any]) -> Optional[StreamedTurnText]:
+    """The answer of a server that ignored ``stream`` and sent one complete JSON object."""
+    try:
+        body = json.loads(b"\n".join(line if isinstance(line, bytes) else str(line).encode() for line in lines))
+        choice = body["choices"][0]
+        message = choice["message"]
+        text = str(message.get("content") or "")
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+        return None
+    usage = StreamedTurnAccumulator()
+    usage.feed_chunk({"usage": body.get("usage")})
+    thought = str(message.get("reasoning_content") or "")
+    calls = message.get("tool_calls") or []
+    return StreamedTurnText(
+        text if text.strip() or calls else thought, tool_calls=calls, reasoning_content=thought,
+        finish_reason=str(choice.get("finish_reason") or "stop"), usage=usage.usage,
+    )
 
 
 def consume_sse_stream(
@@ -61,6 +82,7 @@ def consume_sse_stream(
     tag_buffer: List[str] = []
     error: Optional[str] = None
     saw_done = False
+    other_lines: List[Any] = []
 
     def _publish_chunk(chunk: str, is_reasoning: bool) -> None:
         if is_reasoning and chunk:
@@ -79,6 +101,8 @@ def consume_sse_stream(
                 break
             data = decode_sse_line(raw_line, carry=utf8_carry)
             if data is None:
+                if raw_line and not accumulated and len(other_lines) < _MOST_OTHER_LINES:
+                    other_lines.append(raw_line)
                 continue
             if data == "[DONE]":
                 saw_done = True
@@ -137,6 +161,10 @@ def consume_sse_stream(
             if token_text:
                 accumulated.append(token_text)
                 _publish_chunk(token_text, False)
+        if error is None and not saw_done and not accumulated and (whole := _whole_answer(other_lines)) is not None:
+            if whole.reasoning_content:
+                _publish_chunk(whole.reasoning_content, True)
+            return whole
         if error is None and not saw_done:
             _fail("SSE stream ended before a terminal marker")
         if tag_buffer:

@@ -1,0 +1,207 @@
+<testsuites id="" name="" tests="7" failures="2" skipped="1" errors="2" time="5.547752">
+<testsuite name="a.spec.ts" timestamp="2026-12-29T02:13:21.889Z" hostname="" tests="7" failures="2" skipped="1" time="0.102" errors="2">
+<testcase name="Checkout › total is right" classname="a.spec.ts" time="0.044">
+<system-out>
+<![CDATA[
+[[ATTACHMENT|test-results/a-Checkout-total-is-right/error-context.md]]
+
+[[ATTACHMENT|test-results/a-Checkout-total-is-right-retry1/error-context.md]]
+]]>
+</system-out>
+<failure message="expect(received).toBe(expected) // Object.is equality" type="expect.toBe">
+<![CDATA[  a.spec.ts:3:3 › Checkout › total is right › sum ──────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 42
+    Received: 41.5
+
+      1 | import { test, expect } from '@playwright/test';
+      2 | test.describe('Checkout', () => {
+    > 3 |   test('total is right', async ({}, info) => { await info.attach('server log', {body:'GET /price\nERROR price service answered 500', contentType:'text/plain'}); await test.step('sum', async()=>{ expect(41.5).toBe(42); }); });
+        |                                                                                                                                                                                                                 ^
+      4 |   test('total with discount', async () => { expect(17.25).toBe(18); });
+      5 |   test('login works', async () => { throw new Error('connect ECONNREFUSED 10.0.0.5:8443'); });
+      6 |   test('unstable one', async ({}, info) => { expect(info.retry).toBe(1); });
+        at /work/shop-tests/tests/a.spec.ts:3:209
+        at /work/shop-tests/tests/a.spec.ts:3:162
+
+    attachment #1: server log (text/plain) ─────────────────────────────────────────────────────────
+    GET /price
+    ERROR price service answered 500
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../test-results/a-Checkout-total-is-right/error-context.md
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 42
+    Received: 41.5
+
+      1 | import { test, expect } from '@playwright/test';
+      2 | test.describe('Checkout', () => {
+    > 3 |   test('total is right', async ({}, info) => { await info.attach('server log', {body:'GET /price\nERROR price service answered 500', contentType:'text/plain'}); await test.step('sum', async()=>{ expect(41.5).toBe(42); }); });
+        |                                                                                                                                                                                                                 ^
+      4 |   test('total with discount', async () => { expect(17.25).toBe(18); });
+      5 |   test('login works', async () => { throw new Error('connect ECONNREFUSED 10.0.0.5:8443'); });
+      6 |   test('unstable one', async ({}, info) => { expect(info.retry).toBe(1); });
+        at /work/shop-tests/tests/a.spec.ts:3:209
+        at /work/shop-tests/tests/a.spec.ts:3:162
+
+    attachment #1: server log (text/plain) ─────────────────────────────────────────────────────────
+    GET /price
+    ERROR price service answered 500
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../test-results/a-Checkout-total-is-right-retry1/error-context.md
+]]>
+</failure>
+</testcase>
+<testcase name="Checkout › total with discount" classname="a.spec.ts" time="0.033">
+<system-out>
+<![CDATA[
+[[ATTACHMENT|test-results/a-Checkout-total-with-discount/error-context.md]]
+
+[[ATTACHMENT|test-results/a-Checkout-total-with-discount-retry1/error-context.md]]
+]]>
+</system-out>
+<failure message="expect(received).toBe(expected) // Object.is equality" type="expect.toBe">
+<![CDATA[  a.spec.ts:4:3 › Checkout › total with discount ───────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 18
+    Received: 17.25
+
+      2 | test.describe('Checkout', () => {
+      3 |   test('total is right', async ({}, info) => { await info.attach('server log', {body:'GET /price\nERROR price service answered 500', contentType:'text/plain'}); await test.step('sum', async()=>{ expect(41.5).toBe(42); }); });
+    > 4 |   test('total with discount', async () => { expect(17.25).toBe(18); });
+        |                                                           ^
+      5 |   test('login works', async () => { throw new Error('connect ECONNREFUSED 10.0.0.5:8443'); });
+      6 |   test('unstable one', async ({}, info) => { expect(info.retry).toBe(1); });
+      7 |   test('ok', async () => {});
+        at /work/shop-tests/tests/a.spec.ts:4:59
+
+    Error Context: ../test-results/a-Checkout-total-with-discount/error-context.md
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 18
+    Received: 17.25
+
+      2 | test.describe('Checkout', () => {
+      3 |   test('total is right', async ({}, info) => { await info.attach('server log', {body:'GET /price\nERROR price service answered 500', contentType:'text/plain'}); await test.step('sum', async()=>{ expect(41.5).toBe(42); }); });
+    > 4 |   test('total with discount', async () => { expect(17.25).toBe(18); });
+        |                                                           ^
+      5 |   test('login works', async () => { throw new Error('connect ECONNREFUSED 10.0.0.5:8443'); });
+      6 |   test('unstable one', async ({}, info) => { expect(info.retry).toBe(1); });
+      7 |   test('ok', async () => {});
+        at /work/shop-tests/tests/a.spec.ts:4:59
+
+    Error Context: ../test-results/a-Checkout-total-with-discount-retry1/error-context.md
+]]>
+</failure>
+</testcase>
+<testcase name="Checkout › login works" classname="a.spec.ts" time="0.008">
+<system-out>
+<![CDATA[
+[[ATTACHMENT|test-results/a-Checkout-login-works/error-context.md]]
+
+[[ATTACHMENT|test-results/a-Checkout-login-works-retry1/error-context.md]]
+]]>
+</system-out>
+<error message="connect ECONNREFUSED 10.0.0.5:8443" type="Error">
+<![CDATA[  a.spec.ts:5:3 › Checkout › login works ───────────────────────────────────────────────────────────
+
+    Error: connect ECONNREFUSED 10.0.0.5:8443
+
+      3 |   test('total is right', async ({}, info) => { await info.attach('server log', {body:'GET /price\nERROR price service answered 500', contentType:'text/plain'}); await test.step('sum', async()=>{ expect(41.5).toBe(42); }); });
+      4 |   test('total with discount', async () => { expect(17.25).toBe(18); });
+    > 5 |   test('login works', async () => { throw new Error('connect ECONNREFUSED 10.0.0.5:8443'); });
+        |                                           ^
+      6 |   test('unstable one', async ({}, info) => { expect(info.retry).toBe(1); });
+      7 |   test('ok', async () => {});
+      8 |   test.skip('later', async () => {});
+        at /work/shop-tests/tests/a.spec.ts:5:43
+
+    Error Context: ../test-results/a-Checkout-login-works/error-context.md
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: connect ECONNREFUSED 10.0.0.5:8443
+
+      3 |   test('total is right', async ({}, info) => { await info.attach('server log', {body:'GET /price\nERROR price service answered 500', contentType:'text/plain'}); await test.step('sum', async()=>{ expect(41.5).toBe(42); }); });
+      4 |   test('total with discount', async () => { expect(17.25).toBe(18); });
+    > 5 |   test('login works', async () => { throw new Error('connect ECONNREFUSED 10.0.0.5:8443'); });
+        |                                           ^
+      6 |   test('unstable one', async ({}, info) => { expect(info.retry).toBe(1); });
+      7 |   test('ok', async () => {});
+      8 |   test.skip('later', async () => {});
+        at /work/shop-tests/tests/a.spec.ts:5:43
+
+    Error Context: ../test-results/a-Checkout-login-works-retry1/error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Checkout › unstable one" classname="a.spec.ts" time="0.012">
+<system-out>
+<![CDATA[
+[[ATTACHMENT|test-results/a-Checkout-unstable-one/error-context.md]]
+]]>
+</system-out>
+</testcase>
+<testcase name="Checkout › ok" classname="a.spec.ts" time="0.002">
+</testcase>
+<testcase name="Checkout › later" classname="a.spec.ts">
+<properties>
+<property name="skip" value="">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="Account › address is saved" classname="a.spec.ts" time="0.003">
+<system-out>
+<![CDATA[
+[[ATTACHMENT|test-results/a-Account-address-is-saved/error-context.md]]
+
+[[ATTACHMENT|test-results/a-Account-address-is-saved-retry1/error-context.md]]
+]]>
+</system-out>
+<error message="connect ECONNREFUSED 10.0.0.7:8443" type="Error">
+<![CDATA[  a.spec.ts:11:3 › Account › address is saved ──────────────────────────────────────────────────────
+
+    Error: connect ECONNREFUSED 10.0.0.7:8443
+
+       9 | });
+      10 | test.describe('Account', () => {
+    > 11 |   test('address is saved', async () => { throw new Error('connect ECONNREFUSED 10.0.0.7:8443'); });
+         |                                                ^
+      12 | });
+      13 |
+        at /work/shop-tests/tests/a.spec.ts:11:48
+
+    Error Context: ../test-results/a-Account-address-is-saved/error-context.md
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: connect ECONNREFUSED 10.0.0.7:8443
+
+       9 | });
+      10 | test.describe('Account', () => {
+    > 11 |   test('address is saved', async () => { throw new Error('connect ECONNREFUSED 10.0.0.7:8443'); });
+         |                                                ^
+      12 | });
+      13 |
+        at /work/shop-tests/tests/a.spec.ts:11:48
+
+    Error Context: ../test-results/a-Account-address-is-saved-retry1/error-context.md
+]]>
+</error>
+</testcase>
+</testsuite>
+</testsuites>

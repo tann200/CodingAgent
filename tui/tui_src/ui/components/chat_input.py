@@ -1,7 +1,7 @@
 """
 ChatTextArea — multi-line prompt input with history navigation and slash-command autocomplete.
 
-Enter submits; Shift+Enter inserts a real newline.
+Enter submits; Shift+Enter, Ctrl+J or a backslash before Enter inserts a real newline.
 Up/Down navigates frecency history only when cursor is on first/last line.
 Tab cycles slash-command completions when text starts with '/'.
 When the command palette or file picker is active, Up/Down/Enter/Tab are routed
@@ -253,14 +253,19 @@ class ChatTextArea(TextArea):
 
         # ── Enter → submit ────────────────────────────────────────────────
         if key == "enter":
+            row, column = self.cursor_location
+            if self.document.get_line(row)[:column].endswith("\\"):  # works in every terminal
+                self.replace("\n", (row, column - 1), (row, column))
+                event.prevent_default()
+                return
             text = self.text.rstrip("\n")
             if text.strip():
                 self.post_message(self.Submitted(text=text, text_area=self))
             event.prevent_default()
             return
 
-        # ── Shift+Enter → literal newline ─────────────────────────────────
-        if key == "shift+enter":
+        # ── New line. Many terminals send the same for Shift+Enter as for Enter; Ctrl+J is known everywhere ──
+        if key in ("shift+enter", "ctrl+j", "alt+enter", "ctrl+enter"):
             self.insert("\n")
             event.prevent_default()
             return

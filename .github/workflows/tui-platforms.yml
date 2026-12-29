@@ -1,0 +1,48 @@
+name: TUI on every system
+
+# The window has to work the same on Windows, macOS and Linux (owner, 2026-12-29).
+on:
+  push:
+    branches: [ main, 'review/**' ]
+    paths: [ 'tui/**', 'src/**', 'tests/e2e/test_tui*', 'tests/unit/test_startup_scripts.py', 'pyproject.toml', '.github/workflows/tui-platforms.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tui:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ windows-latest, macos-latest, ubuntu-latest ]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Install
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .[dev]
+      - name: The TUI as a user drives it
+        shell: bash
+        run: |
+          python -m pytest \
+            tests/e2e/test_tui_projects.py \
+            tests/e2e/test_tui_shows_the_work.py \
+            tests/e2e/test_tui_user_journeys.py \
+            tests/e2e/test_tui_stream_journeys.py \
+            tests/e2e/test_tui_sidebar_journeys.py \
+            tests/e2e/test_tui_layout_journeys.py \
+            tests/e2e/test_tui_menu_focus.py \
+            tests/unit/test_speed_of_the_first_answer.py \
+            tests/unit/test_startup_scripts.py \
+            -q -p no:logging --timeout=180

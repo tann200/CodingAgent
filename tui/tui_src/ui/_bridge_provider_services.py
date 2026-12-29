@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ._bridge_protocol import AgentBridgeProtocol
+from .logging import get_logger
 
 
 def _services_mod() -> Any:
@@ -21,6 +22,8 @@ def _services_mod() -> Any:
 
     return _mod
 
+
+logger = get_logger("bridge")
 
 class BridgeProviderServicesMixin(AgentBridgeProtocol):
     """Provider credentials, local setup workflow, and runtime probe helpers."""
@@ -395,6 +398,26 @@ class BridgeProviderServicesMixin(AgentBridgeProtocol):
         return _services_mod()._PROJECT_ROOT / "src" / "config" / "providers.json"
 
     # ── TUI-3: start with a model that the server has ──────────────────────
+
+    def prepare_first_message(self) -> None:
+        """Do now, in the background, what the first message would wait for: the index and the parts of the agent."""
+        import os
+        import threading
+
+        folder = self.working_dir or os.getcwd()
+        if os.getenv("CODINGAGENT_DISABLE_BACKGROUND_PROBES") == "1":
+            return
+
+        def work() -> None:
+            try:
+                import src.core.orchestration.graph.builder  # noqa: F401
+                from src.core.orchestration.graph.nodes.repo_context import prepare_repo_index
+
+                prepare_repo_index(folder)
+            except Exception as exc:
+                logger.debug("nothing was prepared: %s", exc)
+
+        threading.Thread(target=work, name="prepare", daemon=True).start()
 
     def schedule_served_model_check(self) -> bool:
         """After the start, ask the active local server for its models.

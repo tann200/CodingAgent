@@ -250,6 +250,21 @@ def truncate_conversation_to_quota(
     return truncated
 
 
+def _mark_earlier_tasks(messages: List[Dict[str, Any]]) -> None:
+    """Send an earlier message of the user as it was sent before, with its marks.
+
+    Without them the text changes one step later, and the server reads everything after it again.
+    """
+    from src.core.memory.compaction_marker import is_compaction_summary
+
+    for message in messages[:-1]:
+        content = message.get("content")
+        if message.get("role") != "user" or not isinstance(content, str) or not content or "<task>" in content:
+            continue
+        if not content.startswith("<turn_state>") and not is_compaction_summary(message):
+            message["content"] = f"<task>\n{content}\n</task>"
+
+
 def append_task_message(
     *,
     built_messages: List[Dict[str, Any]],
@@ -259,6 +274,8 @@ def append_task_message(
 ) -> List[Dict[str, Any]]:
     messages = list(built_messages)
     messages.extend(dict(message) for message in truncated_conversation)
+    if use_native_tools:
+        _mark_earlier_tasks(messages)
 
     if truncated_conversation and truncated_conversation[0].get("role") == "assistant":
         messages.insert(1, {"role": "user", "content": task_prompt_content})

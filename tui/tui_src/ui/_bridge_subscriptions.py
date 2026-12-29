@@ -168,6 +168,9 @@ class BridgeSubscriptionsMixin(AgentBridgeProtocol):
 
         # TUI-3: after the start, ask the active local server for its models —
         # off the UI thread, so the window appears before the server answers.
+        prepare = getattr(self, "prepare_first_message", None)
+        if callable(prepare):
+            prepare()
         schedule = getattr(self, "schedule_served_model_check", None)
         if callable(schedule):
             schedule()

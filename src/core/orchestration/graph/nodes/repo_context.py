@@ -125,6 +125,32 @@ def _ensure_repo_index(working_dir: str) -> None:
             logger.debug("repo_context: repo indexing skipped (non-critical): %s", exc)
 
 
+_PREPARING: dict[str, threading.Event] = {}
+_WAIT_FOR_INDEX_S = 0.5
+
+
+def prepare_repo_index(working_dir: str) -> None:
+    """Index *working_dir* now, on the thread of the caller, so that the first message does not wait for it."""
+    try:
+        resolved = str(Path(working_dir).resolve())
+    except Exception:
+        return
+    done = _PREPARING.setdefault(resolved, threading.Event())
+    try:
+        _ensure_repo_index(resolved)
+    finally:
+        done.set()
+
+
+def _index_is_ready(working_dir: str) -> bool:
+    """False while the index is still being prepared: symbols are a help, not worth a long wait."""
+    try:
+        done = _PREPARING.get(str(Path(working_dir).resolve()))
+    except Exception:
+        return True
+    return done is None or done.wait(_WAIT_FOR_INDEX_S)
+
+
 def build_repo_context_block(state: Mapping[str, Any], task: str) -> str:
     """Return a compact, bounded repo-context block for *task*, or ``""``.
 
@@ -140,6 +166,8 @@ def build_repo_context_block(state: Mapping[str, Any], task: str) -> str:
         return ""
     working_dir = str(state.get("working_dir") or "").strip()
     if not working_dir:
+        return ""
+    if not _index_is_ready(working_dir):
         return ""
     _ensure_repo_index(working_dir)
     try:
@@ -239,7 +267,9 @@ async def _retrieve_context(
                 if token and token not in extracted:
                     extracted.append(token)
             query = extracted[0] if extracted else raw_task
-            symbol_queries = extracted if extracted else [raw_task]
+            # A whole sentence is no symbol: looking for it opened every file of the project and found nothing.
+            is_symbol = bool(extracted) or len(raw_task.split()) == 1
+            symbol_queries = extracted if extracted else [raw_task] if is_symbol else []
 
             loop = asyncio.get_running_loop()
 
@@ -268,14 +298,16 @@ async def _retrieve_context(
                 return results
 
             async def _fetch_references() -> Any:
+                if not is_symbol:
+                    return None
                 def _call_refs() -> Any:
                     res = _safe_call("find_references", name=query, workdir=workdir)
                     if res is not None:
                         return res
                     try:
-                        from src.tools.repo_read_tools import find_references
+                        from src.tools.repo_read_tools import first_references
 
-                        return find_references(name=query, workdir=str(workdir or "."))
+                        return first_references(query, str(workdir or "."), 10)
                     except Exception:
                         return None
 

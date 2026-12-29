@@ -184,6 +184,9 @@ class StreamedTurnAccumulator:
                 self.usage["prompt_tokens"] = int(u.get("prompt_tokens") or 0)
             if "completion_tokens" in u:
                 self.usage["completion_tokens"] = int(u.get("completion_tokens") or 0)
+            details = u.get("prompt_tokens_details")
+            if isinstance(details, dict) and details.get("cached_tokens") and "cache_read_input_tokens" not in u:
+                u = {**u, "cache_read_input_tokens": details["cached_tokens"]}
             if "cache_creation_input_tokens" in u:
                 self.usage["cache_creation_input_tokens"] = int(
                     u.get("cache_creation_input_tokens") or 0

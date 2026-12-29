@@ -117,9 +117,9 @@ color codes; `NO_COLOR=1` turns colors off in a terminal too.
 
 The TUI supports streaming chat, settings/setup, sessions, diff review,
 questions, approvals, a command palette and a responsive sidebar.
-For an `openai_compat` endpoint that supports server-sent events, set
-`CODINGAGENT_TUI_STREAM=1` to show partial answers. By default the TUI
-requests a complete response. A stream that ends before `[DONE]` is
+Answers of servers on this computer appear while they are written; a server that cannot do
+that is noticed and asked in the usual way. `CODINGAGENT_TUI_STREAM=1` does the same for an
+`openai_compat` endpoint, `0` turns it off. A stream that ends before `[DONE]` is
 incomplete; wait for the receipt before retrying with `/continue`. Late
 chunks that race ahead of the final response are dropped so the final
 answer is rendered exactly once.
@@ -155,14 +155,15 @@ saved sessions, persisted prompt recall and transcript exports.
 | --- | --- |
 | `Ctrl+P` / `Ctrl+O` | Command palette |
 | `F2` | List models |
-| `Alt+C` | Copy the last answer |
+| `Alt+C` | Copy the last answer (also `/copy`) |
+| `Shift+Enter` / `Ctrl+J` | New line; a backslash before Enter does the same. Many terminals send `Shift+Enter` as Enter |
 | `Ctrl+S` | Settings |
 | `Ctrl+B` | Toggle sidebar |
 | `Ctrl+L` | Console drawer |
 | `Ctrl+R` | Sessions |
 | `Shift+Tab` | Build or plan mode; in plan mode the model only reads |
 | `Esc` twice | Interrupt current work from chat (within 500 ms) |
-| `Alt+Y` / `Alt+A` / `Alt+N` | Allow / always allow where supported / deny |
+| `Alt+Y` / `Alt+A` / `Alt+N` | Allow / always allow where supported / deny; everywhere: `Tab`, then `Y`, `A` or `N`, or the mouse |
 
 For shell and file deletion requests, `Alt+A` leaves the decision pending.
 Use `Alt+Y` for one request or `Alt+N` to deny it. Interrupting a task
@@ -170,7 +171,8 @@ denies its outstanding approvals. Check the receipt for rollback failures
 and any files that still need recovery.
 
 `codingagent --last-project` opens the project of the last time, or a list of projects on the first start.
-`/project` opens another one. The classic Windows console gets plain characters; Windows Terminal shows all of them.
+`/project` opens another one. The TUI needs no special terminal, font or program: consoles with a small font, such as the
+classic Windows console and the text console of Linux, get plain characters (`CODINGAGENT_PLAIN_CHARS`, 1 or 0, decides otherwise).
 
 In chat, press `Tab` repeatedly to cycle through matching slash commands.
 `Esc` closes an open dropdown before closing its dialog. Closing a menu

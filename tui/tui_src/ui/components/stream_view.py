@@ -77,11 +77,15 @@ class StreamView(Vertical):
                 self._schedule_flush()
 
     async def _flush_async(self) -> None:
+        if not self.is_mounted:  # still being created: nothing may count as shown yet
+            if self.is_attached:
+                self.set_timer(0.02, self._flush_async)
+            return
         with self._flush_lock:
             self._flush_pending = False
             delta = self._raw[self._flushed_len :]
             self._flushed_len = len(self._raw)
-        if not delta or not self.is_mounted:
+        if not delta:
             return
         if self._md_stream is not None:
             try:

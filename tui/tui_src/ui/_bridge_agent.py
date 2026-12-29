@@ -208,7 +208,7 @@ class BridgeAgentMixin(AgentBridgeProtocol):
                 # MID-INJ: Attach self so inference_loop can expose
                 # pop_pending_injections() to the graph via initial_state.
                 self._orchestrator._injection_source = self
-                self._orchestrator.stream_responses = os.getenv("CODINGAGENT_TUI_STREAM") == "1"
+                self._orchestrator.stream_responses = {"1": True, "0": False}.get(os.getenv("CODINGAGENT_TUI_STREAM", ""), "auto")
                 result = self._orchestrator.run_agent_once(
                     system_prompt_name=prompt_name,
                     messages=messages,

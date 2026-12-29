@@ -71,6 +71,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
         logger.info(f"Tool start: {event.tool_name}  id={event.tool_id}")
         self._tool_call_count += 1
         self._active_thinking = None  # the next thought is a new one
+        self._end_stream_part()
         icon = _TOOL_ICONS.get(base_name(event.tool_name), "⠿")
 
         if event.tool_id:

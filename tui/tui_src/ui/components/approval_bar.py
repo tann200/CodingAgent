@@ -157,9 +157,9 @@ class ApprovalBar(Vertical):
             always_btn = self.query_one("#approval_bar_always", Button)
             always_btn.display = item.allow_always
             hint = (
-                "[dim]Alt+Y allow · Alt+A always · Alt+N deny[/]"
+                "[dim]or Tab, then Y, A or N[/]"
                 if item.allow_always
-                else "[dim]Alt+Y allow · Alt+N deny[/]"
+                else "[dim]or Tab, then Y or N[/]"
             )
             self.query_one("#approval_bar_hint", Static).update(hint)
         except Exception:

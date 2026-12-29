@@ -11,6 +11,7 @@ from typing import Any, Awaitable, Callable, Dict, cast
 
 from src.core.inference.image_messages import with_pictures
 from src.core.inference.model_output_caps import apply_tier_call_policy
+from src.core.inference.stream_choice import call_with_stream, wants_stream
 from src.core.orchestration.graph.completion_contract import _MODIFYING_TOOL_NAMES
 from src.core.orchestration.graph.nodes.frontier_dispatch import (
     append_tool_result_to_history,
@@ -48,7 +49,6 @@ from src.core.orchestration.pipeline.injection_watch import note_injection_detec
 from src.core.orchestration.tool_parser import parse_response_tool_call, parse_tool_block
 
 logger = logging.getLogger(__name__)
-
 async def prepare_turn_messages_impl(
     orchestrator: Any,
     task: str,
@@ -169,7 +169,7 @@ async def call_llm_for_turn_impl(
         tools=tools_schema or None,
         timeout=_llm_timeout,  # TG-18: per-attempt HTTP window = resolved budget
     )
-    if provider_name == "openai_compat" and getattr(orchestrator, "stream_responses", False) is True:
+    if wants_stream(orchestrator, provider_name, tools_schema):
         _call_kwargs["stream"] = True
     _session_id = getattr(orchestrator, "_current_task_id", None)
     if isinstance(_session_id, str) and _session_id:
@@ -189,7 +189,7 @@ async def call_llm_for_turn_impl(
     from src.core.orchestration.task_receipt import run_timed_model_call
 
     response = await run_timed_model_call(
-        call_model_fn(**_call_kwargs),
+        call_with_stream(call_model_fn, _call_kwargs, orchestrator),
         orchestrator=orchestrator,
         turn=turns_taken,
         timeout=_llm_timeout and _llm_timeout * 3 + 30,  # TG-18: turn net covers the adapter's 3-attempt retry chain + backoff headroom

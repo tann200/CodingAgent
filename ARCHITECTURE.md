@@ -89,8 +89,9 @@ The registry checks the captured event under its registration lock so a
 late worker cannot open a gate after cancellation. A new turn uses a fresh
 event; shutdown additionally closes the owner permanently.
 
-`CODINGAGENT_TUI_STREAM=1` opts the bridge into streaming `openai_compat`
-turns. The frontier node requests SSE through the normal timed model call.
+Turns of local servers stream when the model has native tools (`stream_choice.py`); a server
+that cannot is asked once more without. `CODINGAGENT_TUI_STREAM=1` adds `openai_compat`, `0`
+turns streaming off. Stream chunks are ordered with thoughts and tools on the bus. The frontier node requests SSE through the normal timed model call.
 The TUI consumes `ResponseStreamChunk` once, ignoring its `ModelToken` alias.
 The adapter call owns a context-propagated event that revokes publication
 when the await ends, even if a blocking reader returns after another turn

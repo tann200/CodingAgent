@@ -37,7 +37,6 @@ _TELEMETRY_EVENT_TYPES = frozenset(
     {
         "AgentStatus",
         "PlanProgress",
-        "ResponseStreamChunk",
         "ModelToken",
         "LLMToken",
         "TokenBudgetUpdate",
@@ -49,6 +48,8 @@ _TELEMETRY_EVENT_TYPES = frozenset(
 # ToolInvoked is included because it persists invocation state.
 _ORDERED_EVENT_CATEGORIES = {
     "AgentThought": "tool",
+    # Pieces of one text: swapped or lost ones make another text. In order with thoughts and tools.
+    "ResponseStreamChunk": "tool",
     "FileDiffPreview": "tool",
     "ToolResult": "tool",
     "ToolExecuteStart": "tool",

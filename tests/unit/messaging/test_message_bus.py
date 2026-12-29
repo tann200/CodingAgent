@@ -72,10 +72,9 @@ def test_delivery_policy_is_conservative_and_explicit():
         get_event_delivery_policy(SampleEvent).delivery_class
         is EventDeliveryClass.TELEMETRY
     )
-    assert (
-        get_event_delivery_policy(ResponseStreamChunk).delivery_class
-        is EventDeliveryClass.TELEMETRY
-    )
+    # TUI-16: as telemetry the pieces of a streamed answer were shown in the wrong order.
+    chunk_policy = get_event_delivery_policy(ResponseStreamChunk)
+    assert chunk_policy.delivery_class is EventDeliveryClass.ORDERED and chunk_policy.sequence_category == "tool"
     tool_policy = get_event_delivery_policy(ToolInvoked)
     assert tool_policy.delivery_class is EventDeliveryClass.ORDERED
     assert tool_policy.sequence_category == "tool"

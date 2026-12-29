@@ -144,6 +144,7 @@ def test_plain_characters_only_in_the_classic_console():
     assert plain_console.needed({}, "win32")
     assert not plain_console.needed({"WT_SESSION": "1"}, "win32") and not plain_console.needed({}, "linux")
     assert plain_console.needed({"CODINGAGENT_PLAIN_CHARS": "1"}, "linux")
+    assert plain_console.needed({"TERM": "linux"}, "linux") and not plain_console.needed({"TERM": "xterm-256color"}, "darwin")
     from textual._border import BORDER_CHARS
 
     drawn = {c for rows in BORDER_CHARS.values() for row in rows for c in row} | set("▶▼✓✗●○…⚠⠿→•↓")
@@ -230,3 +231,62 @@ async def test_a_calm_conversation(workspace):  # noqa: F811
             assert noise not in text, noise
         app.post_message(ProviderStatusChangeEvent(provider="basalt", old_status="connected", new_status="disconnected"))
         assert await _wait_until(pilot, lambda: "basalt (not connected)" in screen_text(app), timeout=3)
+
+
+@pytest.mark.asyncio
+async def test_streamed_parts_stay_in_their_order(workspace):  # noqa: F811
+    from src.core.messaging.event_types import ResponseStreamChunk, ToolExecuteStart
+    from tui.tui_src.ui.bus import AgentFinalResponse
+    from tui.tui_src.ui.components.thinking import ThinkingProcess
+
+    app = AgentApp(working_dir=workspace, trusted=True)
+    async with app.run_test(size=(120, 50)) as pilot:
+        bus = app._bridge._bus
+
+        async def write(*words, thought=False):
+            for word in words:
+                bus.publish_typed(ResponseStreamChunk(chunk=word, is_reasoning=thought))
+            await pilot.pause(0.4)
+
+        await write("I look ", "at it.", thought=True)
+        await write("First ", "the file.")
+        assert "First the file." in screen_text(app)  # visible before the answer is complete
+        bus.publish_typed(ToolExecuteStart(tool="read_file", args={"path": "calc.py"}, tool_call_id="c1"))
+        await pilot.pause(0.3)
+        await write("Now I know.", thought=True)
+        await write("It ", "adds.")
+        app.post_message(AgentFinalResponse(content="It adds numbers."))
+        assert await _wait_until(pilot, lambda: "It adds numbers." in screen_text(app), timeout=3)
+        text = screen_text(app)
+        order = ["I look at it.", "First the file.", "Read calc.py", "Now I know.", "It adds numbers."]
+        assert [word for word in order if word not in text] == [], text
+        assert [text.index(word) for word in order] == sorted(text.index(word) for word in order), text
+        assert len(app.query(ThinkingProcess)) == 2 and text.count("It adds") == 1
+
+
+@pytest.mark.asyncio
+async def test_a_new_line_in_every_terminal(workspace):  # noqa: F811
+    app = AgentApp(working_dir=workspace, trusted=True)
+    async with app.run_test(size=(100, 30)) as pilot:
+        area = app.query_one("#user_input")
+        await pilot.press(*"one", "ctrl+j", *"two", "backslash", "enter", *"three")
+        assert area.text == "one\ntwo\nthree"
+
+
+@pytest.mark.asyncio
+async def test_an_approval_without_the_alt_key(workspace):  # noqa: F811
+    """On a Mac the Option key types letters, so Alt+Y may never arrive."""
+    from tui.tui_src.ui.components import ApprovalBar, PendingApproval
+
+    app = AgentApp(working_dir=workspace, trusted=True)
+    decided = []
+    async with app.run_test(size=(120, 40)) as pilot:
+        bar = app.query_one("#approval_bar", ApprovalBar)
+        bar.decide_active = decided.append
+        bar.enqueue(PendingApproval(kind="tool", safe_tid="1", raw_tid="1", tool_name="edit_file", summary="a.py", allow_always=False, session_id="s", action_digest="d"))
+        await pilot.pause()
+        assert "or Tab, then Y or N" in screen_text(app)
+        await pilot.press("tab")
+        assert app.focused is not None and bar in app.focused.ancestors_with_self
+        await pilot.press("n")
+        assert decided == ["deny"]

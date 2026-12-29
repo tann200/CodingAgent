@@ -235,10 +235,15 @@ def find_symbol(name: str, workdir: str) -> Dict[str, Any]:
 
 
 def find_references(name: str, workdir: str) -> Dict[str, Any]:
+    """Find references to a symbol by scanning indexed files for its name, with line numbers and snippets."""
+    return first_references(name, workdir, 0)
+
+
+def first_references(name: str, workdir: str, limit: int) -> Dict[str, Any]:
     """
     Find references to a symbol by scanning indexed files for occurrences of the symbol name.
     Uses word-boundary matching to avoid false positives (e.g. 'run' won't match 'running').
-    Returns per-match line numbers and snippets.
+    Returns per-match line numbers and snippets. Stops after *limit* matches; 0 means all.
     """
     try:
         base = Path(workdir)
@@ -251,11 +256,13 @@ def find_references(name: str, workdir: str) -> Dict[str, Any]:
         with open(index_path, "r", encoding="utf-8") as f:
             repo_index = json.load(f)
         files = [f.get("path") for f in repo_index.get("files", [])]
-        refs = []
+        refs: list[Dict[str, Any]] = []
         pattern = re.compile(r"\b" + re.escape(name) + r"\b")
         from src.core.security.redaction import is_secret_path, redact_secrets
 
         for rel in files:
+            if limit and len(refs) >= limit:
+                break
             try:
                 p = _safe_resolve(str(rel), base)
             except PermissionError:

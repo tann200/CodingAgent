@@ -130,6 +130,10 @@ INPUT_GESTURE_COVERAGE: dict[str, Coverage] = {
         test=f"{_JOURNEYS}::test_typed_prompt_response_receipt_and_history",
         error=f"{_STREAM}::test_stream_and_recovery",
     ),
+    "ctrl+j": Coverage(
+        test="tests/e2e/test_tui_projects.py::test_a_new_line_in_every_terminal",
+        error_na="Inserts a line break; nothing to cancel.",
+    ),
     "shift+enter": Coverage(
         test=f"{_JOURNEYS}::test_typed_prompt_response_receipt_and_history",
         error_na="Inserts one newline into the draft; no external effect.",
