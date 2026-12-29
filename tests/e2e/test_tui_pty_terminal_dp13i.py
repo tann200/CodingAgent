@@ -247,11 +247,11 @@ class _PtySession:
         boot = _read_until(
             self.master,
             timeout=timeout,
-            predicate=lambda b: _ALT_SCREEN_ON in b and b"SESSION" in b,
+            predicate=lambda b: _ALT_SCREEN_ON in b and b"/sessions" in b,
             settle_after_match=0.25,
         )
         assert _ALT_SCREEN_ON in boot, "TUI did not enter alternate screen"
-        assert b"SESSION" in boot, f"TUI did not render sidebar/main view; got: {_clean_text(boot)[:400]!r}"
+        assert b"/sessions" in boot, f"TUI did not render the start view; got: {_clean_text(boot)[:400]!r}"
         return boot
 
     def resize(self, rows: int, cols: int) -> None:
@@ -331,10 +331,14 @@ def test_pty_settings_palette_paste_resize_and_normal_quit(tmp_path: Path) -> No
         wide_out = _read_until(
             sess.master,
             timeout=3.0,
-            predicate=lambda b: "SESSION" in _clean_text(b),
+            predicate=lambda b: len(b) > 0,
         )
-        assert "SESSION" in _clean_text(wide_out), "Wide resize (120x36) did not restore sidebar"
+        assert len(wide_out) > 0, "Wide resize (120x36) produced no redraw"
 
+        # The sidebar is hidden before the first message (TUI-14); Ctrl+B shows it all the same.
+        os.write(sess.master, b"\x02")
+        shown = _read_until(sess.master, timeout=3.0, predicate=lambda b: "CONTEXT" in _clean_text(b))
+        assert "CONTEXT" in _clean_text(shown), "Ctrl+B did not show the sidebar"
         os.write(sess.master, b"\x02")  # Ctrl+B toggle sidebar off
         toggle_off = _read_until(sess.master, timeout=3.0, predicate=lambda b: len(b) > 0)
         assert len(toggle_off) > 0
@@ -342,9 +346,9 @@ def test_pty_settings_palette_paste_resize_and_normal_quit(tmp_path: Path) -> No
         toggle_on = _read_until(
             sess.master,
             timeout=3.0,
-            predicate=lambda b: "SESSION" in _clean_text(b),
+            predicate=lambda b: "CONTEXT" in _clean_text(b),
         )
-        assert "SESSION" in _clean_text(toggle_on), "Second Ctrl+B did not restore sidebar"
+        assert "CONTEXT" in _clean_text(toggle_on), "Second Ctrl+B did not restore sidebar"
 
         # 5. Double-Escape interrupt gesture keeps TUI alive and responsive.
         os.write(sess.master, b"\x1b")
