@@ -28,6 +28,7 @@ from src.core.orchestration.graph.untried_conditions import (
 from src.core.orchestration.run_log import log_event
 from src.core.quality.proof import proof_step
 from src.core.security.change_review.questions import ask_about_the_change
+from src.core.security.change_review.scenarios import request_text as scenarios_request, scenarios_of_the_run
 
 logger = logging.getLogger(__name__)
 
@@ -35,9 +36,9 @@ ERROR_CODE = "quality_steps_missing"
 _ATTR = "_quality_steps_asked"
 _REVIEWED = "_quality_steps_reviewed"
 #: How often one run is asked for a step.  An unchecked edit may happen again.
-_MOST_REQUESTS = {"check": 2, "weaker": 1, "conditions": 1, "tests": 1, "proof": 1, "code": 1, "scratch": 1}
+_MOST_REQUESTS = {"check": 2, "weaker": 1, "conditions": 1, "tests": 1, "scenarios": 1, "proof": 1, "code": 1, "scratch": 1}
 #: Facts that need no model.  "conditions" is only asked when the reviewer cannot answer.
-_FACTS = ("check", "weaker", "tests", "code", "scratch", "proof")
+_FACTS = ("check", "weaker", "tests", "scenarios", "code", "scratch", "proof")
 _TINY_LINES = 3
 _NO_NEW_TESTS = re.compile(
     r"\b(?:do not|don't|never|no need to|without)\b[^.\n]{0,40}\btests?\b|\bnot the (?:unit |existing )?tests?\b"
@@ -225,6 +226,9 @@ def _missing(orchestrator: Any, history: Sequence[Mapping[str, Any]], task: str)
             "in their style: one for each behavior that you added or fixed, and one for a case at its edge. "
             "Check that they would fail without your change, then run them."
         )
+    scenarios = [] if _NO_NEW_TESTS.search(task) else scenarios_of_the_run(orchestrator)
+    if scenarios:
+        missing["scenarios"] = scenarios_request(scenarios)
     proof = proof_step(orchestrator, history)  # never raises; cached once per run and per set of facts
     if proof is not None:
         missing["proof"] = proof

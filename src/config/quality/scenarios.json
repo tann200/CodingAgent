@@ -1,0 +1,123 @@
+{
+  "_about": "S3: the fixed cases for each area shape, as data, not code. The values are harmless: they show a behavior, they are no working attack on a named product. Each case names a question for the harness to ask and the markers that show a test of the project covers it (regular expressions, matched without case).",
+  "families": [
+    {
+      "id": "address",
+      "about": "An address with an id in it.",
+      "when": { "categories": ["A01"], "reason": "a route with an id in the address" },
+      "cases": [
+        {
+          "id": "own-thing",
+          "question": "The thing of its own owner works: what does a correct request to the address return?",
+          "markers": ["\\bown\\b", "\\b200\\b", "\\bsuccess\\b", "\\bworks\\b"]
+        },
+        {
+          "id": "foreign-thing",
+          "question": "The thing of someone else is refused: what happens when the person who asks does not own it?",
+          "markers": ["\\b403\\b", "forbidden", "denied", "other person", "belongs", "\\bforeign\\b"]
+        },
+        {
+          "id": "no-sign-in",
+          "question": "Without sign-in the address is refused: what happens when nobody signs in?",
+          "markers": ["\\b401\\b", "unauthorized", "sign.?in", "\\blogin\\b", "not authenticated"]
+        },
+        {
+          "id": "missing-id",
+          "question": "An id that does not exist gives a clean error without inner details: what does the address return for it?",
+          "markers": ["\\b404\\b", "not found", "missing", "absent", "does not exist"]
+        },
+        {
+          "id": "broken-id",
+          "question": "An id that is broken gives a clean error without inner details: what does the address return for an id of the wrong shape?",
+          "markers": ["\\b400\\b", "bad request", "invalid", "malformed", "\\bbroken\\b"]
+        }
+      ]
+    },
+    {
+      "id": "command",
+      "about": "Text that becomes a command.",
+      "when": { "categories": ["A05"] },
+      "cases": [
+        {
+          "id": "quotes",
+          "question": "Quotes in the text are not the end of the text: what happens when the text carries a quote?",
+          "markers": ["quote", "escape", "injection"]
+        },
+        {
+          "id": "second-command",
+          "question": "The text carries a second command: what runs when the text holds two commands?",
+          "markers": ["second command", "&&", ";.*\\b", "two commands"]
+        },
+        {
+          "id": "parent-step",
+          "question": "A path that walks up: what happens when the text carries ../?",
+          "markers": ["\\.\\.", "traverse", "parent directory", "\\bwalks up\\b"]
+        },
+        {
+          "id": "very-long",
+          "question": "Very long text: what happens when the text is far longer than the place expects?",
+          "markers": ["very long", "\\blong\\b", "\\b256\\b", "\\b1000\\b"]
+        },
+        {
+          "id": "empty",
+          "question": "Empty text: what happens when the text is empty?",
+          "markers": ["\\bempty\\b", "\\bnone\\b", "\\bnull\\b", "empty string"]
+        },
+        {
+          "id": "other-alphabets",
+          "question": "Other alphabets: what happens when the text is not in the alphabet the place expects?",
+          "markers": ["unicode", "utf", "alphabet", "charset", "encoding", "cyrillic", "\\brtl\\b"]
+        }
+      ]
+    },
+    {
+      "id": "upload",
+      "about": "An upload: foreign data that becomes an object.",
+      "when": { "categories": ["A08"], "reason": "foreign data that becomes an object" },
+      "cases": [
+        {
+          "id": "too-large",
+          "question": "Too large: what happens when the upload is larger than the place allows?",
+          "markers": ["too large", "\\blarge\\b", "size limit", "\\bbig\\b", "max.*size", "upload.*size"]
+        },
+        {
+          "id": "wrong-kind",
+          "question": "Wrong kind: what happens when the upload is not the kind the place expects?",
+          "markers": ["wrong.*kind", "wrong.*type", "\\bkind\\b", "\\bmime\\b", "content.?type", "wrong.*format"]
+        },
+        {
+          "id": "name-with-parent-step",
+          "question": "A name that walks up: what happens when the name of the upload carries ../?",
+          "markers": ["\\.\\.", "traverse", "name.*parent", "parent.*name", "\\bname\\b.*slash"]
+        }
+      ]
+    },
+    {
+      "id": "amounts",
+      "about": "An amount or a date with a limit.",
+      "when": { "categories": ["A10"], "reason": "limit" },
+      "cases": [
+        {
+          "id": "zero",
+          "question": "Zero: what happens at the value zero?",
+          "markers": ["\\bzero\\b", "\\b0\\b", "\\b0\\.0\\b"]
+        },
+        {
+          "id": "negative",
+          "question": "Negative: what happens at a negative value?",
+          "markers": ["negative", "-\\d", "below zero"]
+        },
+        {
+          "id": "at-the-limit",
+          "question": "The limit: what happens exactly at the limit?",
+          "markers": ["the limit", "at the limit", "\\blimit\\b", "\\bmax\\b", "boundary", "exactly"]
+        },
+        {
+          "id": "one-above",
+          "question": "One above the limit: what happens one above it?",
+          "markers": ["one above", "above the limit", "\\bover\\b", "exceed", "limit \\+ 1", "limit\\+1"]
+        }
+      ]
+    }
+  ]
+}

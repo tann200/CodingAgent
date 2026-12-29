@@ -519,3 +519,100 @@ same line asked twice. Each is a test above.
   355 (graph ceiling 600).
 - Commit: `e4c8a7cd` — this follow-up names the S2 commit above it, the
   pattern of D13, D14, D15, Q1, Q2 and S1.
+
+## S3 — Scenarios that become tests — done
+
+`origin/review/night` had not moved (`adc2ad48`, already in the branch), but
+`main` advanced to `860ce294` — the documentation-only merge of the day-1
+owner note (the branch-cleanup work of 2026-12-29/30). Main was merged
+before the ticket: merge commit `f2fefd65`, pushed with this ticket's commit.
+
+**What was built.** `src/config/quality/scenarios.json` — the fixed cases as
+data, not code: four families, eighteen cases. An address with an id (five
+cases: the thing of its own owner works; the thing of someone else is
+refused; without sign-in it is refused; an id that does not exist; an id
+that is broken — the last two give a clean error without inner details);
+text that becomes a command (six: quotes, a second command, `../`, very
+long, empty, other alphabets); uploads (three: too large, wrong kind, a
+name with `../`); amounts and dates (four: zero, negative, the limit, one
+above it). Every case carries a question for the harness and the markers
+that show a test covers it — regular expressions in the data.
+
+`src/core/security/change_review/scenarios.py` reads them: `scenarios_for`
+matches the families to the areas of S1 and keeps the cases no test of the
+project covers; `scenarios_of_the_run(orchestrator)` is the graph-facing
+entry, reading the run's own journal through `areas_of_the_run`;
+`request_text` asks for at most four, in the style of the project's tests,
+at the lowest fitting level — a unit test before an API test, an API test
+before a browser test — against the project itself on this computer, its
+test client or a started copy, never a request to a deployed server. The
+coverage reading walks the usual test folders and then the project (a
+pruning walk skips `node_modules`, `.git`, hidden directories and the
+caches), bounded to 200 test files. The wiring is the `scenarios` step of
+`quality_steps._missing`, after the `tests` step and asked at most once per
+step; a task that rules tests out (`_NO_NEW_TESTS`) is never asked.
+
+**Done-when, as tests.** `tests/unit/test_change_scenarios.py`, sixteen, all
+passing. The done-when itself: three small invented projects — Express
+(`app.get("/orders/:id", …)`), Spring (`@GetMapping("/orders/{id}")`) and
+FastAPI (`@app.get("/orders/{order_id}")`) — each get the five address
+scenarios, and a change of a colour gets none (a `.css` line carries no
+area at all, and a colour constant in `.js` matches no row). With it: a
+command area gets the command cases and no address cases; an amount area
+without the word "limit" gets none; at most four are asked; the request
+names the place of each scenario, the style of the project's tests and the
+test-client rule; and the user path `scenarios_of_the_run` reads the run's
+journal, with a document-only change getting none.
+
+**Findings and repairs (the break-it rule).** No audit sampling — the
+ticket's done-when is the three invented projects. The break-it inputs are
+the crudeness of the coverage reading, each pinned as a test: a marker
+without the place does not cover (`403` in a users test does not cover the
+orders route); a place without a marker does not cover, and the marker that
+is there does cover its own case (a `200` test covers "own thing works" and
+nothing else); a scratch test file is no test; a task that rules tests out
+is never asked; the step is asked once, not twice.
+
+**Interpretations recorded.**
+
+- The family mapping is a judgement, recorded here: address ← A01 "a route
+  with an id in the address"; command ← every A05 area; upload ← A08
+  "foreign data that becomes an object" (the closest row to an upload);
+  amounts ← A10 areas whose reason carries the word "limit". The ticket
+  lists four example families; S1's rows are the only areas there are.
+- Coverage is crude and said so: a case is covered when a test file holds
+  an identifier of the area and one of its markers in the same file. An
+  identifier is the words of a route address in the area's reason, else the
+  file name. A decorated route's reason carries the decorator, not the
+  path, so its identifier falls back to the file name — recorded, not
+  hidden.
+- The `scenarios` step is asked after the `tests` step (the general before
+  the specific) and at most once per step; both the cap of four and the
+  once-per-step are the house pattern of `_MOST_REQUESTS`.
+- The cap of 200 test files and the pruning walk bound the reading; a
+  project whose tests live outside the usual folders and beyond the cap is
+  read as having no tests there — a miss, not a wrong finding.
+- A colour change gets none doubly: `.css` is no source file, so it carries
+  no area at all.
+
+**Proof.**
+
+- `python -m pytest tests/unit/test_change_scenarios.py` → `16 passed`;
+  with the S1, S2 and quality-step regressions
+  (`test_change_areas.py`, `test_change_questions.py`,
+  `test_corrections_of_the_day.py`, `test_guards_do_no_harm.py`) →
+  `93 passed`.
+- Whole suite after the ticket: `python -m pytest tests/unit -q
+  -p no:logging --timeout=600 -o addopts= --tb=line` →
+  `23 failed, 7287 passed, 64 skipped in 1630.60s (0:27:10)`. All
+  twenty-three are the environment failures of the baseline (10 basalt +
+  10 strata live provider, 3 R5 job-object paths); none is of this branch.
+  The passed count is the 7271 of the S2 run plus the 16 tests of this
+  ticket.
+- `python scripts/gates.py lint` → `all gates passed`.
+  `python scripts/gates.py types` → `all gates passed` (460 + 14 source
+  files, no issues).
+- Module sizes: `scenarios.py` 206 LOC (ceiling 800); `quality_steps.py`
+  359 (graph ceiling 600); `scenarios.json` is data.
+- Commit: COMMIT-HASH-3 — this follow-up names the S3 commit above it, the
+  pattern of D13, D14, D15, Q1, Q2, S1 and S2.

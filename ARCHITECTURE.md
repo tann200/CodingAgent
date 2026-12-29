@@ -295,7 +295,17 @@ counts as `OPEN`, and the open questions go to the model as one request —
 show each with a test, then repair it. `ask_about_the_change` is called
 from `quality_steps._review` after the normal review, once per step; a
 change without areas costs no call and no token, and its failure never
-takes a review request with it. The graph files hold no reading logic.
+takes a review request with it. S3 adds the fixed scenarios:
+`scenarios.py` reads the cases of `src/config/quality/scenarios.json` —
+data, not code — matches them to the areas (an address with an id, text
+that becomes a command, an upload, an amount with a limit) and asks for
+the ones no test of the project covers, at most four, as the `scenarios`
+step of `missing_steps`, after the `tests` step. Coverage is read without
+a model: a case is covered when a test file holds an identifier of the
+area — the words of a route address, else the file name — and one of the
+case's markers in the same file; a crude reading, bounded to 200 test
+files behind a pruning walk, and recorded as such. A task that rules
+tests out is never asked. The graph files hold no reading logic.
 
 The fast security scanner distinguishes checked files, intentional exclusions
 and unverified coverage; it is bounded heuristic scanning, not SAST/dependency

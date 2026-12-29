@@ -382,6 +382,16 @@ the model as one request: show each with a small test, then repair it; a test th
 nothing was missing. A change without areas costs no call and no token, the call happens once per step, and its
 failure never stops a finished run.
 
+A fixed list of cases sits beside each kind of area — in a data file, not in code: an address with an id (the thing of
+its own owner works; the thing of someone else is refused; without sign-in it is refused; an id that does not exist
+and one that is broken give a clean error without inner details); text that becomes a command (quotes, a second
+command, `../`, very long, empty, other alphabets); uploads (too large, wrong kind, a name with `../`); amounts and
+dates (zero, negative, the limit, one above it). The `scenarios` step asks for the situations that no test of the
+project covers — at most four — in the style of the project's tests and at the lowest level that shows the behavior:
+a unit test before an API test, an API test before a browser test. The tests are against the project itself on this
+computer — its test client or a started copy — never a request to a deployed server, and the values are harmless
+examples that show a behavior, no working attack on a named product.
+
 The reviewer is one separate model call that sees only the task and the change, and has
 no tools. It reports at most three problems, and the model that made the change must
 reproduce a problem before fixing it. The reviewer has to quote the task, and the task
