@@ -23,6 +23,7 @@ from tui.tui_src.ui.components.approval_bar import ApprovalBar
 from tui.tui_src.ui.components.diff_viewer import InlineDiff
 from tui.tui_src.ui.components.question_bar import QuestionPromptBar
 from tui.tui_src.ui.events import SlashCommand
+from tui.tui_src.ui.start_view import show_start_view
 
 
 @pytest.mark.asyncio
@@ -110,6 +111,7 @@ async def test_tui_pilot_approval_bar_alt_a_always_allows() -> None:
 async def test_tui_pilot_live_resize_and_ctrl_b_sidebar_override() -> None:
     app = AgentApp()
     async with app.run_test(size=(130, 35)) as pilot:
+        show_start_view(app, False)  # the sidebar belongs to a conversation
         sidebar = app.query_one("#right_sidebar")
         assert sidebar.display is True
 

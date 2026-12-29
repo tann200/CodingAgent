@@ -91,6 +91,12 @@ class StatusBarMixin(AgentAppProtocol):
         """Update ``#sb_role`` sidebar widget and ``App.sub_title``."""
         label = ROLE_LABELS.get(role, role.upper().replace("_", " "))
         color = ROLE_COLORS.get(role, "#888888")
+        from ..start_view import refresh_start_view
+
+        try:
+            refresh_start_view(self)
+        except Exception:
+            pass
         try:
             self.query_one("#sb_role", Static).update(f"[bold {color}]{label}[/]")
             self.sub_title = f"AGENT: {label}"

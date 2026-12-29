@@ -164,7 +164,7 @@ class AgentApp(
             FilePickerOverlay,
             QuestionPromptBar,
         )
-
+        from .start_view import ChatLog
         yield Header(show_clock=False)
         if self._bridge.startup_error:
             yield Static(self._bridge.startup_error, id="startup_error", markup=False)
@@ -172,7 +172,7 @@ class AgentApp(
         with Horizontal(id="main_workspace"):
             yield ConsolePanel(id="console_panel")
             with Vertical(id="left_column"):
-                yield VerticalScroll(id="chat_log")
+                yield ChatLog(id="chat_log")
                 yield Button("↓ Jump to latest", id="jump_to_latest_btn", variant="primary")
                 yield FilePickerOverlay(id="file_picker")
                 yield ApprovalBar(id="approval_bar")
@@ -696,8 +696,8 @@ class AgentApp(
     def action_toggle_sidebar(self) -> None:
         try:
             sidebar = self.query_one("#right_sidebar", VerticalScroll)
-            now_hidden = "hidden" not in sidebar.classes
-            self._set_panel_hidden(sidebar, now_hidden)
+            now_hidden = bool(sidebar.display)
+            self._set_panel_hidden(sidebar.set_class(not now_hidden, "wanted"), now_hidden)
             self._sidebar_user_override = not now_hidden
         except Exception as e:
             logger.error(f"Error toggling sidebar: {e}")

@@ -39,6 +39,7 @@ from .components.task_receipt import TaskReceiptCard, quiet_receipt, settlement_
 from .logging import get_logger
 
 from ._app_protocol import AgentAppProtocol
+from .start_view import add_start_view, show_branch
 from .tool_view import inner, lines_changed, short_path
 
 if TYPE_CHECKING:
@@ -257,6 +258,8 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         line = Static("", id="working_line", markup=False)
         line.display = False
         self.mount(line, before="#user_input")
+        add_start_view(self)
+        show_branch(self)
 
     def _run_clock(self: AgentAppProtocol, running: bool) -> None:
         """Show at once, and then every second, that the task goes on, and with what."""
@@ -269,6 +272,7 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         for line in self.query("#working_line"):
             line.display = running
         if not running:
+            show_branch(self)
             return
         self._now_doing, started = "", going if going is not None and timer is not None else time.monotonic()
         self._clock_started, calls = started, self._tool_call_count

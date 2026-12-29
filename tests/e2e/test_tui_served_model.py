@@ -17,6 +17,7 @@ import pytest
 from tests.e2e.test_tui_system_e2e import _wait_until
 from tests.e2e.test_tui_user_journeys import screen_text, workspace  # noqa: F401
 from tui.tui_src.ui.app import AgentApp
+from tui.tui_src.ui.start_view import show_start_view
 
 pytestmark = pytest.mark.asyncio
 
@@ -267,6 +268,7 @@ async def test_the_window_appears_before_the_server_answers(workspace, monkeypat
     app = AgentApp(working_dir=workspace, trusted=True)
     _capture_notices(app, monkeypatch)
     async with app.run_test(size=(155, 60)) as pilot:
+        show_start_view(app, False)  # the sidebar belongs to a conversation
         # The window is up while the server has not answered: the start did
         # not wait for the question.
         assert await _wait_until(pilot, lambda: "Status:" in screen_text(app), timeout=10)

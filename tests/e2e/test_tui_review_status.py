@@ -11,6 +11,7 @@ from src.core.messaging.event_types import AgentStatus
 from tests.e2e.test_tui_system_e2e import _wait_until
 from tests.e2e.test_tui_user_journeys import screen_text, workspace  # noqa: F401
 from tui.tui_src.ui.app import AgentApp
+from tui.tui_src.ui.start_view import show_start_view
 
 pytestmark = pytest.mark.asyncio
 
@@ -18,6 +19,7 @@ pytestmark = pytest.mark.asyncio
 async def test_reviewer_status_in_the_status_line(workspace):  # noqa: F811
     app = AgentApp(working_dir=workspace, trusted=True)
     async with app.run_test(size=(155, 60)) as pilot:
+        show_start_view(app, False)  # the sidebar belongs to a conversation
         bus = app._bridge._bus
         # While the reviewer thinks, the status line says so.
         bus.publish_typed(AgentStatus(status="working", node="reviewer", task="Reviewing the change"))
@@ -36,4 +38,4 @@ async def test_reviewer_status_in_the_status_line(workspace):  # noqa: F811
         # After the run the next status replaces the reviewer text.
         app._handle_session_new()
         assert await _wait_until(pilot, lambda: "Review: 2 points to check" not in screen_text(app), timeout=5)
-        assert "Status: idle" in screen_text(app)
+        assert "Status: idle" in str(app.query_one("#sb_status").render())

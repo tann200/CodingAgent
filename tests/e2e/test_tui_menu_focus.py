@@ -9,6 +9,7 @@ from tests.e2e.test_tui_system_e2e import _bind_scripted_llm, _isolate_tui_env, 
 from tests.e2e.test_tui_user_journeys import screen_text, visible_text
 from tui.tui_src.ui.app import AgentApp
 from tui.tui_src.ui.events import SlashCommand
+from tui.tui_src.ui.start_view import show_start_view
 
 pytestmark = pytest.mark.asyncio
 
@@ -121,6 +122,7 @@ async def test_palette_keyboard_selection_and_drawers(app):
 async def test_nested_select_escape_and_sidebar_focus(app):
     async with app.run_test(size=(140, 50)) as pilot:
         area = await start_draft(app, pilot)
+        show_start_view(app, False)  # the sidebar belongs to a conversation
         await pilot.press("ctrl+s")
         settings = app.screen
         await pilot.click("#field_theme", offset=(2, 1))

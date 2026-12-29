@@ -63,6 +63,7 @@ from ..logging import get_logger
 from .status_bar import ROLE_LABELS
 
 from .._app_protocol import AgentAppProtocol
+from ..start_view import show_start_view
 
 if TYPE_CHECKING:
     from ..components import StreamView  # noqa: F401 (type hint only)
@@ -221,6 +222,7 @@ class ChatDisplayMixin(AgentAppProtocol):
         self._tool_args = {}
         try:
             self.query_one("#chat_log", VerticalScroll).remove_children()
+            show_start_view(self, True)
         except Exception:
             pass
 

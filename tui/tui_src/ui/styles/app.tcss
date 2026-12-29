@@ -27,6 +27,16 @@ Header { background: $surface; color: $text; height: 1; text-style: bold; }
 }
 #jump_to_latest_btn.visible { display: block; }
 
+/* ── Start view: before the first message ──────────────────────────────── */
+#start_title, #start_info { display: none; width: 90; max-width: 100%; height: auto; text-align: center; }
+#start_title { text-style: bold; color: $primary; margin-bottom: 1; }
+#start_info { color: $text-muted; margin-top: 1; }
+#main_workspace.start #start_title, #main_workspace.start #start_info { display: block; }
+#main_workspace.start #chat_log, #main_workspace.start #right_sidebar { display: none; }
+#main_workspace.start #right_sidebar.wanted { display: block; }
+#main_workspace.start #left_column { align: center middle; }
+#main_workspace.start #user_input { width: 90; max-width: 100%; }
+
 /* ── Console panel (left pillar) ───────────────────────────────────────── */
 #console_panel        { dock: left; width: 30%; height: 100%; border-right: vkey $primary; background: $surface; }
 #console_panel.hidden { display: none; }

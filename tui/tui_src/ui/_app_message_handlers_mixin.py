@@ -31,6 +31,7 @@ from .events import AgentInterrupt, SlashCommand, ToolPermissionApproved
 from .logging import get_logger
 
 from ._app_protocol import AgentAppProtocol
+from .start_view import refresh_start_view
 
 logger = get_logger("app_msghandlers")
 
@@ -117,6 +118,7 @@ class AppMessageHandlersMixin(AgentAppProtocol):
             self.query_one("#sb_model_info", Static).update(event.model)
             banner = self.query_one("#provider_banner", Static)
             banner.update(f"  {event.provider}  ·  {event.model}")
+            refresh_start_view(self)
         except Exception:
             pass
 

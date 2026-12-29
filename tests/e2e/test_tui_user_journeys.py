@@ -10,6 +10,7 @@ from tests.e2e.test_tui_system_e2e import (
     _bind_scripted_llm, _init_git_repo, _isolate_tui_env, _wait_until,
 )
 from tui.tui_src.ui.app import AgentApp
+from tui.tui_src.ui.start_view import show_start_view
 
 pytestmark = pytest.mark.asyncio
 
@@ -197,6 +198,7 @@ async def test_settings_save_cancel_restart(workspace, tmp_path):
 async def test_menu_navigation_and_responsive_sidebar(workspace):
     app = AgentApp(working_dir=workspace, trusted=True)
     async with app.run_test(size=(130, 44)) as pilot:
+        show_start_view(app, False)  # the sidebar belongs to a conversation
         await pilot.pause()
         assert "MODEL & BUDGET" in screen_text(app)
         await pilot.resize_terminal(95, 36)

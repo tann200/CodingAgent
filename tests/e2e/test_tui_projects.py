@@ -170,3 +170,36 @@ def test_a_new_session_knows_the_size_of_the_server():
         assert TokenBudgetMonitor().get_budget("new").max_tokens == 32_768
     finally:
         provider_context.set_active_context_length(*before)
+
+
+@pytest.mark.asyncio
+async def test_the_start_is_calm_and_the_conversation_has_the_overview(workspace):  # noqa: F811
+    (workspace / ".git").mkdir(exist_ok=True)
+    (workspace / ".git" / "HEAD").write_text("ref: refs/heads/feature/x\n")
+    app = AgentApp(working_dir=workspace, trusted=True)
+    async with app.run_test(size=(130, 40)) as pilot:
+        await pilot.pause()
+        text = screen_text(app)
+        assert "CodingAgent" in text and "BUILD" in text and "(feature/x)" in text and "FILES MODIFIED" not in text
+        rows = text.splitlines()
+        assert 8 < next(n for n, row in enumerate(rows) if "Type a message" in row) < 32
+        await pilot.press("shift+tab")
+        assert await _wait_until(pilot, lambda: "PLAN (reads only)  ·" in screen_text(app), timeout=3) or not app.query_one("#main_workspace").has_class("start")
+        await pilot.press(*"/help", "enter")
+        assert await _wait_until(pilot, lambda: "FILES MODIFIED" in screen_text(app), timeout=3)
+        assert "● feature/x" in screen_text(app)
+        await pilot.press(*"/clear", "enter")
+        assert await _wait_until(pilot, lambda: "FILES MODIFIED" not in screen_text(app), timeout=3)
+        assert app.query_one("#user_input").has_focus
+
+
+def test_branch_of_a_worktree_and_of_no_repository(tmp_path):
+    from tui.tui_src.ui.start_view import branch_of
+
+    git = tmp_path / "main" / ".git" / "worktrees" / "w"
+    git.mkdir(parents=True)
+    (git / "HEAD").write_text("0123456789abcdef\n")
+    (tmp_path / "w").mkdir()
+    (tmp_path / "w" / ".git").write_text(f"gitdir: {git}\n")
+    assert branch_of(tmp_path / "w") == "01234567"
+    assert branch_of(tmp_path / "missing") == ""

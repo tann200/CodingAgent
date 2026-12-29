@@ -8,6 +8,7 @@ from tests.e2e.test_tui_user_journeys import (
     _wait_until, chat_endpoint, screen_text, workspace,  # noqa: F401
 )
 from tui.tui_src.ui.app import AgentApp
+from tui.tui_src.ui.start_view import show_start_view
 
 pytestmark = pytest.mark.asyncio
 
@@ -15,6 +16,7 @@ pytestmark = pytest.mark.asyncio
 async def test_sidebar_breakpoint_override_and_queue(workspace):  # noqa: F811
     app = AgentApp(working_dir=workspace, trusted=True)
     async with app.run_test(size=(111, 55)) as pilot:
+        show_start_view(app, False)  # the sidebar belongs to a conversation
         panel = app.query_one("#right_sidebar")
         for width in (111, 110, 109, 110):
             await pilot.resize_terminal(width, 55)
@@ -83,6 +85,8 @@ async def test_sidebar_provider_usage_and_new_session(workspace, chat_endpoint):
         assert "In: 69 | Out: 21" in screen_text(app)
         await pilot.press(*"/new", "enter")
         assert "Phase: success" not in screen_text(app)
+        show_start_view(app, False)  # the sidebar belongs to a conversation
+        await pilot.pause()
         assert "In: — | Out: —" in screen_text(app)
         assert not app._session_cost
         await pilot.press(*"/queue", "space", *"discard", "enter")
