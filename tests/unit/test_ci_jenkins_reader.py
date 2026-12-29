@@ -556,6 +556,125 @@ def test_a_jenkins_build_url_works_through_the_tool_and_the_command(
     assert run_ci(_args(ci_action="report", path=url)) == 0
 
 
+# ------------------------------- D9b item 1: the filters on a build address
+
+
+def _jenkins_env(monkeypatch, settings) -> None:
+    monkeypatch.setenv("CODINGAGENT_JENKINS_ADDRESS", settings.address)
+    monkeypatch.setenv("CODINGAGENT_JENKINS_USER", "anna")
+    monkeypatch.setenv("CODINGAGENT_JENKINS_TOKEN", "not-a-real-token")
+
+
+def test_one_test_of_a_build_is_asked_for_and_names_the_team_and_build(
+    jenkins_server, settings, monkeypatch, tmp_path
+) -> None:
+    """The main use of the tool: one test of a Jenkins build (D9b item 1).
+
+    The address branch used to return the overview before ``group``,
+    ``test``, ``status`` and ``team`` were looked at, and said nothing
+    about it.  Now ``test=<name>`` gives the full message and trace of
+    that one test, the answer names the team and the build, and the
+    rerun says so when the project of the test is not on this computer.
+    """
+    from src.tools import tools_config
+    from src.tools.ci_tools import test_report
+
+    _jenkins_env(monkeypatch, settings)
+    monkeypatch.setattr(tools_config, "_DEFAULT_WORKDIR", tmp_path)
+    url = _BUILD_URL.format(port=jenkins_server.server_address[1])
+
+    result = test_report(url, test="total is right")
+    assert result["status"] == "ok", result
+    assert result["test"] == "total is right"
+    case = result["cases"][0]
+    # The answer names the team (the job) and the build the test came from.
+    assert case["team"] == "checkout"
+    assert str(_BUILD_NUMBER) in str(case["build"])
+    # The full message and trace are there, as for a folder.
+    assert case["message"]
+    assert "trace" in case
+    # The project of the test is not on this computer: no command, and it says so.
+    rerun = case["rerun"]
+    assert rerun["command"] == []
+    assert "not on this computer" in rerun["message"]
+
+
+def test_a_group_of_a_build_is_asked_for(jenkins_server, settings, monkeypatch) -> None:
+    """``group=<number>`` gives the cases of one group for an address too."""
+    from src.tools.ci_tools import test_report
+
+    _jenkins_env(monkeypatch, settings)
+    url = _BUILD_URL.format(port=jenkins_server.server_address[1])
+
+    result = test_report(url, group=1)
+    assert result["status"] == "ok", result
+    assert result["group"] == 1
+    assert result["cases"]
+    assert all(entry["status"] in ("failed", "broken") for entry in result["cases"])
+
+
+def test_status_and_team_narrow_a_build(jenkins_server, settings, monkeypatch) -> None:
+    """``status`` and ``team`` narrow the view of a build, as for a folder."""
+    from src.tools.ci_tools import test_report
+
+    _jenkins_env(monkeypatch, settings)
+    url = _BUILD_URL.format(port=jenkins_server.server_address[1])
+
+    whole = test_report(url)
+    assert any("ECONNREFUSED" in group["cause"] for group in whole["groups"])
+
+    failed_only = test_report(url, status="failed")
+    assert failed_only["filter"] == {"status": "failed"}
+    # The broken-only group is gone when the status filter says "failed".
+    assert not any("ECONNREFUSED" in group["cause"] for group in failed_only["groups"])
+
+    account = test_report(url, team="Account")
+    assert account["filter"] == {"team": "Account"}
+    assert len(account["groups"]) == 1
+    assert "address is saved" in str(account["groups"][0]["examples"])
+
+
+def test_a_bad_filter_on_a_build_says_the_same_words(
+    jenkins_server, settings, monkeypatch
+) -> None:
+    """A bad ``status`` or ``group`` on an address is answered with the
+    same words as for a folder (D9b item 1)."""
+    from src.tools.ci_tools import test_report
+
+    _jenkins_env(monkeypatch, settings)
+    url = _BUILD_URL.format(port=jenkins_server.server_address[1])
+
+    bad_status = test_report(url, status="nonsense")
+    assert bad_status["status"] == "error"
+    assert "status must be 'failed', 'broken', 'passed' or 'skipped'" in bad_status["error"]
+
+    bad_group = test_report(url, group=0)
+    assert bad_group["status"] == "error"
+    assert "group must be a number from 1" in bad_group["error"]
+
+
+def test_a_build_test_reruns_when_the_project_is_here(
+    jenkins_server, settings, monkeypatch, tmp_path
+) -> None:
+    """When the project of the test IS on this computer, the rerun names
+    the command that runs it there (D9b item 1)."""
+    from src.tools import tools_config
+    from src.tools.ci_tools import test_report
+
+    _jenkins_env(monkeypatch, settings)
+    (tmp_path / "package.json").write_text('{"name": "shop"}', encoding="utf-8")
+    (tmp_path / "a.spec.ts").write_text("// the test file\n", encoding="utf-8")
+    monkeypatch.setattr(tools_config, "_DEFAULT_WORKDIR", tmp_path)
+    url = _BUILD_URL.format(port=jenkins_server.server_address[1])
+
+    result = test_report(url, test="total is right")
+    assert result["status"] == "ok", result
+    rerun = result["cases"][0]["rerun"]
+    assert rerun["framework"] == "playwright"
+    assert rerun["command"]
+    assert rerun["cwd"] == str(tmp_path)
+
+
 def test_the_token_comes_from_the_environment(tmp_path, monkeypatch, jenkins_server) -> None:
     from src.core.ci.jenkins_reader import load_jenkins_settings
 

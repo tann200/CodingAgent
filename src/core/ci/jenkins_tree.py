@@ -389,6 +389,23 @@ def _groups_over_teams(
     return entries, []
 
 
+def _cases_by_team(
+    rows: List[Dict[str, Any]],
+    loaded: List[Tuple[str, List[TestCase]]],
+) -> Dict[str, Dict[str, Any]]:
+    """Each loaded team's cases with the address of its build (D9b item 1).
+
+    Only the tool's filtered master path asks for this
+    (``read_master(..., include_cases=True)``); the answer a person reads
+    does not carry it, so the extra keys never reach a rendered report.
+    """
+    address_of = {str(row["team"]): str(row.get("address") or "") for row in rows}
+    return {
+        team: {"address": address_of.get(team, ""), "cases": list(cases)}
+        for team, cases in loaded
+    }
+
+
 def _totals_over_teams(
     rows: List[Dict[str, Any]], groups: List[Dict[str, Any]]
 ) -> Dict[str, int]:
@@ -459,9 +476,16 @@ def read_master(
     settings: JenkinsSettings,
     max_depth: int = _MAX_TREE_DEPTH,
     max_teams: int = _MAX_TEAMS,
+    include_cases: bool = False,
 ) -> Dict[str, Any]:
     """The master build and its teams (CI-5): one line per team, then the
-    groups over all teams.  The answer says which model was found."""
+    groups over all teams.  The answer says which model was found.
+
+    ``include_cases`` (D9b item 1) adds ``cases_by_team`` — each loaded
+    team's cases with the address of its build — so the tool can apply its
+    group/test/status/team filters to the cases of all teams.  The default
+    answer a person reads does not carry it.
+    """
     master_url = (url or "").strip()
     if not master_url:
         return _error(
@@ -613,6 +637,7 @@ def read_master(
                 "team's cases with the test_report tool and team=<name>; the "
                 "cases of one group with group=<number>."
             ),
+            **({"cases_by_team": _cases_by_team(rows, loaded)} if include_cases else {}),
         }
 
     # The jobs model: follow further levels up to a limit, then load.
@@ -717,4 +742,5 @@ def read_master(
             "team's cases with the test_report tool and team=<name>; the "
             "cases of one group with group=<number>."
         ),
+        **({"cases_by_team": _cases_by_team(all_rows, all_loaded)} if include_cases else {}),
     }

@@ -29,7 +29,7 @@ import fnmatch
 import re
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from src.core.ci.overview import (
     FAILING_STATUSES,
@@ -38,7 +38,7 @@ from src.core.ci.overview import (
     filter_by_team,
     groups_of,
 )
-from src.core.ci.report_files import TestCase, read_report
+from src.core.ci.report_files import Report, TestCase, read_report
 from src.core.ci.rerun import project_root_for, rerun_command
 from src.tools._tool import PermissionKind, tool
 
@@ -241,12 +241,43 @@ def _resolve_source(source: str) -> Path:
     return get_default_workdir() / candidate
 
 
-def _jenkins_report(source: str) -> Dict[str, Any]:
+def _clean_filters(
+    status: Optional[str], team: Optional[str], group: Optional[int]
+) -> Tuple[Optional[str], Optional[str], Optional[Dict[str, str]]]:
+    """The cleaned status and team of a filter, or the error answer.
+
+    D9b item 1: the address of a build is filtered with the same words as
+    a folder, so both paths clean the filters through this one helper and
+    can never disagree about what a bad ``status`` or ``group`` means.
+    """
+    status_clean = (status or "").strip().lower() or None
+    if status_clean is not None and status_clean not in FAILING_STATUSES + LISTING_STATUSES:
+        return None, None, _error(
+            f"status must be 'failed', 'broken', 'passed' or 'skipped', not {status!r}. "
+            "Leave it out to see every failing test in the groups."
+        )
+    team_clean = (team or "").strip() or None
+    if group is not None and group < 1:
+        return None, None, _error(
+            f"group must be a number from 1, not {group}. The overview numbers the groups from 1."
+        )
+    return status_clean, team_clean, None
+
+
+def _jenkins_report(
+    source: str,
+    group: Optional[int],
+    test: Optional[str],
+    status_clean: Optional[str],
+    team_clean: Optional[str],
+) -> Dict[str, Any]:
     """Read the address of one Jenkins build (CI-4) with the saved settings.
 
     The overview has the same shape as a local one, so the agent asks for
     groups and tests exactly as it does with a downloaded report; the
-    ``jenkins`` key names the build the numbers belong to.
+    ``jenkins`` key names the build the numbers belong to.  D9b item 1:
+    ``group``, ``test``, ``status`` and ``team`` work for the address too,
+    with the same words as for a folder.
     """
     from src.core.ci.jenkins_reader import load_jenkins_settings, read_build
 
@@ -260,20 +291,95 @@ def _jenkins_report(source: str) -> Dict[str, Any]:
     result = read_build(source, settings)
     if result.get("status") == "error":
         return _error(str(result.get("error", "The build could not be read.")))
-    overview = dict(result["overview"])
     build = result.get("build") or {}
-    overview["jenkins"] = {
+    jenkins_key = {
         "number": build.get("number"),
         "result": build.get("result"),
         "duration_ms": build.get("duration_ms"),
         "url": build.get("url") or source,
     }
+    asked = group is not None or bool(test and test.strip()) or status_clean or team_clean
+    if not asked:
+        overview = dict(result["overview"])
+        overview["jenkins"] = jenkins_key
+        return overview
+
+    # D9b item 1: a filter was asked for — apply it to the build's cases,
+    # the same way a downloaded report is filtered.
+    try:
+        report = read_report(Path(result["cache_dir"]))
+    except Exception as exc:  # an unreadable cache must not crash the agent
+        return _error(f"The report of the build at {source} could not be read: {exc}")
+    cases = tuple(report.cases)
+    scoped = filter_by_team(cases, team_clean)
+    filter_info: Dict[str, str] = {}
+    if status_clean:
+        filter_info["status"] = status_clean
+    if team_clean:
+        filter_info["team"] = team_clean
+    from src.core.ci.jenkins_tree import _team_name_from_url
+
+    team_name = _team_name_from_url(source)
+    build_url = str(jenkins_key["url"])
+    if test is not None and test.strip():
+        return _test_details(
+            scoped,
+            test.strip(),
+            filter_info,
+            cases,
+            Path(result["cache_dir"]),
+            team_build=lambda case: (team_name, build_url),
+            rerun_of=lambda case: _jenkins_rerun(case, source),
+        )
+    if group is not None:
+        return _group_details(scoped, group, status_clean, filter_info, cases)
+    overview = build_overview(report, source, status_clean, team_clean)
+    overview["jenkins"] = jenkins_key
     return overview
 
 
-def _jenkins_master(source: str) -> Dict[str, Any]:
+def _jenkins_rerun(case: Any, source: str) -> Dict[str, Any]:
+    """The rerun of a test of a Jenkins build (D9b item 1).
+
+    The command is named only when the project of the test is on this
+    computer — its test file is under the project folder.  Else the answer
+    says so and gives no command, instead of inventing a folder.
+    """
+    from src.core.ci.rerun import local_project_for, rerun_command
+    from src.tools.tools_config import get_default_workdir
+
+    workdir = get_default_workdir()
+    project = local_project_for(case, workdir)
+    if project is not None:
+        return rerun_command(case, project)
+    base = rerun_command(case, workdir)
+    if base.get("framework") is None:
+        return base  # neither framework: its own message stands
+    return {
+        "framework": base["framework"],
+        "command": [],
+        "cwd": str(workdir),
+        "message": (
+            "The project of this test is not on this computer: the report "
+            f"came from {source}. Run the test in the project's own folder, "
+            "or point the tool at a local report of the same project."
+        ),
+    }
+
+
+def _jenkins_master(
+    source: str,
+    group: Optional[int],
+    test: Optional[str],
+    status_clean: Optional[str],
+    team_clean: Optional[str],
+) -> Dict[str, Any]:
     """The master build and its teams (CI-5): one line per team, then the
-    groups over all teams; the answer says which model was found."""
+    groups over all teams; the answer says which model was found.
+
+    D9b item 1: ``group``, ``test``, ``status`` and ``team`` look at the
+    cases of all teams when they are given.
+    """
     from src.core.ci.jenkins_reader import load_jenkins_settings
     from src.core.ci.jenkins_tree import read_master
 
@@ -284,12 +390,76 @@ def _jenkins_master(source: str) -> Dict[str, Any]:
             "CODINGAGENT_JENKINS_ADDRESS, CODINGAGENT_JENKINS_USER and "
             "CODINGAGENT_JENKINS_TOKEN in the environment."
         )
-    result = read_master(source, settings)
+    filtered = (
+        group is not None or bool(test and test.strip()) or bool(status_clean) or bool(team_clean)
+    )
+    result = read_master(source, settings, include_cases=bool(filtered))
     if result.get("status") == "error":
         return _error(str(result.get("error", "The master build could not be read.")))
-    answer = dict(result)
-    answer["source"] = source
-    return answer
+    if not filtered:
+        answer = dict(result)
+        answer["source"] = source
+        return answer
+    return _master_filtered(result, source, group, test, status_clean, team_clean)
+
+
+def _master_filtered(
+    result: Dict[str, Any],
+    source: str,
+    group: Optional[int],
+    test: Optional[str],
+    status_clean: Optional[str],
+    team_clean: Optional[str],
+) -> Dict[str, Any]:
+    """Apply group/test/status/team to the cases of all teams (D9b item 1).
+
+    ``team`` narrows by the team's name or by the report's own team rule
+    (a suite, full name or label holding it); the other filters then work
+    on the cases that remain, with the same builders as a folder.
+    """
+    cases_by_team = result.pop("cases_by_team", None) or {}
+    # (team, build address, case) for every case of every readable team.
+    triples: List[Tuple[str, str, TestCase]] = []
+    for team, info in cases_by_team.items():
+        address = str((info or {}).get("address") or "")
+        for case in (info or {}).get("cases") or []:
+            triples.append((str(team), address, case))
+
+    needle = (team_clean or "").strip().lower()
+    if needle:
+        kept = [
+            triple
+            for triple in triples
+            if needle in triple[0].lower() or bool(filter_by_team((triple[2],), team_clean))
+        ]
+    else:
+        kept = triples
+    cases = tuple(case for _, _, case in kept)
+    filter_info: Dict[str, str] = {}
+    if status_clean:
+        filter_info["status"] = status_clean
+    if team_clean:
+        filter_info["team"] = team_clean
+
+    if test is not None and test.strip():
+        team_build = {id(case): (team, address) for team, address, case in kept}
+        return _test_details(
+            list(cases),
+            test.strip(),
+            filter_info,
+            cases,
+            Path("."),
+            team_build=lambda case: team_build.get(id(case)),
+            rerun_of=lambda case: _jenkins_rerun(case, source),
+        )
+    if group is not None:
+        return _group_details(list(cases), group, status_clean, filter_info, cases)
+    # A narrowed overview over the cases of all teams.
+    report = Report(kind="jenkins", cases=cases, unreadable=(), total_files=len(cases_by_team))
+    overview = build_overview(report, source, status_clean, team_clean)
+    overview["teams_from"] = result.get("teams_from")
+    overview["teams"] = result.get("teams")
+    return overview
 
 
 def _error(message: str) -> Dict[str, Any]:
@@ -338,9 +508,14 @@ def test_report(
             "or the address of one Jenkins build."
         )
     if text.lower().startswith(("http://", "https://")):
+        # D9b item 1: the filters work for the address of a build too,
+        # cleaned with the same words as for a folder.
+        status_clean, team_clean, filter_err = _clean_filters(status, team, group)
+        if filter_err is not None:
+            return filter_err
         if teams:
-            return _jenkins_master(text)
-        return _jenkins_report(text)
+            return _jenkins_master(text, group, test, status_clean, team_clean)
+        return _jenkins_report(text, group, test, status_clean, team_clean)
     if teams:
         return _error(
             f"teams needs the address (http or https) of a master build, not "
@@ -358,15 +533,9 @@ def test_report(
             "one junit*.xml file, or a zip of them."
         )
 
-    status_clean = (status or "").strip().lower() or None
-    if status_clean is not None and status_clean not in FAILING_STATUSES + LISTING_STATUSES:
-        return _error(
-            f"status must be 'failed', 'broken', 'passed' or 'skipped', not {status!r}. "
-            "Leave it out to see every failing test in the groups."
-        )
-    team_clean = (team or "").strip() or None
-    if group is not None and group < 1:
-        return _error(f"group must be a number from 1, not {group}. The overview numbers the groups from 1.")
+    status_clean, team_clean, filter_err = _clean_filters(status, team, group)
+    if filter_err is not None:
+        return filter_err
 
     try:
         report = read_report(resolved)
@@ -474,6 +643,9 @@ def _test_details(
     filter_info: Dict[str, str],
     cases: Tuple[TestCase, ...],
     project: Path,
+    *,
+    team_build: Optional[Callable[[TestCase], Optional[Tuple[str, str]]]] = None,
+    rerun_of: Optional[Callable[[TestCase], Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     matches = _find_tests(scoped, name)
     if not matches:
@@ -501,26 +673,35 @@ def _test_details(
                 "\n… (the trace is cut here; the full trace is in the report file)"
             )
         cause, surroundings = cause_of.get((case.name, case.full_name), ("", ()))
-        entries.append(
-            {
-                "name": case.name,
-                "full_name": case.full_name,
-                "suite": case.suite,
-                "status": case.status,
-                "tries": case.tries,
-                "unstable": case.unstable,
-                "duration_ms": case.duration_ms,
-                "message": message,
-                "trace": trace,
-                "attachments": [attachment.name for attachment in case.attachments],
-                "cause": cause,
-                "surroundings": list(surroundings),
-                # CI-8 item 4: the command that runs this one test here, in
-                # the project the report came from; an empty command names
-                # itself in its message.
-                "rerun": rerun_command(case, project),
-            }
+        entry: Dict[str, Any] = {
+            "name": case.name,
+            "full_name": case.full_name,
+            "suite": case.suite,
+            "status": case.status,
+            "tries": case.tries,
+            "unstable": case.unstable,
+            "duration_ms": case.duration_ms,
+            "message": message,
+            "trace": trace,
+            "attachments": [attachment.name for attachment in case.attachments],
+            "cause": cause,
+            "surroundings": list(surroundings),
+        }
+        if team_build is not None:
+            tagged = team_build(case)
+            if tagged:
+                # D9b item 1: the answer for one test names the team and
+                # the build the test came from.
+                entry["team"] = tagged[0]
+                entry["build"] = tagged[1]
+        # CI-8 item 4: the command that runs this one test here, in
+        # the project the report came from; an empty command names
+        # itself in its message.  D9b item 1: a Jenkins test's rerun
+        # says so when the project of the test is not on this computer.
+        entry["rerun"] = (
+            rerun_of(case) if rerun_of is not None else rerun_command(case, project)
         )
+        entries.append(entry)
     result: Dict[str, Any] = {
         "status": "ok",
         "test": name,

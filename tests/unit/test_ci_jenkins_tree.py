@@ -609,6 +609,76 @@ def test_the_tool_reads_the_master_with_teams(tree_server, settings, monkeypatch
     assert "address" in local["error"].lower()
 
 
+# ------------------------------- D9b item 1: the filters on a master build
+
+
+def _master_env(monkeypatch, settings) -> None:
+    monkeypatch.setenv("CODINGAGENT_JENKINS_ADDRESS", settings.address)
+    monkeypatch.setenv("CODINGAGENT_JENKINS_USER", "anna")
+    monkeypatch.setenv("CODINGAGENT_JENKINS_TOKEN", "not-a-real-token")
+
+
+def test_a_master_test_is_found_in_the_teams_that_hold_it(
+    tree_server, settings, monkeypatch, tmp_path
+) -> None:
+    """For a master build, ``test`` looks at the cases of all teams, and
+    the answer for one test names the team and the build (D9b item 1).
+
+    team-alpha's report and team-beta's report both hold a login test
+    ("login works" and "Checkout > login works"); the query "login"
+    finds both, each naming its own team and build.  An exact name that
+    matches one team's case only wins, as for a folder (the exact-match
+    rule of ``_find_tests`` is unchanged).
+    """
+    from src.tools import tools_config
+    from src.tools.ci_tools import test_report
+
+    _master_env(monkeypatch, settings)
+    monkeypatch.setattr(tools_config, "_DEFAULT_WORKDIR", tmp_path)
+    url = _master_url(tree_server)
+
+    result = test_report(url, teams=True, test="login")
+    assert result["status"] == "ok", result
+    teams = {case["team"] for case in result["cases"]}
+    assert "team-alpha" in teams
+    assert "team-beta" in teams
+    # Each team's build is named, and the two builds differ.
+    builds = {case["build"] for case in result["cases"]}
+    assert len(builds) == 2
+    for case in result["cases"]:
+        # The project is not on this computer: the rerun says so.
+        assert case["rerun"]["command"] == []
+
+
+def test_a_master_group_looks_at_the_cases_of_all_teams(
+    tree_server, settings, monkeypatch
+) -> None:
+    """``group=<number>`` on a master looks at the cases of all teams."""
+    from src.tools.ci_tools import test_report
+
+    _master_env(monkeypatch, settings)
+    url = _master_url(tree_server)
+
+    result = test_report(url, teams=True, group=1)
+    assert result["status"] == "ok", result
+    assert result["group"] == 1
+    assert result["cases"]
+
+
+def test_a_master_team_filter_narrows_to_that_team(
+    tree_server, settings, monkeypatch
+) -> None:
+    """``team=<name>`` on a master narrows to that team's cases."""
+    from src.tools.ci_tools import test_report
+
+    _master_env(monkeypatch, settings)
+    url = _master_url(tree_server)
+
+    result = test_report(url, teams=True, test="login works", team="team-beta")
+    assert result["status"] == "ok", result
+    assert {case["team"] for case in result["cases"]} == {"team-beta"}
+
+
 def _args(**kwargs: Any):
     import argparse
 

@@ -235,6 +235,30 @@ def project_root_for(report_path: Path) -> Path:
     return start
 
 
+def local_project_for(test_case: Any, workdir: Path) -> Optional[Path]:
+    """The project folder on this computer that holds this test's file, or None.
+
+    D9b item 1: a test of a Jenkins build names its file (a Playwright
+    suite, or the file part of the full name of a JUnit or Allure case).
+    When that file is under *workdir*, the project is on this computer and
+    its root is the answer; when no file is named or the file is not here,
+    None — the rerun then says the project is not on this computer and
+    gives no command.
+    """
+    suite = str(getattr(test_case, "suite", "") or "")
+    full_name = str(getattr(test_case, "full_name", "") or "")
+    file_part = suite if _looks_like_file(suite) else _file_part(full_name)
+    if not file_part:
+        return None
+    candidate = Path(workdir) / file_part
+    try:
+        if candidate.exists():
+            return project_root_for(candidate)
+    except OSError:
+        return None
+    return None
+
+
 def _grep_title(full_name: str, name: str) -> str:
     """The title ``--grep`` matches: the full title without the test file.
 
@@ -352,6 +376,7 @@ __all__ = [
     "java_build_tool",
     "java_command",
     "java_wrapper",
+    "local_project_for",
     "node_package_manager",
     "playwright_command",
     "project_root_for",
