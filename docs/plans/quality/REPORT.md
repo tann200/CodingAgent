@@ -419,5 +419,5 @@ above is the final one.
   files` and `Success: no issues found in 14 source files` (island).
 - `python -m ruff check src/core/security/change_review/
   tests/unit/test_change_areas.py --select=E,F,W --ignore=E501` → clean.
-- Commit: COMMIT-HASH — this follow-up names the S1 commit above it, the
+- Commit: `4fecad1e` — this follow-up names the S1 commit above it, the
   pattern of D13, D14, D15, Q1 and Q2.
