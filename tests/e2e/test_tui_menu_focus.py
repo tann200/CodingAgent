@@ -143,8 +143,10 @@ async def test_nested_select_escape_and_sidebar_focus(app):
         assert await _wait_until(pilot, lambda: app.focused is area, timeout=12)
         await pilot.resize_terminal(140, 50)
         await pilot.click("#right_sidebar", offset=(2, 2))
+        assert await _wait_until(pilot, lambda: app.focused is app.query_one("#right_sidebar"), timeout=12)
         await pilot.press("ctrl+b")
         assert not app.query_one("#right_sidebar").display
+        assert await _wait_until(pilot, lambda: app.focused is area, timeout=12)
         await check_return(app, pilot, area)
 
 

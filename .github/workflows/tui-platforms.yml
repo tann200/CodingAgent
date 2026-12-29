@@ -80,3 +80,8 @@ jobs:
             tests/unit/test_moe_offload_planner.py \
             tests/unit/test_startup_scripts.py \
             -q -p no:logging --timeout=120
+      - name: Run real macOS sandbox-exec acceptance tests
+        if: always() && runner.os == 'macOS'
+        shell: bash
+        run: |
+          python -m pytest tests/acceptance/test_real_macos_sandbox.py -q -p no:logging --timeout=120
