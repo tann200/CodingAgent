@@ -115,7 +115,9 @@ async def test_palette_keyboard_selection_and_drawers(app):
         assert not app.query_one("#console_panel").display
         assert app.focused is area
         await pilot.press("f2")
-        assert len(app.query(".system_msg")) == 1
+        assert await _wait_until(pilot, lambda: bool(app.screen.query("#models_list")), timeout=5)
+        await pilot.press("escape")
+        await pilot.pause()
         await check_return(app, pilot, area)
 
 

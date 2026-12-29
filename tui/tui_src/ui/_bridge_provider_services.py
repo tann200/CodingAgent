@@ -397,6 +397,57 @@ class BridgeProviderServicesMixin(AgentBridgeProtocol):
     def _project_root_config_path() -> Path:
         return _services_mod()._PROJECT_ROOT / "src" / "config" / "providers.json"
 
+    # ── TUI-7: one list of models, and servers that the user adds ──────────
+
+    @staticmethod
+    def active_provider_name() -> str:
+        from src.core.inference.llm_manager import get_provider_manager
+
+        return str(get_provider_manager().get_active_provider_name() or "")
+
+    @staticmethod
+    def model_choices(current: str = "", *, online: bool) -> list[Any]:
+        """Rows for the list of models. With *online* the servers are asked, so not on the thread of the window."""
+        from src.core.inference.model_choices import model_choices
+
+        return model_choices(current) if online else model_choices(current, ask=None)
+
+    @staticmethod
+    def own_server(key: str) -> dict[str, Any]:
+        from src.core.inference.own_providers import own_server
+
+        return own_server(key)
+
+    @staticmethod
+    def ask_server(address: str, api_key: str = "", key: str = "") -> Any:
+        """Ask for the models. Without a typed key the stored one of the server *key* is used, at its own address only."""
+        from src.core.inference.own_providers import ask_server, same_server
+
+        if key and not api_key:
+            saved = BridgeProviderServicesMixin.load_provider_credentials(key)
+            if same_server(address, str(saved.get("base_url") or "")):
+                api_key = str(saved.get("api_key") or "")
+        return ask_server(address, api_key)
+
+    @staticmethod
+    def save_own_server(name: str, address: str, api_key: str, models: list[str], replaces: str = "") -> str:
+        """Store the server and make it usable at once. Raises ValueError with words for the user, or OSError."""
+        from src.core.inference.llm_manager import get_provider_manager
+        from src.core.inference.own_providers import save_own
+
+        key = save_own(name, address, api_key, models, replaces=replaces)
+        for changed in {key, replaces} - {""}:
+            get_provider_manager().reload_provider(changed)
+        return key
+
+    @staticmethod
+    def remove_own_server(key: str) -> None:
+        from src.core.inference.llm_manager import get_provider_manager
+        from src.core.inference.own_providers import remove_own
+
+        remove_own(key)
+        get_provider_manager().reload_provider(key)
+
     # ── TUI-3: start with a model that the server has ──────────────────────
 
     def prepare_first_message(self) -> None:

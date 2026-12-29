@@ -275,125 +275,73 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
             self.notify(f"/fast error: {exc}", severity="warning")
 
     async def _slash_provider(self: AgentAppProtocol, args: str) -> None:
+        """Without a word the list of models; with the name of a provider its first model that can be used."""
+        wanted = args.strip()
+        if not wanted:
+            self._open_model_list("")
+            return
         from .settings import SettingsStore
 
-        providers = self._settings.available_providers
-        if not providers:
-            w = Static("No providers configured.", classes="system_msg")
-            await self._mount_chat_widget(w)
+        found = next((p for p in self._settings.available_providers if SettingsStore._provider_matches(p, wanted)), None)
+        if found is None:
+            self.notify(f"Provider not found: {wanted}", severity="warning")
             return
-        if not args:
-            lines = [
-                f"  {i + 1}. {p.get('name', p)} ({p.get('type', '?')})"
-                if isinstance(p, dict)
-                else f"  {i + 1}. {p}"
-                for i, p in enumerate(providers)
-            ]
-            w = Static("Providers:\n" + "\n".join(lines), classes="system_msg")
-            await self._mount_chat_widget(w)
-        else:
-            target = None
-            if args.isdigit():
-                idx = int(args) - 1
-                if 0 <= idx < len(providers):
-                    target = providers[idx]
-            else:
-                for p in providers:
-                    if SettingsStore._provider_matches(p, args):
-                        target = p
-                        break
-            if target is None:
-                self.notify(f"Provider not found: {args}", severity="warning")
-                return
-            pid = SettingsStore._normalize_provider_id(target)
-            role = self.active_role
-            self._settings.set(f"{role}_provider", pid)
-            self._settings.set("default_provider", pid)
-            self._settings.save()
-            if hasattr(self._bridge, "activate_provider"):
-                try:
-                    self._bridge.activate_provider(pid)
-                except Exception:
-                    pass
-            model_list = target.get("models") or [""]
-            first_model = model_list[0] if model_list else ""
-            try:
-                self.query_one("#sb_provider", Static).update(pid)
-                banner = self.query_one("#provider_banner", Static)
-                banner.update(f"  {pid}  ·  {first_model}")
-                banner.remove_class("connected", "error")
-                banner.add_class("connected")
-            except Exception:
-                pass
-            self._bridge.publish_model_routing(
-                pid, first_model, [str(m) for m in model_list if m]
-            )
-            self.notify(f"Switched to provider: {pid}")
+        self._open_model_list(str(found.get("name") or wanted))
 
     async def _slash_model(self: AgentAppProtocol, args: str) -> None:
-        all_models = self._settings.get_all_models_flat()
-        if not args:
-            if not all_models:
-                current = self._settings.get("default_model", "—")
-                w = Static(f"Current model: {current}", classes="system_msg")
-            else:
-                lines = [
-                    f"  {i + 1}. {m['provider_name']}: {m['model']}"
-                    for i, m in enumerate(all_models)
-                ]
-                current = self._settings.get("default_model", "—")
-                w = Static(
-                    f"Current: {current}\nAll models:\n" + "\n".join(lines),
-                    classes="system_msg",
-                )
-            await self._mount_chat_widget(w)
+        """Without a word a list to choose from; with a word that fits one model, that model."""
+        text = args.strip()
+        provider, _ = self._model_in_use()
+        known = self._settings.get_all_models_flat()
+        same = [m for m in known if m["model"].lower() == text.lower()]
+        fits = same or [m for m in known if text and text.lower() in m["model"].lower()]
+        fits = [m for m in fits if m["provider_id"] == provider] or fits
+        if len({m["model"] for m in fits}) == 1:
+            self._use_model(str(fits[0]["provider_id"]), str(fits[0]["model"]))
         else:
-            target_model = None
-            target_provider = None
-            if args.isdigit():
-                idx = int(args) - 1
-                if 0 <= idx < len(all_models):
-                    target_model = all_models[idx]["model"]
-                    target_provider = all_models[idx].get("provider_id")
-            else:
-                q = args.lower()
-                for m in all_models:
-                    if q == m["model"].lower() or q in m["model"].lower():
-                        target_model = m["model"]
-                        target_provider = m.get("provider_id")
-                        break
-            if target_model is None:
-                target_model = args
-            role = self.active_role
-            self._settings.set(f"{role}_model", target_model)
-            self._settings.set("default_model", target_model)
-            if target_provider:
-                self._settings.set(f"{role}_provider", target_provider)
-                self._settings.set("default_provider", target_provider)
-            self._settings.save()
-            if hasattr(self._bridge, "update_role_model"):
-                try:
-                    self._bridge.update_role_model(
-                        target_model,
-                        provider_id=target_provider or None,
-                    )
-                except Exception:
-                    pass
-            try:
-                self.query_one("#sb_model_info", Static).update(target_model)
-                if target_provider:
-                    self.query_one("#sb_provider", Static).update(target_provider)
-                    provider_id = target_provider
-                    banner = self.query_one("#provider_banner", Static)
-                    banner.update(f"  {provider_id}  ·  {target_model}")
-            except Exception:
-                pass
-            self._bridge.publish_model_routing(
-                target_provider or self._settings.get("default_provider", ""),
-                target_model,
-                [m["model"] for m in all_models if m.get("model")] or [target_model],
-            )
-            self.notify(f"Model switched to: {target_model}")
+            self._open_model_list(text)
+
+    def _model_in_use(self: AgentAppProtocol) -> tuple[str, str]:
+        adapter = getattr(self._bridge._orchestrator, "adapter", None)
+        model = str(getattr(adapter, "default_model", "") or "")
+        return BridgeUiServicesMixin.active_provider_name(), model
+
+    def _open_model_list(self: AgentAppProtocol, text: str) -> None:
+        from .screens.models import ModelScreen
+
+        if isinstance(getattr(self, "screen", None), ModelScreen):
+            return
+
+        def chosen(choice: tuple[str, str] | None) -> None:
+            if choice is not None:
+                self._use_model(*choice)
+
+        provider, model = self._model_in_use()
+        self.push_screen(ModelScreen(provider, model, text), chosen)
+
+    def _use_model(self: AgentAppProtocol, provider: str, model: str) -> None:
+        """Switch now and remember the choice. A model that plan mode has for itself is changed in plan mode only."""
+        own = self._settings.get("strategic_model", "none") not in ("none", "")
+        role = self.active_role if own else "operational"
+        updates = {f"{role}_model": model, f"{role}_provider": provider}
+        if role == "operational":
+            updates |= {"default_model": model, "default_provider": provider}
+        if not self._settings.save(updates):
+            self.notify("The choice could not be saved. It holds until you close CodingAgent.", severity="warning")
+            self._settings.update(updates)
+        self._bridge.update_role_model(model, provider_id=provider)
+        self._bridge.publish_model_routing(provider, model, self._settings.get_models_for_provider(provider) or [model])
+        for widget, words in (("#sb_model_info", model), ("#sb_provider", provider)):
+            self.query_one(widget, Static).update(words)
+        self.notify(f"Now using {model} on {provider}")
+
+    def _own_server_changed(self: AgentAppProtocol, what: str, key: str) -> None:
+        """The list of providers is read again; settings that name a removed server are cleared."""
+        if what == "removed":
+            gone = [role for role in ("default", "operational", "strategic") if self._settings.get(f"{role}_provider") == key]
+            if gone:
+                self._settings.save({f"{role}_{part}": "none" for role in gone for part in ("provider", "model")})
+        self._bridge._publish_system_settings()
 
     async def _slash_queue(self: AgentAppProtocol, args: str) -> None:
         """Inspect, pop, clear, or enqueue follow-up prompts (/queue [ls|pop|clear|<prompt>])."""

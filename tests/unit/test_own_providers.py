@@ -85,9 +85,12 @@ def test_an_added_server_is_a_provider_like_the_others(prefs):
     stored = UserPrefs.load()
     stored.selected_model_provider = "my_box"
     stored.save()
-    assert own.save_own("box2", "http://box2/v1", "", ["m3"], replaces="my_box") == "box2"
+    assert own.save_own("box2", "http://box/v1", "", ["m3"], replaces="my_box") == "box2"
     data = json.loads(prefs.read_text())
     assert list(data["providers"]) == ["box2"] and data["providers"]["box2"]["api_key"] == "secret" and data["selected_model_provider"] == "box2"
+    # another computer does not get the key of this one
+    own.save_own("box2", "http://other/v1", "", ["m3"], replaces="box2")
+    assert "api_key" not in json.loads(prefs.read_text())["providers"]["box2"]
     own.remove_own("box2")
     data = json.loads(prefs.read_text())
     assert data["providers"] == {} and data["selected_model_provider"] is None

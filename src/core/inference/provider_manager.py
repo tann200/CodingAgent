@@ -387,6 +387,16 @@ class ProviderManager(ProviderManagerProtocol):
             pass
         return None
 
+    def reload_provider(self, key: str) -> Any | None:
+        """Read a provider again after the user added, changed or removed it."""
+        key = canonical_provider(key)
+        adapter = self._build_adapter_for_provider(key)
+        if adapter is None:
+            self._providers.pop(key, None)
+        else:
+            self._providers[key] = adapter
+        return adapter
+
     def list_providers(self) -> List[str]:
         return sorted(list(self._providers.keys()))
 

@@ -227,11 +227,9 @@ async def test_menu_navigation_and_responsive_sidebar(workspace):
         assert app.query_one("#user_input").is_on_screen
         assert await pilot.click("#user_input")
         await pilot.press("slash", *"model", "enter")
-        assert await _wait_until(pilot, lambda: bool(app.query(".system_msg")), timeout=3)
-        app.query_one("#chat_log").scroll_home(animate=False)
-        assert await _wait_until(
-            pilot, lambda: "All models:" in screen_text(app) or "Current model:" in screen_text(app), timeout=3
-        )
+        assert await _wait_until(pilot, lambda: "Which model" in screen_text(app), timeout=5)
+        await pilot.press("escape")
+        await pilot.pause()
         await pilot.press("ctrl+l")
         assert app.query_one("#console_panel").display
         await pilot.press("ctrl+l")
@@ -289,9 +287,9 @@ async def test_model_menu_empty_and_missing_provider(workspace, tmp_path, monkey
         await pilot.press("f2")
         # FA26-24: under load the menu render and the notice handlers lag the
         # keypresses; wait with the same predicates instead of bare assertions.
-        assert await _wait_until(
-            pilot, lambda: "Current model:" in visible_text(app), timeout=5
-        )
+        assert await _wait_until(pilot, lambda: "Which model" in screen_text(app), timeout=5)
+        await pilot.press("escape")
+        await pilot.pause()
         await pilot.press("slash", *"provider", "space", *"missing", "enter")
         assert await _wait_until(
             pilot, lambda: any("Provider not found" in text for text in notices), timeout=5

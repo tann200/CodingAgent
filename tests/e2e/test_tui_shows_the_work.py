@@ -64,7 +64,9 @@ async def test_new_command_names(workspace, monkeypatch):  # noqa: F811
     async with app.run_test(size=(120, 40)) as pilot:
         monkeypatch.setattr(app, "action_quit_app", lambda: seen.append("quit"))
         await pilot.press(*"/models", "enter")
-        assert await _wait_until(pilot, lambda: "Current" in " ".join(str(w.render()) for w in app.query(".system_msg")), timeout=5)
+        assert await _wait_until(pilot, lambda: "Which model" in screen_text(app), timeout=5)
+        await pilot.press("escape")
+        await pilot.pause()
         await pilot.press(*"/exit", "enter")
         assert await _wait_until(pilot, lambda: seen == ["quit"], timeout=3)
 

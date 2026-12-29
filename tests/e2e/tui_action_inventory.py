@@ -277,12 +277,12 @@ SLASH_COVERAGE: dict[str, Coverage] = {
         error=f"{_JOURNEYS}::test_model_menu_empty_and_missing_provider",
     ),
     "provider": Coverage(
-        test=f"{_SLASH}::test_registered_command_dispatches_once_without_prompt_fallback",
+        test="tests/e2e/test_tui_providers.py::test_the_list_can_be_searched_and_says_what_is_missing",
         error=f"{_JOURNEYS}::test_model_menu_empty_and_missing_provider",
     ),
     "model": Coverage(
-        test=f"{_JOURNEYS}::test_menu_navigation_and_responsive_sidebar",
-        error=f"{_SLASH}::test_registered_command_dispatches_once_without_prompt_fallback",
+        test="tests/e2e/test_tui_providers.py::test_the_list_can_be_searched_and_says_what_is_missing",
+        error=f"{_JOURNEYS}::test_model_menu_empty_and_missing_provider",
     ),
     "settings": Coverage(
         test=f"{_SELF}::test_explicit_slash_command_dispatches_once",

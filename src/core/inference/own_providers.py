@@ -64,6 +64,8 @@ def save_own(name: str, base_url: str, api_key: str, models: list[str], *, repla
     if key != replaces and isinstance(providers.get(key), dict) and providers[key].get("own"):
         raise ValueError(f"You have a server called {key} already.")
     entry = dict(providers.pop(replaces, None) or {}) if replaces else {}
+    if not same_server(base_url, str(entry.get("base_url") or base_url)):
+        entry.pop("api_key", None)  # a key belongs to its server and is not sent to another one
     entry.update(own=True, base_url=base_url, models=models[:_MOST_MODELS])
     if api_key:
         entry["api_key"] = api_key
@@ -72,6 +74,16 @@ def save_own(name: str, base_url: str, api_key: str, models: list[str], *, repla
         prefs.selected_model_provider = key
     prefs.save()
     return key
+
+
+def own_server(key: str) -> dict[str, Any]:
+    """Address of a server that the user added, and whether a key is stored; never the key."""
+    from src.core.user_prefs import UserPrefs
+
+    entry = UserPrefs.load().data.get("providers", {}).get(key)
+    if not isinstance(entry, dict) or entry.get("own") is not True:
+        return {}
+    return {"base_url": str(entry.get("base_url") or ""), "has_key": bool(entry.get("api_key"))}
 
 
 def remove_own(key: str) -> None:
@@ -109,6 +121,8 @@ class ServerAnswer:
     words: str
     base_url: str = ""
     models: list[str] = field(default_factory=list)
+    sizes: dict[str, int] = field(default_factory=dict)  # context of a loaded model, where the server says it
+    can_wait: bool = False  # the address is right, so it can be stored before a model is loaded
 
 
 def _addresses(address: str) -> list[str]:
@@ -129,9 +143,18 @@ def _addresses(address: str) -> list[str]:
     return [address] if address.endswith("/v1") else [f"{address}/v1", address]
 
 
+def same_server(one: str, other: str) -> bool:
+    """True for the same scheme, host and port, so that a stored key may be sent there."""
+    first, second = _addresses(one), _addresses(other)
+    return bool(first and second) and urlsplit(first[0])[:2] == urlsplit(second[0])[:2]
+
+
 def ask_server(address: str, api_key: str = "", get: Callable[..., Any] | None = None) -> ServerAnswer:
     """Ask for the list of models. Sends nothing but the key, and follows no redirect with it."""
     import requests
+
+    from src.core.inference.model_discovery import sanitize_model_ids
+    from src.core.inference.server_context import size_from_row
 
     fetch = get or requests.get
     tried = _addresses(address)
@@ -147,7 +170,7 @@ def ask_server(address: str, api_key: str = "", get: Callable[..., Any] | None =
         except requests.exceptions.Timeout:
             return ServerAnswer(False, f"No answer from {base} in {_TIMEOUT_S} seconds. Is the server running?")
         except requests.exceptions.RequestException:
-            return ServerAnswer(False, f"Nothing answers at {base}. Is the server running, and is the port right?")
+            return ServerAnswer(False, f"Nothing answers at {base}. Is it running?")
         if answer.status_code in (401, 403):
             return ServerAnswer(False, "The server refused the key." if api_key else "The server wants an API key.", base)
         if answer.status_code != 200:
@@ -156,13 +179,14 @@ def ask_server(address: str, api_key: str = "", get: Callable[..., Any] | None =
         try:
             body = answer.json()
             rows = body.get("data") if isinstance(body, dict) else body
-            models = [str(row.get("id") or "").strip() for row in list(rows or []) if isinstance(row, dict)]
+            rows = [row for row in list(rows or []) if isinstance(row, dict)]
+            models = sanitize_model_ids([str(row.get("id") or "") for row in rows], limit=_MOST_MODELS)
         except (ValueError, TypeError, AttributeError):
             words = "Something answers there, but it does not speak the OpenAI protocol."
             continue
-        models = list(dict.fromkeys(name for name in models if name))[:_MOST_MODELS]
         if not models:
-            return ServerAnswer(False, "The server works, but no model is loaded.", base)
+            return ServerAnswer(False, "The server works, but no model is loaded.", base, can_wait=True)
         named = ", ".join(models[:3]) + (f" and {len(models) - 3} more" if len(models) > 3 else "")
-        return ServerAnswer(True, f"It works. Models: {named}", base, models)
+        sizes = {str(row.get("id") or "").strip(): size_from_row(row) for row in rows}
+        return ServerAnswer(True, f"It works. Models: {named}", base, models, sizes)
     return ServerAnswer(False, words)
