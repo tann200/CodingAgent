@@ -129,7 +129,9 @@ shows the name of the conversation, tasks, changed files, tokens, MCP servers an
 project with its Git branch; parts without content are left out, and waiting prompts
 appear only while there are any. It is hidden before the first message and below 110
 columns until you toggle it. After a change, the chat says what was changed and checked;
-"Details" holds the full receipt. Starting a new
+"Details" holds the full receipt. A dash means that no usage was reported yet; the estimated
+cost appears only for servers that cost money. `/queue` adds follow-ups to run after the
+current task. Starting a new
 session or switching sessions clears queued prompts and sidebar totals.
 
 Layout and endurance are exercised at 80×24, 110×32 and 160×50 in light and
