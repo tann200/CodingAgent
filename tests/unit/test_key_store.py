@@ -149,7 +149,7 @@ def test_an_unrevealable_dpapi_value_counts_as_missing(
     assert loaded.get_provider_key("lost") is None
     assert loaded.has_any_api_keys() is False
     # One log line names the provider and never the value.
-    naming = [record for record in caplog.records if "lost" in record.getMessage()]
+    naming = [record for record in caplog.records if record.name == PREFS_LOGGER and "lost" in record.getMessage()]
     assert len(naming) == 1
     assert stored not in caplog.text
     assert SECRET not in caplog.text

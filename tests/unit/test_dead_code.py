@@ -86,6 +86,9 @@ _SKIP_DIRS = {
 # reports zero unreachable modules.  Any new entry is a regression.
 _KNOWN_DEAD: dict[str, str] = {
     "src.config.packs.godot.scripts.godot_check": "a script of the Godot pack: started as a program by a check, never imported",
+    "src.core.ci": "read by the tool `test_report`, which follows in ticket CI-3 (docs/plans/day/PLAN.md, D2)",
+    "src.core.ci.failure_groups": "see src.core.ci",
+    "src.core.ci.report_files": "see src.core.ci",
 }
 
 

@@ -136,3 +136,16 @@ async def test_old_settings_without_effect_disappear(workspace, tmp_path):  # no
     app = AgentApp(working_dir=workspace, trusted=True)
     async with app.run_test(size=(140, 50)):
         assert "conceal_sensitive" not in app._settings.data and app.context_window != 200000 and app.scroll_sensitivity_y == 5
+
+
+async def test_a_guess_does_not_replace_the_size_that_the_server_told(chosen):
+    from tui.tui_src.ui.bus import ModelRoutingEvent
+    from tui.tui_src.ui.events import UpdateSettings
+
+    app = AgentApp(working_dir=chosen, trusted=True)
+    async with app.run_test(size=(140, 50)) as pilot:
+        assert await _wait_until(pilot, lambda: app._model_in_use()[1] == "m", timeout=5)
+        app.post_message(UpdateSettings(updates={"context_window": 90_000}))
+        app.post_message(ModelRoutingEvent(provider="desk", model="m"))
+        await pilot.pause(0.3)
+        assert app.context_window == 90_000
