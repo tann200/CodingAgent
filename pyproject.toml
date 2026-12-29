@@ -46,6 +46,10 @@ tokenizer = [
   "tiktoken>=0.6.0",
 ]
 
+web = [
+  "playwright>=1.40.0",
+]
+
 [project.scripts]
 codingagent = "src.main:main"
 

@@ -112,6 +112,19 @@ state and not for a time, own data per test, page objects as the project has
 them, and the screenshot, page source and trace read before a selector
 changes.
 
+The `web` pack recognises a project by its page files (`.html`, `.css`,
+`.tsx`, `.vue`, `.svelte` — a `package.json` alone is no web design) and
+opens the changed page in a real browser with Playwright at 390 and 1440
+pixels wide. A script error, a failed request, a page wider than the
+window, text under 12 pixels, a picture without `alt` and a nameless link
+or button each fail with a clear line; a screenshot per size is stored
+under `.codingAgent/images/`. A project with its own dev script is served
+by that script; every request that leaves the workspace — other than
+`localhost` and files inside the project — is blocked and named.
+Playwright is the optional extra `web`; without it the check skips with
+the install command as its reason. The pack bundles the `web-design`
+skill: layout, spacing, type, contrast and states as concrete checks.
+
 Earlier builds give a failure its age. The `test_report` tool with
 `history=<folder>` — a folder whose subfolders are earlier builds, oldest to
 newest, one build each — answers which failing test of the newest build is

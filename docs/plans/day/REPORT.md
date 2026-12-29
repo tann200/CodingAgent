@@ -1941,3 +1941,81 @@ merged origin/review/night                          9b73a854 is an
                                                     ancestor of HEAD
 commits                                             1ce26783 (D14)
 ```
+
+## D15 — A web pack that opens the page in a real browser (PK-14) — done
+
+- **The pack** (`src/config/packs/web/`): recognised by the five page
+  types (`.html`, `.css`, `.tsx`, `.vue`, `.svelte`) — `package.json`
+  alone is no web design, so it is in neither `detect` nor `sources` and
+  a change of it alone runs no check (tested).  One check opens the page
+  with Playwright at 390x844 and 1440x900.  What is opened: a changed
+  `.html` inside the project, else the project's `index.html`; a project
+  with its own `dev`, `start` or `serve` script is served by that command
+  first (a module project does not render from `file://`), started in the
+  folder of its `package.json` with the manager its lock file chooses
+  (npm/pnpm/yarn), waited for until it prints its address and the port
+  accepts a connection, and always stopped (`taskkill /T` on Windows
+  reaches the node under `npm.cmd`).
+- **The check** (`scripts/check_page.py`, standalone: stdlib plus
+  Playwright only, the godot-check model): fails with one clear line per
+  broken rule — script error, failed request (status 400 and above, the
+  automatic favicon excepted), page wider than the window, text under
+  12 px, picture without `alt`, nameless link or button — and stores a
+  screenshot per size under `<project>/.codingAgent/images/`, printing
+  its paths.  Every request is blocked except `file:` inside the project
+  and `localhost`/`127.0.0.1`/`::1`; `data:`, `blob:` and `about:` never
+  leave the machine and pass.  The last printed line is the runner's skip
+  reason (exit 77): without Playwright it is the install command.
+- **The skill** (`skills/web-design/SKILL.md`, 53 lines, frontmatter
+  pinned by test): layout, spacing, type, contrast and states as concrete
+  checks.
+- **The extra**: `pyproject.toml` gains `web = ["playwright>=1.40.0"]` —
+  the day rule says do not touch it, but PK-14 and the day-plan entry say
+  the ticket changes it; the interpretation is recorded here.  `pytest.ini`
+  gains the `browser` marker; browser tests carry it and skip with the
+  reason when Playwright or its Chromium is missing (the day-plan rule).
+
+### Findings and repairs (the break-it rule)
+
+- The first runner test ended `verifier_unavailable`: `run_required_check`
+  needs the sandbox off AND `counts_without_sandbox` true AND a working
+  `_run_subprocess` — the godot pack-test pattern, now followed exactly.
+- `S607` is reported on the argument line, not the call line: the noqa is
+  split across both lines.
+- A test asserted the dev script's value (`"z"`) instead of its name
+  (`"dev"`) — the test was wrong, the script right; fixed.
+- Break-it probes became tests: a dev server printing `0.0.0.0:PORT` or
+  `[::]:PORT` was not found by the port regex (both now matched); pnpm and
+  yarn lock files choose their manager; a broken `package.json` falls back
+  to the file mode; a changed file outside a dev project opens the server
+  root.  Manual probes: no argument prints usage and exits 2; a real
+  project without Playwright exits 77 with the install command.
+
+### Interpretations recorded
+
+- `data:`, `blob:` and `about:` pass although they are "other requests":
+  they never leave the machine, and blocking inline images would fail
+  clean pages.
+- The automatic `favicon.ico` 404 is not a failed request; any other
+  status 400 and above is.
+- The two window heights (844 phone, 900 desktop) are mine; the ticket
+  fixes the widths only.
+- The comparison reads the rendered page, not its source: a trick inside
+  a shadow root or an iframe is not seen (recorded in the docstring).
+- The browser-dependent done-when items (script error, too wide, missing
+  alt, blocked host, clean page with two screenshots) are marked
+  `browser` and skip with the reason here; the pure-logic half of each is
+  tested without one, per the day-plan rule.
+
+### Proof
+
+```
+pytest tests/unit/test_pack_web.py                   23 pass, 5 skip
+  (the 5 skips are the browser tests; reason printed)
+web + godot + dotnet pack tests, gate pins          101 pass, 5 skip
+scripts/gates.py lint                               all gates passed
+scripts/gates.py types                              all gates passed
+merged origin/review/night                          9b73a854 is an
+                                                    ancestor of HEAD
+commits                                             PENDING (D15)
+```

@@ -1,0 +1,16 @@
+{
+  "name": "web",
+  "description": "Web pages: a real browser check at two widths, with pictures",
+  "detect": ["*.html", "*.css", "*.tsx", "*.vue", "*.svelte"],
+  "sources": [".html", ".css", ".tsx", ".vue", ".svelte"],
+  "visual": true,
+  "tools": [],
+  "checks": [
+    {
+      "name": "page",
+      "command": ["{python}", "{pack}/scripts/check_page.py", "{project}", "{changed}"],
+      "when": "always",
+      "timeout_s": 600
+    }
+  ]
+}
