@@ -1074,3 +1074,80 @@ python scripts/gates.py pytest          7462 pass, 77 skip, 0 fail
 The run is clean: the load-sensitive ticket-loop test passed this time (it
 flaked under load on the D6–D8 runs; it is not a D9 change). 7462 is the
 7435 of the D8 final run plus the 27 new import tests.
+
+## D9b — Three corrections from the review of D1 to D8 — done
+
+`origin/review/night` (`9b73a854`) was merged before this ticket: clean, the
+only change `docs/plans/day/PLAN.md` (+16, the D9b text), no conflict in a
+changed file. One commit per item, each pushed.
+
+**Item 1 — one test of a Jenkins build could not be asked for** (`e3c5da07`).
+The address branch of `test_report` returned the overview before `group`,
+`test`, `status` and `team` were looked at. All four now work for a build
+address and for a master with `teams`, cleaned through one helper
+(`_clean_filters`), so an address and a folder answer a bad filter with the
+same words. A master looks at the cases of all teams (`read_master` gains
+`include_cases`; the answer a person reads does not carry the cases). The
+answer for one test names the team and the build; the rerun checks whether
+the project of the test is on this computer (`local_project_for` in
+`rerun.py`) and says so, giving no command, when it is not. Named tests:
+five in `test_ci_jenkins_reader.py`, three in `test_ci_jenkins_tree.py`,
+all against the fake Jenkins servers. Red check: with the HEAD sources all
+eight fail with `KeyError: 'cases'` / `'group'` — the overview came back
+before the filters were looked at.
+
+*Finding (item 1):* a master `test` query keeps the folder rule — an exact
+name wins over substrings in other teams (`_find_tests` is unchanged). My
+first test asked `"login works"` and expected both teams, but team-beta's
+case is `"Checkout > login works"`, so the exact alpha case won. The test's
+query is `"login"` (no exact match, both teams found). Consistent with D2;
+recorded, not changed.
+
+*To confirm on a real Jenkins (added to the open list):* the team list of a
+real master, `test_report` filters on a real build address, and a real rerun
+when the project is on the machine.
+
+**Item 2 — `--grep` gets a regular expression** (`e4abf32e`).
+`playwright_command` now passes `_grep_pattern(title)`: the fourteen
+characters with a meaning in a JavaScript expression (`\ ^ $ . * + ? ( ) [ ]
+{ } |`) are escaped with a backslash and the pattern ends with `$`. Python's
+`re` stands in for the JavaScript engine here (titles carry no trailing
+newline, the one place the engines differ): `pays (EUR)` and `costs $5`
+found nothing as they stood — both find their own test now — and `pays` does
+not also run `pays later`.
+
+*The tests that hold the title as it stands are changed (the ticket says
+so):* `test_pack_playwright.py` — `test_npm_runs_one_test_by_file_and_title`,
+`test_pnpm_runs_one_test_with_exec`, `test_yarn_runs_one_test`,
+`test_a_title_with_quotes_dollar_and_umlauts_stays_one_word`,
+`test_a_failed_playwright_test_maps_to_its_command`,
+`test_a_junit_case_loses_the_file_prefix_in_its_title`; `test_ci_tool.py` —
+`test_a_failed_test_carries_the_command_that_runs_it_here`. Each pin now
+expects the escaped pattern (`Checkout works$`, `Checkout › total is
+right$`, …). The `_grep_title` file-prefix rule is unchanged and still
+tested.
+
+**Item 3 — the secret scan stops D8** (`0af6ea94`). `_FAKE_TOKEN` in
+`test_mcp_tool_choice.py` was `abcdefghijklmnopqrstuv1234`; gitleaks 8.30.1
+(default rules and the repo `.gitleaks.toml`) flags it. It is now
+`a-fake-token-for-the-redaction-test` — 35 characters, no spaces, inside the
+bearer-redaction class — verified with the same gitleaks binary and config:
+no leaks. The redaction test passes: the `Bearer` rule still redacts the
+phrase. The other fabricated token (`test_mcp_import.py`,
+`tok_abc123notreal0123456789`) passes both configs and is not named by the
+ticket; left as it is.
+
+*Finding (item 3):* the old commit `b6749786` (D8) stays as it is — the
+full-history scan still sees the flagged value there. The ticket says do not
+rewrite pushed commits; Claude handles that when the work is taken over.
+
+**Proof.**
+
+```
+pytest test_ci_jenkins_reader.py test_ci_jenkins_tree.py     38 pass (8 new)
+pytest test_ci_tool.py + both jenkins files +                131 pass
+  test_pack_playwright.py test_pack_java.py
+pytest test_mcp_tool_choice.py test_mcp_import.py             51 pass
+gitleaks 8.30.1 dir <named test file> -c .gitleaks.toml   no leaks (was 1)
+scripts/gates.py lint / types          all gates passed (before each commit)
+```
