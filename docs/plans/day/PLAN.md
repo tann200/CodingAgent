@@ -101,6 +101,22 @@ the code uses, for a task that needs no server, and put both numbers into the re
 As in the [MCP plan](../mcp/PLAN.md#mcp-2--paste-or-import-a-configuration). Forms: Claude Code, Claude Desktop, OpenCode, VS Code, Cursor. Comments and commas at
 the end of a list are common in these files.
 
+## D9b — From the review of D1 to D8: before D10
+
+The whole suite of D1 to D8 passes on Linux too. Good work. Three things have to change; one commit, each with a test:
+
+1. **One test of a Jenkins build cannot be asked for.** `test_report` with an address returns the overview before `group`, `test`, `status`
+   and `team` are looked at, and says nothing about it. This is the main use of the tool. All four work for the address of a build, with the
+   same words as for a folder, and for a master build with `teams` they look at the cases of all teams. The answer for one test names the
+   team and the build. Where the project of that test is not on this computer, `rerun` says so and gives no command.
+2. **`--grep` gets a regular expression.** Tried in the review: the title `pays (EUR)` as it stands does not find the test `pays (EUR)`, and
+   `costs $5` does not find `costs $5`, so no test runs. Escape what has a meaning in a JavaScript expression (`\ ^ $ . * + ? ( ) [ ] { } |`),
+   and end with `$` so that `pays` does not also run `pays later`. The tests that hold the title as it stands are changed; say so in the report.
+3. **The secret scan stops D8**: `_FAKE_TOKEN` in `tests/unit/test_mcp_tool_choice.py` looks like a real key (rule 8). Change its value.
+   The old commit stays as it is: do not rewrite pushed commits. Claude handles that when the work is taken over.
+
+Working in `CodingAgent` instead of `CodingAgent-gpt` is fine; stay there.
+
 ## D10 — A file is read as far as there is room (FA26-85)
 
 **Files:** `src/tools/_file_io.py` (`_resolve_read_guard_limits` and where it is used), new `tests/unit/test_read_follows_free_context.py`.
