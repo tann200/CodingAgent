@@ -298,5 +298,5 @@ method check, the strong comparison beside a weak one).
   files` and `Success: no issues found in 14 source files` (island).
 - `python -m ruff check src/core/quality/weak_tests.py
   tests/unit/test_weak_tests.py --select=E,F,W` → clean.
-- Commit: COMMIT-HASH — this follow-up names the Q2 commit above it, the
+- Commit: `181c9815` — this follow-up names the Q2 commit above it, the
   pattern of D13, D14, D15 and Q1.
