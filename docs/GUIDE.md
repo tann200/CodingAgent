@@ -96,13 +96,26 @@ stays small (at most 1,500 tokens for 3,000 tests with 200 failed in 12 groups);
 the cases of one group (`group=<number>`) and the full message and trace of one
 test (`test=<name>`) are separate answers. The message and trace come from the
 report file; the surroundings (for example "refused connection") are hints, not
-a verdict. The answer of one test also carries the command that runs it here:
-a Playwright test runs by file and title, a Java test by class and method, and
-the package manager or the build tool of the project decides the command. A
+a verdict. The answer of one test lists its attachments as evidence: a text
+comes with its end and the lines around its error, a picture is shown to a
+model that can see, and a video, a trace or anything else is named with its
+address. It also carries the command that runs it here: a Playwright test
+runs by file and title, a Java test by class and method, and the package
+manager or the build tool of the project decides the command. A
 project that holds such a report is recognised by the `ci` pack. A Playwright
 project is recognised by `playwright.config.*` and a Java project by `pom.xml`
 or `build.gradle`; their checks build the project and run the related tests,
 never the whole suite against a shared environment without asking.
+
+Earlier builds give a failure its age. The `test_report` tool with
+`history=<folder>` — a folder whose subfolders are earlier builds, oldest to
+newest, one build each — answers which failing test of the newest build is
+new, failing since a named build, or flapping, new failures first, each
+naming the build in which its streak began. Without a history folder, a
+finished Allure report's own recorded history is used when it keeps one, and
+the answer then speaks of "this build" and "the build before this one".
+History compares a local report; a Jenkins address is read on its own and
+the answer says so.
 
 PATH may also be the address of one Jenkins build (http or https):
 `codingagent ci report http://jenkins.example.com/job/shop/12/` reads that build

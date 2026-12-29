@@ -15,22 +15,25 @@ evidence from the file; the surroundings are hints, not a verdict.
 
 The tool is offered only when it can be useful (CI-3 item 2): a CI report
 in the project, or CI words such as "Allure", "Jenkins" or "JUnit", or a
-Jenkins address in the task.  Otherwise it costs nothing: the gate below
-keeps it out of the schema, so the number of tools a model always sees
-does not grow.  The project scan is bounded and cached for 30 seconds;
-the task words are checked on every call.  A source that is an address of
+Jenkins address in the task.  Otherwise it costs nothing: the gate
+(`src/tools/_ci_gate.py`) keeps it out of the schema, so the number of
+tools a model always sees does not grow.  A source that is an address of
 a Jenkins build is read through the Jenkins reader (CI-4, day ticket D3)
 with the user's saved settings.
 """
 
 from __future__ import annotations
 
-import fnmatch
-import re
-import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from src.core.ci.attachments import attachment_entries
+from src.core.ci.history import (
+    BuildSnapshot,
+    compare_builds,
+    compare_with_allure_history,
+    load_history_builds,
+)
 from src.core.ci.overview import (
     FAILING_STATUSES,
     LISTING_STATUSES,
@@ -40,184 +43,8 @@ from src.core.ci.overview import (
 )
 from src.core.ci.report_files import Report, TestCase, read_report
 from src.core.ci.rerun import project_root_for, rerun_command
+from src.tools._ci_gate import ci_report_useful, reset_ci_gate_state  # noqa: F401 -- re-export: the gate lives in _ci_gate.py; runtime_policy and the tests import these names from here
 from src.tools._tool import PermissionKind, tool
-
-# --------------------------------------------------------------------------
-# The offer gate (CI-3 item 2).
-# --------------------------------------------------------------------------
-
-#: Words in the task that mean the tool can be useful (CI-3 item 2).
-_TASK_WORDS: Tuple[str, ...] = (
-    "allure",
-    "jenkins",
-    "junit",
-    "surefire",
-    "test report",
-    "ci report",
-    "test-results",
-    "test results",
-)
-
-#: An address of a Jenkins server in the task, even without the word.
-_JENKINS_ADDRESS = re.compile(r"https?://\S*/job/\S*", re.IGNORECASE)
-
-#: Folder names that hold a CI test report.  Any folder whose name starts
-#: with "allure" also counts (allure-results, allure2-results, ...).
-_REPORT_FOLDERS: frozenset = frozenset(
-    {
-        "test-results",
-        "playwright-report",
-        "surefire-reports",
-        "junit-reports",
-        "test-reports",
-        "cypress-results",
-        "allure-results",
-        "allure-report",
-    }
-)
-
-#: File names that are a CI test report by themselves.
-_REPORT_FILES: Tuple[str, ...] = ("junit*.xml", "TEST-*.xml", "*-result.json", "*-container.json")
-
-#: Known report locations below the folders the walk skips (target/, build/).
-_SKIPPED_REPORT_PATHS: Tuple[str, ...] = (
-    "target/surefire-reports",
-    "build/test-results",
-    "build/reports/tests",
-)
-
-#: The walk skips these folders, as the pack detection does (N4 adds bin/obj).
-_WALK_SKIP: frozenset = frozenset(
-    {
-        ".git",
-        ".venv",
-        "venv",
-        "node_modules",
-        "__pycache__",
-        "target",
-        "dist",
-        "build",
-        ".tox",
-        ".nox",
-        "bin",
-        "obj",
-    }
-)
-
-#: The scan looks at the top folder and two levels below it, at most this
-#: many entries — the same bounds as the pack skill scan (N4).
-_MAX_DEPTH = 2
-_MAX_ENTRIES = 2_000
-
-#: The scan result is cached per folder for this long.
-_GATE_TTL_S = 30.0
-_scan_cache: Dict[str, Tuple[float, bool]] = {}
-
-
-def reset_ci_gate_state() -> None:
-    """Drop the cached project scans (test hygiene)."""
-    _scan_cache.clear()
-
-
-def _task_text(orchestrator: Any) -> str:
-    """The text of the current task, best effort; empty when unknown."""
-    try:
-        manager = getattr(orchestrator, "session_mgr", None)
-        if manager is None:
-            return ""
-        state = manager.get_session_state()
-        text = getattr(state, "task", "")
-        return text if isinstance(text, str) else ""
-    except Exception:
-        return ""
-
-
-def _task_mentions_ci(task: str) -> bool:
-    lowered = task.lower()
-    if any(word in lowered for word in _TASK_WORDS):
-        return True
-    return bool(_JENKINS_ADDRESS.search(task))
-
-
-def _is_report_folder(name: str) -> bool:
-    lowered = name.lower()
-    return lowered in _REPORT_FOLDERS or lowered.startswith("allure")
-
-
-def _is_report_file(name: str) -> bool:
-    lowered = name.lower()
-    return any(fnmatch.fnmatch(lowered, pattern) for pattern in _REPORT_FILES)
-
-
-def _project_has_report(root: Path) -> bool:
-    """A bounded, cheap scan: does the project hold a CI test report?
-
-    The top folder and two levels below it are looked at, without the
-    folders the pack detection skips; the known report locations below
-    ``target/`` and ``build/`` are checked by name.  At most ``_MAX_ENTRIES``
-    entries are looked at.  An error reads as "no report" — the tool is
-    offered on the task words alone in that case.
-    """
-    for relative in _SKIPPED_REPORT_PATHS:
-        if (root / relative).is_dir():
-            return True
-    entries = 0
-    stack: List[Tuple[Path, int]] = [(root, 0)]
-    while stack:
-        folder, depth = stack.pop()
-        try:
-            children = list(folder.iterdir())
-        except OSError:
-            continue
-        for child in children:
-            entries += 1
-            if entries > _MAX_ENTRIES:
-                return False
-            name = child.name
-            try:
-                is_dir = child.is_dir()
-            except OSError:
-                continue
-            if is_dir:
-                if _is_report_folder(name):
-                    return True
-                if depth < _MAX_DEPTH and name.lower() not in _WALK_SKIP:
-                    stack.append((child, depth + 1))
-            elif _is_report_file(name):
-                return True
-    return False
-
-
-def _scan_cached(workdir: str) -> bool:
-    now = time.monotonic()
-    hit = _scan_cache.get(workdir)
-    if hit is not None and now - hit[0] < _GATE_TTL_S:
-        return hit[1]
-    try:
-        found = _project_has_report(Path(workdir))
-    except Exception:
-        found = False  # A failed scan is retried on the next call, not cached.
-        return found
-    _scan_cache[workdir] = (now, found)
-    return found
-
-
-def ci_report_useful(orchestrator: Any = None) -> bool:
-    """Can the `test_report` tool be useful right now?  (CI-3 item 2.)
-
-    True when the task names a CI tool or holds a Jenkins address, or when
-    the project holds a CI test report.  Fail closed: no orchestrator, no
-    folder, no words — the tool is not offered and costs nothing.
-    """
-    if orchestrator is None:
-        return False
-    if _task_mentions_ci(_task_text(orchestrator)):
-        return True
-    workdir = getattr(orchestrator, "working_dir", None)
-    if not workdir:
-        return False
-    return _scan_cached(str(workdir))
-
 
 # --------------------------------------------------------------------------
 # The tool.
@@ -330,6 +157,8 @@ def _jenkins_report(
             Path(result["cache_dir"]),
             team_build=lambda case: (team_name, build_url),
             rerun_of=lambda case: _jenkins_rerun(case, source),
+            # CI-7: the attachments of a build are kept in its cache folder.
+            attachment_base=Path(result["cache_dir"]),
         )
     if group is not None:
         return _group_details(scoped, group, status_clean, filter_info, cases)
@@ -466,6 +295,60 @@ def _error(message: str) -> Dict[str, Any]:
     return {"status": "error", "error": message}
 
 
+def _report_has_allure_history(report: Report) -> bool:
+    """True when the report itself records earlier results for a test."""
+    return any(case.history_statuses for case in report.cases)
+
+
+def _history_section(
+    report: Report,
+    history_text: Optional[str],
+    source_text: str,
+    team_clean: Optional[str],
+) -> Optional[Dict[str, Any]]:
+    """The history of the failing tests of *report* against earlier builds.
+
+    An explicit *history* folder of earlier builds is compared with the
+    report at source (the newest build).  Else the report's own Allure
+    history is used.  ``None`` when there is nothing to compare.
+    """
+    current_cases = tuple(filter_by_team(report.cases, team_clean))
+    current = BuildSnapshot(source_text or "current", current_cases)
+    if history_text is not None and history_text.strip():
+        resolved = _resolve_source(history_text.strip())
+        if not resolved.exists():
+            return _error(
+                f"No history folder at {history_text!r}. Point history at a folder "
+                "whose subfolders are earlier builds, each holding a CI report."
+            )
+        if not resolved.is_dir():
+            return _error(
+                f"The history at {history_text!r} is not a folder. Point history "
+                "at a folder whose subfolders are earlier builds, one build each."
+            )
+        past = load_history_builds(resolved)
+        past = [
+            BuildSnapshot(snapshot.label, tuple(filter_by_team(snapshot.cases, team_clean)))
+            for snapshot in past
+        ]
+        if not past:
+            comparison = compare_builds([current])
+            comparison["note"] = (
+                "No earlier build could be read in the history folder, so the "
+                "failures below are new against this single build."
+            )
+            return comparison
+        return compare_builds([*past, current])
+    # No explicit history folder: use the report's own Allure history.
+    scoped = Report(
+        kind=report.kind,
+        cases=current_cases,
+        unreadable=report.unreadable,
+        total_files=report.total_files,
+    )
+    return compare_with_allure_history(scoped)
+
+
 def _test_names(cases: List[TestCase], limit: int = 10) -> str:
     names = sorted({case.name for case in cases})[:limit]
     return ", ".join(repr(name) for name in names)
@@ -479,26 +362,38 @@ def test_report(
     status: Optional[str] = None,
     team: Optional[str] = None,
     teams: Optional[bool] = None,
+    history: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Read a CI test report (Allure 2/3 results or report, JUnit XML) from a folder, one file, a zip, or one Jenkins build.
 
     Without group or test the answer is a short overview: every total, the
     failure groups largest first, and how many files could not be read.
     group=<number> gives the cases of one group; test=<name> gives the full
-    message and trace of one test, and the command that runs it here.
+    message and trace of one test, the evidence of its attachments, and the
+    command that runs it here.
     status ("failed", "broken", "passed" or "skipped") and team narrow the
     report.  The message and the trace are evidence from the file; the
     surroundings are hints, not a verdict.
 
+    history=<folder> compares the failing tests with earlier builds (CI-6):
+    a folder whose subfolders are earlier builds, oldest to newest, one
+    build each.  Every failing test of the newest build is then new,
+    failing since a build, or flapping, new failures first.  Without a
+    history folder the report's own Allure history is used when it keeps
+    one.  History compares a local report; a Jenkins address is read on
+    its own.
+
     source: the folder, report file or zip to read, absolute or relative to
     the project folder, or the address (http or https) of one Jenkins build.
     group: the number of one group from the overview, for its cases.
-    test: the name of one test, for its full message and trace, and the
-    command that runs it here.
+    test: the name of one test, for its full message and trace, the
+    evidence of its attachments, and the command that runs it here.
     status: failed, broken, passed or skipped.
     team: a team, suite or part of a test name to narrow the report.
     teams: True reads the address as a master build and answers with its
     teams (CI-5): one line per team, then the groups over all teams.
+    history: a folder of earlier builds to compare the failures with (CI-6);
+    each subfolder is one build, named so the order is oldest to newest.
     """
     text = (source or "").strip()
     if not text:
@@ -514,8 +409,23 @@ def test_report(
         if filter_err is not None:
             return filter_err
         if teams:
-            return _jenkins_master(text, group, test, status_clean, team_clean)
-        return _jenkins_report(text, group, test, status_clean, team_clean)
+            result = _jenkins_master(text, group, test, status_clean, team_clean)
+        else:
+            result = _jenkins_report(text, group, test, status_clean, team_clean)
+        # CI-6: a history folder compares local reports; a Jenkins build is
+        # read on its own, so say so instead of ignoring the history.
+        if (
+            history is not None
+            and history.strip()
+            and isinstance(result, dict)
+            and result.get("status") == "ok"
+        ):
+            result["history_note"] = (
+                "The history folder compares local reports; this source is a "
+                "Jenkins build, read on its own. Point source at a local report "
+                "and history at a folder of earlier builds to compare them."
+            )
+        return result
     if teams:
         return _error(
             f"teams needs the address (http or https) of a master build, not "
@@ -558,11 +468,27 @@ def test_report(
         filter_info["team"] = team_clean
 
     if test is not None and test.strip():
-        return _test_details(scoped, test.strip(), filter_info, cases, project_root_for(resolved))
-    if group is not None:
-        return _group_details(scoped, group, status_clean, filter_info, cases)
+        result = _test_details(
+            scoped,
+            test.strip(),
+            filter_info,
+            cases,
+            project_root_for(resolved),
+            # CI-7: attachment addresses are relative to the report folder.
+            attachment_base=resolved if resolved.is_dir() else resolved.parent,
+        )
+    elif group is not None:
+        result = _group_details(scoped, group, status_clean, filter_info, cases)
+    else:
+        result = build_overview(report, text, status_clean, team_clean)
 
-    return build_overview(report, text, status_clean, team_clean)
+    # CI-6: the history of the failing tests, when a history folder is
+    # given or the report itself keeps an Allure history.
+    if (history is not None and history.strip()) or _report_has_allure_history(report):
+        history_section = _history_section(report, history, text, team_clean)
+        if history_section is not None and result.get("status") == "ok":
+            result["history"] = history_section
+    return result
 
 
 # The tool name starts with "test_": a test module that imports it would
@@ -646,6 +572,7 @@ def _test_details(
     *,
     team_build: Optional[Callable[[TestCase], Optional[Tuple[str, str]]]] = None,
     rerun_of: Optional[Callable[[TestCase], Dict[str, Any]]] = None,
+    attachment_base: Optional[Path] = None,
 ) -> Dict[str, Any]:
     matches = _find_tests(scoped, name)
     if not matches:
@@ -662,7 +589,10 @@ def _test_details(
         for case in item.cases:
             cause_of[(case.name, case.full_name)] = (item.cause, item.surroundings)
 
+    from src.core.mcp.mcp_content import PICTURES
+
     entries = []
+    all_pictures: List[Any] = []
     for case in matches:
         message = case.message or ""
         if len(message) > 2 * _MAX_MESSAGE_CHARS:
@@ -673,6 +603,11 @@ def _test_details(
                 "\n… (the trace is cut here; the full trace is in the report file)"
             )
         cause, surroundings = cause_of.get((case.name, case.full_name), ("", ()))
+        # CI-7: the attachments of the test as evidence — a text with its
+        # end and the lines around its error, a picture for a seeing model,
+        # a video or a trace only named with its address.
+        att_entries, att_pictures, att_more = attachment_entries(case, attachment_base)
+        all_pictures.extend(att_pictures)
         entry: Dict[str, Any] = {
             "name": case.name,
             "full_name": case.full_name,
@@ -683,10 +618,12 @@ def _test_details(
             "duration_ms": case.duration_ms,
             "message": message,
             "trace": trace,
-            "attachments": [attachment.name for attachment in case.attachments],
+            "attachments": att_entries,
             "cause": cause,
             "surroundings": list(surroundings),
         }
+        if att_more:
+            entry["more_attachments"] = att_more
         if team_build is not None:
             tagged = team_build(case)
             if tagged:
@@ -708,13 +645,22 @@ def _test_details(
         "cases": entries,
         "next": (
             "The message and trace above come from the report file; the "
-            "surroundings are hints, not a verdict. Every case carries a "
-            "rerun command that runs that one test in this project; run it "
-            "to confirm, then repair it or report with this proof."
+            "surroundings are hints, not a verdict. Each case lists its "
+            "attachments with it: a text comes with its end and "
+            "the lines around its error, a picture is shown to a model that "
+            "can see, a video and a trace are named with their address. Every "
+            "case carries a rerun command that runs that one test in this "
+            "project; run it to confirm, then repair it or report with this "
+            "proof."
         ),
     }
     if filter_info:
         result["filter"] = dict(filter_info)
+    if all_pictures:
+        # CI-7 / PK-10: the pictures travel next to the text; the tool
+        # pipeline stores them below the project and a seeing model sees
+        # them from there (image_messages).
+        result[PICTURES] = all_pictures
     return result
 
 

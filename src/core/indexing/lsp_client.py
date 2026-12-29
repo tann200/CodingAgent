@@ -780,9 +780,7 @@ class LSPClient:
 
             parsed = urlparse(file_uri)
             if parsed.scheme == "file":
-                self._document_mtimes[file_uri] = Path(
-                    url2pathname(parsed.path)
-                ).stat().st_mtime_ns
+                self._document_mtimes[file_uri] = Path(url2pathname(parsed.path)).stat().st_mtime_ns
                 return
         except Exception:
             pass

@@ -93,6 +93,11 @@ class TestCase:
     tries: int
     unstable: bool  # passed after a failed try
     attachments: Tuple[Attachment, ...]
+    #: Earlier results of this test that the report itself records (the
+    #: Allure ``history`` array), oldest first.  Empty when the report
+    #: keeps no history (CI-6 uses it to tell a new failure from an old
+    #: one without a series of builds).
+    history_statuses: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -165,6 +170,28 @@ def _labels_dict(items: Any) -> dict:
 def _suite_of(labels: Mapping) -> str:
     values = labels.get("suite")
     return str(values[0]) if values else ""
+
+
+def _history_statuses(data: Any) -> Tuple[str, ...]:
+    """The Allure ``history`` array becomes the earlier results, oldest first.
+
+    A finished Allure report records the earlier results of a test in its
+    ``history`` array; CI-6 reads them to tell a new failure from an old
+    one without a series of builds.  Allure lists them newest first, so
+    they are reversed into a timeline; only statuses that are known are
+    kept (CI-6).  ``()`` when the report keeps no history.
+    """
+    raw = data.get("history") if isinstance(data, Mapping) else None
+    if not isinstance(raw, list):
+        return ()
+    found: List[str] = []
+    for item in raw:
+        if isinstance(item, Mapping):
+            status = _status(item.get("status"))
+            if status != "unknown":
+                found.append(status)
+    found.reverse()
+    return tuple(found)
 
 
 def _identity_params(data: Any) -> Tuple[Tuple[str, str], ...]:
@@ -254,6 +281,7 @@ def _case(
     tries: int,
     unstable: bool,
     attachments: List[Attachment],
+    history_statuses: Tuple[str, ...] = (),
 ) -> TestCase:
     """One case; no text of it keeps a terminal colour code (D1 row 9)."""
     return TestCase(
@@ -272,6 +300,9 @@ def _case(
         attachments=tuple(
             Attachment(_no_ansi(item.name), _no_ansi(item.type), _no_ansi(item.path))
             for item in attachments
+        ),
+        history_statuses=tuple(
+            _status(value) for value in history_statuses if _status(value) != "unknown"
         ),
     )
 
@@ -314,6 +345,7 @@ def _parse_raw(data: Any, path: str) -> _Attempt:
         tries=1,
         unstable=False,
         attachments=attachments,
+        history_statuses=_history_statuses(data),
     )
     group = (case.history_id or case.full_name, _identity_params(data))
     return _Attempt(case, group, final=True, retry=False)
@@ -342,6 +374,7 @@ def _parse_allure3(data: Any, path: str) -> _Attempt:
         tries=1,
         unstable=False,
         attachments=_attachments_of_allure3(data.get("attachments")),
+        history_statuses=_history_statuses(data),
     )
     group = (
         _opt(data.get("testCaseHash"))
@@ -378,6 +411,7 @@ def _parse_allure2(data: Any, path: str) -> _Attempt:
         tries=1,
         unstable=False,
         attachments=attachments,
+        history_statuses=_history_statuses(data),
     )
     is_hidden = bool(data.get("hidden"))
     return _Attempt(case, (case.full_name, _identity_params(data)), final=not is_hidden, retry=is_hidden)
@@ -509,6 +543,7 @@ def _merge(attempts: List[_Attempt]) -> List[TestCase]:
                 unstable=_unstable(case.status, others)
                 or (case.status == "passed" and extra > 0),
                 attachments=case.attachments,
+                history_statuses=case.history_statuses,
             )
         )
     merged.sort(key=lambda item: (item.full_name, item.name, item.start_ms or 0))

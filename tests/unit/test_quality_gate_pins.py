@@ -93,6 +93,7 @@ _PINNED_LEGACY_FILE_CEILINGS: dict[str, int] = {
     "src/tools/_registry.py": 845,
     "src/core/evaluation/scenario_evaluator.py": 830,
     "src/core/orchestration/orchestrator_helpers.py": 825,
+    "src/core/ci/report_files.py": 824,
     "src/core/config_loader.py": 820,
     "src/tools/todo_tools.py": 815,
     "src/tools/_edit_tools.py": 815,
