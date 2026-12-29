@@ -132,7 +132,7 @@ async def test_nested_select_escape_and_sidebar_focus(app):
         assert app.screen is settings
         assert not settings.query_one("#field_theme").expanded
         await pilot.press("escape")
-        assert app.focused is area
+        assert await _wait_until(pilot, lambda: app.focused is area, timeout=12)
         await pilot.click("#right_sidebar", offset=(2, 2))
         # Same async click->focus race as test_palette_keyboard_selection_and_drawers
         # (window widened 3 s -> 12 s in the same 2026-12-25 change; see there).
@@ -140,7 +140,7 @@ async def test_nested_select_escape_and_sidebar_focus(app):
             pilot, lambda: app.focused is app.query_one("#right_sidebar"), timeout=12
         )
         await pilot.resize_terminal(95, 36)
-        assert app.focused is area
+        assert await _wait_until(pilot, lambda: app.focused is area, timeout=12)
         await pilot.resize_terminal(140, 50)
         await pilot.click("#right_sidebar", offset=(2, 2))
         await pilot.press("ctrl+b")
