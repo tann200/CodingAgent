@@ -141,7 +141,7 @@ async def test_stream_and_recovery(stream_workspace, stream_server, monkeypatch)
                 else:
                     release.set()
             assert await _wait_until(pilot, lambda: len(app.query(".task_receipt_card")) == 1
-                                     and not app.agent_running, timeout=6)
+                                     and not app.agent_running, timeout=25)
             outcome = {"normal": "success", "retry": "success", "cancel": "cancelled"}.get(mode, "blocked")
             assert app._latest_receipt["outcome"] == outcome
             assert app._latest_receipt["run_seq"] == 1
@@ -159,7 +159,7 @@ async def test_stream_and_recovery(stream_workspace, stream_server, monkeypatch)
             follow_up = "/continue" if mode == "malformed" else "next"
             await pilot.press(*follow_up, "enter")
             assert await _wait_until(pilot, lambda: len(app.query(".task_receipt_card")) == 2
-                                     and not app.agent_running, timeout=6)
+                                     and not app.agent_running, timeout=25)
             assert app._latest_receipt["outcome"] == "success"
             assert app._latest_receipt["run_seq"] == 2
             expected = prompt if follow_up == "/continue" else follow_up

@@ -163,12 +163,11 @@ jobs:
   platform-smoke:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
-    # GitHub often has no Mac free and calls that a failure. The job itself still shows red.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    # The same tests run on a Mac in tui-platforms.yml: GitHub often has none free, and that must not stop a merge.
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Python
@@ -201,11 +200,6 @@ jobs:
             tests/unit/test_moe_offload_planner.py \
             tests/unit/test_startup_scripts.py \
             -q -p no:logging --timeout=120
-      - name: Run real macOS sandbox-exec acceptance tests
-        if: matrix.os == 'macos-latest'
-        shell: bash
-        run: |
-          python -m pytest tests/acceptance/test_real_macos_sandbox.py -q -p no:logging --timeout=120
 
   integration-mock:
     runs-on: ubuntu-latest
@@ -245,7 +239,7 @@ jobs:
 
   e2e-mock:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25  # 7 to 14 minutes, by the computer that GitHub gives
     needs: unit-tests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
