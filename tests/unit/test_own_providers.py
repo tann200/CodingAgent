@@ -7,6 +7,7 @@ import requests
 
 from src.core.inference import own_providers as own
 from src.core.inference.provider_config import apply_user_prefs_to_providers, canonical_provider_name
+from src.core.security.key_store import reveal
 from src.core.user_prefs import UserPrefs
 
 
@@ -87,7 +88,7 @@ def test_an_added_server_is_a_provider_like_the_others(prefs):
     stored.save()
     assert own.save_own("box2", "http://box/v1", "", ["m3"], replaces="my_box") == "box2"
     data = json.loads(prefs.read_text())
-    assert list(data["providers"]) == ["box2"] and data["providers"]["box2"]["api_key"] == "secret" and data["selected_model_provider"] == "box2"
+    assert list(data["providers"]) == ["box2"] and reveal(data["providers"]["box2"]["api_key"]) == "secret" and data["selected_model_provider"] == "box2"
     # another computer does not get the key of this one
     own.save_own("box2", "http://other/v1", "", ["m3"], replaces="box2")
     assert "api_key" not in json.loads(prefs.read_text())["providers"]["box2"]

@@ -41,7 +41,7 @@ def _is_windows() -> bool:
 
 
 def _crypt32() -> Any:
-    from ctypes import windll
+    from ctypes import windll  # type: ignore[attr-defined]  # exists on Windows only
 
     return windll.crypt32
 
@@ -49,7 +49,7 @@ def _crypt32() -> Any:
 def _local_free() -> Any:
     # The ticket names crypt32 for LocalFree; on this machine crypt32 does
     # not export it — LocalFree is a kernel32 export (measured 2026-12-29).
-    from ctypes import windll
+    from ctypes import windll  # type: ignore[attr-defined]  # exists on Windows only
 
     func = windll.kernel32.LocalFree
     func.argtypes = [ctypes.c_void_p]
