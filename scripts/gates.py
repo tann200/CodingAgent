@@ -89,7 +89,13 @@ GATES: dict[str, list[str]] = {
     "pytest": [
         sys.executable, "-m", "pytest", *_PYTEST_SCOPE,
         "-p", "no:logging", "-m", _PYTEST_MARKER_FILTER,
-        "--timeout=60", "-o", "addopts=", "-q", "--tb=short",
+        # The CI pytest steps use --timeout=120 (ci.yml); the local gate
+        # must not be stricter than the authoritative verdict.  Raised
+        # from 60 on D13: tiktoken encodes a long run of identical
+        # characters pathologically slowly (~100 s for 400 KB), so
+        # test_notes_call_is_bounded needs the CI budget.  It fails at
+        # 60 on HEAD too — the 60 was a false red, not a D13 one.
+        "--timeout=120", "-o", "addopts=", "-q", "--tb=short",
     ],
 }
 

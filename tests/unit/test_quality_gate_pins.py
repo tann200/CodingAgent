@@ -295,7 +295,7 @@ _PINNED_GATES_TABLE: dict[str, list[str]] = {
         "tests/integration_real", "tests/acceptance", "tests/e2e",
         "-p", "no:logging", "-m",
         "not real_llm and not strata and not basalt and not quarantine",
-        "--timeout=60", "-o", "addopts=", "-q", "--tb=short",
+        "--timeout=120", "-o", "addopts=", "-q", "--tb=short",
     ],
 }
 _PINNED_GATES_GROUPS: dict[str, tuple[str, ...]] = {
