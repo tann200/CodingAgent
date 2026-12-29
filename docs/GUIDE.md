@@ -105,7 +105,12 @@ manager or the build tool of the project decides the command. A
 project that holds such a report is recognised by the `ci` pack. A Playwright
 project is recognised by `playwright.config.*` and a Java project by `pom.xml`
 or `build.gradle`; their checks build the project and run the related tests,
-never the whole suite against a shared environment without asking.
+never the whole suite against a shared environment without asking. The
+Playwright and Java packs also bundle a skill for writing and repairing their
+tests (`playwright-tests`, `java-tests`): selectors that last, waiting for a
+state and not for a time, own data per test, page objects as the project has
+them, and the screenshot, page source and trace read before a selector
+changes.
 
 Earlier builds give a failure its age. The `test_report` tool with
 `history=<folder>` — a folder whose subfolders are earlier builds, oldest to
@@ -329,7 +334,13 @@ no tools. It reports at most three problems, and the model that made the change 
 reproduce a problem before fixing it. The reviewer has to quote the task, and the task
 decides: a point that contradicts it is left alone. If the code changes after a review, a
 fresh call compares both versions with the task. When the new one contradicts it, the
-model goes back to the version before. Changes
+model goes back to the version before. When the review has changed Java or
+TypeScript test files, those files are also compared without a model: an
+expectation was not removed or made weaker, no fixed wait, no skip, no more
+retries, no caught error. Each broken rule is named with its file and line;
+the model undoes the trick or says in one sentence why the test needs it,
+and a repaired unstable test is run several times before it counts as
+repaired. Changes
 of up to ten lines without a new condition are not reviewed. If the reviewer does not answer, the model is asked to
 try its new conditions itself. By default the reviewer is the model of the run. The user
 `config.json` can choose another one or turn it off:

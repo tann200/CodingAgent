@@ -1858,3 +1858,86 @@ commits                                   b36f5fb1 (lint debt),
                                           4b80f07a (hydration fix),
                                           861274cd (D13)
 ```
+
+## D14 — The reviewer sees a test that was made weaker (CI-11) — done
+
+- **Item 2 first — the five rules without a model**
+  (`src/core/orchestration/graph/test_weakening.py`, wired through
+  `second_opinion.py`).  When a review with problems changed a Java or
+  TypeScript test file, `remember_version` snapshots the test files
+  separately from the sources and `after_review` compares both versions
+  line by line (`difflib`, `autojunk=False`), with no model: an
+  expectation removed or made weaker (twelve known strong→weak pairs; a
+  removal unless a stronger one replaced it or the method moved elsewhere
+  in the file), a fixed wait added (`Thread.sleep`, `TimeUnit.*.sleep`,
+  `implicitlyWait`, `waitForTimeout`, `setTimeout`, `setInterval`,
+  `time.sleep`), a skip added (`@Disabled`, `@Ignore`, `test.skip`,
+  `.fixme`, `xtest`, `pending`), more retries (`@Retry`, `@RepeatedTest`,
+  `@Repeat`, `testInfo.retry`, `retriable`, a `retries` value that grew),
+  a caught error that swallows (an empty catch, a catch whose body within
+  six lines neither asserts, throws nor fails, `.catch(() => {})`).
+  Comments and string literals are stripped before patterns read
+  (`http://` is no comment); a removed wait or skip is a repair, not a
+  trick.  The findings join the review request as a deterministic
+  section naming each broken rule with file and line, stating the five
+  rules and the bug-report answer (steps, expected, seen, proof — not a
+  weaker test), and the run log records `test_weakening` with the kinds,
+  the files and the count.  The model opinion is still asked only about
+  the source difference; a weakened test alone never spends a model call.
+- **Item 1 — the skills** (`playwright-tests`, `java-tests` under the
+  two packs' `skills/` folders): selectors that last (role, label, test
+  id / id, name, label, visible text), waiting for a state and not for a
+  time, own data per test, page objects as the project has them, and the
+  screenshot, page source and trace read before a selector changes.
+  Found by convention (`pack_skill_dirs` + `find_skill_files`), no
+  registration; verified on real project shapes.
+- **Item 3** — "a repaired unstable test is run several times before it
+  counts as repaired" is a rule in both skills and in the review
+  request.  Counting the runs in the harness would need history
+  inspection (tried_first-style); the day plan orders item 2 then item
+  1, so this is recorded as an open point, not built.
+
+### Findings and repairs (the break-it rule)
+
+- The catch-body reader counted the `}` that closes the `try` on the
+  catch line as body: a one-line `} catch (Exception e) { }` was
+  misread.  Fixed by slicing the bare line after the `catch` keyword.
+- A comment that names a wait or a skip is not that trick, and a string
+  literal naming `waitForTimeout(3000)` is not a wait — both are
+  stripped before matching; both are now tests.
+- An assertion that moved to a helper in the same file is no removal.
+- CRLF and umlauts give the same findings as LF; a file of another
+  language has no rules; a whole new file is read as added lines.
+- A skill rule phrase wrapped across lines failed a substring check —
+  the test normalises whitespace (the wrap is not the rule).
+
+### Interpretations recorded
+
+- Skill names follow the `<pack>-<topic>` convention of the bundled
+  `*-checks` skills; both are ≤ 60 lines and their frontmatter is
+  pinned by test, as `test_pack_godot.py` does.
+- `.kt` files are read as Java: Kotlin test code shares the JUnit
+  assertion and annotation vocabulary.
+- The checker reads lines, not syntax trees: a trick inside a generated
+  string, a multi-line construct, a catch body deeper than six lines or
+  a Java `assertThat` matcher downgrade can slip through — recorded in
+  the module docstring, not hidden.
+- A test file created after the review is not compared (nothing to
+  weaken) — the same rule the opinion flow already uses.
+
+### Proof
+
+```
+pytest tests/unit/test_review_of_changed_tests.py   44 pass
+  (five tricks in Java and TypeScript, honest repairs,
+   8 break-it inputs, wiring, request text, skills)
+review flow (announced, opinion, wasted turns)      38 pass
+graph tests (quality steps, canonical graph,
+  termination, checkpointing)                       75 pass
+pack tests (playwright, java, skills, detect)       100 pass, 2 skip
+scripts/gates.py lint                               all gates passed
+scripts/gates.py types                              all gates passed
+merged origin/review/night                          9b73a854 is an
+                                                    ancestor of HEAD
+commits                                             PENDING (D14)
+```

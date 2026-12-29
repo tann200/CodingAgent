@@ -6,6 +6,8 @@ version of the code, the harness still knows the version before it and looks twi
 1. Was the situation tried before the code was changed?  If not, the model has to show it.
 2. Does the new version contradict the task?  A fresh call sees only the task and the
    difference.  Going back needs a sentence of the task that really is in the task.
+3. Were any test files made weaker?  That check needs no model: the five rules of
+   CI-11 are read from the two versions by ``test_weakening`` (D14).
 
 Everything else stays: most changes after a review repaired real mistakes that no
 sentence of the task names, so "the task does not ask for it" is no reason to go back.
@@ -20,13 +22,15 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from src.core.orchestration.graph.untried_conditions import files_of_the_run, is_source
+from src.core.orchestration.graph.test_weakening import Trick, describe, find_weakening, language_of, request_text
+from src.core.orchestration.graph.untried_conditions import files_of_the_run, is_source, is_test
 from src.core.orchestration.run_log import log_event
 from src.core.security.redaction import redact_secrets
 
 logger = logging.getLogger(__name__)
 
 _ATTR = "_version_before_review"
+_TEST_ATTR = "_test_version_before_review"
 _MOST_DIFFERENCE = 30_000
 _MOST_SHOWN = 6_000
 _MOST_TASK_CHARS = 12_000
@@ -69,9 +73,41 @@ def _sources(orchestrator: Any) -> Dict[str, str]:
     }
 
 
+def _test_sources(orchestrator: Any) -> Dict[str, str]:
+    """The Java and TypeScript test files of the run as they are now."""
+    root = Path(str(getattr(orchestrator, "working_dir", "") or "."))
+    return {
+        name: (root / name).read_text(encoding="utf-8", errors="replace")
+        for name, _before in files_of_the_run(orchestrator)
+        if is_test(name) and language_of(name) and (root / name).is_file()
+    }
+
+
+def _weakened_tests(orchestrator: Any) -> List[Tuple[str, List[Trick]]]:
+    """The five rules broken in the test files since the review; ``[]`` when
+    no test version was remembered, no test changed, or nothing broke.  A
+    test file deleted after the review is compared against an empty version:
+    its expectations were removed with it."""
+    known = getattr(orchestrator, _TEST_ATTR, None)
+    if not isinstance(known, tuple) or known[0] != getattr(orchestrator, "_step_snapshot_id", None):
+        return []
+    setattr(orchestrator, _TEST_ATTR, None)
+    before: Dict[str, str] = known[1]
+    after = _test_sources(orchestrator)
+    weakened: List[Tuple[str, List[Trick]]] = []
+    for name, text in sorted(before.items()):
+        tricks = find_weakening(text, after.get(name, ""), language_of(name) or "")
+        if tricks:
+            weakened.append((name, tricks))
+    return weakened
+
+
 def remember_version(orchestrator: Any) -> None:
-    """Keep the code as it is when a review with problems goes to the model."""
-    setattr(orchestrator, _ATTR, (getattr(orchestrator, "_step_snapshot_id", None), _sources(orchestrator)))
+    """Keep the code and the Java/TypeScript tests as they are when a review
+    with problems goes to the model."""
+    step = getattr(orchestrator, "_step_snapshot_id", None)
+    setattr(orchestrator, _ATTR, (step, _sources(orchestrator)))
+    setattr(orchestrator, _TEST_ATTR, (step, _test_sources(orchestrator)))
 
 
 def _difference(before: Mapping[str, str], after: Mapping[str, str], context: int) -> str:
@@ -142,47 +178,60 @@ async def after_review(orchestrator: Any, task: str, history: Sequence[Mapping[s
     after = _sources(orchestrator)
     # Files that were new after the review have no earlier version to go back to.
     difference = _difference(before, {name: after.get(name, "") for name in before}, 25)
-    if not difference:
+    weakened = _weakened_tests(orchestrator)
+    if not difference and not weakened:
         log_event(orchestrator, "second_opinion", result="not changed")
         return None
-    names = [name for name in before if before[name] != after.get(name, "")]
-    started = time.perf_counter()
-    prompt = build_opinion_prompt(task, difference)
     _announce(orchestrator, "Comparing both versions")
-    back, reason, reasons = False, "no answer", set()
-    try:
-        for _ in range(_TRIES):
-            back, reason = parse_verdict(await ask_reviewer(prompt, reviewer_settings(), orchestrator), task)
-            reasons.add(reason)
-            if back:
-                break
-    except Exception as exc:  # without an opinion the new version stays
-        logger.warning("second_opinion: %s", type(exc).__name__)
-    seconds = round(time.perf_counter() - started, 1)
-    tried = tried_first(history, names)
-    log_event(orchestrator, "second_opinion", result="go back" if back else "keep", reason=reason,
-              tried_first=tried, files=names, seconds=seconds)
-    _announce(orchestrator, _opinion_text(back, reason))
-    if back:
-        undo = _difference({name: after.get(name, "") for name in names}, before, 3)
-        undo = re.sub(r"(?m)^--- 1/(.*)\n\+\+\+ 2/.*$", r"File \1:", undo)
-        shown = undo[:_MOST_SHOWN] + ("\n[more was changed]" if len(undo) > _MOST_SHOWN else "")
-        return (
-            "Your change after the review contradicts the task. The task says:\n"
-            f"  {reason}\n"
-            f"Your version before the review did that. Go back to it in {', '.join(names)}: take out the lines with "
-            '"-" and put back the lines with "+".\n\n'
-            f"{shown}\n\n"
-            "Change tests and text that you wrote for the version after the review in the same way. Then run the related tests."
-        )
-    if not tried and reasons != {"keep"}:  # every opinion said keep: no need to undo and redo it for proof
-        return (
-            f"You changed {', '.join(names)} after the review without trying the reported situation first. "
-            "Show now that the change is needed: write a small test for it, run it with your change, then put the old "
-            "lines back and run it again. If it passes with the old lines too, keep the old lines. "
-            "The right result comes from the task, not from the reviewer."
-        )
-    return None
+    back, reason = False, "no answer"
+    text: Optional[str] = None
+    if difference:
+        names = [name for name in before if before[name] != after.get(name, "")]
+        started = time.perf_counter()
+        prompt = build_opinion_prompt(task, difference)
+        reasons = set()
+        try:
+            for _ in range(_TRIES):
+                back, reason = parse_verdict(await ask_reviewer(prompt, reviewer_settings(), orchestrator), task)
+                reasons.add(reason)
+                if back:
+                    break
+        except Exception as exc:  # without an opinion the new version stays
+            logger.warning("second_opinion: %s", type(exc).__name__)
+        seconds = round(time.perf_counter() - started, 1)
+        tried = tried_first(history, names)
+        log_event(orchestrator, "second_opinion", result="go back" if back else "keep", reason=reason,
+                  tried_first=tried, files=names, seconds=seconds)
+        if back:
+            undo = _difference({name: after.get(name, "") for name in names}, before, 3)
+            undo = re.sub(r"(?m)^--- 1/(.*)\n\+\+\+ 2/.*$", r"File \1:", undo)
+            shown = undo[:_MOST_SHOWN] + ("\n[more was changed]" if len(undo) > _MOST_SHOWN else "")
+            text = (
+                "Your change after the review contradicts the task. The task says:\n"
+                f"  {reason}\n"
+                f"Your version before the review did that. Go back to it in {', '.join(names)}: take out the lines with "
+                '"-" and put back the lines with "+".\n\n'
+                f"{shown}\n\n"
+                "Change tests and text that you wrote for the version after the review in the same way. Then run the related tests."
+            )
+        elif not tried and reasons != {"keep"}:  # every opinion said keep: no need to undo and redo it for proof
+            text = (
+                f"You changed {', '.join(names)} after the review without trying the reported situation first. "
+                "Show now that the change is needed: write a small test for it, run it with your change, then put the old "
+                "lines back and run it again. If it passes with the old lines too, keep the old lines. "
+                "The right result comes from the task, not from the reviewer."
+            )
+    if weakened:
+        points = sum(len(tricks) for _name, tricks in weakened)
+        log_event(orchestrator, "test_weakening", kinds=describe(weakened),
+                  files=[name for name, _tricks in weakened], points=points)
+        section = request_text(weakened)
+        text = f"{text}\n\n{section}" if text else section
+    if weakened and not back:
+        _announce(orchestrator, f"Review: {points} point{'s' if points > 1 else ''} to check")
+    elif difference:
+        _announce(orchestrator, _opinion_text(back, reason))
+    return text
 
 
 __all__ = ["after_review", "build_opinion_prompt", "parse_verdict", "remember_version", "tried_first"]
