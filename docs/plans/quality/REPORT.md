@@ -614,5 +614,5 @@ is never asked; the step is asked once, not twice.
   files, no issues).
 - Module sizes: `scenarios.py` 206 LOC (ceiling 800); `quality_steps.py`
   359 (graph ceiling 600); `scenarios.json` is data.
-- Commit: COMMIT-HASH-3 — this follow-up names the S3 commit above it, the
+- Commit: `fece8949` — this follow-up names the S3 commit above it, the
   pattern of D13, D14, D15, Q1, Q2, S1 and S2.
