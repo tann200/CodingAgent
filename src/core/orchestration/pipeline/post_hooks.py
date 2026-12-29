@@ -197,28 +197,24 @@ def _record_file_side_effects(
             with lock_ctx:
                 orch._session_modified_files.add(resolved_path)
                 remember_file_version(orch, resolved_path, written=True)
-            if name == "delete_file" and not Path(resolved_path).exists():
-                with lock_ctx:
+                # FA26-10: delete_file lands here (side_effects=["write"]);
+                # a real removal publishes FileDeleted, not FileModified.
+                removed = name == "delete_file" and not Path(resolved_path).exists()
+                if removed:
                     _del = getattr(orch, "_session_deleted_files", None)
                     if not isinstance(_del, set):
                         _del = set()
                         orch._session_deleted_files = _del
                     _del.add(resolved_path)
             try:
-                orch.event_bus.publish_typed(
-                    FileModified(path=resolved_path, tool=name, workdir=str(orch.working_dir))
-                )
-            except Exception:
-                pass
-        except Exception:
-            pass
-    elif name == "delete_file" and path_arg:
-        try:
-            resolved_path = str((wd / path_arg).resolve())
-            try:
-                orch.event_bus.publish_typed(
-                    FileDeleted(path=resolved_path, workdir=str(orch.working_dir))
-                )
+                if removed:
+                    orch.event_bus.publish_typed(
+                        FileDeleted(path=resolved_path, workdir=str(orch.working_dir))
+                    )
+                else:
+                    orch.event_bus.publish_typed(
+                        FileModified(path=resolved_path, tool=name, workdir=str(orch.working_dir))
+                    )
             except Exception:
                 pass
         except Exception:

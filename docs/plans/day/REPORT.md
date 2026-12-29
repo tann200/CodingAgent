@@ -1335,3 +1335,43 @@ pytest tests/unit/test_delete_file_on_a_folder.py        9 pass (9 red at HEAD f
 the 35 unit test files that use the guardrails           525 pass, 3 skipped, 0 failed
 scripts/gates.py lint / types                            all gates passed
 ```
+
+### FA26-10 — a deletion publishes FileDeleted — done
+
+**The old behaviour.** `delete_file` carries `side_effects=["write"]`, so
+its side-effect record lands in the write branch of
+`post_hooks._record_file_side_effects` — and that branch matched first, so
+the dedicated `elif name == "delete_file"` branch that published
+`FileDeleted` never ran (the tasklist trap, `docs/TASKLIST.md` line 940,
+names it). Every deletion published `FileModified` instead, and the TUI's
+`[deleted]` indicator — it subscribes to `FileDeleted` and prints
+`[deleted] <path>` — was dead for real deletions.
+
+**The new behaviour.** In the write branch, `removed = name ==
+"delete_file" and not Path(resolved_path).exists()` — keyed on the file
+being really gone, not on the tool name. A real removal publishes
+`FileDeleted(path, workdir)` and NOT `FileModified` beside it (the
+`[deleted]` signal is the truthful one; `FileDeleted` carries no `tool`
+field). Every other write publishes `FileModified` as before. The dead
+`elif` branch is removed. The audit record into `_session_deleted_files`
+is kept — it moves inside the same lock block that already holds the
+write bookkeeping. `post_hooks.py` goes 397 → 393 lines against the
+pipeline's 400-line ceiling (the rewrite is a net −4).
+
+**Tests.** New `tests/unit/test_file_deleted_event.py` — 3 tests: a real
+removal publishes exactly one `FileDeleted` and no `FileModified`; a
+normal write publishes `FileModified` and no `FileDeleted`; a
+`delete_file` call that left the file behind (status ok, path exists —
+the audit edge) publishes `FileModified` and does not audit a deletion.
+Red at HEAD for the right reason: the first test fails with
+`assert 0 == 1` over `len([])` — `FileDeleted` never published; the other
+two are green controls at HEAD. All 3 green after the change.
+
+**Proof.**
+
+```
+pytest tests/unit/test_file_deleted_event.py             3 pass (1 red at HEAD first)
+the write branch's consumers (7 files, incl. the         245 pass
+  400-line pipeline pin and the TUI event contracts)
+scripts/gates.py lint / types                            all gates passed
+```
