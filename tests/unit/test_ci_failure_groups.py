@@ -274,3 +274,219 @@ def test_the_cause_is_truncated_to_200_characters() -> None:
     groups = group_failures([_invented("long", long_message)])
     assert len(groups[0].cause) <= 200
     assert groups[0].cause.startswith("Error: " + "x" * 100)
+
+
+# --------------------------------------------------------------------------
+# D1 (CI-2 second round): the review found these wrong. Each test below is
+# one row of the ticket; the night tests above must keep passing.
+# --------------------------------------------------------------------------
+
+
+def test_a_refused_connection_at_two_hosts_is_one_cause() -> None:
+    # Row 4: "Connection refused: shop-db:5432" and
+    # "Connection refused: auth.local:8443" are one cause, not two.
+    cases = [
+        _invented("one", "Connection refused: shop-db:5432"),
+        _invented("two", "Connection refused: auth.local:8443", start_ms=2),
+    ]
+    groups = group_failures(cases)
+    assert len(groups) == 1, [g.cause for g in groups]
+    assert len(groups[0].cases) == 2
+    assert "<addr>" in groups[0].cause
+
+
+def test_an_unknown_host_is_one_cause_wherever_it_happens() -> None:
+    # Row 5: getaddrinfo ENOTFOUND api.shop.ee and ... pay.shop.ee are one
+    # cause, and the hint word is "unknown host".
+    cases = [
+        _invented("one", "getaddrinfo ENOTFOUND api.shop.ee"),
+        _invented("two", "getaddrinfo ENOTFOUND pay.shop.ee", start_ms=2),
+    ]
+    groups = group_failures(cases)
+    assert len(groups) == 1, [g.cause for g in groups]
+    assert groups[0].surroundings == ("unknown host",)
+
+
+def _net_error_case(name: str, code: str, url: str, start_ms: int) -> TestCase:
+    return _invented(
+        name,
+        f"page.goto: net::{code} at {url}",
+        trace=f"    at run (http://localhost:3000/x)\n  1 | page.goto('{url}')\n",
+        start_ms=start_ms,
+    )
+
+
+def test_playwright_net_errors_are_one_cause_with_the_right_hint() -> None:
+    # Row 6: the same net:: error at two URLs of one host is one cause,
+    # with the surroundings hint of the error code.
+    expected = {
+        "ERR_CONNECTION_REFUSED": ("refused or reset connection",),
+        "ERR_NAME_NOT_RESOLVED": ("unknown host",),
+        "ERR_CONNECTION_RESET": ("refused or reset connection",),
+        "ERR_CONNECTION_TIMED_OUT": ("connection time limit",),
+    }
+    for code, hint in expected.items():
+        cases = [
+            _net_error_case("one", code, "http://localhost:3000/a", 1),
+            _net_error_case("two", code, "http://localhost:3000/b?x=1", 2),
+        ]
+        groups = group_failures(cases)
+        assert len(groups) == 1, (code, [g.cause for g in groups])
+        assert len(groups[0].cases) == 2
+        assert groups[0].surroundings == hint, (code, groups[0].surroundings)
+
+
+def test_the_locator_belongs_to_the_key() -> None:
+    # Row 7: locator.click Timeout with waiting for locator('#pay') and
+    # with locator('#login') in the call log are two causes; the cause
+    # names the locator.
+    def click_failure(locator: str, start_ms: int) -> TestCase:
+        return _invented(
+            f"click {locator}",
+            "locator.click: Timeout 30000ms exceeded.\n"
+            "=========================== logs ===========================\n"
+            f"waiting for locator('{locator}')\n",
+            start_ms=start_ms,
+        )
+
+    groups = group_failures([click_failure("#pay", 1), click_failure("#login", 2)])
+    assert len(groups) == 2, [g.cause for g in groups]
+    causes = " ".join(group.cause for group in groups)
+    assert "locator('#pay')" in causes and "locator('#login')" in causes
+    # The same locator is one cause.
+    same = group_failures([click_failure("#pay", 1), click_failure("#pay", 2)])
+    assert len(same) == 1
+
+    # Row 8: expect(locator).toBeVisible() failed with Locator: locator('#a')
+    # and locator('#b') are two causes.
+    def visible_failure(locator: str, start_ms: int) -> TestCase:
+        return _invented(
+            f"visible {locator}",
+            "expect(locator).toBeVisible() failed\n"
+            f"Locator: locator('{locator}')\n",
+            start_ms=start_ms,
+        )
+
+    groups = group_failures([visible_failure("#a", 1), visible_failure("#b", 2)])
+    assert len(groups) == 2, [g.cause for g in groups]
+    causes = " ".join(group.cause for group in groups)
+    assert "locator('#a')" in causes and "locator('#b')" in causes
+
+
+def test_break_crlf_and_lf_are_the_same_cause() -> None:
+    # A Windows user's report carries \r\n; the same text with \n is the
+    # same cause.
+    cases = [
+        _invented("one", "TimeoutError: slow down\r\nsecond line"),
+        _invented("two", "TimeoutError: slow down\nsecond line", start_ms=2),
+    ]
+    groups = group_failures(cases)
+    assert len(groups) == 1, [g.cause for g in groups]
+    assert "\r" not in groups[0].cause
+
+
+def test_break_three_address_styles_are_one_cause() -> None:
+    # An IPv4, a localhost and a long host name with a port: one cause.
+    cases = [
+        _invented("one", "Connection refused: 127.0.0.1:5432"),
+        _invented("two", "Connection refused: localhost:5432", start_ms=2),
+        _invented("three", "Connection refused: db.shop.internal:5432", start_ms=3),
+    ]
+    groups = group_failures(cases)
+    assert len(groups) == 1, [g.cause for g in groups]
+    assert groups[0].surroundings == ("refused or reset connection",)
+
+
+def test_break_a_double_quoted_locator_is_the_same_locator() -> None:
+    # Playwright prints both quote styles; one locator is one cause and
+    # the cause names it.
+    def click_failure(quote_open: str, quote_close: str, start_ms: int) -> TestCase:
+        return _invented(
+            f"click {start_ms}",
+            "locator.click: Timeout 30000ms exceeded.\n"
+            f"waiting for locator({quote_open}#pay{quote_close})\n",
+            start_ms=start_ms,
+        )
+
+    groups = group_failures([click_failure("'", "'", 1), click_failure('"', '"', 2)])
+    assert len(groups) == 1, [g.cause for g in groups]
+    assert "locator('#pay')" in groups[0].cause
+
+
+def test_break_a_windows_path_and_a_linux_path_are_one_cause() -> None:
+    # The same failure on two runners shows two path shapes; one cause.
+    cases = [
+        _invented("one", "Error: cannot open C:\\Users\\shop\\config.json"),
+        _invented("two", "Error: cannot open /home/shop/config.json", start_ms=2),
+    ]
+    groups = group_failures(cases)
+    assert len(groups) == 1, [g.cause for g in groups]
+    assert groups[0].cause == "Error: cannot open <path>"
+
+
+def test_break_a_colour_in_a_trace_groups_by_the_clean_line() -> None:
+    # A case with no message groups by its trace; the colour codes are
+    # not part of it.
+    first = _invented("no message one", "", trace="\x1b[31mValueError: bad total\x1b[39m")
+    second = _invented("no message two", "", trace="ValueError: bad total", start_ms=2)
+    groups = group_failures([first, second])
+    assert len(groups) == 1, [g.cause for g in groups]
+    assert groups[0].cause == "ValueError: bad total"
+
+
+def test_the_cause_is_the_key_not_the_text_of_the_first_case() -> None:
+    # Also: the cause that is shown is the text of the key, not the raw
+    # text of the first case.
+    cases = [
+        _invented("one", "Error: connect ECONNREFUSED 10.0.0.5:8443 at 12:30:45"),
+        _invented("two", "Error: connect ECONNREFUSED 10.0.0.7:8443 at 06:01:02", start_ms=2),
+    ]
+    groups = group_failures(cases)
+    assert len(groups) == 1
+    assert groups[0].cause == "Error: connect ECONNREFUSED <addr> at <time>"
+
+
+def test_a_long_message_does_not_cut_the_locator() -> None:
+    # Rule 3: a real person must see the whole locator, even when the
+    # first line is long; the locator is the part that says what to do.
+    first_line = "Timeout " + "y" * 185
+    case = _invented(
+        "long click",
+        first_line + "\nwaiting for locator('#pay-button')\n",
+    )
+    groups = group_failures([case])
+    assert len(groups) == 1
+    assert len(groups[0].cause) <= 200
+    assert groups[0].cause.endswith("locator('#pay-button')"), groups[0].cause
+
+
+def test_colours_do_not_split_a_group(tmp_path: Path) -> None:
+    # Row 9, the grouping half: a coloured TimeoutError and the same
+    # without colours are one cause. The cases come from the reader, so
+    # their text carries no colour codes at all.
+    import json
+
+    colored = {
+        "uuid": "00000000-0000-0000-0000-000000000003",
+        "name": "colored",
+        "fullName": "s \u203a colored",
+        "historyId": "h1",
+        "status": "failed",
+        "statusDetails": {"message": "\x1b[31mTimeoutError\x1b[39m: slow down", "trace": "t1"},
+        "parameters": [],
+        "labels": [{"name": "suite", "value": "s"}],
+        "attachments": [],
+        "steps": [],
+        "start": 1,
+        "stop": 2,
+    }
+    plain = {**colored, "uuid": "00000000-0000-0000-0000-000000000004", "name": "plain", "historyId": "h2", "statusDetails": {"message": "TimeoutError: slow down", "trace": "t2"}, "start": 3, "stop": 4}
+    (tmp_path / "a-result.json").write_text(json.dumps(colored), encoding="utf-8")
+    (tmp_path / "b-result.json").write_text(json.dumps(plain), encoding="utf-8")
+    from src.core.ci.report_files import read_report
+
+    cases = [case for case in read_report(tmp_path).cases if case.status == "failed"]
+    groups = group_failures(cases)
+    assert len(groups) == 1, [g.cause for g in groups]
+    assert len(groups[0].cases) == 2
+    assert "\x1b" not in groups[0].cause

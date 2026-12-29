@@ -8,11 +8,22 @@ the kind by what is in it, not by its name:
 * ``data/test-cases/*.json`` — a finished Allure 2 report;
 * JUnit XML whose root is ``testsuite`` or ``testsuites``.
 
+A single JSON file is recognised by its shape, so a finished Allure 2 or 3
+file that is given alone is read as what it is (D1).
+
 Several tries of one test become one case with the result of the last try.
+The identity of a case includes its parameters and, for JUnit, the suite it
+ran in; the ``Retry`` parameter of Playwright and parameters marked
+``excluded`` do not (D1).  In JUnit only the ``rerunFailure``,
+``flakyFailure``, ``rerunError`` and ``flakyError`` children are tries.
+
 A file that cannot be read is listed in ``unreadable`` and never stops the
-rest.  Attachments are named, never opened; no link is followed out of the
-folder; text is decoded as utf-8 with ``errors="replace"``; XML with a
-``<!DOCTYPE`` or ``<!ENTITY`` is refused before parsing.
+rest — including a file whose JSON is nested deeper than the parser can go.
+Attachments are named, never opened; no link is followed out of the folder;
+text is decoded as utf-8 with ``errors="replace"`` and terminal colour codes
+are removed from every text of a case; XML with a ``<!DOCTYPE`` or
+``<!ENTITY`` is refused before parsing.  A file in a folder has the same
+20 MB per-file limit as a file in a zip.
 """
 
 from __future__ import annotations
@@ -41,6 +52,17 @@ _KIND_EMPTY = "empty"
 _STATUS = {"passed": "passed", "failed": "failed", "broken": "broken", "skipped": "skipped"}
 _DRIVE = re.compile(r"^[A-Za-z]:")
 _ATTACHMENT_LINE = re.compile(r"\[\[ATTACHMENT\|([^\]\r\n]+)\]\]")
+#: Terminal colour codes (CSI sequences and lone escapes), D1 row 9.
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]|\x1b")
+
+#: The retry parameter of Playwright does not belong to the identity of a
+#: case, and neither does a parameter marked ``excluded`` (D1 row 1).
+_RETRY_PARAMETER = "Retry"
+
+
+def _no_ansi(text: str) -> str:
+    """Remove terminal colour codes so equal causes stay equal."""
+    return _ANSI_RE.sub("", text)
 
 
 @dataclass(frozen=True)
@@ -125,7 +147,7 @@ def _millis(start: Any, stop: Any, duration: Any = None) -> Optional[int]:
 
 
 def _labels_dict(items: Any) -> dict:
-    """Allure ``labels`` lists become a dict of lists."""
+    """Allure ``labels`` lists become a dict of lists, without colours."""
     labels: dict = {}
     if not isinstance(items, list):
         return labels
@@ -134,13 +156,40 @@ def _labels_dict(items: Any) -> dict:
             name = item.get("name")
             if isinstance(name, str) and name:
                 value = item.get("value")
-                labels.setdefault(name, []).append("" if value is None else str(value))
+                labels.setdefault(_no_ansi(name), []).append(
+                    "" if value is None else _no_ansi(str(value))
+                )
     return labels
 
 
 def _suite_of(labels: Mapping) -> str:
     values = labels.get("suite")
     return str(values[0]) if values else ""
+
+
+def _identity_params(data: Any) -> Tuple[Tuple[str, str], ...]:
+    """The parameters that belong to the identity of a case, sorted (D1).
+
+    Parameters are part of what a case is: ``currency=EUR`` and
+    ``currency=USD`` are two cases.  The ``Retry`` parameter of Playwright
+    and parameters marked ``excluded`` do not belong: they mark tries and
+    filtered values, not different tests.
+    """
+    raw = data.get("parameters") if isinstance(data, Mapping) else None
+    if not isinstance(raw, list):
+        return ()
+    found: List[Tuple[str, str]] = []
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        name = str(item.get("name") or "")
+        if not name or name == _RETRY_PARAMETER:
+            continue
+        if item.get("excluded") is True:
+            continue
+        value = item.get("value")
+        found.append((name, "" if value is None else str(value)))
+    return tuple(sorted(found))
 
 
 def _attachments_of_list(items: Any, prefix: str = "") -> List[Attachment]:
@@ -206,20 +255,24 @@ def _case(
     unstable: bool,
     attachments: List[Attachment],
 ) -> TestCase:
+    """One case; no text of it keeps a terminal colour code (D1 row 9)."""
     return TestCase(
-        name=name,
-        full_name=full_name,
-        suite=suite,
+        name=_no_ansi(name),
+        full_name=_no_ansi(full_name),
+        suite=_no_ansi(suite),
         status=status,
-        message=message,
-        trace=trace,
+        message=_no_ansi(message) if message is not None else None,
+        trace=_no_ansi(trace) if trace is not None else None,
         duration_ms=duration_ms,
         start_ms=start_ms,
         labels=labels,
-        history_id=history_id,
+        history_id=_no_ansi(history_id) if history_id is not None else None,
         tries=tries,
         unstable=unstable,
-        attachments=tuple(attachments),
+        attachments=tuple(
+            Attachment(_no_ansi(item.name), _no_ansi(item.type), _no_ansi(item.path))
+            for item in attachments
+        ),
     )
 
 
@@ -231,7 +284,7 @@ def _case(
 class _Attempt:
     __slots__ = ("case", "group", "final", "retry")
 
-    def __init__(self, case: TestCase, group: str, final: bool, retry: bool) -> None:
+    def __init__(self, case: TestCase, group: object, final: bool, retry: bool) -> None:
         self.case = case
         self.group = group
         self.final = final
@@ -262,7 +315,7 @@ def _parse_raw(data: Any, path: str) -> _Attempt:
         unstable=False,
         attachments=attachments,
     )
-    group = case.history_id or case.full_name
+    group = (case.history_id or case.full_name, _identity_params(data))
     return _Attempt(case, group, final=True, retry=False)
 
 
@@ -293,7 +346,8 @@ def _parse_allure3(data: Any, path: str) -> _Attempt:
     group = (
         _opt(data.get("testCaseHash"))
         or _opt(data.get("retryHash"))
-        or case.full_name
+        or case.full_name,
+        _identity_params(data),
     )
     is_retry = bool(data.get("isRetry"))
     return _Attempt(case, group, final=not is_retry, retry=is_retry)
@@ -326,7 +380,7 @@ def _parse_allure2(data: Any, path: str) -> _Attempt:
         attachments=attachments,
     )
     is_hidden = bool(data.get("hidden"))
-    return _Attempt(case, case.full_name, final=not is_hidden, retry=is_hidden)
+    return _Attempt(case, (case.full_name, _identity_params(data)), final=not is_hidden, retry=is_hidden)
 
 
 def _junit_message_and_trace(element: Optional[ElementTree.Element]) -> Tuple[Optional[str], Optional[str]]:
@@ -348,12 +402,14 @@ def _parse_junit(data: Any, path: str) -> List[_Attempt]:
         return []
     attempts: List[_Attempt] = []
     for suite in suites:
+        suite_name = str(suite.get("name") or "")
+        suite_host = str(suite.get("hostname") or "")
         for element in suite.iter("testcase"):
-            attempts.append(_junit_case(element))
+            attempts.append(_junit_case(element, suite_name, suite_host))
     return attempts
 
 
-def _junit_case(element: ElementTree.Element) -> _Attempt:
+def _junit_case(element: ElementTree.Element, suite_name: str, suite_host: str) -> _Attempt:
     name_attribute = str(element.get("name") or "")
     class_name = str(element.get("classname") or "")
     name = name_attribute.rsplit("\u203a", 1)[-1].strip() if "\u203a" in name_attribute else name_attribute
@@ -373,7 +429,12 @@ def _junit_case(element: ElementTree.Element) -> _Attempt:
     message, trace = _junit_message_and_trace(marker)
     if marker is None and skipped is not None:
         message, trace = _junit_message_and_trace(skipped)
-    reruns = sum(1 for tag in ("rerunFailure", "flakyFailure") if element.find(tag) is not None)
+    # Only these four children are tries of the element (D1 row 2).
+    reruns = sum(
+        1
+        for tag in ("rerunFailure", "flakyFailure", "rerunError", "flakyError")
+        if element.find(tag) is not None
+    )
     duration = None
     raw_time = element.get("time")
     if raw_time:
@@ -392,7 +453,7 @@ def _junit_case(element: ElementTree.Element) -> _Attempt:
     case = _case(
         name=name,
         full_name=full_name,
-        suite=class_name,
+        suite=suite_name or class_name,
         status=status,
         message=message,
         trace=trace,
@@ -404,7 +465,11 @@ def _junit_case(element: ElementTree.Element) -> _Attempt:
         unstable=status == "passed" and reruns > 0,
         attachments=attachments,
     )
-    return _Attempt(case, full_name, final=True, retry=False)
+    # The suite the test ran in belongs to its identity (D1 row 2): the
+    # same class and name in two suites are two cases.
+    return _Attempt(
+        case, (suite_name, suite_host, class_name, name_attribute), final=True, retry=False
+    )
 
 
 # --------------------------------------------------------------------------
@@ -424,6 +489,10 @@ def _merge(attempts: List[_Attempt]) -> List[TestCase]:
         final = pool[-1]
         others = [member.case.status for member in members if member is not final]
         case = final.case
+        # JUnit try markers (D1 row 2): the rerunFailure, flakyFailure,
+        # rerunError and flakyError children of one element are extra
+        # tries of it, on top of the elements of the group.
+        extra = sum(max(member.case.tries - 1, 0) for member in members)
         merged.append(
             _case(
                 name=case.name,
@@ -436,8 +505,9 @@ def _merge(attempts: List[_Attempt]) -> List[TestCase]:
                 start_ms=case.start_ms,
                 labels=case.labels,
                 history_id=case.history_id,
-                tries=len(members),
-                unstable=_unstable(case.status, others),
+                tries=len(members) + extra,
+                unstable=_unstable(case.status, others)
+                or (case.status == "passed" and extra > 0),
                 attachments=case.attachments,
             )
         )
@@ -501,16 +571,32 @@ def _kind_of_json(relative_parts: List[str], name: str) -> Optional[str]:
     return None
 
 
+def _kind_of_content(data: Any) -> Optional[str]:
+    """The kind of one JSON result by its shape (D1: a finished Allure 2
+    or 3 file that is given alone is read as what it is)."""
+    if not isinstance(data, Mapping) or "name" not in data or "status" not in data:
+        return None
+    if "testCase" in data or "testCaseHash" in data or "isRetry" in data or "retryHash" in data:
+        return _KIND_ALLURE3
+    if "testStage" in data or "statusMessage" in data or "statusTrace" in data or "uid" in data:
+        return _KIND_ALLURE2
+    return _KIND_RAW
+
+
+def _parse_json(data: Any, kind: str, path: str) -> List[_Attempt]:
+    if kind == _KIND_RAW:
+        return [_parse_raw(data, path)]
+    if kind == _KIND_ALLURE3:
+        return [_parse_allure3(data, path)]
+    return [_parse_allure2(data, path)]
+
+
 def _read_json_file(path: Path, kind: str) -> List[_Attempt]:
     try:
         data = json.loads(_text(path.read_bytes()))
     except (OSError, ValueError, RecursionError) as exc:
         raise _Unreadable(str(path)) from exc
-    if kind == _KIND_RAW:
-        return [_parse_raw(data, str(path))]
-    if kind == _KIND_ALLURE3:
-        return [_parse_allure3(data, str(path))]
-    return [_parse_allure2(data, str(path))]
+    return _parse_json(data, kind, str(path))
 
 
 def _read_xml_file(path: Path) -> Optional[List[_Attempt]]:
@@ -524,7 +610,7 @@ def _read_xml_file(path: Path) -> Optional[List[_Attempt]]:
         raise _Unreadable(str(path))
     try:
         root = ElementTree.fromstring(text)  # noqa: S314 -- <!DOCTYPE and <!ENTITY refused above; defusedxml would be a new package
-    except (ElementTree.ParseError, ValueError) as exc:
+    except (ElementTree.ParseError, ValueError, RecursionError) as exc:
         raise _Unreadable(str(path)) from exc
     attempts = _parse_junit(root, str(path))
     return attempts or None
@@ -545,8 +631,25 @@ def _read_folder(root: Path) -> Report:
         name = path.name
         relative = _display(root, path)
         parts = Path(relative).parts
-        if name.lower().endswith(".xml"):
-            total += 1
+        lower = name.lower()
+        if lower.endswith(".xml"):
+            kind: Optional[str] = _KIND_JUNIT
+        elif lower.endswith(".json"):
+            kind = _kind_of_json(list(parts[:-1]), name)
+        else:
+            kind = None
+        if kind is None:
+            continue
+        total += 1
+        # A file in a folder has the same per-file limit as in a zip (D1).
+        try:
+            size = path.stat().st_size
+        except OSError:
+            size = 0
+        if size > MAX_FILE_BYTES:
+            unreadable.append(relative)
+            continue
+        if kind == _KIND_JUNIT:
             try:
                 attempts = _read_xml_file(path)
             except _Unreadable:
@@ -554,19 +657,13 @@ def _read_folder(root: Path) -> Report:
                 continue
             if attempts:
                 by_kind.setdefault(_KIND_JUNIT, []).extend(attempts)
-            continue
-        if not name.lower().endswith(".json"):
-            continue
-        kind = _kind_of_json(list(parts[:-1]), name)
-        if kind is None:
-            continue
-        total += 1
-        try:
-            attempts = _read_json_file(path, kind)
-        except _Unreadable:
-            unreadable.append(relative)
-            continue
-        by_kind.setdefault(kind, []).extend(attempts)
+        else:
+            try:
+                attempts = _read_json_file(path, kind)
+            except _Unreadable:
+                unreadable.append(relative)
+                continue
+            by_kind.setdefault(kind, []).extend(attempts)
     return _report(by_kind, unreadable, total)
 
 
@@ -644,7 +741,7 @@ def _read_zip(path: Path) -> Report:
                     attempts = [_parse_allure3(json.loads(text), name)]
                 else:
                     attempts = [_parse_allure2(json.loads(text), name)]
-            except (ValueError, _Unreadable, ElementTree.ParseError):
+            except (ValueError, _Unreadable, ElementTree.ParseError, RecursionError):
                 unreadable.append(name)
                 continue
             total += 1
@@ -672,11 +769,17 @@ def read_report(path: str | Path) -> Report:
             report = _report({_KIND_JUNIT: attempts}, [], 1)
             return report
         if name.endswith(".json"):
+            # A finished Allure 2 or 3 file given alone is read as what it
+            # is (D1), so the kind comes from the shape of the data.
             try:
-                attempts = _read_json_file(target, _KIND_RAW)
-            except _Unreadable:
+                data = json.loads(_text(target.read_bytes()))
+                kind = _kind_of_content(data)
+                if kind is None:
+                    raise _Unreadable(str(target))
+                attempts = _parse_json(data, kind, str(target))
+            except (OSError, ValueError, RecursionError, _Unreadable):
                 return Report(kind=_KIND_EMPTY, cases=(), unreadable=(str(target),), total_files=1)
-            return _report({_KIND_RAW: attempts}, [], 1)
+            return _report({kind: attempts}, [], 1)
         return Report(kind=_KIND_EMPTY, cases=(), unreadable=(str(target),), total_files=1)
     if target.is_dir():
         return _read_folder(target)
