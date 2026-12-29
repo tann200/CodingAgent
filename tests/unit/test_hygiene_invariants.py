@@ -49,7 +49,7 @@ def test_no_reverse_tui_imports_inside_src():
 
 
 def test_builtin_tool_registry_slim_and_100pct_contract_covered():
-    """Built-in registered tools must stay <= 25 and 100% covered by tool_contracts."""
+    """Built-in registered tools must stay <= 26 and 100% covered by tool_contracts."""
     from src.core.orchestration.tool_contracts import _TOOL_CONTRACTS
     from src.tools._registry import build_registry
 

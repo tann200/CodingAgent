@@ -22,7 +22,10 @@ def _builtin_registry():
 
 def test_all_decorated_builtins_declare_explicit_permission_kind():
     reg = _builtin_registry()
-    assert 18 <= len(reg.list()) <= 25  # OpenCode-aligned slim canonical registry
+    # The cap moved 25 -> 26 with the gated test_report tool of day ticket
+    # D2 / CI-3, the same move the hygiene test made; this second cap was
+    # missed there and found by the first full-suite run at D6.
+    assert 18 <= len(reg.list()) <= 26  # OpenCode-aligned slim canonical registry
     undeclared = []
     for name in reg.list():
         if name in _KNOWN_NON_DECLARED:
