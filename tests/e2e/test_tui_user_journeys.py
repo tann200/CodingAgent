@@ -317,8 +317,6 @@ async def test_settings_display_fields_persist_and_reopen(workspace, tmp_path):
         await pick_select(pilot, "#field_theme", 2)  # nord
         assert app.theme == "nord"
         await pick_select(pilot, "#field_diff_style", 1)  # inline
-        await pick_select(pilot, "#field_conceal_sensitive", 0)  # off
-        await pick_select(pilot, "#field_context_window", 1)  # 16,000
         # TG-8: the autonomy switches persist through both stores — the
         # settings.json display mirror and the canonical user config.json.
         await pick_select(pilot, "#field_autonomous", 1)  # on
@@ -327,13 +325,10 @@ async def test_settings_display_fields_persist_and_reopen(workspace, tmp_path):
         assert await pilot.click("#save_btn")
         assert await _wait_until(pilot, lambda: not isinstance(app.screen, SettingsScreen), timeout=5)
         assert app.theme == "nord"
-        assert app.context_window == 16000
 
         saved = json.loads(settings_path.read_text(encoding="utf-8"))
         assert saved["theme"] == "nord"
         assert saved["diff_style"] == "inline"
-        assert saved["conceal_sensitive"] is False
-        assert saved["context_window"] == 16000
         assert saved["autonomous"] is True
         assert saved["autonomous_permissive"] is True
         user_cfg = json.loads(
@@ -346,14 +341,11 @@ async def test_settings_display_fields_persist_and_reopen(workspace, tmp_path):
     async with reopened.run_test(size=(140, 50)) as pilot:
         assert reopened.theme == "nord"
         await pilot.press("ctrl+s")
-        assert reopened.context_window == 16000
         assert await _wait_until(
             pilot, lambda: isinstance(reopened.screen, SettingsScreen), timeout=5
         )
         assert reopened.screen.query_one("#field_theme").value == "nord"
         assert reopened.screen.query_one("#field_diff_style").value == "inline"
-        assert reopened.screen.query_one("#field_conceal_sensitive").value == "false"
-        assert reopened.screen.query_one("#field_context_window").value == "16000"
         # TG-8: the switches reopen in their persisted state.
         assert reopened.screen.query_one("#field_autonomous").value == "true"
         assert reopened.screen.query_one("#field_autonomous_permissive").value == "true"

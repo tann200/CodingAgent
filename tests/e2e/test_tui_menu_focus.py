@@ -58,7 +58,7 @@ async def test_modal_escape_restores_draft_and_cursor(app, key):
             elif key == "ctrl+s":
                 assert await pilot.click("#field_scroll_speed")
                 await pilot.press("tab")
-                assert app.focused is app.screen.query_one("#field_conceal_sensitive")
+                assert app.focused is app.screen.query_one("#field_autonomous")
             else:
                 assert isinstance(app.screen, CommandPalette)
                 await pilot.press(*"zzzxzzy")

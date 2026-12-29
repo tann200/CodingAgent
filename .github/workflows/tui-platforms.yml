@@ -38,9 +38,11 @@ jobs:
       - name: The TUI as a user drives it
         shell: bash
         run: |
+          set +e  # the shell of GitHub stops at the first error, and then nobody sees what failed
           python -m pytest \
             tests/e2e/test_tui_projects.py \
             tests/e2e/test_tui_providers.py \
+            tests/e2e/test_tui_every_option.py \
             tests/e2e/test_tui_shows_the_work.py \
             tests/e2e/test_tui_user_journeys.py \
             tests/e2e/test_tui_stream_journeys.py \

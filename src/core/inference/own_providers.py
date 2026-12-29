@@ -100,6 +100,14 @@ def remove_own(key: str) -> None:
     prefs.save()
 
 
+def context_limits(provider: str) -> dict[str, int]:
+    from src.core.user_prefs import UserPrefs
+
+    entry = UserPrefs.load().data.get("providers", {}).get(provider)
+    limits = entry.get("model_context_limits") if isinstance(entry, dict) else None
+    return {str(name): size for name, size in (limits or {}).items() if isinstance(size, int) and size > 0}
+
+
 def save_context_limit(provider: str, model: str, limit: int) -> None:
     """Use at most *limit* tokens of the context of *model*; 0 means all that the server has."""
     from src.core.user_prefs import UserPrefs

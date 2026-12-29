@@ -333,6 +333,7 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
         self._bridge.publish_model_routing(provider, model, self._settings.get_models_for_provider(provider) or [model])
         for widget, words in (("#sb_model_info", model), ("#sb_provider", provider)):
             self.query_one(widget, Static).update(words)
+        self._bridge.refresh_context_size()
         self.notify(f"Now using {model} on {provider}")
 
     def _own_server_changed(self: AgentAppProtocol, what: str, key: str) -> None:

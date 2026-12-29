@@ -20,6 +20,8 @@ def _get_config_dir() -> Path:
 CONFIG_DIR = None  # type: ignore[assignment]
 CONFIG_FILE = None  # type: ignore[assignment]
 
+# Settings of earlier versions that did nothing; the size of the context comes from the server.
+_WITHOUT_EFFECT = ("conceal_sensitive", "context_window")
 _OLD_ROLES = ("lead_architect_", "full_stack_engineer_", "qa_lead_")
 AGENTS = [
     {"id": "operational", "label": "Model"},
@@ -59,14 +61,11 @@ DEFAULTS: Dict[str, Any] = {
     "strategic_model": "none",
     "console_visible": False,
     "sidebar_visible": True,
-    "context_window": 32000,
     "active_mode": "operational",
     # GAP-CONFIG-1: diff render style — "side-by-side" or "inline"
     "diff_style": "side-by-side",
-    # GAP-CONFIG-2: mouse/keyboard scroll speed (lines per tick, 1–10)
+    # Lines per step of the mouse wheel, 1 to 10
     "scroll_speed": 3,
-    # GAP-CONFIG-3: conceal sensitive values (API keys, tokens) in TUI output
-    "conceal_sensitive": True,
     # TG-8: autonomy switches. Canonical persistence is the user config.json
     # (the core config chain reads it); these keys mirror the values in
     # settings.json for TUI display/prefill only.
@@ -95,7 +94,6 @@ class SettingsStore:
 
     def load(self) -> None:
         self._data = dict(DEFAULTS)
-        self.saved_context_window: int | None = None
         if self._path.exists():
             try:
                 with open(self._path, "r", encoding="utf-8") as f:
@@ -105,10 +103,7 @@ class SettingsStore:
                     for key in ("provider", "model"):
                         if f"lead_architect_{key}" in saved:
                             saved.setdefault(f"operational_{key}", saved[f"lead_architect_{key}"])
-                    self._data.update({k: v for k, v in saved.items() if not k.startswith(_OLD_ROLES)})
-                    window = saved.get("context_window")
-                    if isinstance(window, int) and window > 0:
-                        self.saved_context_window = window
+                    self._data.update({k: v for k, v in saved.items() if not k.startswith(_OLD_ROLES) and k not in _WITHOUT_EFFECT})
                 else:
                     logger.warning(
                         "settings.json: expected dict, got %s — ignoring",
@@ -140,8 +135,6 @@ class SettingsStore:
             pending.replace(self._path)
             pending = None
             self._data.update(candidate)
-            if updates and "context_window" in updates:
-                self.saved_context_window = updates["context_window"]
             return True
         except (OSError, TypeError, ValueError) as exc:
             logger.error("Failed to save settings: %s", type(exc).__name__)
@@ -155,8 +148,6 @@ class SettingsStore:
         self, settings_dict: Dict[str, Any], providers: List[Dict[str, Any]]
     ) -> None:
         for k, v in settings_dict.items():
-            if k == "context_window" and self.saved_context_window:
-                continue
             if k not in self._data or self._data[k] == DEFAULTS.get(k):
                 self._data[k] = v
         self._available_providers = [

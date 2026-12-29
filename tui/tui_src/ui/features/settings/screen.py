@@ -25,6 +25,7 @@ from textual import on
 
 from ...settings import AGENTS, TEXTUAL_THEMES, SettingsStore
 from ...events import (
+    SlashCommand,
     UpdateSettings,
     SaveProviderCredentials,
     UpdateRoleModel,
@@ -33,6 +34,7 @@ from ...logging import get_logger
 from ..._bridge_ui_services import BridgeUiServicesMixin
 from ...config_writer import save_user_config_updates
 from .autonomy import apply_autonomy_runtime, build_autonomy_section
+from .context_size import build_context_section, save_context_limit
 
 logger = get_logger("settings")
 
@@ -193,16 +195,6 @@ class SettingsScreen(ModalScreen):
                     placeholder="3",
                 )
 
-                # GAP-CONFIG-3: conceal sensitive values
-                yield Label("Conceal sensitive values", classes="field_label")
-                conceal = self.settings.get("conceal_sensitive", False)
-                yield Select(
-                    [("Off", "false"), ("On", "true")],
-                    value="true" if conceal else "false",
-                    id="field_conceal_sensitive",
-                    allow_blank=False,
-                )
-
                 # TG-8: autonomy switches (unattended runs)
                 yield from build_autonomy_section(self.settings)
 
@@ -236,29 +228,12 @@ class SettingsScreen(ModalScreen):
                         allow_blank=False,
                     )
 
-                # ── Context window ─────────────────────────────────────────
-                yield Label("Context", classes="section_title")
-                yield Label("Context Window Size", classes="field_label")
-                ctx = str(self.settings.get("context_window", 32000))
-                ctx_options = [
-                    ("8,000", "8000"),
-                    ("16,000", "16000"),
-                    ("32,000", "32000"),
-                    ("64,000", "64000"),
-                    ("128,000", "128000"),
-                    ("200,000", "200000"),
-                ]
-                ctx_val = ctx if ctx in [v for _, v in ctx_options] else "32000"
-                yield Select(
-                    ctx_options,
-                    value=ctx_val,
-                    id="field_context_window",
-                    allow_blank=False,
-                )
+                yield from build_context_section(getattr(self.app, "_model_in_use", tuple)())
 
                 # ── API Keys / Provider Auth ───────────────────────────────
+                yield Label("Servers and keys", classes="section_title")
+                yield Button("Add a server, or choose a model (F2)", id="settings_models")
                 if self._providers:
-                    yield Label("API Keys / Provider Auth", classes="section_title")
                     for p in self._providers:
                         pid = SettingsStore._normalize_provider_id(p)
                         dom_id = self._pid_to_dom.get(pid, _safe_dom_id(pid))
@@ -435,6 +410,11 @@ class SettingsScreen(ModalScreen):
             self.action_cancel()
             return
 
+        if btn_id == "settings_models":
+            self.action_cancel()
+            self.app.post_message(SlashCommand("model", ""))
+            return
+
         if btn_id == "copilot_login_btn":
             # Push DeploymentSelectScreen on top of settings — matching OpenCode's flow
             # where the connect dialog is shown without dismissing the parent first.
@@ -576,10 +556,8 @@ class SettingsScreen(ModalScreen):
                     role=aid, model_id=model, provider_id=provider if provider != _NO_PROVIDER else "",
                 ))
 
-        updates["context_window"] = int(str(self.query_one("#field_context_window", Select).value))
         updates["diff_style"] = str(self.query_one("#field_diff_style", Select).value)
         updates["scroll_speed"] = scroll_speed
-        updates["conceal_sensitive"] = self.query_one("#field_conceal_sensitive", Select).value == "true"
         # TG-8: autonomy switches — canonical persistence is the user
         # config.json (the core config chain reads it before each run);
         # settings.json keeps the display mirror.
@@ -635,6 +613,10 @@ class SettingsScreen(ModalScreen):
                 "Could not persist autonomy settings to the user config file. "
                 "Check the directory and retry."
             )
+            return
+
+        if not save_context_limit(self):
+            self._show_save_error("Could not save the context size. Check the user preferences file and retry.")
             return
 
         if not self.settings.save(updates, save_providers=save_providers if edits or selection else None):

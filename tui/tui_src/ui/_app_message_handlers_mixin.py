@@ -137,8 +137,7 @@ class AppMessageHandlersMixin(AgentAppProtocol):
                 pass
         if ctx and ctx > 0:
             try:
-                saved = getattr(getattr(self, "_settings", None), "saved_context_window", None)
-                self.context_window = min(saved, int(ctx)) if saved else int(ctx)
+                self.context_window = int(ctx)
             except Exception:
                 pass
 

@@ -413,6 +413,45 @@ class BridgeProviderServicesMixin(AgentBridgeProtocol):
         return model_choices(current) if online else model_choices(current, ask=None)
 
     @staticmethod
+    def context_limit(provider: str, model: str) -> int:
+        from src.core.inference.own_providers import context_limits
+
+        return context_limits(provider).get(model, 0)
+
+    @staticmethod
+    def save_context_limit(provider: str, model: str, limit: int) -> dict[str, int]:
+        from src.core.inference.llm_manager import get_provider_manager
+        from src.core.inference.own_providers import context_limits, save_context_limit
+
+        save_context_limit(provider, model, limit)
+        limits = context_limits(provider)
+        entry = getattr(get_provider_manager().get_provider(provider), "provider", None)
+        if isinstance(entry, dict):
+            entry["model_context_limits"] = limits
+        return limits
+
+    def refresh_context_size(self, limits: dict[str, int] | None = None) -> None:
+        """Ask the server, in the background, how much context the model in use has, and show it."""
+        adapter = getattr(getattr(self, "_orchestrator", None), "adapter", None)
+        pool, ask = getattr(self, "_thread_pool", None), getattr(adapter, "get_loaded_context_length", None)
+        entry = getattr(adapter, "provider", None)
+        if limits is not None and isinstance(entry, dict):  # the agent may hold another copy than the list of providers
+            entry["model_context_limits"] = limits
+        if pool is None or not callable(ask):
+            return
+
+        def work() -> None:
+            try:
+                provider = BridgeProviderServicesMixin.active_provider_name()
+                size = ask()
+                if isinstance(size, int) and size > 0:
+                    self._schedule_callback(self._on_provider_context_window, {"context_window": size, "provider": provider})
+            except Exception as exc:
+                logger.debug("no context size: %s", type(exc).__name__)
+
+        pool.submit(work)
+
+    @staticmethod
     def own_server(key: str) -> dict[str, Any]:
         from src.core.inference.own_providers import own_server
 

@@ -346,14 +346,14 @@ SCREEN_CONTROLS: tuple[tuple[str, str], ...] = (
     ("settings", "field_theme"),
     ("settings", "field_diff_style"),
     ("settings", "field_scroll_speed"),
-    ("settings", "field_conceal_sensitive"),
     ("settings", "field_autonomous"),
     ("settings", "field_autonomous_permissive"),
     ("settings", "field_operational_provider"),
     ("settings", "field_operational_model"),
     ("settings", "field_strategic_provider"),
     ("settings", "field_strategic_model"),
-    ("settings", "field_context_window"),
+    ("settings", "field_context_limit"),
+    ("settings", "settings_models"),
     ("settings", "save_btn"),
     ("settings", "cancel_btn"),
     ("settings", "baseurl_strata"),
@@ -424,10 +424,18 @@ SCREEN_COVERAGE: dict[tuple[str, str], Coverage] = {
         )
         for control in (
             "field_diff_style",
-            "field_conceal_sensitive",
-            "field_context_window",
             "field_autonomous",
             "field_autonomous_permissive",
+        )
+    },
+    **{
+        ("settings", control): Coverage(
+            test=f"tests/e2e/test_tui_every_option.py::{name}",
+            error_na="A failed write keeps the form open, as for the other fields.",
+        )
+        for control, name in (
+            ("field_context_limit", "test_the_context_limit_reaches_the_agent_and_the_window"),
+            ("settings_models", "test_the_settings_lead_to_the_list_of_models"),
         )
     },
     ("settings", "field_scroll_speed"): Coverage(
@@ -518,7 +526,7 @@ SCREEN_COVERAGE: dict[tuple[str, str], Coverage] = {
 
 # Key labels used in the README table, normalised to our inventory keys.
 _README_KEY_ALIASES = {"esc": "escape", "esc twice": "escape twice"}
-_README = Path(__file__).resolve().parents[2] / "README.md"
+_README = Path(__file__).resolve().parents[2] / "docs/GUIDE.md"
 
 
 def normalise_key(raw: str) -> str:

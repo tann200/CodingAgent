@@ -230,6 +230,7 @@ class AgentApp(
         self._update_role_display(self.active_role)
         self._update_status_bar()
         self._start_display()
+        self.scroll_sensitivity_y = float(self._settings.get("scroll_speed", 3))
         if not self._settings.get("console_visible", False):
             self.query_one("#console_panel", ConsolePanel).add_class("hidden")
         try:
@@ -370,11 +371,9 @@ class AgentApp(
     def handle_system_settings(self, event: SystemSettingsLoaded) -> None:
         logger.info(f"System settings loaded: {len(event.settings)} keys")
         self._settings.apply_system_settings(event.settings, event.providers)
-        ctx = self._settings.saved_context_window or event.settings.get("context_window", 32000)
-        try:
-            self.context_window = int(ctx)
-        except (ValueError, TypeError):
-            pass
+        size = event.settings.get("context_window")
+        if self.context_window == 32000 and isinstance(size, int):
+            self.context_window = size  # until the server says how much it has
         saved_theme = self._settings.get("theme") or event.settings.get("theme", "textual-dark")
         if not getattr(self, "_theme_user_selected", False):
             try:
@@ -499,6 +498,7 @@ class AgentApp(
                 self.theme = event.updates["theme"]
             except Exception:
                 pass
+        self.scroll_sensitivity_y = float(self._settings.get("scroll_speed", 3))
         self._update_status_bar()
 
     # ── GitHub Copilot OAuth device flow ──────────────────────────────────

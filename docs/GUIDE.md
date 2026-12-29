@@ -84,7 +84,7 @@ hardware capacity or current model performance.
 The context size is set on the local server, together with the model. CodingAgent asks
 the server at the start of each task and uses all of it, for every model size; room for
 the answer stays free. Before the context is full, the history is summarized with its
-facts and notes. To use less for one model, add `"modelContextLimits":
+facts and notes. To use less for one model, choose a number under *Context* in the settings, or add `"modelContextLimits":
 {"qwen4-35b-a3b": 128000}` to the provider's `options`. `codingagent doctor` shows the
 size in use and the server's. If the server does not report a size, defaults per model
 size apply.
@@ -163,8 +163,8 @@ Use `/help` for slash commands, including `/status`, `/doctor`, `/setup`,
 `/sessions`, `/share` and `/revert`.
 Settings retains each role’s model when reopened. Changing providers clears
 an incompatible model. Saving display edits alone leaves the active route
-unchanged. Cancel restores the original theme. Scroll speed accepts whole
-numbers from 1 to 10. Provider base URLs must use HTTP or HTTPS and omit
+unchanged. Cancel restores the original theme. Scroll speed is the number
+of lines per step of the mouse wheel, 1 to 10. "Context" can limit what a run takes of the size that the server has. Provider base URLs must use HTTP or HTTPS and omit
 credentials, query strings and fragments. Failed saves keep the form open
 for retry. Provider preferences are saved separately from display settings.
 Changing the setup endpoint requires fresh discovery and verification.
@@ -187,8 +187,8 @@ a part of the name, such as `--model glimmer`. If nothing fits, the models of th
 In the TUI, `F2` or `/model` shows one list with search: models of your servers first, with the size of the context where one
 is loaded, and what cannot be used last, with the reason. `/model WORD` takes the only model that fits.
 
-"Add a server" in that list connects any program or service with the OpenAI protocol by its address, with or without `http://`
-and `/v1`, and a key if it wants one. "Test" asks it for its models. `Ctrl+E` changes or removes it. These servers stand in the
+"Add a server" in that list connects any program or service with the OpenAI protocol by its address, with or without `http://`,
+and a key if it wants one. "Test" asks it for its models. `Ctrl+E` changes or removes it. These servers stand in the
 `prefs.json` of the user (`"own": true`), never in a project. A key goes only to the server that it was typed for.
 
 ### Quality steps
