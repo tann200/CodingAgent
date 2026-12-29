@@ -18,7 +18,6 @@ import asyncio
 import inspect
 import json
 import logging
-import re
 import threading
 import time
 from dataclasses import dataclass
@@ -30,20 +29,14 @@ from src.core.mcp.mcp_client import McpStdioClient
 from src.core.mcp.mcp_http_client import McpHttpClient
 from src.core.mcp.mcp_sse_client import McpSseClient
 from src.core.mcp.mcp_ws_client import McpWsClient
+from src.core.mcp.sign_in import (
+    build_sign_in_headers,
+    resolve_secret,
+    secret_values_for,
+)
 import os
 
 logger = logging.getLogger(__name__)
-
-_ENV_REF_RE = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
-
-
-def _resolve_env_reference(value: Any) -> str:
-    """Resolve ``${ENV_VAR}`` references without recording the resolved value."""
-    text = str(value)
-    match = _ENV_REF_RE.match(text)
-    if match:
-        return os.environ.get(match.group(1), "")
-    return text
 
 
 @dataclass
@@ -468,8 +461,10 @@ class McpServerManager:
             if cfg_env is None:
                 cfg_env = {}
             else:
+                # Env values may be `${NAME}` references or key-store
+                # strings; the resolved value is never recorded (MCP-3).
                 cfg_env = {
-                    str(key): _resolve_env_reference(value)
+                    str(key): resolve_secret(value)
                     for key, value in cfg_env.items()
                 }
 
@@ -501,24 +496,13 @@ class McpServerManager:
                 self._states[name] = st
 
             client: Any = None
+            headers: Dict[str, str] = {}
             if transport in ("http", "sse", "ws", "websocket") and url:
                 ws_url = str(url)
-                # Build headers from cfg or environment API key
-                headers: Dict[str, str] = {}
-                # Header values may reference environment variables as `${NAME}`.
-                # Only names, never resolved values, appear in status output.
-                if isinstance(cfg.get("headers"), dict):
-                    headers.update(
-                        {
-                            str(k): _resolve_env_reference(v)
-                            for k, v in (cfg.get("headers") or {}).items()
-                        }
-                    )
-                token_var = str(cfg.get("bearerTokenEnvVar") or "").strip()
-                if token_var and "Authorization" not in headers:
-                    bearer = os.environ.get(token_var, "")
-                    if bearer:
-                        headers["Authorization"] = f"Bearer {bearer}"
+                # Sign-in values come from the environment or the key store
+                # (MCP-3). Only names, never resolved values, appear in
+                # status output.
+                headers = build_sign_in_headers(cfg)
                 # If an API key is available in cfg_env, prefer it for Authorization
                 api_key = cfg_env.get("CONTEXT7_API_KEY")
                 if api_key:
@@ -576,6 +560,19 @@ class McpServerManager:
                 self._publish_status()
                 continue
 
+            # The values this server's config resolved; an error text that
+            # echoes one of them must not carry it into status or logs
+            # (MCP-3 trap).
+            secret_values = [
+                value
+                for value in (
+                    *cfg_env.values(),
+                    *headers.values(),
+                    *secret_values_for(cfg),
+                )
+                if isinstance(value, str) and len(value) >= 4
+            ]
+
             try:
                 await client.connect()
                 with self._lock:
@@ -603,15 +600,31 @@ class McpServerManager:
 
             except Exception as exc:  # noqa: BLE001
                 try:
-                    from src.core.security.redaction import redact_secrets
+                    from src.core.security.redaction import (
+                        REDACTED_PLACEHOLDER,
+                        redact_secrets,
+                    )
 
                     safe_err = redact_secrets(str(exc))
+                    # A server may echo its credential back; replace every
+                    # resolved secret value the manager knows about.
+                    for value in sorted(set(secret_values), key=len, reverse=True):
+                        if value in safe_err:
+                            safe_err = safe_err.replace(value, REDACTED_PLACEHOLDER)
                 except Exception:
                     safe_err = f"{type(exc).__name__} (details redacted)"
                 with self._lock:
                     st.connected = False
                     st.last_error = safe_err
                     st.needs_auth = self._is_auth_error(st.last_error)
+                    if st.needs_auth:
+                        st.last_error = (
+                            safe_err
+                            + " The server asked for sign-in: check this "
+                            "server's sign-in settings (auth block, token "
+                            "environment variable, or headers) in your MCP "
+                            "config."
+                        )
                 logger.warning("mcp manager: server %s failed to start: %s", name, safe_err)
 
             self._publish_status()

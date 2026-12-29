@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 from urllib.parse import urlsplit, urlunsplit
 
+from src.core.security.key_store import DPAPI_PREFIX
+
 # Keys understood by CodingAgent. An entry containing any other key is marked
 # with ``config_error`` and fails closed at the manager boundary instead of
 # forwarding arbitrary fields to a server or its environment.
@@ -34,6 +36,7 @@ _ALLOWED_KEYS: frozenset[str] = frozenset(
         "readonly",
         "bearerTokenEnvVar",
         "tokenEnvVar",
+        "auth",
         "env",
         "headers",
         "auto_register_tools",
@@ -132,6 +135,40 @@ def normalize_mcp_entry(
             str(key): _interpolate(value, working_dir)
             for key, value in raw_headers.items()
         }
+
+    # The sign-in block (MCP-3): an object with a type and its values.
+    # Values may be plain text, `${ENV}` references, or key-store strings;
+    # they are resolved at use time, never here.  A malformed block is a
+    # config error and is dropped, so a half-parsed credential cannot be
+    # sent.
+    raw_auth = out.get("auth")
+    if raw_auth is not None:
+        auth_error = ""
+        auth: Dict[str, str] = {}
+        if not isinstance(raw_auth, Mapping):
+            auth_error = "MCP auth must be an object"
+        else:
+            auth_type = str(raw_auth.get("type") or "").strip().lower()
+            if auth_type not in ("basic", "bearer"):
+                auth_error = f"Unsupported MCP auth type: {auth_type!r}"
+            else:
+                auth["type"] = auth_type
+                for field in ("user", "token"):
+                    if field in raw_auth:
+                        auth[field] = str(_interpolate(raw_auth[field], working_dir))
+                if auth_type == "bearer" and not str(auth.get("token") or "").strip():
+                    auth_error = "MCP bearer auth needs a token"
+                elif auth_type == "basic" and not (
+                    str(auth.get("user") or "").strip()
+                    or str(auth.get("token") or "").strip()
+                ):
+                    auth_error = "MCP basic auth needs a user or a token"
+        if auth_error:
+            out.pop("auth", None)
+            if "config_error" not in out:
+                out["config_error"] = auth_error
+        else:
+            out["auth"] = auth
 
     out["enabled"] = bool(out.get("enabled", True))
     scope = str(out.get("scope") or ("workspace" if source == "workspace" else "user"))
@@ -235,7 +272,14 @@ def merge_mcp_entries(
             or ("command" in entry and entry.get("command") != prior.get("command"))
         )
         if _endpoint_changed:
-            for _cred_key in ("bearerTokenEnvVar", "headers", "env", "api_key", "token"):
+            for _cred_key in (
+                "bearerTokenEnvVar",
+                "headers",
+                "env",
+                "api_key",
+                "token",
+                "auth",
+            ):
                 merged.pop(_cred_key, None)
         merged.update(entry)
         merged["source"] = "workspace"
@@ -269,6 +313,16 @@ def _redact_url(value: Any) -> Any:
     )
 
 
+def _value_source(value: Any) -> str:
+    """Where a sign-in value comes from, without revealing it."""
+    text = str(value or "")
+    if text.startswith("${"):
+        return "env"
+    if text.startswith(DPAPI_PREFIX):
+        return "key store"
+    return "config"
+
+
 def redact_mcp_entry(entry: Mapping[str, Any]) -> Dict[str, Any]:
     """Return a script-safe view of one MCP server without secret values."""
     cmd = entry.get("cmd") or []
@@ -276,6 +330,13 @@ def redact_mcp_entry(entry: Mapping[str, Any]) -> Dict[str, Any]:
     command = str(cmd_list[0]) if cmd_list and cmd_list[0] else ""
     env = entry.get("env")
     headers = entry.get("headers")
+    auth = entry.get("auth")
+    auth_view: Optional[Dict[str, str]] = None
+    if isinstance(auth, Mapping):
+        auth_view = {"type": str(auth.get("type") or "")}
+        for field in ("user", "token"):
+            if field in auth:
+                auth_view[field] = _value_source(auth[field])
     return {
         "name": str(entry.get("name") or "?"),
         "scope": str(entry.get("scope") or "user"),
@@ -292,6 +353,7 @@ def redact_mcp_entry(entry: Mapping[str, Any]) -> Dict[str, Any]:
         "auto_register_tools": bool(entry.get("auto_register_tools", True)),
         "env_var_names": sorted(str(key) for key in env) if isinstance(env, dict) else [],
         "header_names": sorted(str(key) for key in headers) if isinstance(headers, dict) else [],
+        "auth": auth_view,
         "bearerTokenEnvVar": str(entry.get("bearerTokenEnvVar") or "") or None,
         "config_error": str(entry.get("config_error") or "") or None,
     }

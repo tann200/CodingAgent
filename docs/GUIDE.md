@@ -255,6 +255,19 @@ Suggestions only fill the form. A project never gains a server by itself.
 `/mcp list`, `/mcp add <name> <cmd…>` and `/mcp status` still answer in
 words beside the screen.
 
+An MCP server that asks for a key, a name and a token, or a header of its own
+can be given it in the server's config: an `auth` block with `"type": "bearer"`
+and a `"token"`, or `"type": "basic"` with a `"user"` and a `"token"`, and any
+header under `headers`. Every value may be plain text, an environment reference
+like `"${JENKINS_TOKEN}"`, or a protected string from the key store (on Windows
+the secrets the app saves begin with `dpapi:`). The value travels only to the
+server it was configured for — the remote clients refuse redirects, so it
+cannot follow a hop to another host — and status, logs, and the `mcp list` and
+`mcp inspect` outputs show names and sources, never values. A server on a
+private network (for example `192.168.1.5`) is refused until you allow it: add
+the address or its network to `web.ssrf_allowlist` in the user settings; the
+refusal names the same setting.
+
 ### Quality steps
 
 A model can say "done" too early. CodingAgent looks at what really happened and sends it

@@ -639,3 +639,133 @@ program) ran for real. (2) The Windows `.cmd` resolution is proven by
 `shutil.which` finding `npx.CMD` and by unit tests; a real `npx` server
 spawn on Windows is not confirmed here. (3) `sign-in needed` depends on the
 manager reporting `needs_auth`; the real sign-in flow is D7.
+
+## D7 — Sign-in with a key or with a name and a token (MCP-3 items 1+3; OAuth open) — done
+
+**What was missing.** A remote MCP server could get a bearer token only from
+an environment-variable name (`bearerTokenEnvVar`) or `${NAME}` references in
+`headers`/`env`. There was no Basic (name + token) form, no path to the key
+store (TUI-8), and no way to see where a value comes from in status or
+exports. The private-network refusal said "resolved to internal address"
+without naming the setting that allows it (`web.ssrf_allowlist`) — and worse,
+a literal IP URL was never checked against the IP/CIDR allowlist at all (only
+resolved addresses were), so adding `192.168.0.0/16` did not allow
+`http://192.168.1.5/…`.
+
+**What is different now.**
+
+- New `src/core/mcp/sign_in.py`: every sign-in value — bearer token, basic
+  user and token, any header value, a stdio env value — resolves from plain
+  text, `${ENV_NAME}`, or a key-store string (`dpapi:` through
+  `key_store.reveal`). A value that cannot be revealed counts as missing,
+  never as the stored string. An empty resolution sends no header (no empty
+  `Bearer `).
+- An `auth` block in the server config: `{"type": "basic", "user": …,
+  "token": …}` or `{"type": "bearer", "token": …}`. Precedence: an explicit
+  `Authorization` header wins, then the `auth` block, then
+  `bearerTokenEnvVar`. A malformed block is a config error and is dropped
+  (fail-closed). A workspace override with a changed endpoint drops the
+  credential — M-H6 now covers `auth` too.
+- The manager scrubs every resolved secret value it knows about from error
+  text before storing or logging it (`[REDACTED]`), and an auth error now
+  says what to do: check the server's auth block, token environment
+  variable, or headers.
+- Refusals of a private address name `web.ssrf_allowlist` and show the
+  address or network to add. The fast path now consults the IP/CIDR
+  allowlist, so the named setting really does allow a literal IP URL — an
+  exact IP entry and a CIDR entry both work, proven by test.
+- `mcp inspect` shows the auth type and where each value comes from (env /
+  key store / config), never the value. `mcp list` and the status events
+  were already name-only; they stay so.
+
+**Tests.** `tests/unit/test_mcp_sign_in.py` — 14 tests, written first, seen
+red (`No module named 'src.core.mcp.sign_in'`), then green:
+
+- Named: basic from a name and a token (plain and from the environment);
+  bearer from the key store (the stored form is not sent); own header names
+  keep their names and their values resolve; plain text passes through and
+  an unset reference resolves empty; the private-address refusal names the
+  setting and the setting really allows the address (exact IP and CIDR); a
+  token never appears in status or error text — a server that echoes its
+  credential back, remote and stdio alike.
+- Break inputs of my own (7): a token with a colon and unicode is encoded
+  exactly once; an unset environment reference sends no header; an explicit
+  `Authorization` header wins over the `auth` block; a key-store value that
+  cannot be revealed sends nothing; the auth block survives normalization,
+  dies with a changed endpoint, and an unknown type is a config error; the
+  redacted view shows sources, not values; `mcp list` prints no secret.
+- The redirect trap is pinned by test: the client refuses the redirect and
+  the token stays with the pinned host (`test_a_redirect_target_gets_no_token`).
+
+**Findings.**
+
+1. Literal IP URLs bypassed the IP/CIDR allowlist (the fast path raised
+   before the allowlist was consulted). Fixed, so the setting named in a
+   refusal really works. This was inside the ticket's item 3: naming a
+   setting that did not allow the address would have been a lie.
+2. The redirect trap was already satisfied by design: all three remote
+   clients refuse redirects (`follow_redirects=False` and a 3xx raises; the
+   WebSocket client installs a redirect guard), so a token cannot cross to
+   another host. Now a test pins it.
+3. The D2 leftover (the second registry cap) was fixed in its own commit
+   (`29c3a7fe`) before the D6 commit; recorded in the D6 section.
+
+**Rule 4 pass.** Every printed text re-read as a stranger: the loopback
+refusal said "under current policy" — it now says what happened and where
+loopback is allowed; an auth error now says what to do; the `mcp inspect`
+auth line says where each value comes from. `docs/GUIDE.md` gained the
+sign-in paragraph and the `web.ssrf_allowlist` mention the refusal names.
+
+**OAuth (item 2) — open, with what it would need.** (1) Detect a 401 with
+`WWW-Authenticate` and discover the authorization server
+(`/.well-known/oauth-authorization-server`, RFC 8414). (2) An authorization-
+code flow with PKCE and a loopback callback — the callback is a loopback
+URL, so it needs an explicit allowance against the `allow_localhost=False`
+redirect policy. (3) Access and refresh tokens stored in the key store,
+scoped to one server. (4) A TUI flow — the repo has
+`tui/tui_src/ui/features/oauth/screen.py`, but it is the GitHub Copilot
+device flow for providers (a code and a link, no callback), a different flow
+type. None of this is in the ticket's file list, and MCP-3 keeps OAuth as
+its own item; the manager already reports `needs_auth`, which is where the
+flow would hang off.
+
+**To confirm on a real machine.** (1) A real Basic-auth server (a Jenkins
+MCP or similar): the tests prove the header shape, not that a server accepts
+it. (2) A real key-store round trip on Windows (a hand-written `dpapi:`
+value revealed by DPAPI): the tests monkeypatch `reveal` to stay honest on
+Linux and macOS. (3) `web.ssrf_allowlist` through the full config loader:
+the tests patch the allowlist loader directly. (4) There is no writer for
+protected MCP values yet: the resolution side accepts `dpapi:` strings, but
+no screen or CLI writes them (the `/mcp` add form has no auth fields — D6
+scope). A future ticket should decide where the user types the token.
+
+**Merge check.** `origin/review/night` is still `f2c9c117` and already an
+ancestor of HEAD — nothing to merge.
+
+**Proof.**
+
+```
+python -m pytest tests/unit/test_mcp_sign_in.py                14 pass
+python -m pytest <mcp manager/phase3-config-and-cli/prewrite-ssrf/
+  audit-phase0/security/catalog/client/pictures/sandbox-ssrf/
+  spec19/phase-a-redaction, real-web-channel, dead code>       all pass
+python -m pytest tests/unit/test_module_sizes.py
+  tests/unit/test_hygiene_invariants.py                        all pass
+python -m pytest tests/acceptance/test_real_mcp_http_transport.py
+  tests/acceptance/test_real_mcp_sse_ws_transport.py
+  tests/acceptance/test_real_mcp_stdio_transport.py
+  tests/integration/test_full_runner_safety_flows.py
+  tests/unit/test_deferred_init.py                             all pass
+python -m pytest tests/e2e/test_tui_slash_commands_e2e.py
+  tests/e2e/test_tui_mcp.py tests/e2e/test_tui_action_inventory.py
+  tests/unit/test_tui_boundary_guard.py                        all pass
+python scripts/gates.py lint                                   all gates passed
+python scripts/gates.py types                                  all gates passed
+python scripts/gates.py pytest                                 7410 pass, 1 flake
+```
+
+The one full-suite failure is the known load-sensitive test
+`test_ticket_loop_checks_work.py::test_real_commands_run_and_only_the_listed_ones`
+(the same test that flaked in the D6 second run); it passes when run alone
+and is sensitive to machine load, not a D7 regression. 7410 is 7396 plus
+the 14 new sign-in tests.

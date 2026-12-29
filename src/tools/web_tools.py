@@ -200,9 +200,24 @@ def _is_ssrf_blocked(url: str) -> None:
         if _host_allowed_by_allowlist(host):
             return
 
-        # Fast-path textual checks
+        # Fast-path textual checks. A literal internal address may still be
+        # allowed by an entry in web.ssrf_allowlist — the same way a resolved
+        # address is — so the setting named in a refusal really does allow
+        # the address (MCP-3 item 3).
         if _BLOCKED_HOSTS.match(host) or _is_ip_blocked(host):
-            raise PermissionError(f"URL '{url}' points to a blocked host: {host}")
+            allowed = _host_allowed_by_allowlist(host)
+            if not allowed:
+                try:
+                    allowed = _ip_allowed_by_allowlist(ipaddress.ip_address(host))
+                except ValueError:
+                    allowed = False
+            if not allowed:
+                raise PermissionError(
+                    f"URL '{url}' points to a blocked host: {host}. "
+                    f"To allow this address, add \"{host}\" or its network "
+                    "(for example \"192.168.0.0/16\") to web.ssrf_allowlist "
+                    "in your settings."
+                )
 
         # Resolve addresses and check each one. Fail closed on DNS resolution
         # errors so invalid/unresolvable hosts cannot bypass SSRF validation.
@@ -223,7 +238,10 @@ def _is_ssrf_blocked(url: str) -> None:
                     continue
                 if _is_ip_blocked(addr_str):
                     raise PermissionError(
-                        f"URL '{url}' resolved to internal address {addr_str}"
+                        f"URL '{url}' resolved to internal address {addr_str}. "
+                        f"To allow this address, add \"{addr_str}\" or its "
+                        "network (for example \"192.168.0.0/16\") to "
+                        "web.ssrf_allowlist in your settings."
                     )
             except ValueError as addr_exc:
                 # Unparseable address — block conservatively
@@ -285,7 +303,11 @@ def validate_mcp_url(
     if allow_localhost and host in _EXPLICIT_LOOPBACK_HOSTS:
         return
     if host in _EXPLICIT_LOOPBACK_HOSTS:
-        raise PermissionError("Blocked MCP loopback URL under current policy")
+        raise PermissionError(
+            f"Blocked MCP URL '{url}': this check refuses loopback "
+            "addresses; loopback is allowed only where localhost is "
+            "permitted"
+        )
 
     norm_scheme = {"ws": "http", "wss": "https"}.get(scheme, scheme)
     norm_url = f"{norm_scheme}://{parsed.netloc}{parsed.path or ''}"
@@ -357,7 +379,10 @@ def resolve_and_validate_mcp_url(
             ) from exc
         if _is_ip_blocked(addr_str) and not _ip_allowed_by_allowlist(addr):
             raise PermissionError(
-                f"MCP URL '{url}' resolved to internal address {addr_str}"
+                f"MCP URL '{url}' resolved to internal address {addr_str}. "
+                f"To allow this address, add \"{addr_str}\" or its network "
+                "(for example \"192.168.0.0/16\") to web.ssrf_allowlist in "
+                "your settings."
             )
         if addr_str not in validated_ips:
             validated_ips.append(addr_str)

@@ -117,6 +117,14 @@ def _print_redacted(server: Dict[str, Any]) -> None:
         print("  env names    : " + ", ".join(view["env_var_names"]))
     if view["bearerTokenEnvVar"]:
         print(f"  token env    : {view['bearerTokenEnvVar']}")
+    if view.get("auth"):
+        details = ", ".join(
+            f"{field} from {source}"
+            for field, source in view["auth"].items()
+            if field != "type"
+        )
+        line = f"  auth           : {view['auth']['type']}"
+        print(line + (f" ({details})" if details else ""))
     if view["tools"]:
         print("  tools        : " + ", ".join(view["tools"]))
     if view["toolsets"]:
