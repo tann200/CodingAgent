@@ -495,7 +495,7 @@ class ChatDisplayMixin(AgentAppProtocol):
         self._finalize_stream()
         logger.info("Agent final response received")
         artifact = AgentArtifact(
-            content=event.content, title="Response", kind="markdown"
+            content=event.content, title="Response", kind="answer"
         )
         await self._mount_chat_widget(artifact)
         await self._add_answer_actions(event.content)

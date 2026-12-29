@@ -48,8 +48,10 @@ class AppAnswerActionsMixin(AgentAppProtocol):
             f"[@click=app.copy_code({number}, {index})]Copy code{f' {index}' if len(blocks) > 1 else ''}[/]"
             for index in range(1, min(len(blocks), 5) + 1)
         ]
-        await self._mount_chat_widget(
-            Static("  ".join(links) + "  [dim]Alt+C[/]", classes="answer_actions", markup=True))
+        actions = "  ".join(links) + "  [dim]Alt+C[/]"
+        line = Static(actions, classes="answer_actions end_line", markup=True)
+        self._end_line = (line, actions)  # the end of the task adds mode, model and seconds
+        await self._mount_chat_widget(line)
         self._offer_reply_options(content, number)
 
     def _answer(self, number: int) -> str:

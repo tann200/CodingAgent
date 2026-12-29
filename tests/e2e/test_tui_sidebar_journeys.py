@@ -21,14 +21,14 @@ async def test_sidebar_breakpoint_override_and_queue(workspace):  # noqa: F811
         for width in (111, 110, 109, 110):
             await pilot.resize_terminal(width, 55)
             assert panel.display == (width >= 110)
-            assert ("MODEL & BUDGET" in screen_text(app)) == panel.display
+            assert ("CONTEXT" in screen_text(app)) == panel.display
         await pilot.press("ctrl+b")
         for width in (109, 111):
             await pilot.resize_terminal(width, 55)
             assert not panel.display
         await pilot.press("ctrl+b")
         await pilot.resize_terminal(109, 55)
-        assert panel.display and "MODEL & BUDGET" in screen_text(app)
+        assert panel.display and "CONTEXT" in screen_text(app)
         # A separate backend queue reports via the scoped typed bus. Exercise
         # composition with user-entered prompts and discard foreign sessions.
         bus = app._bridge._bus
@@ -41,7 +41,7 @@ async def test_sidebar_breakpoint_override_and_queue(workspace):  # noqa: F811
             assert f"Pending: 2 | Queue: {3 + count}" in screen_text(app)
         await pilot.press(*"/new", "enter")
         assert not app._queued_messages
-        assert "Pending: 0 | Queue: 0" in screen_text(app)
+        assert "Queue:" not in screen_text(app)
 
 
 async def test_sidebar_provider_usage_and_new_session(workspace, chat_endpoint):  # noqa: F811
@@ -59,10 +59,10 @@ async def test_sidebar_provider_usage_and_new_session(workspace, chat_endpoint):
             # request reached the fake endpoint). 12s matches the server-side
             # hold budget and keeps the per-test total far inside --timeout.
             assert await _wait_until(pilot, lambda: bool(turns), timeout=12)
-            assert "Phase:" in screen_text(app)
+            assert "Working" in screen_text(app)
         finally:
             release.set()
-        assert await _wait_until(pilot, lambda: "Phase: success" in screen_text(app), timeout=8)
+        assert await _wait_until(pilot, lambda: "Phase: success" in str(app.query_one("#sb_task_status").render()), timeout=8)
         assert "In: 23 | Out: 7" in screen_text(app), screen_text(app)
         _totals = orch.cost_tracker.token_totals()
         assert _totals["input_tokens"] == 23
@@ -81,10 +81,10 @@ async def test_sidebar_provider_usage_and_new_session(workspace, chat_endpoint):
         # TG-9: turns[i] holds the user-message contents; the last is the
         # trailing <turn_state> reminder, so scan all user messages.
         assert len(turns) == 3 and any("later" in c for c in turns[2])
-        assert "Pending: 0 | Queue: 0" in screen_text(app)
+        assert "Queue:" not in screen_text(app)
         assert "In: 69 | Out: 21" in screen_text(app)
         await pilot.press(*"/new", "enter")
-        assert "Phase: success" not in screen_text(app)
+        assert "Phase: success" not in str(app.query_one("#sb_task_status").render())
         show_start_view(app, False)  # the sidebar belongs to a conversation
         await pilot.pause()
         assert "In: — | Out: —" in screen_text(app)
@@ -94,8 +94,8 @@ async def test_sidebar_provider_usage_and_new_session(workspace, chat_endpoint):
         assert await _wait_until(pilot, lambda: "number" in screen_text(app), timeout=3)
         await pilot.press("down", "enter")
         assert await _wait_until(pilot, lambda: "forty two" in screen_text(app), timeout=3)
-        assert not app._queued_messages and "Pending: 0 | Queue: 0" in screen_text(app)
-        assert "Phase: success" not in screen_text(app)
+        assert not app._queued_messages and "Queue:" not in screen_text(app)
+        assert "Phase: success" not in str(app.query_one("#sb_task_status").render())
 
 
 @pytest.mark.parametrize(("chat_endpoint", "expected"), [
@@ -111,6 +111,6 @@ async def test_usage_absent_or_zero(workspace, chat_endpoint, expected):  # noqa
     orch._provider_name = "openai_compat"
     async with app.run_test(size=(150, 55)) as pilot:
         await pilot.press(*"number", "enter")
-        assert await _wait_until(pilot, lambda: "Receipt [SUCCESS]" in screen_text(app), timeout=8)
+        assert await _wait_until(pilot, lambda: bool(app.query(".task_receipt_card")), timeout=8)
         assert expected in screen_text(app)
-        assert ("Est. cost: —" if "—" in expected else "Est. cost: $0.0000") in screen_text(app)
+        assert "Est. cost" not in screen_text(app)

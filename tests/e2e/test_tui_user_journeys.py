@@ -200,10 +200,10 @@ async def test_menu_navigation_and_responsive_sidebar(workspace):
     async with app.run_test(size=(130, 44)) as pilot:
         show_start_view(app, False)  # the sidebar belongs to a conversation
         await pilot.pause()
-        assert "MODEL & BUDGET" in screen_text(app)
+        assert "CONTEXT" in screen_text(app)
         await pilot.resize_terminal(95, 36)
         assert not app.query_one("#right_sidebar").display
-        assert "MODEL & BUDGET" not in screen_text(app)
+        assert "CONTEXT" not in screen_text(app)
         await pilot.resize_terminal(130, 44)
         assert app.query_one("#right_sidebar").display
         await pilot.press("ctrl+p")
@@ -215,7 +215,7 @@ async def test_menu_navigation_and_responsive_sidebar(workspace):
         await pilot.resize_terminal(145, 46)
         assert not app.query_one("#right_sidebar").display
         await pilot.press("ctrl+b")
-        assert "FILES MODIFIED" in screen_text(app)
+        assert app.query_one("#right_sidebar").display and "CONTEXT" in screen_text(app)
         await pilot.press("ctrl+r")
         assert app.screen.query_one("#sessions_search").is_on_screen
         assert "Sessions" in screen_text(app)
@@ -917,14 +917,14 @@ async def test_typed_prompt_response_receipt_and_history(workspace, chat_endpoin
             assert any("what\nnumber" in c for c in turns[0])
             assert area.text == ""
             assert app._bridge.history == [("user", "what\nnumber")]
-            assert "You: what" in screen_text(app)
-            assert "Phase:" in screen_text(app)
+            assert "what" in screen_text(app)
+            assert "Working" in screen_text(app)
         finally:
             release.set()
         assert await _wait_until(pilot, lambda: "forty two" in screen_text(app), timeout=8)
-        assert await _wait_until(pilot, lambda: "Receipt [SUCCESS]" in screen_text(app), timeout=5)
+        assert await _wait_until(pilot, lambda: bool(app.query(".task_receipt_card")), timeout=5)
         assert screen_text(app).count("forty two") == 1
-        assert "Phase: success" in screen_text(app)
+        assert "Phase: success" in str(app.query_one("#sb_task_status").render())
         assert await pilot.click("#user_input")
         await pilot.press(*"next", "enter")
         assert await _wait_until(pilot, lambda: "next number is 43" in screen_text(app), timeout=8)
@@ -959,12 +959,12 @@ async def test_edit_updates_sidebar_and_expandable_evidence(workspace, monkeypat
         assert await _wait_until(pilot, lambda: bool(app.query(".task_receipt_summary")), timeout=15)
         jump = app.query_one("#jump_to_latest_btn")
         assert await _wait_until(
-            pilot, lambda: jump.display or "Receipt [" in screen_text(app), timeout=3
+            pilot, lambda: jump.display or "Done" in screen_text(app), timeout=3
         )
         if jump.display:
             assert await pilot.click(jump)
             assert not jump.display
-        assert await _wait_until(pilot, lambda: "Receipt [SUCCESS]" in screen_text(app), timeout=3), (
+        assert await _wait_until(pilot, lambda: "✓ Done" in screen_text(app), timeout=3), (
             app._latest_receipt["outcome"], app._latest_receipt["checks_failed"],
             app._latest_receipt["settlement"], len(app.query(".user_msg")),
         )
@@ -973,7 +973,7 @@ async def test_edit_updates_sidebar_and_expandable_evidence(workspace, monkeypat
         assert "calc.py" in str(app.query_one("#sb_files").render())
         assert int(str(app.query_one("#sb_tool_count").render())) == len(starts) >= 2
         assert str((workspace / "calc.py").resolve()) in app._latest_receipt["files"]
-        assert f"Settlement: {app._latest_receipt['settlement']}" in screen_text(app)
+        assert "Changed     calc.py" in screen_text(app)
         evidence_title = app.query_one(".task_receipt_evidence CollapsibleTitle")
         evidence_title.scroll_visible(animate=False)
         await pilot.pause(0.05)
@@ -984,4 +984,4 @@ async def test_edit_updates_sidebar_and_expandable_evidence(workspace, monkeypat
         await pilot.press(*"/new", "enter")
         assert str(app.query_one("#sb_files").render()) == "None"
         assert str(app.query_one("#sb_tool_count").render()) == "0"
-        assert "Settlement:" not in screen_text(app)
+        assert "Changed" not in screen_text(app)

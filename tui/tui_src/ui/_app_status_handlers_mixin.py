@@ -35,7 +35,8 @@ from .bus import (
     TokenUsageEvent,
 )
 from .components import SideBySideDiff
-from .components.task_receipt import TaskReceiptCard, quiet_receipt, settlement_words
+from .calm_view import end_words, refresh, show_mcp_servers
+from .components.task_receipt import TaskReceiptCard, settlement_words, went_quietly
 from .logging import get_logger
 
 from ._app_protocol import AgentAppProtocol
@@ -161,6 +162,7 @@ class AppStatusHandlersMixin(AgentAppProtocol):
     def handle_status(self: AgentAppProtocol, event) -> None:
         logger.info(f"Status: {event.message}")
         self._update_status_text(event.message)
+        self._say_status(str(event.message))
         self.notify(str(event.message), timeout=3, markup=False)
 
     @on(RoleTransitionEvent)
@@ -258,7 +260,11 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         line = Static("", id="working_line", markup=False)
         line.display = False
         self.mount(line, before="#user_input")
+        self._topic, self._end_line = "", None
+        self.mount(Static("", id="mode_line"), after="#user_input")
         add_start_view(self)
+        show_mcp_servers(self)
+        refresh(self)
         show_branch(self)
 
     def _run_clock(self: AgentAppProtocol, running: bool) -> None:
@@ -274,7 +280,7 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         if not running:
             show_branch(self)
             return
-        self._now_doing, started = "", going if going is not None and timer is not None else time.monotonic()
+        self._now_doing, self._status_words, started = "", "", going if going is not None and timer is not None else time.monotonic()
         self._clock_started, calls = started, self._tool_call_count
 
         def tick() -> None:
@@ -282,7 +288,7 @@ class AppStatusHandlersMixin(AgentAppProtocol):
             waiting = "the model thinks"
             if self._tool_call_count == calls and seconds >= 5:
                 waiting = "the model reads your message; the first answer takes the longest"
-            doing = getattr(self, "_now_doing", "") or waiting
+            doing = self._now_doing or getattr(self, "_status_words", "") or waiting
             for line in self.query("#working_line"):
                 cast("Static", line).update(f"{'●' if seconds % 2 == 0 else '○'} Working {seconds} s: {doing}   (Esc twice stops)")
             self.query_one("#sb_task_status", Static).update(escape(f"Phase: working {seconds} s | {doing} | Esc to cancel"))
@@ -293,6 +299,15 @@ class AppStatusHandlersMixin(AgentAppProtocol):
             tick()
         except Exception as exc:
             logger.debug("no clock: %s", exc)
+
+    def _say_status(self: AgentAppProtocol, message: str) -> None:
+        """What the agent says about itself, such as "Reviewing the change", beside the clock."""
+        words = "" if message.lower() in ("idle", "ready", "") else message
+        self._status_words = words
+        if getattr(self, "_clock_timer", None) is None:
+            for line in self.query("#working_line"):
+                line.display = bool(words)
+                cast("Static", line).update(f"● {words}")
 
     def _count_file_changes(self: AgentAppProtocol, data: object) -> None:
         """Add up the changed lines of each file for the sidebar."""
@@ -333,6 +348,7 @@ class AppStatusHandlersMixin(AgentAppProtocol):
             count = f"  [#22c55e]+{added}[/] [#ff5555]−{removed}[/]" if added or removed else ""
             lines.append(f"[#22c55e]✓[/] {escape(path)}{count}")
         self.query_one("#sb_files", Static).update("\n".join(lines) if lines else "None")
+        refresh(self)
 
     @on(TaskReceiptEvent)
     async def handle_task_receipt(self: AgentAppProtocol, event) -> None:
@@ -353,12 +369,17 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         if receipt.get("settlement"):
             self.query_one("#sb_status", Static).update(f"Settlement: {escape(settlement_words(receipt['settlement']))}")
 
-        quiet = quiet_receipt(receipt)
-        if quiet:
-            await self._mount_chat_widget(Static(quiet, classes="system_msg task_receipt_card", markup=False))
+        words = end_words(self, float((receipt.get("timings") or {}).get("total_ms") or 0) / 1000)
+        if went_quietly(receipt):
+            line, self._end_line = self._end_line, None
+            if line is None:
+                await self._mount_chat_widget(Static(words, classes="end_line task_receipt_card", markup=False))
+            else:  # the line with the copy links, under the answer
+                line[0].update(f"{escape(words)}    {line[1]}")
+                line[0].add_class("task_receipt_card")
             return
         workdir = str(getattr(self._bridge, "working_dir", "") or "")
-        card = TaskReceiptCard({**receipt, "files": [short_path(name, workdir) for name in receipt.get("files") or []]})
+        card = TaskReceiptCard({**receipt, "files": [short_path(name, workdir) for name in receipt.get("files") or []]}, words)
         await self._mount_chat_widget(card)
 
     # ── File modification ─────────────────────────────────────────────────

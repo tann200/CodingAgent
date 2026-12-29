@@ -3,12 +3,13 @@
 Screen { background: $background; color: $text; padding: 0 1; }
 
 /* ── Provider banner ───────────────────────────────────────────────────── */
-#provider_banner { dock: top; height: 1; padding: 0 1; color: $text; background: $panel; }
+/* Mode, model and server stand under the message box; up here only what went wrong. */
+#provider_banner { display: none; dock: top; height: 1; padding: 0 1; color: $text; background: $panel; }
 #provider_banner.connected { background: $success-darken-2; color: $text; }
-#provider_banner.error     { background: $error-darken-2; color: $text; }
+#provider_banner.error     { display: block; background: $error-darken-2; color: $text; }
 
 /* ── Header ────────────────────────────────────────────────────────────── */
-Header { background: $surface; color: $text; height: 1; text-style: bold; }
+Header { display: none; background: $surface; color: $text; height: 1; text-style: bold; }
 
 /* ── Main layout ───────────────────────────────────────────────────────── */
 #main_workspace { layout: horizontal; height: 1fr; }
@@ -35,6 +36,7 @@ Header { background: $surface; color: $text; height: 1; text-style: bold; }
 #main_workspace.start #chat_log, #main_workspace.start #right_sidebar { display: none; }
 #main_workspace.start #right_sidebar.wanted { display: block; }
 #main_workspace.start #left_column { align: center middle; }
+#main_workspace.start #mode_line { width: 90; max-width: 100%; }
 #main_workspace.start #user_input { width: 90; max-width: 100%; }
 
 /* ── Console panel (left pillar) ───────────────────────────────────────── */
@@ -75,20 +77,28 @@ Header { background: $surface; color: $text; height: 1; text-style: bold; }
     background: $surface;
     color: $text;
 }
+#mode_line { height: 1; padding: 0 2; }
+.end_line { color: $text-muted; padding: 0 1; margin: 0 0 1 0; }
+StreamView > .stream_role_header { display: none; }
 #working_line { height: 1; padding: 0 2; color: $warning; }
 #user_input.input_locked { border: round $warning; background: $boost; }
 
 /* ── Footer ────────────────────────────────────────────────────────────── */
 #coding_footer { dock: bottom; height: 1; background: $surface; margin-top: 0; }
-#status_left   { width: 1fr; content-align: left middle; color: $text-muted; }
-#status_right  { width: auto; content-align: right middle; color: $text-muted; }
+#status_left   { display: none; width: 1fr; content-align: left middle; color: $text-muted; }
+#status_right  { width: 1fr; padding: 0 1; content-align: left middle; color: $text-muted; }
 #perm_count_chip { width: auto; content-align: right middle; padding: 0 1; }
-#mcp_status_chip { width: auto; content-align: right middle; padding: 0 1; color: $text-muted; }
 
 /* ── Right sidebar (auto-hidden < 110 cols, Ctrl+B toggle) ─────────────── */
 #right_sidebar        { width: 40; height: 1fr; dock: right; border-left: solid $panel; padding: 0 1; background: $surface; }
 #right_sidebar.hidden { display: none; }
 
+#sb_topic { text-style: bold; width: 100%; height: auto; }
+/* Kept for commands and for the state they hold, but shown elsewhere: the working line and the line under the message box. */
+#sb_task_status, #sb_status, #sb_role, #sb_provider, #sb_model_info, #sb_plan_bar, #sb_plan_desc, #sb_tool_activity, #sb_tool_count,
+#mcp_status_chip { display: none; }
+TaskReceiptCard Collapsible { background: transparent; border: none; padding: 0; margin: 0; }
+#sb_workdir { margin-top: 1; }
 .sb_title { text-style: bold; color: $text-muted; margin-top: 1; margin-bottom: 0; }
 #right_sidebar > .sb_title:first-of-type { margin-top: 0; }
 #sb_task_status     { color: $text; }
@@ -102,7 +112,7 @@ Header { background: $surface; color: $text; height: 1; text-style: bold; }
 #sb_tool_count      { color: $warning; }
 
 /* ── SideBySideDiff & InlineDiff ───────────────────────────────────────── */
-SideBySideDiff, InlineDiff { height: auto; margin: 1 0; border: solid $panel; background: $surface; }
+SideBySideDiff, InlineDiff { height: auto; margin: 1 0; padding: 0 1; border: none; background: $surface; }
 SideBySideDiff .sbs_header, InlineDiff .sbs_header { height: 1; padding: 0 1; background: $panel; color: $text-muted; text-style: bold; }
 SideBySideDiff .sbs_panels { height: auto; }
 SideBySideDiff .sbs_col { width: 1fr; height: auto; padding: 0 1; overflow: hidden hidden; }
@@ -146,7 +156,7 @@ ProviderConfigScreen { align: center middle; }
 AgentArtifact { margin: 1 0; height: auto; }
 StreamView    { height: auto; }
 .answer_actions { height: auto; padding: 0 1; margin: 0 0 1 0; color: $text-muted; }
-TaskReceiptCard { margin: 1 0; padding: 0 1; height: auto; border: solid $panel; background: $surface; }
+TaskReceiptCard { margin: 0 0 1 0; padding: 0 1; height: auto; border: none; background: $surface; }
 .task_receipt_summary { height: auto; }
 .task_receipt_evidence { height: auto; margin-top: 0; }
 #sessions_actions { height: auto; margin-top: 1; }

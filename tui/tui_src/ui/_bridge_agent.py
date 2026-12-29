@@ -389,5 +389,6 @@ class BridgeAgentMixin(AgentBridgeProtocol):
             return
         try:
             self._schedule_callback(self.app._update_status_text, text)
+            self._schedule_callback(self.app._say_status, text)
         except Exception:
             pass

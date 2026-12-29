@@ -131,7 +131,7 @@ async def test_stream_and_recovery(stream_workspace, stream_server, monkeypatch)
                 for m in requests[0]["messages"]
                 if m.get("role") == "user"
             )
-            assert "You: Explain [bold]π[/bold] 東京" in screen_text(app)
+            assert "Explain [bold]π[/bold] 東京" in screen_text(app)
             if mode in {"normal", "cancel"}:
                 assert await _wait_until(pilot, lambda: partial in screen_text(app), timeout=4)
                 assert screen_text(app).count("Café") == 1

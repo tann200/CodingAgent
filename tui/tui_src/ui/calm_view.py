@@ -1,0 +1,86 @@
+"""What is always visible around the conversation: enough to know what goes on, and nothing twice."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from rich.markup import escape
+from textual.widgets import Label, Static
+
+from ._bridge_ui_services import BridgeUiServicesMixin
+
+_FINE = {"connected", "reachable", "model ready", "configured"}
+
+
+def short_number(value: int) -> str:
+    return f"{value / 1000:.1f}k".replace(".0k", "k") if value >= 1000 else str(value)
+
+
+def topic_of(text: str) -> str:
+    """The first words of a conversation as its name."""
+    words = " ".join(re.sub(r"[`*#]", "", text).split())
+    return words if len(words) <= 60 else words[:60].rsplit(" ", 1)[0] + "…"
+
+
+def mode_words(app: Any) -> str:
+    return "PLAN" if app.active_role == "strategic" else "BUILD"
+
+
+def model_words(app: Any) -> str:
+    model = str(app.query_one("#sb_model_info", Static).render()).strip()
+    return "" if model in ("", "—") else model
+
+
+def show_mode_line(app: Any) -> None:
+    """Under the message box: mode, model, server, context, and whether changes need a yes."""
+    from .components.status_bar import ROLE_COLORS
+
+    provider, _, state = str(app.query_one("#sb_provider", Static).render()).partition(": ")
+    server = escape(provider) if state in _FINE else f"[bold #ff5555]{escape(provider)}{f' ({escape(state)})' if state else ''}[/]"
+    color = ROLE_COLORS.get(app.active_role, "#3b82f6")
+    mode = f"[bold {color}]{mode_words(app)}[/]" + (" [dim](reads only)[/]" if app.active_role == "strategic" else "")
+    parts = [mode, escape(model_words(app)), f"[dim]{server}[/]" if state in _FINE else server]
+    limit = int(app.context_window or 0)
+    if app.total_tokens and limit:
+        parts.append(f"[dim]{short_number(app.total_tokens)} of {short_number(limit)} ({app.total_tokens / limit * 100:.0f}%)[/]")
+    autonomous, permissive = BridgeUiServicesMixin.get_autonomy_state()
+    if autonomous:
+        parts.append("[bold #ff8800]\\[auto][/]" + (" [bold #ff5555]\\[permissive][/]" if permissive else ""))
+    app.query_one("#mode_line", Static).update("  ·  ".join(part for part in parts if part))
+
+
+def show_sidebar(app: Any) -> None:
+    """Parts of the sidebar without content take no room."""
+    app.query_one("#sb_session").display = bool(app.pending_tasks or app.queue_size or app._pending_perm_count)
+    app.query_one("#sb_cost").display = app._session_cost > 0
+    for name in ("#sb_files_title", "#sb_files"):
+        app.query_one(name).display = bool(app._modified_files)
+    app.query_one("#sb_topic", Label).update(app._session_custom_title or getattr(app, "_topic", "") or "New conversation")
+
+
+def show_mcp_servers(app: Any, running: bool = False) -> None:
+    servers = BridgeUiServicesMixin.list_mcp_servers(app._bridge.working_dir or None)
+    lines = []
+    for server in servers:
+        on = server.get("enabled", True) is not False
+        state = "on" if on and running else "ready" if on else "off"
+        lines.append(f"[{'#22c55e' if on and running else 'dim'}]•[/] {escape(str(server.get('name') or '?'))} [dim]{state}[/]")
+    app.query_one("#sb_mcp", Static).update("\n".join(lines))
+    for name in ("#sb_mcp_title", "#sb_mcp"):
+        app.query_one(name).display = bool(servers)
+
+
+def refresh(app: Any) -> None:
+    """Called after every change of the status; parts that are not there yet, or a test double, are skipped."""
+    for show in (show_mode_line, show_sidebar):
+        try:
+            show(app)
+        except Exception:  # noqa: BLE001, S112 -- the display never stops the work
+            continue
+
+
+def end_words(app: Any, seconds: float) -> str:
+    """The quiet line under an answer."""
+    parts = [mode_words(app), model_words(app), f"{seconds:.1f} s" if 0 < seconds < 10 else f"{int(seconds)} s" if seconds else ""]
+    return "  ·  ".join(part for part in parts if part)

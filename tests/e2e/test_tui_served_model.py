@@ -271,7 +271,7 @@ async def test_the_window_appears_before_the_server_answers(workspace, monkeypat
         show_start_view(app, False)  # the sidebar belongs to a conversation
         # The window is up while the server has not answered: the start did
         # not wait for the question.
-        assert await _wait_until(pilot, lambda: "Status:" in screen_text(app), timeout=10)
+        assert await _wait_until(pilot, lambda: "CONTEXT" in screen_text(app), timeout=10)
         assert await _wait_until(pilot, lambda: server.hits >= 1, timeout=5)
         assert not server.answered
         hold.set()

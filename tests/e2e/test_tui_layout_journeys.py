@@ -69,5 +69,5 @@ async def test_scroll_anchor_and_jump(workspace, monkeypatch):  # noqa: F811
         assert await _wait_until(pilot, lambda: not app.agent_running and bool(app.query(".task_receipt_card")))
         assert log.scroll_y == 0 and "Jump to latest" in screen_text(app)
         assert await pilot.click("#jump_to_latest_btn")
-        assert await _wait_until(pilot, lambda: log.is_vertical_scroll_end and "Receipt" in screen_text(app), timeout=3)
+        assert await _wait_until(pilot, lambda: log.is_vertical_scroll_end and "Copy answer" in screen_text(app), timeout=3)
         assert "Jump to latest" not in screen_text(app)

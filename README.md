@@ -124,10 +124,12 @@ incomplete; wait for the receipt before retrying with `/continue`. Late
 chunks that race ahead of the final response are dropped so the final
 answer is rendered exactly once.
 
-The sidebar hides below 110 columns until you toggle it manually. It shows
-the current context budget separately from provider-reported input/output
-totals and estimated cost. A dash means no usage has been reported yet.
-`/queue` adds follow-ups to run after the current task. Starting a new
+The line under the message box shows mode, model, server and context. The sidebar
+shows the name of the conversation, tasks, changed files, tokens, MCP servers and the
+project with its Git branch; parts without content are left out, and waiting prompts
+appear only while there are any. It is hidden before the first message and below 110
+columns until you toggle it. After a change, the chat says what was changed and checked;
+"Details" holds the full receipt. Starting a new
 session or switching sessions clears queued prompts and sidebar totals.
 
 Layout and endurance are exercised at 80×24, 110×32 and 160×50 in light and

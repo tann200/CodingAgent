@@ -36,7 +36,7 @@ def branch_of(folder: str | Path) -> str:
 
 def add_start_view(app: Any) -> None:
     app.mount(Static("CodingAgent", id="start_title", markup=False), before="#user_input")
-    app.mount(Static("", id="start_info", markup=False), after="#user_input")
+    app.mount(Static("", id="start_info", markup=False), after="#mode_line")
     show_start_view(app, True)
 
 
@@ -51,13 +51,10 @@ def show_start_view(app: Any, shown: bool) -> None:
 
 
 def refresh_start_view(app: Any) -> None:
-    """Mode and model, then the project; they change while the start is shown."""
     folder = str(Path(app._bridge.working_dir or ".").resolve())
     branch = branch_of(folder)
-    mode = "PLAN (reads only)" if app.active_role == "strategic" else "BUILD"
-    model = str(app.query_one("#provider_banner", Static).render()).strip()
     for info in app.query("#start_info"):
-        info.update(f"{mode}  ·  {model}\n{folder}{f'   ({branch})' if branch else ''}\n\n{_HINTS}")
+        info.update(f"{folder}{f'   ({branch})' if branch else ''}\n\n{_HINTS}")
 
 
 def show_branch(app: Any) -> None:

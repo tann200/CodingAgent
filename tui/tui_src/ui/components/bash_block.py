@@ -23,7 +23,7 @@ class BashBlock(Vertical):
     BashBlock {
         layout: vertical;
         height: auto;
-        border: round $panel;
+        border: none;
         background: $surface;
         padding: 0 1;
         margin-bottom: 1;

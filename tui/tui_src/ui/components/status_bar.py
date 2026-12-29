@@ -24,6 +24,7 @@ from textual.widgets import Static
 from ..logging import get_logger
 
 from .._app_protocol import AgentAppProtocol
+from ..calm_view import refresh
 
 if TYPE_CHECKING:
     pass
@@ -67,6 +68,7 @@ class StatusBarMixin(AgentAppProtocol):
         self.query_one("#sb_session", Static).update(
             f"Pending: {self.pending_tasks} | Queue: {self.queue_size}{approvals}"
         )
+        refresh(self)
 
     def _update_perm_badge(self: AgentAppProtocol, delta: int = 0) -> None:
         """GAP-FOOTER-1: update the pending-permission count chip in the footer."""
@@ -91,12 +93,7 @@ class StatusBarMixin(AgentAppProtocol):
         """Update ``#sb_role`` sidebar widget and ``App.sub_title``."""
         label = ROLE_LABELS.get(role, role.upper().replace("_", " "))
         color = ROLE_COLORS.get(role, "#888888")
-        from ..start_view import refresh_start_view
-
-        try:
-            refresh_start_view(self)
-        except Exception:
-            pass
+        refresh(self)
         try:
             self.query_one("#sb_role", Static).update(f"[bold {color}]{label}[/]")
             self.sub_title = f"AGENT: {label}"
@@ -137,6 +134,7 @@ class StatusBarMixin(AgentAppProtocol):
             )
         except Exception:
             pass
+        refresh(self)
 
     # ------------------------------------------------------------------
     # MCP status chip (footer)
@@ -203,6 +201,7 @@ class StatusBarMixin(AgentAppProtocol):
             )
         except Exception:
             pass
+        refresh(self)
         if model:
             try:
                 self.query_one("#sb_model_info", Static).update(model)
@@ -214,6 +213,7 @@ class StatusBarMixin(AgentAppProtocol):
                 )
             except Exception:
                 pass
+            refresh(self)
 
     # ------------------------------------------------------------------
     # Status text (sidebar)

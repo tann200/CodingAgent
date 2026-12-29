@@ -311,7 +311,7 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
                         await self._mount_chat_widget(notice)
                         if args:
                             user_w = Label(
-                                f"[bold #3b82f6]You:[/] /{escape(_skill_meta.name)} {escape(args)}",
+                                f"/{escape(_skill_meta.name)} {escape(args)}",
                                 classes="user_msg",
                                 markup=True,
                             )
@@ -332,7 +332,7 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
                         event.command if not event.args else f"{event.command} {event.args}"
                     )
                     widget = Label(
-                        f"[bold #3b82f6]You:[/] /{escape(val)}",
+                        f"/{escape(val)}",
                         classes="user_msg",
                         markup=True,
                     )
@@ -349,7 +349,7 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
         elif self.agent_running:
             self.notify("Wait for the current task to finish first", severity="warning")
         else:
-            words = Label(f"[bold #3b82f6]You:[/] /unfinished {escape(args)}", classes="user_msg", markup=True)
+            words = Label(f"/unfinished {escape(args)}", classes="user_msg", markup=True)
             await self._mount_chat_widget(words)
             self._bridge.send_prompt(task)
 

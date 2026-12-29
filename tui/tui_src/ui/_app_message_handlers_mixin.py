@@ -31,7 +31,7 @@ from .events import AgentInterrupt, SlashCommand, ToolPermissionApproved
 from .logging import get_logger
 
 from ._app_protocol import AgentAppProtocol
-from .start_view import refresh_start_view
+from .calm_view import refresh, show_mcp_servers, topic_of
 
 logger = get_logger("app_msghandlers")
 
@@ -118,7 +118,7 @@ class AppMessageHandlersMixin(AgentAppProtocol):
             self.query_one("#sb_model_info", Static).update(event.model)
             banner = self.query_one("#provider_banner", Static)
             banner.update(f"  {event.provider}  ·  {event.model}")
-            refresh_start_view(self)
+            refresh(self)
         except Exception:
             pass
 
@@ -191,6 +191,7 @@ class AppMessageHandlersMixin(AgentAppProtocol):
     @on(McpServerStatusEvent)
     def handle_mcp_status(self: AgentAppProtocol, event) -> None:
         self._update_mcp_status_chip(event.running, event.count, event.has_error)
+        show_mcp_servers(self, event.running)
 
     # ── Tool permission gate ───────────────────────────────────────────────
 
@@ -265,6 +266,7 @@ class AppMessageHandlersMixin(AgentAppProtocol):
                 f"In: {self._session_input_tokens:,} | Out: {self._session_output_tokens:,}"
             )
             self.query_one("#sb_cost", Static).update(f"Est. cost: ${self._session_cost:.4f}")
+            refresh(self)
         except Exception:
             pass
 
@@ -304,7 +306,7 @@ class AppMessageHandlersMixin(AgentAppProtocol):
                 else raw_val[:200] + f"… ({len(raw_val)} chars)"
             )
             q_widget = Static(
-                f"[bold #3b82f6]You:[/] {escape(display_val_q)}  [bold #a78bfa reverse] INJECTING [/]",
+                f"{escape(display_val_q)}  [bold #a78bfa reverse] INJECTING [/]",
                 classes="user_msg",
                 markup=True,
             )
@@ -331,9 +333,11 @@ class AppMessageHandlersMixin(AgentAppProtocol):
             pass
 
         widget = Label(
-            f"[bold #3b82f6]You:[/] {escape(display_val)}", classes="user_msg", markup=True
+            f"{escape(display_val)}", classes="user_msg", markup=True
         )
         await self._mount_chat_widget(widget)
+        self._topic, self._end_line = self._topic or topic_of(raw_val), None
+        refresh(self)
         self._run_clock(True)
 
         self._last_task_text = val

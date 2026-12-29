@@ -39,7 +39,7 @@ async def test_restart_search_fork_resume_and_delete(workspace, monkeypatch):  #
     _bind_scripted_llm(monkeypatch, app, ["Answer: original text."])
     async with app.run_test(size=(140, 50)) as pilot:
         await submit(app, pilot, "Explain alpha")
-        assert await _wait_until(pilot, lambda: "Receipt [SUCCESS]" in screen_text(app), timeout=10)
+        assert await _wait_until(pilot, lambda: bool(app.query(".task_receipt_card")), timeout=10)
         await submit(app, pilot, "/rename Alpine")
         assert "Session renamed: Alpine" in screen_text(app)
         sid = app._session_id
@@ -99,7 +99,7 @@ async def test_private_turn_and_restart(workspace, tmp_path, monkeypatch):  # no
     _bind_scripted_llm(monkeypatch, app, ["Answer: quiet-canary-output."])
     async with app.run_test(size=(140, 50)) as pilot:
         await submit(app, pilot, "Explain quiet-canary-input")
-        assert await _wait_until(pilot, lambda: "Receipt [SUCCESS]" in screen_text(app), timeout=10)
+        assert await _wait_until(pilot, lambda: bool(app.query(".task_receipt_card")), timeout=10)
         assert "quiet-canary-output" in screen_text(app)
         await submit(app, pilot, "/export")
         assert "private mode" in screen_text(app)
@@ -125,7 +125,7 @@ async def test_redacted_export_failure_and_retry(workspace, tmp_path, monkeypatc
     _bind_scripted_llm(monkeypatch, app, ["Visible answer."])
     async with app.run_test(size=(140, 50)) as pilot:
         await submit(app, pilot, f"Explain this sample: api_key={secret}")
-        assert await _wait_until(pilot, lambda: "Receipt [SUCCESS]" in screen_text(app), timeout=10)
+        assert await _wait_until(pilot, lambda: bool(app.query(".task_receipt_card")), timeout=10)
         replace = os.replace
 
         def fail_redaction(_text):

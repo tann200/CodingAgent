@@ -23,15 +23,33 @@ def settlement_words(settlement: object) -> str:
     return f"{settlement} ({words})" if words else str(settlement)
 
 
-def quiet_receipt(receipt: Mapping[str, Any]) -> str:
-    """One line for a task that went well and changed and checked nothing, such as a question."""
+def went_quietly(receipt: Mapping[str, Any]) -> bool:
+    """A task that went well and changed and checked nothing, such as a question: one line is enough."""
     told = ("files", "checks_passed", "checks_failed", "tests_not_run", "residual_files", "reason")
     if receipt.get("outcome") != "success" or any(receipt.get(name) for name in told):
-        return ""
-    if str(receipt.get("settlement") or "no_open_snapshot") != "no_open_snapshot":
-        return ""
-    seconds = int(float((receipt.get("timings") or {}).get("total_ms") or 0) / 1000)
-    return "Receipt [SUCCESS]: nothing was changed" + (f", {seconds} s" if seconds else "")
+        return False
+    return str(receipt.get("settlement") or "no_open_snapshot") == "no_open_snapshot"
+
+
+_OUTCOMES = {
+    "success": "✓ Done", "cancelled": "✗ Stopped", "blocked": "✗ Not finished", "recovery-required": "✗ Needs your attention",
+}
+
+
+def short_receipt(receipt: Mapping[str, Any], end: str = "") -> str:
+    """What a user wants to know at the end: outcome, files, checks, and what needs attention. The rest is in the details."""
+    outcome = str(receipt.get("outcome") or "blocked")
+    lines = [_OUTCOMES.get(outcome, f"✗ {outcome}") + (f"  ·  {end}" if end else "")]
+    kept = {"commit_requested", "committed", "no_open_snapshot"}
+    settlement = str(receipt.get("settlement") or "no_open_snapshot")
+    rows = (
+        ("Changed", receipt.get("files")), ("Checked", receipt.get("checks_passed")), ("Failed", receipt.get("checks_failed")),
+        ("Not run", [name for name in receipt.get("tests_not_run") or [] if "test" in str(name).lower()]), ("Left behind", receipt.get("residual_files")),
+        ("Files", [_SETTLEMENTS.get(settlement, settlement)] if settlement not in kept else None),
+        ("Reason", [receipt["reason"]] if receipt.get("reason") else None),
+    )
+    lines += [f"  {name:<12}{', '.join(str(item) for item in items)}" for name, items in rows if items]
+    return "\n".join(lines)
 
 
 def format_receipt_text(receipt: Mapping[str, Any]) -> str:
@@ -100,23 +118,24 @@ def format_receipt_evidence(receipt: Mapping[str, Any]) -> str:
 class TaskReceiptCard(Vertical):
     """Compact terminal receipt with a keyboard-expandable evidence section."""
 
-    def __init__(self, receipt: Mapping[str, Any], **kwargs: Any) -> None:
+    def __init__(self, receipt: Mapping[str, Any], end: str = "", **kwargs: Any) -> None:
         super().__init__(classes="task_receipt_card", **kwargs)
         self.receipt: dict[str, Any] = dict(receipt)
+        self._end = end
 
     def compose(self):
         yield Static(
-            format_receipt_text(self.receipt),
+            short_receipt(self.receipt, self._end),
             classes="task_receipt_summary",
             markup=False,
         )
         with Collapsible(
-            title="Evidence & Timings (Enter to expand)",
+            title="Details",
             collapsed=True,
             classes="task_receipt_evidence",
         ):
             yield Static(
-                format_receipt_evidence(self.receipt),
+                f"{format_receipt_text(self.receipt)}\n{format_receipt_evidence(self.receipt)}",
                 classes="task_receipt_evidence_body",
                 markup=False,
             )

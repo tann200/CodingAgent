@@ -10,6 +10,7 @@ from textual.containers import Horizontal
 from textual.widgets import Button, Static
 
 from ._app_protocol import AgentAppProtocol
+from .calm_view import refresh
 from .logging import get_logger
 
 logger = get_logger("app_slash")
@@ -440,6 +441,7 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
 
         try:
             self.sub_title = new_name
+            refresh(self)
         except Exception:
             pass
         self._bridge.publish("session.renamed", {"name": new_name})

@@ -18,6 +18,7 @@ from .bus import SessionHydratedEvent
 from .logging import get_logger
 
 from ._app_protocol import AgentAppProtocol
+from .calm_view import refresh, topic_of
 
 logger = get_logger("app_session")
 
@@ -165,17 +166,19 @@ class AppSessionMixin(AgentAppProtocol):
                 return
             try:
                 if role == "user":
+                    self._topic = self._topic or topic_of(str(content))
                     w = Static(
-                        f"[bold #3b82f6]User:[/] {escape(str(content))}",
+                        f"{escape(str(content))}",
                         classes="user_msg",
                         markup=True,
                     )
                     await self._mount_chat_widget(w)
                 elif role == "assistant":
-                    art = AgentArtifact(content=content, title="Response", kind="markdown")
+                    art = AgentArtifact(content=content, title="Response", kind="answer")
                     await self._mount_chat_widget(art)
             except Exception:
                 return
+        refresh(self)
         self.notify(f"Session restored ({len(event.messages)} messages)")
 
     def _reset_sidebar(self: AgentAppProtocol) -> None:
@@ -199,6 +202,7 @@ class AppSessionMixin(AgentAppProtocol):
             self.query_one("#sb_task_status", Static).update("idle")
             self.query_one("#sb_plan_bar", Static).update("—")
             self.query_one("#sb_plan_desc", Static).update("")
+            self._topic = ""
             self.query_one("#sb_tool_activity", Static).update("—")
             self._update_perm_badge()
             self.query_one("#sb_workdir", Static).update(str(self._bridge.working_dir or "."))
@@ -209,6 +213,7 @@ class AppSessionMixin(AgentAppProtocol):
             self.query_one("#sb_tool_count", Static).update("0")
             self.query_one("#sb_files", Static).update("None")
             self.query_one("#sb_status", Static).update("Status: idle")
+            self._say_status("idle")
             self._update_status_bar()
         except Exception as e:
             logger.error(f"Error resetting sidebar: {e}")

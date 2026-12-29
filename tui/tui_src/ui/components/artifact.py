@@ -2,6 +2,7 @@ from textual.widgets import Static
 from textual.reactive import reactive
 from rich.syntax import Syntax
 from rich.markdown import Markdown
+from rich.padding import Padding
 from rich.panel import Panel
 from rich.console import RenderableType
 from rich.text import Text
@@ -51,6 +52,9 @@ class AgentArtifact(Static):
             return Panel(
                 syntax, title=f"  {self.title}", border_style="green", expand=True
             )
+
+        if self.kind == "answer":
+            return Padding(Markdown(content_str), (0, 1))
 
         if self.kind == "markdown":
             try:

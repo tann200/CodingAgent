@@ -43,8 +43,8 @@ async def test_the_state_is_in_the_footer(workspace, monkeypatch, size):  # noqa
     async with app.run_test(size=size) as pilot:
         await pilot.pause()
         app.agent_running = True
-        app._update_status_bar()
-        assert await _wait_until(pilot, lambda: "[running]" in screen_text(app), timeout=5)
+        app._run_clock(True)
+        assert await _wait_until(pilot, lambda: "Working 0 s" in screen_text(app), timeout=5)
         monkeypatch.setattr(BridgeUiServicesMixin, "get_autonomy_state", staticmethod(lambda: (True, True)))
         app._update_status_bar()
         assert await _wait_until(pilot, lambda: "[auto] [permissive]" in screen_text(app), timeout=5)

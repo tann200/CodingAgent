@@ -12,7 +12,7 @@ from tests.e2e.test_tui_system_e2e import _wait_until
 from tests.e2e.test_tui_user_journeys import screen_text, workspace  # noqa: F401
 from tui.tui_src.ui import plain_console
 from tui.tui_src.ui.app import AgentApp
-from tui.tui_src.ui.components.task_receipt import quiet_receipt
+from tui.tui_src.ui.components.task_receipt import short_receipt, went_quietly
 from tui.tui_src.ui.screens.projects import ProjectApp, ProjectScreen, folders_for, typed_folder
 
 
@@ -133,7 +133,7 @@ async def test_work_is_visible_as_soon_as_the_message_is_sent(workspace, monkeyp
         monkeypatch.setattr(app._bridge, "send_prompt", lambda text: True)
         await pilot.press(*"hello", "enter")
         await pilot.pause()
-        assert "You: hello" in screen_text(app) and "Working 0 s" in screen_text(app)
+        assert "hello" in screen_text(app) and "Working 0 s" in screen_text(app)
         from tui.tui_src.ui.bus import AgentRunningEvent
 
         app.post_message(AgentRunningEvent(running=False))
@@ -152,10 +152,14 @@ def test_plain_characters_only_in_the_classic_console():
     assert plain_console.plain("õäöü \x1b[1m") == "õäöü \x1b[1m"
 
 
-def test_a_question_ends_with_one_line():
+def test_the_end_of_a_task_in_few_words():
     done = {"outcome": "success", "settlement": "no_open_snapshot", "files": [], "timings": {"total_ms": 101000}}
-    assert quiet_receipt(done) == "Receipt [SUCCESS]: nothing was changed, 101 s"
-    assert not quiet_receipt({**done, "files": ["a.py"]}) and not quiet_receipt({**done, "outcome": "blocked"})
+    assert went_quietly(done)
+    assert not went_quietly({**done, "files": ["a.py"]}) and not went_quietly({**done, "outcome": "blocked"})
+    changed = {**done, "files": ["a.py"], "settlement": "committed", "checks_passed": ["tests"], "tests_not_run": ["syntax"]}
+    assert short_receipt(changed, "BUILD") == "✓ Done  ·  BUILD\n  Changed     a.py\n  Checked     tests"
+    failed = short_receipt({"outcome": "blocked", "settlement": "rolled_back", "checks_failed": ["tests"], "reason": "no luck"})
+    assert "✗ Not finished" in failed and "changes undone" in failed and "Failed      tests" in failed and "no luck" in failed
 
 
 def test_a_new_session_knows_the_size_of_the_server():
@@ -180,16 +184,16 @@ async def test_the_start_is_calm_and_the_conversation_has_the_overview(workspace
     async with app.run_test(size=(130, 40)) as pilot:
         await pilot.pause()
         text = screen_text(app)
-        assert "CodingAgent" in text and "BUILD" in text and "(feature/x)" in text and "FILES MODIFIED" not in text
+        assert "CodingAgent" in text and "BUILD" in text and "(feature/x)" in text and "CONTEXT" not in text
         rows = text.splitlines()
         assert 8 < next(n for n, row in enumerate(rows) if "Type a message" in row) < 32
         await pilot.press("shift+tab")
         assert await _wait_until(pilot, lambda: "PLAN (reads only)  ·" in screen_text(app), timeout=3) or not app.query_one("#main_workspace").has_class("start")
         await pilot.press(*"/help", "enter")
-        assert await _wait_until(pilot, lambda: "FILES MODIFIED" in screen_text(app), timeout=3)
+        assert await _wait_until(pilot, lambda: "CONTEXT" in screen_text(app), timeout=3)
         assert "● feature/x" in screen_text(app)
         await pilot.press(*"/clear", "enter")
-        assert await _wait_until(pilot, lambda: "FILES MODIFIED" not in screen_text(app), timeout=3)
+        assert await _wait_until(pilot, lambda: "CONTEXT" not in screen_text(app), timeout=3)
         assert app.query_one("#user_input").has_focus
 
 
@@ -203,3 +207,26 @@ def test_branch_of_a_worktree_and_of_no_repository(tmp_path):
     (tmp_path / "w" / ".git").write_text(f"gitdir: {git}\n")
     assert branch_of(tmp_path / "w") == "01234567"
     assert branch_of(tmp_path / "missing") == ""
+
+
+@pytest.mark.asyncio
+async def test_a_calm_conversation(workspace):  # noqa: F811
+    from tui.tui_src.ui.bus import AgentFinalResponse, ProviderStatusChangeEvent, TaskReceiptEvent, TokenBudgetEvent
+
+    app = AgentApp(working_dir=workspace, trusted=True)
+    async with app.run_test(size=(130, 40)) as pilot:
+        app._bridge.send_prompt = lambda text: True
+        app._update_provider_status_widgets("basalt", "connected", "qwen4-35b-a3b")
+        await pilot.press(*"what is this", "enter")
+        app.post_message(TokenBudgetEvent(used=12_300, limit=100_000, percent=12.3, warning=False))
+        app.post_message(AgentFinalResponse(content="A **small** project."))
+        app.post_message(TaskReceiptEvent(receipt={"outcome": "success", "settlement": "no_open_snapshot", "timings": {"total_ms": 2900}}, run_seq=0))
+        assert await _wait_until(pilot, lambda: "2.9 s" in screen_text(app), timeout=5)
+        text = screen_text(app)
+        assert "BUILD  ·  qwen4-35b-a3b  ·  2.9 s    Copy answer" in text
+        assert "qwen4-35b-a3b  ·  basalt" in text and "12.3k of" in text
+        assert text.count("what is this") == 2  # the message and the name of the conversation
+        for noise in ("Response", "You:", "Receipt", "Settlement", "Phase:", "Pending:", "Est. cost", "CHANGED FILES", "AgentApp", "MCP"):
+            assert noise not in text, noise
+        app.post_message(ProviderStatusChangeEvent(provider="basalt", old_status="connected", new_status="disconnected"))
+        assert await _wait_until(pilot, lambda: "basalt (not connected)" in screen_text(app), timeout=3)
