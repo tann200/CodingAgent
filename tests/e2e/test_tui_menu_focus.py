@@ -240,9 +240,11 @@ async def test_help_aliases_and_unknown_submission(app, monkeypatch):
     async with app.run_test(size=(150, 65)) as pilot:
         assert await pilot.click("#user_input")
         await pilot.press("slash", "h", "e", "tab", "enter")
+        assert await _wait_until(pilot, lambda: "Available commands:" in visible_text(app), timeout=5)
         assert visible_text(app).count("Available commands:") == 1
         for count, alias in enumerate(("effort", "Thinking", "reasoning"), 1):
             await pilot.press("slash", *alias, "space", *"status", "enter")
+            assert await _wait_until(pilot, lambda: visible_text(app).count("Reasoning effort:") >= count, timeout=5)  # noqa: B023
             assert visible_text(app).count("Reasoning effort:") == count
         assert not calls and not app._bridge.history
         await pilot.press("slash", *"NotKnown", "space", *"hello", "enter")
