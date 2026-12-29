@@ -232,3 +232,93 @@ stored Jenkins address arrives with D3; until then an address in the task
 is recognised by its shape only. A single-file HTML report stays
 "not supported", as D1 decided. The context-report and doctor counts are
 the default surface, not the project-specific one.
+
+## D3 — Read one Jenkins build (CI-4) — done
+
+**What was missing.** The tool read reports on disk only. A Jenkins build
+needed the user's settings (address, user name, API token), a reader over
+the remote access API, and a per-build cache in the user's data folder.
+
+**What is different now.**
+
+- `src/core/ci/jenkins_reader.py`: `read_build` answers with the result,
+  duration, parameters without secrets, changes, stages (a missing
+  pipeline plugin is "unknown", said so — not an error), the capped end
+  of the console log, and the artifact list. Only the CI-1 report files
+  are kept, in the data folder of the user, by build; a finished build
+  is loaded once. `test_connection` says who is signed in and whether
+  jobs can be read; a wrong token is named as such. **The token travels
+  only to the saved server**: every redirect hop is checked against the
+  saved scheme, host and port — another host, another port, or http
+  instead of https drops the token; a redirect back to the saved server
+  keeps it. GET only. Time and size limits, and every exclusion is
+  named. Certificate checking is never turned off; a certificate file
+  can be set (`CODINGAGENT_JENKINS_CA_FILE`).
+- User settings in `user_prefs.py` (a `jenkins` section; the token goes
+  through the key store like the provider keys, TUI-8); the environment
+  (`CODINGAGENT_JENKINS_ADDRESS/USER/TOKEN/CA_FILE`) stands in front.
+- `codingagent ci add ADDRESS` (user name asked, token asked without
+  showing it, or from the environment), `ci test`, `ci remove`;
+  `ci report` accepts a build address too. The `test_report` tool reads
+  the address with the saved settings.
+- The overview builder moved to `src/core/ci/overview.py` — tool and
+  Jenkins reader go through one code, so the done-when (the address of a
+  build gives the same overview as its downloaded report) holds by
+  construction. Skill and GUIDE updated.
+
+**Tests.** New `tests/unit/test_ci_jenkins_reader.py`: 17 tests on a
+stdlib fake Jenkins answering in the shapes the public API documents.
+The night, D1 and D2 test files are untouched; the D2 suite and the
+documentation contracts were re-run after the changes and are green.
+
+**Break inputs of my own (day rule 2), seven, each now a test.** GET only
+(no other method leaves the program); a server without the pipeline
+plugin; a redirect back to the saved server keeps the token (the rule is
+not too strict); the certificate check is never turned off (verify is
+True or the file, never False); a wrong token is named as such; the log
+and artifact caps name what was left out; the same build URL gives the
+same answer through the tool and through the command.
+
+**Findings from breaking.** (1) My log tail sliced forward instead of
+keeping the last N bytes — the cap test caught it at once. (2) On Windows
+`getpass` reads the real console, not a redirected stdin: a
+pipe-driven script hangs at the token prompt; the environment variable
+is the automation path (the ticket mandates it). (3) `arg_parser.py`
+touched its 819-line ceiling again — compacted inside the ceiling, no
+table edit this time.
+
+**Real-person reading of the printed texts (rule 4).** Every command was
+run against the fake server: usage, the three error paths, add, test,
+report (person and `--json`), remove. Each message says what happened and
+what to do now; the person view of a build ends with the stages, the log
+note and the artifact note.
+
+**Merge before the ticket (day rule 6).** Night did not move since the
+D2 merge (`f2c9c117`); nothing to merge.
+
+**Proof.**
+
+```
+python -m pytest tests/unit/test_ci_jenkins_reader.py   17 pass
+python -m pytest <the D1/D2 CI files, user_prefs, dead code, hygiene,
+  module sizes, quality pins, doctor, e2e smoke, bench-diff,
+  documentation contracts>                          all pass
+python scripts/gates.py lint                          all gates passed
+python scripts/gates.py types                         all gates passed
+```
+
+**To confirm on a real server (the ticket asks for the list).** The fake
+serves the anonymous example of the public documentation; these are the
+addresses it cannot confirm: (1) the exact `_class` values of parameters
+and whether the server masks secret values itself; (2) whether
+`wfapi/describe` exists and the stage status values; (3) the Allure
+plugin's report address (CI-4 allows reading from it; only artifacts are
+read now); (4) crumb requirements for GET on the server in front of us;
+(5) trailing-slash redirects (handled: a relative redirect keeps the
+token); (6) whether the job list is readable with the saved token;
+(7) a private CA needs `CODINGAGENT_JENKINS_CA_FILE`; (8) the Jenkins
+version baseline (`whoAmI/api/json` needs a recent Jenkins).
+
+**Open for later tickets.** D4 (master job and teams) builds on this
+reader. The Allure plugin report address (item 3) is not implemented. The
+`team` filter stays provisional until D4.

@@ -59,6 +59,7 @@ class UserPrefs:
             d = {}
         prefs = cls(data=d, path=p)
         prefs._reveal_stored_api_keys()
+        prefs._reveal_stored_jenkins_token()
         return prefs
 
     def _reveal_stored_api_keys(self) -> None:
@@ -91,32 +92,65 @@ class UserPrefs:
             else:
                 provider["api_key"] = plain
 
+    def _reveal_stored_jenkins_token(self) -> None:
+        """Reveal the stored Jenkins token so memory holds plain text.
+
+        The same rule as the provider api keys (TUI-8): a plain token
+        reveals itself and stays plain in memory; it is encrypted at the
+        next save.  A ``dpapi:`` token that cannot be revealed counts as
+        missing: one log line names the setting and never the value, and
+        the stored string is kept for the next save.
+        """
+        jenkins = self.data.get("jenkins")
+        if not isinstance(jenkins, dict):
+            return
+        stored = jenkins.get("token")
+        if not isinstance(stored, str) or not stored:
+            return
+        plain = reveal(stored)
+        if plain is None:
+            self._unrevealable[("jenkins", "token")] = stored
+            jenkins["token"] = None
+            logger.warning("the Jenkins token could not be revealed; it counts as missing")
+        else:
+            jenkins["token"] = plain
+
     def _protected_data(self) -> Dict[str, Any]:
-        """A copy of ``self.data`` with every api_key protected for storage.
+        """A copy of ``self.data`` with every secret protected for storage.
 
         ``self.data`` itself is not changed: in memory the key stays plain.
         A value that cannot be revealed keeps its stored string unless a new
         key was set; an already stored ``dpapi:`` value is not protected
-        twice.
+        twice.  The Jenkins token (CI-4) follows the same rule as the
+        provider api keys.
         """
         out = dict(self.data)
         providers = self.data.get("providers")
-        if not isinstance(providers, dict):
-            return out
-        new_providers: Dict[str, Any] = {}
-        for provider_name, provider in providers.items():
-            if not isinstance(provider, dict) or "api_key" not in provider:
-                new_providers[provider_name] = provider
-                continue
-            new_provider = dict(provider)
-            value = provider["api_key"]
-            stored = self._unrevealable.get((provider_name, "api_key"))
+        if isinstance(providers, dict):
+            new_providers: Dict[str, Any] = {}
+            for provider_name, provider in providers.items():
+                if not isinstance(provider, dict) or "api_key" not in provider:
+                    new_providers[provider_name] = provider
+                    continue
+                new_provider = dict(provider)
+                value = provider["api_key"]
+                stored = self._unrevealable.get((provider_name, "api_key"))
+                if value is None and stored is not None:
+                    new_provider["api_key"] = stored
+                elif isinstance(value, str) and value and not value.startswith(DPAPI_PREFIX):
+                    new_provider["api_key"] = protect(value)
+                new_providers[provider_name] = new_provider
+            out["providers"] = new_providers
+        jenkins = self.data.get("jenkins")
+        if isinstance(jenkins, dict) and "token" in jenkins:
+            new_jenkins = dict(jenkins)
+            value = jenkins["token"]
+            stored = self._unrevealable.get(("jenkins", "token"))
             if value is None and stored is not None:
-                new_provider["api_key"] = stored
+                new_jenkins["token"] = stored
             elif isinstance(value, str) and value and not value.startswith(DPAPI_PREFIX):
-                new_provider["api_key"] = protect(value)
-            new_providers[provider_name] = new_provider
-        out["providers"] = new_providers
+                new_jenkins["token"] = protect(value)
+            out["jenkins"] = new_jenkins
         return out
 
     def save(self) -> None:
@@ -145,6 +179,28 @@ class UserPrefs:
 
     def get_provider_key(self, name: str) -> Optional[str]:
         return self.get_provider_setting(name, "api_key")
+
+    # ---- Jenkins settings of the user (CI-4, day ticket D3) ----
+
+    def get_jenkins_settings(self) -> Dict[str, str]:
+        """The saved Jenkins settings: address, user name, token, ca_file."""
+        jenkins = self.data.get("jenkins")
+        if not isinstance(jenkins, dict):
+            return {}
+        return {key: value for key, value in jenkins.items() if isinstance(value, str)}
+
+    def set_jenkins_settings(
+        self, address: str, user: str, token: str, ca_file: Optional[str] = None
+    ) -> None:
+        settings: Dict[str, str] = {"address": address, "user": user, "token": token}
+        if ca_file:
+            settings["ca_file"] = ca_file
+        self.data["jenkins"] = settings
+        self.save()
+
+    def clear_jenkins_settings(self) -> None:
+        self.data.pop("jenkins", None)
+        self.save()
 
     def get_mode_model(self, mode: str) -> Optional[str]:
         modes = self.data.get("modes", {})

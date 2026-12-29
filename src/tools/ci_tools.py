@@ -17,9 +17,9 @@ in the project, or CI words such as "Allure", "Jenkins" or "JUnit", or a
 Jenkins address in the task.  Otherwise it costs nothing: the gate below
 keeps it out of the schema, so the number of tools a model always sees
 does not grow.  The project scan is bounded and cached for 30 seconds;
-the task words are checked on every call.  A stored Jenkins address
-arrives with CI-4 (day ticket D3); until then an address in the task is
-recognised by its shape.
+the task words are checked on every call.  A source that is an address of
+a Jenkins build is read through the Jenkins reader (CI-4, day ticket D3)
+with the user's saved settings.
 """
 
 from __future__ import annotations
@@ -30,7 +30,13 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from src.core.ci.failure_groups import group_failures
+from src.core.ci.overview import (
+    FAILING_STATUSES,
+    LISTING_STATUSES,
+    build_overview,
+    filter_by_team,
+    groups_of,
+)
 from src.core.ci.report_files import TestCase, read_report
 from src.tools._tool import PermissionKind, tool
 
@@ -215,22 +221,12 @@ def ci_report_useful(orchestrator: Any = None) -> bool:
 # The tool.
 # --------------------------------------------------------------------------
 
-#: The overview lists at most this many groups, largest first.
-_MAX_GROUPS_LISTED = 12
-#: At most this many example test names per group in the overview.
-_MAX_EXAMPLES = 2
 #: At most this many cases in a group answer.
 _MAX_CASES_LISTED = 50
 #: A message in the group answer is cut here; the full text is in the file.
 _MAX_MESSAGE_CHARS = 300
 #: The trace in a test answer is cut here, and says so.
 _MAX_TRACE_CHARS = 4000
-#: At most this many unreadable file names are listed.
-_MAX_UNREADABLE_EXAMPLES = 5
-
-#: The statuses that narrow the groups, and the ones that list cases.
-_FAILING_STATUSES = ("failed", "broken")
-_LISTING_STATUSES = ("passed", "skipped")
 
 
 def _resolve_source(source: str) -> Path:
@@ -243,45 +239,34 @@ def _resolve_source(source: str) -> Path:
     return get_default_workdir() / candidate
 
 
-def _filter_by_team(cases: Tuple[TestCase, ...], team: Optional[str]) -> List[TestCase]:
-    needle = (team or "").strip().lower()
-    if not needle:
-        return list(cases)
+def _jenkins_report(source: str) -> Dict[str, Any]:
+    """Read the address of one Jenkins build (CI-4) with the saved settings.
 
-    def match(case: TestCase) -> bool:
-        if needle in (case.suite or "").lower():
-            return True
-        if needle in (case.full_name or "").lower():
-            return True
-        return any(needle in str(value).lower() for value in case.labels.get("team", []))
+    The overview has the same shape as a local one, so the agent asks for
+    groups and tests exactly as it does with a downloaded report; the
+    ``jenkins`` key names the build the numbers belong to.
+    """
+    from src.core.ci.jenkins_reader import load_jenkins_settings, read_build
 
-    return [case for case in cases if match(case)]
-
-
-def _totals(cases: Tuple[TestCase, ...], report_files: int, unreadable: int, groups: int) -> Dict[str, int]:
-    return {
-        "tests": len(cases),
-        "passed": sum(1 for case in cases if case.status == "passed"),
-        "failed": sum(1 for case in cases if case.status == "failed"),
-        "broken": sum(1 for case in cases if case.status == "broken"),
-        "skipped": sum(1 for case in cases if case.status == "skipped"),
-        "unstable": sum(1 for case in cases if case.unstable),
-        "extra_tries": sum(max(case.tries - 1, 0) for case in cases),
-        "groups": groups,
-        "files": report_files,
-        "unreadable_files": unreadable,
+    settings = load_jenkins_settings()
+    if not settings.address:
+        return _error(
+            "No Jenkins server is saved. Run: codingagent ci add ADDRESS, or set "
+            "CODINGAGENT_JENKINS_ADDRESS, CODINGAGENT_JENKINS_USER and "
+            "CODINGAGENT_JENKINS_TOKEN in the environment."
+        )
+    result = read_build(source, settings)
+    if result.get("status") == "error":
+        return _error(str(result.get("error", "The build could not be read.")))
+    overview = dict(result["overview"])
+    build = result.get("build") or {}
+    overview["jenkins"] = {
+        "number": build.get("number"),
+        "result": build.get("result"),
+        "duration_ms": build.get("duration_ms"),
+        "url": build.get("url") or source,
     }
-
-
-def _groups_of(cases: List[TestCase], status: Optional[str]):
-    """The ranked failure groups of *cases*, narrowed by *status*."""
-    failing = [
-        case
-        for case in cases
-        if case.status in _FAILING_STATUSES
-        and (status is None or case.status == status)
-    ]
-    return group_failures(failing), failing
+    return overview
 
 
 def _error(message: str) -> Dict[str, Any]:
@@ -301,7 +286,7 @@ def test_report(
     status: Optional[str] = None,
     team: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Read a CI test report (Allure 2/3 results or report, JUnit XML) from a folder, one file or a zip.
+    """Read a CI test report (Allure 2/3 results or report, JUnit XML) from a folder, one file, a zip, or one Jenkins build.
 
     Without group or test the answer is a short overview: every total, the
     failure groups largest first, and how many files could not be read.
@@ -311,7 +296,7 @@ def test_report(
     evidence from the file; the surroundings are hints, not a verdict.
 
     source: the folder, report file or zip to read, absolute or relative to
-    the project folder.
+    the project folder, or the address (http or https) of one Jenkins build.
     group: the number of one group from the overview, for its cases.
     test: the name of one test, for its full message and trace.
     status: failed, broken, passed or skipped.
@@ -321,8 +306,11 @@ def test_report(
     if not text:
         return _error(
             "No source given. Point source at a CI test report: a folder "
-            "(allure-results, test-results), one junit*.xml file, or a zip of them."
+            "(allure-results, test-results), one junit*.xml file, a zip of them, "
+            "or the address of one Jenkins build."
         )
+    if text.lower().startswith(("http://", "https://")):
+        return _jenkins_report(text)
     try:
         resolved = _resolve_source(text)
     except OSError as exc:
@@ -335,7 +323,7 @@ def test_report(
         )
 
     status_clean = (status or "").strip().lower() or None
-    if status_clean is not None and status_clean not in _FAILING_STATUSES + _LISTING_STATUSES:
+    if status_clean is not None and status_clean not in FAILING_STATUSES + LISTING_STATUSES:
         return _error(
             f"status must be 'failed', 'broken', 'passed' or 'skipped', not {status!r}. "
             "Leave it out to see every failing test in the groups."
@@ -357,7 +345,7 @@ def test_report(
             "test-results, junit*.xml) or that the files are not corrupt."
         )
 
-    scoped = _filter_by_team(cases, team_clean)
+    scoped = filter_by_team(cases, team_clean)
     filter_info: Dict[str, str] = {}
     if status_clean:
         filter_info["status"] = status_clean
@@ -369,50 +357,7 @@ def test_report(
     if group is not None:
         return _group_details(scoped, group, status_clean, filter_info, cases)
 
-    groups, failing = _groups_of(scoped, status_clean)
-    listed = groups[:_MAX_GROUPS_LISTED]
-    group_entries = [
-        {
-            "number": index + 1,
-            "cause": item.cause,
-            "size": len(item.cases),
-            "surroundings": list(item.surroundings),
-            "examples": [case.name for case in item.cases[:_MAX_EXAMPLES]],
-        }
-        for index, item in enumerate(listed)
-    ]
-    unreadable_examples = [
-        Path(name).name for name in report.unreadable[:_MAX_UNREADABLE_EXAMPLES]
-    ]
-    totals = _totals(cases, report.total_files, len(report.unreadable), len(groups))
-    if not failing:
-        next_step = (
-            "Nothing failing in this view; the totals above are the whole report. "
-            "Ask for one test with test=<name> to see its full message and trace."
-        )
-    elif not groups:
-        next_step = (
-            "The report has failing tests but no group was formed under the filter; "
-            "drop the status or team filter to see them, or ask test=<name>."
-        )
-    else:
-        next_step = (
-            "Ask for the cases of one group with group=<number>, or the full "
-            "message and trace of one test with test=<name>."
-        )
-    result: Dict[str, Any] = {
-        "status": "ok",
-        "source": text,
-        "kind": report.kind,
-        "totals": totals,
-        "unreadable_examples": unreadable_examples,
-        "groups": group_entries,
-        "more_groups": max(len(groups) - len(listed), 0),
-        "next": next_step,
-    }
-    if filter_info:
-        result["filter"] = filter_info
-    return result
+    return build_overview(report, text, status_clean, team_clean)
 
 
 # The tool name starts with "test_": a test module that imports it would
@@ -427,7 +372,7 @@ def _group_details(
     filter_info: Dict[str, str],
     cases: Tuple[TestCase, ...],
 ) -> Dict[str, Any]:
-    groups, failing = _groups_of(scoped, status_clean)
+    groups, failing = groups_of(scoped, status_clean)
     if not groups:
         return _error(
             f"No group {number}: this view has no failure group. The report has "
@@ -502,7 +447,7 @@ def _test_details(
         )
     # The cause of a failing test comes from the groups of the whole view,
     # not from the status filter: the cause is the truth of the case.
-    groups, _failing = _groups_of(list(cases), None)
+    groups, _failing = groups_of(list(cases), None)
     cause_of: Dict[Tuple[str, str], Tuple[str, Tuple[str, ...]]] = {}
     for item in groups:
         for case in item.cases:

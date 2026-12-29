@@ -52,6 +52,8 @@ codingagent session list --json
 codingagent eval list
 codingagent skill list
 codingagent ci report /path/to/junit.xml
+codingagent ci add https://jenkins.example.com
+codingagent ci test
 codingagent mcp list
 codingagent ticket-loop --goal-file goal.md --workdir /path/to/workspace
 codingagent --help
@@ -94,6 +96,21 @@ the cases of one group (`group=<number>`) and the full message and trace of one
 test (`test=<name>`) are separate answers. The message and trace come from the
 report file; the surroundings (for example "refused connection") are hints, not
 a verdict. A project that holds such a report is recognised by the `ci` pack.
+
+PATH may also be the address of one Jenkins build (http or https):
+`codingagent ci report http://jenkins.example.com/job/shop/12/` reads that build
+— result, duration, parameters without secrets, changes, stages, the end of the
+console log, and the JUnit/Allure report inside the artifacts — and prints the
+same overview. The Jenkins settings of the user (address, user name, API token)
+are saved for the user, never for the project: `codingagent ci add ADDRESS` asks
+for the user name and the token (the token is not shown, or comes from
+`CODINGAGENT_JENKINS_TOKEN`) and stores the token with the other keys;
+`codingagent ci test` says who is signed in and whether jobs can be read;
+`codingagent ci remove` forgets them. The token travels only to the saved
+server — also after a redirect: not to another host, another port, or to http
+instead of https — and never in the address. A finished build is loaded once
+into the data folder of the user; what was left out (the beginning of the log,
+an artifact over the limit) is named.
 
 The context size is set on the local server, together with the model. CodingAgent asks
 the server at the start of each task and uses all of it, for every model size; room for
