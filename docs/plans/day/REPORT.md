@@ -1939,5 +1939,5 @@ scripts/gates.py lint                               all gates passed
 scripts/gates.py types                              all gates passed
 merged origin/review/night                          9b73a854 is an
                                                     ancestor of HEAD
-commits                                             PENDING (D14)
+commits                                             1ce26783 (D14)
 ```
