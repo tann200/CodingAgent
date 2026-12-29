@@ -336,8 +336,9 @@ back, one missing step at a time:
 2. a reviewer looked at the change, and the problems that it reported were tried
 3. tests that were there before do not check less now
 4. the change has tests, when the project has tests and the task does not forbid it
-5. no hidden errors, debug code, open TODOs or functions over 80 lines in the change
-6. scratch files are gone
+5. the new or changed tests fail without the change
+6. no hidden errors, debug code, open TODOs or functions over 80 lines in the change
+7. scratch files are gone
 
 Each step is asked for once, the first one twice at most, and never in the last quarter
 of the turns. A step that is already done is not mentioned. `"quality_steps": false` in
@@ -347,6 +348,15 @@ For step 3 the tests are compared with how they were before the run, without a m
 Python, C# and Go: a check was removed or says less, a fixed or longer wait, a skip, more retries, or an error that is caught and
 forgotten. The model undoes it or says why the test needs it. When the product is wrong, the test stays red and the answer is a
 bug report. Another expected value is not reported: whether it is right follows from the task.
+
+For step 5 the harness checks the change is real. When a run changed source files and added or changed tests, and those
+tests pass, the project is copied to a temporary folder, the source files are put back the way they were before the run,
+the new tests are kept, and only those tests run there. At least one has to fail on the old code; when all pass, the
+model is asked for a test or an assertion that fails on the old code, naming the tests that passed without it. The real
+project is not touched and the copy is removed afterwards, however the check ends. A project over 2,000 files or 200 MB
+is not checked, and the step says so; a task that only adds tests, renames or changes text has nothing to prove. The
+commands run through the same permission and sandbox path as the checks after a run, with the time limit of the related
+tests; a test that does not compile counts as failed.
 
 The reviewer is one separate model call that sees only the task and the change, and has
 no tools. It reports at most three problems, and the model that made the change must

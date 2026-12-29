@@ -170,7 +170,15 @@ def test_a_task_can_forbid_new_tests(tmp_path: Path, task: str) -> None:
 
 
 def test_a_test_in_the_change_is_enough(tmp_path: Path) -> None:
-    assert missing_steps(_project(tmp_path, "tests/test_a.py"), TESTED, 10, 120) is None
+    # Q1 added the proof step on top: this trivial test passes without the
+    # change, so the full call now asks for a test that fails on the old code.
+    # The claim of this test is the tests step, which the change satisfies.
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    assert missing_steps(_project(first, "tests/test_a.py"), TESTED, 10, 120, steps=("tests",)) is None
+    asked = missing_steps(_project(second, "tests/test_a.py"), TESTED, 10, 120)
+    assert asked and "tests/test_a.py" in asked
 
 
 def test_a_project_without_tests_is_left_alone(tmp_path: Path) -> None:

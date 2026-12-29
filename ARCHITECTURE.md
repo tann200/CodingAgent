@@ -257,6 +257,13 @@ the session changed or the task names, and open validation debt still block.
 Code findings of the security scan use the same journal: a finding already
 present before the edit is reported without blocking. Secrets always block.
 
+`src/core/quality/proof.py` proves a change the same way: the project is
+copied, the pre-run source is put back from the journal, and only the new or
+changed tests run in the copy; when none fails, the `proof` quality step
+names them and asks for one that fails on the old code. Over 2,000 files or
+200 MB is not checked and is reported as such. The package is called from
+`quality_steps.py`; the graph file holds no proof logic.
+
 The fast security scanner distinguishes checked files, intentional exclusions
 and unverified coverage; it is bounded heuristic scanning, not SAST/dependency
 certification. Quality cards from the installed lifecycle skill are advisory,

@@ -1,0 +1,186 @@
+# Quality report — the quality plan, ticket by ticket
+
+Written after each ticket (quality shift, same rules as the day shift). One page
+per ticket at most. Every command below was run in
+`C:\Users\Kasutaja\repositories\CodingAgent`; the last lines are copied, not
+retyped. Work is on `feat/quality-1`, created from `origin/review/night`
+(`e1265a6b`). The day report (`docs/plans/day/REPORT.md`) keeps the day
+history; its open points (owner decisions on folders, the Jenkins/Allure
+confirmations — "No jenkins or allure yet") carry over unchanged.
+
+## Baseline — what `tests/unit` looked like before the first ticket
+
+Run at `e1265a6b` plus the first Q1 edits (the Q1 code is inert for every
+other test): `python -m pytest tests/unit -q -p no:logging --timeout=600
+-o addopts= --tb=line`. Two findings, both recorded, neither hidden:
+
+- **Environment failures, present at any commit on this machine: 23.** Ten
+  in `test_basalt_local_provider.py` and ten in
+  `test_strata_local_provider.py` (`TestBasaltLiveProvider`,
+  `TestBasaltComplexTasks` and their strata twins) need a live local
+  provider at `127.0.0.1:8080`, which is not running (`WinError 10061`,
+  connection refused). Three need the `C:\Users\R5\` profile path that
+  exists only on the R5 machine, all with the same denial
+  (`sandbox: Windows Job Object backend failed ([WinError 1920] …
+  'C:\Users\R5\AppData\Local\Microsoft\WindowsApps\python.exe')`):
+  `test_bash_background_job_object.py::TestLiveBackgroundJobObject::test_live_bash_bg_spawn_reports_job_object_and_reaps`,
+  `test_bash_fixes_regression.py::TestBashInterruptedFlag::test_timeout_sets_interrupted_true`
+  (the interrupted flag is never set when the job object cannot start) and
+  `test_ticket_loop_checks_work.py::test_real_commands_run_and_only_the_listed_ones`
+  (the real command it runs is denied by the same backend; reproduced
+  alone, outside any change of this branch). The partial baseline saw the
+  first twelve of them (the provider and bash files come before the 28 %
+  mark); the strata file and the ticket-loop test sit after it. None is a
+  regression of this branch.
+- **One test kills the whole run under load.**
+  `test_compaction_keeps_findings.py::test_notes_call_is_bounded` spends
+  87.5 s inside tiktoken on a `"y" * 400_000` input — the pre-tokeniser is
+  quadratic on a long run of one character (measured: 40 k chars 0.6 s,
+  400 k chars 87.5 s, 700 k chars of natural text under 0.1 s). Alone it
+  passes; under full-suite load it crosses the 120 s timeout, and
+  pytest-timeout's thread method ends the process before any summary — the
+  first baseline run died at 22 % this way and lost every result after it.
+  The per-ticket whole-suite runs therefore use `--timeout=600`. The test
+  itself is left as it is: it is honest, slow, and not mine to speed up
+  without the owner (the fix would be a smaller input or a token-estimate
+  shortcut, both changing what the test proves).
+
+Known load flakes carried from the day shift: the 5,000-file timing test, the
+two pipeline benchmarks, `test_session_screen_revert_confirm`,
+`test_tui_user_journeys`.
+
+The baseline run reached 28 % before the ten-minute limit of the harness
+stopped it; in that part the twelve failures above are the only ones — no new
+failure of any kind. The per-ticket run below covers the suite to its end.
+
+The known load flakes did not appear in the per-ticket run: the 5,000-file
+timing test, the two pipeline benchmarks, `test_session_screen_revert_confirm`
+and `test_tui_user_journeys` all passed.
+
+## Q1 — A new test has to fail without the change — done
+
+**What was built.** A `proof` step in `src/core/quality/proof.py` (new
+package; the graph file only calls it). When a run changed source files and
+added or changed tests, and a test command ran successfully after the last
+edit, the step copies the project to a temporary folder (leaving out `.git`,
+`node_modules`, `bin`, `obj`, `target` and caches; `node_modules` is linked
+into the copy — a junction on Windows, where a symlink needs rights), puts
+the changed and deleted source files back the way they were before the run,
+removes the new source files (a rename — same text under a new name — is put
+back as the pair it is and is not a change), and runs only the new and
+changed tests in the copy. At least one must fail; when all pass, the step
+names them and asks for one that fails on the old code.
+
+- Commands run through the same permission and sandbox path as the checks
+  after a run — `src.tools.verification_tools._run_subprocess` (the
+  `run_sandboxed` path `run_pack_checks` uses), never a raw shell.
+- The time limit is the `timeout_secs` of the test command the run itself
+  used (default 300 s, capped at 600 s).
+- Runners: `python -m pytest` per test file (exit 5 — an empty collection —
+  counts as passed-with-nothing, anything else as failed, so a test that
+  does not compile counts as failed, per the ticket); the project's own test
+  script names a JS runner as `run_js_tests` reads it, else `node --test`
+  for tests that use `node:test`; `dotnet test` with a filter over the
+  changed test classes for C#, where a build failure or failed restore is a
+  result but a command that never reached the tests is said, not faked.
+- Over 2,000 files or 200 MB: not checked, and the step says so — it never
+  pretends. A task that only adds tests, renames or changes text: nothing to
+  prove, the step is silent. The real project is only read; the copy is
+  removed in a `finally`, also when the check is stopped mid-way.
+- Wired into `quality_steps.py`: `"proof"` in `_FACTS` and `_MOST_REQUESTS`
+  (asked once per run), computed after the `tests` step. The verdict is
+  cached per run and per set of facts, so editing a test re-runs the proof
+  instead of serving a stale verdict. Every verdict is logged as a
+  `quality_proof` event. The step never raises: a finished run is not
+  stopped over it.
+
+**Tests.** `tests/unit/test_quality_proof.py`, sixteen, all through
+`quality_steps.missing_steps` the way a user gets it (plus three direct
+calls where the verdict itself is the claim):
+
+- `test_a_new_test_that_fails_without_the_change_is_quiet` (Python, real
+  `pytest` in the copy),
+- `test_a_test_that_passes_with_the_old_code_is_asked_for_and_named_once`,
+- `test_a_run_without_a_source_change_has_nothing_to_prove` (parametrised:
+  tests only, text only),
+- `test_a_rename_is_not_a_change`,
+- `test_a_project_over_the_limit_is_said_to_be_unchecked` (2,003 files),
+- `test_a_test_that_does_not_compile_counts_as_failed`,
+- `test_a_language_without_a_runner_is_said_to_be_unchecked` (Ruby),
+- `test_the_proof_uses_the_time_limit_of_the_related_tests` (17 s from the
+  run's own command, captured at the runner),
+- `test_the_real_project_is_untouched_and_the_temp_is_gone` (fingerprints),
+- `test_a_proof_stopped_mid_check_leaves_nothing_behind`,
+- `test_the_proof_is_recomputed_when_the_facts_change`,
+- `test_a_javascript_change_is_proved_by_node_tests` (real `node --test`)
+  and `test_a_javascript_test_that_proves_nothing_is_named`,
+- `test_a_csharp_change_is_proved_by_dotnet_test` (real `dotnet test`,
+  xunit, offline from the package cache) and
+  `test_a_csharp_test_that_proves_nothing_is_named`.
+
+The done-when asks for Python, JavaScript and one compiled language to show
+a real test accepted, an empty one reported by name, and the project the
+same byte for byte afterwards: the three language pairs above are exactly
+that, and the two byte-identity tests (one direct, one inside the JavaScript
+empty case) cover the "also when stopped in the middle" part together with
+`test_a_proof_stopped_mid_check_leaves_nothing_behind`.
+
+**One test of the old suite changed.**
+`test_quality_steps.py::test_a_test_in_the_change_is_enough` expected the
+whole call to be quiet when a change adds a source file and a test that does
+not touch it. Q1 is stricter on purpose: that test passes without the
+change, so the proof step now asks for one that fails on the old code. The
+test keeps its claim (the tests step is satisfied) through `steps=("tests",)`
+and now also asserts the proof request names the test.
+
+**Break inputs of my own, ten, each now a test.** The old code passing the
+new test; a tests-only run; a text-only run; a pure rename; the project over
+the file limit; a test with a syntax error; a language with no runner; the
+time limit of the related tests; the project left byte-identical and the
+temp gone after a mid-check stop; a stale verdict after the test changed.
+
+**Interpretations recorded.**
+
+- The ticket says "read how `run_pack_checks` does it" for the command
+  path; `run_pack_checks` goes through `run_required_check` →
+  `_run_check` → `_run_subprocess` → `run_sandboxed`. The proof uses
+  `_run_subprocess` directly with the same arguments, which is that path.
+- "A test that does not compile counts as failed": pytest exits non-zero on
+  a collection error, so the copy run fails and the test counts as failed —
+  even though it would fail on the new code too. The ticket rule is
+  followed as written; the alternative (checking the test also fails *for
+  the right reason*) needs an AST diff and is left for the owner.
+- The C# demonstration uses xunit 2.9.2 from the local NuGet cache (the
+  machine has dotnet 10.0.101; go and gcc are not installed, so C# is the
+  compiled-language demonstration). On a machine without the packages
+  cached and without network, the step says "not checked" instead of
+  pretending — measured behaviour, not a guess.
+- `node --test -- <file>` was verified on this machine's node v20.19.6; the
+  `npx`-installed-runner branch (jest/vitest/mocha in `node_modules`) is
+  best-effort and untested here, because none of them is installed.
+  `node --test` exists from node 18 on, so the runner is only chosen after a
+  `node --version` probe — an older node would turn a version error into a
+  false failure of the proof. The JavaScript tests skip without node ≥ 18.
+- The byte-identity fingerprints exclude `.codingAgent/` — the harness's own
+  run log is written into the project by the step itself and is not part of
+  the project under proof.
+- The step is asked for once per run like every fact step; a model that
+  fixes the test and wants re-asking gets a fresh request only when the
+  facts change (the cache key covers them).
+
+**Proof.**
+
+- `python -m pytest tests/unit/test_quality_proof.py tests/unit/test_quality_steps.py -q -p no:logging --timeout=180 -o addopts=`
+  → `51 passed in 16.48s` (16 new proof tests, 35 quality-step tests
+  including the updated one).
+- Whole suite after the ticket: `python -m pytest tests/unit -q
+  -p no:logging --timeout=600 -o addopts= --tb=line` →
+  `23 failed, 7158 passed, 64 skipped in 1554.63s (0:25:54)`. All 23 are
+  the environment failures of the baseline, reproduced alone where they were
+  not in the partial run; none is of this branch.
+- `python scripts/gates.py lint` → `all gates passed`.
+  `python scripts/gates.py types` → `Success: no issues found in 454 source
+  files` and `Success: no issues found in 14 source files` (island).
+- `python -m ruff check src/core/quality tests/unit/test_quality_proof.py
+  --select=E,F,W` and `--select=B,ASYNC,S` over `src/core/quality` → clean.
+- Commit: (this branch's Q1 commit, named by the follow-up below).
