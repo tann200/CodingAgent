@@ -58,3 +58,25 @@ jobs:
             echo "::error::$(tail -n 60 result.txt | cut -c1-200 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
           fi
           exit $code
+      - name: Platform tests that ci.yml runs on Windows and Linux
+        if: always() && runner.os == 'macOS'
+        shell: bash
+        run: |
+          python -m pytest \
+            tests/unit/test_sandbox.py \
+            tests/unit/test_sandbox_bwrap.py \
+            tests/unit/test_sandbox_windows.py \
+            tests/unit/test_tools_sandbox.py \
+            tests/unit/test_task_lifecycle.py \
+            tests/unit/test_cli_doctor.py \
+            tests/unit/test_bench_diff_and_context_report.py \
+            tests/unit/test_defense_in_depth.py \
+            tests/unit/test_validation_authority_and_loop_guards.py \
+            tests/unit/test_gguf_header.py \
+            tests/unit/test_ergonomics_and_headless.py \
+            tests/unit/test_tui_critical_fixes.py \
+            tests/unit/test_tui_modernization.py \
+            tests/unit/test_quality_engineering_and_security.py \
+            tests/unit/test_moe_offload_planner.py \
+            tests/unit/test_startup_scripts.py \
+            -q -p no:logging --timeout=120

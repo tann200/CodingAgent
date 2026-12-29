@@ -163,12 +163,11 @@ jobs:
   platform-smoke:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
-    # GitHub often has no Mac free and calls that a failure. The job itself still shows red.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    # The same tests run on a Mac in tui-platforms.yml: GitHub often has none free, and that must not stop a merge.
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Python
@@ -277,11 +276,6 @@ jobs:
           python3 - <<'PY'
           import json, os, sys
           results = {name: job["result"] for name, job in json.loads(os.environ["RESULTS"]).items()}
-          # Without a free Mac GitHub ends that job as "failure" (see continue-on-error) or as "cancelled".
-          # A test that fails on Windows or Linux still makes this "failure".
-          if results["platform-smoke"] == "cancelled":
-              print("::warning::A system had no computer free, so its short test did not run.")
-              results["platform-smoke"] = "success"
           bad = {name: result for name, result in results.items() if result != "success"}
           print(bad or "all passed")
           sys.exit(bool(bad))

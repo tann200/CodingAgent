@@ -11,10 +11,10 @@
 | `quality` | Style, types, size of modules |
 | `secret-scan` | Keys and passwords in all commits |
 | `unit-tests` | Python 3.11 and 3.12, with a minimum of coverage |
-| `platform-smoke` | Windows, macOS and Linux. The Mac does not block, because GitHub often has none free: look at it when it is red |
+| `platform-smoke` | Windows and Linux |
 | `integration-*`, `e2e-mock`, `acceptance` | The parts together, without a real model |
 | `ready` | All of the above; the only one that the rule of `main` names |
-| `tui` | The window on Windows, macOS and Linux. It does not block, because Macs at GitHub can take long to start |
+| `tui` | The window on Windows, macOS and Linux, and the platform tests on macOS. It does not block, because GitHub often has no Mac free: look at it when it is red |
 
 What you send in comes under the [Apache License 2.0](LICENSE) of the project. Send only what you may give away, and name the
 source and the license of code from elsewhere.
