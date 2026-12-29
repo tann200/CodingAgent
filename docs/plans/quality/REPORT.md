@@ -300,3 +300,124 @@ method check, the strong comparison beside a weak one).
   tests/unit/test_weak_tests.py --select=E,F,W` → clean.
 - Commit: `181c9815` — this follow-up names the Q2 commit above it, the
   pattern of D13, D14, D15 and Q1.
+
+## S1 — What does the change touch? — done
+
+`origin/review/night` (`adc2ad48`, three CI commits) was merged before the
+ticket: merge commit `6ee334ae`, pushed with this ticket's commit as the plan
+order required.
+
+**What was built.** `src/core/security/change_review/` (new package; the
+graph files only call it): `areas_of(changes)` reads the **added** lines of a
+run's files without a model and maps them to the ten rows of the ticket's
+table — each area carries the file, the line, the reason and the OWASP
+Top 10:2025 category. `areas_of_the_run(orchestrator)` is the graph-facing
+entry: it reads the run's own step journal (the same snapshot data the proof
+steps use, through `files_of_the_run`) and compares each changed file with
+its state before the run. `patterns.py` holds the ten row matchers; A06
+Insecure Design is no row — it cannot be seen in lines — and becomes a
+question for the owner in S4. Tests, documents, examples, generated files,
+scratch files and hidden directories carry no area; comments, docstrings and
+lines that hold nothing but a string are prose and carry none; a change of
+style or text has none because no row matches it.
+
+**Done-when, as tests.** `tests/unit/test_change_areas.py`, forty-four, all
+passing: each row has an example in two languages that is found and a line
+that looks alike and does not count (×9 rows); a change of style or text has
+no area; tests, documents, examples and generated files have none; and the
+user path through `areas_of_the_run` (a new file, a changed file, a document
+beside them, a file gone, no journal).
+
+**The dead-code ratchet caught the library shipping ahead of its consumer.**
+The whole suite failed one test beyond the baseline: the three new modules
+have no production importer yet — S1 ships as a library and S2 is the first
+caller. The ratchet's own message prescribes the exit ("wire it up or add it
+to `_KNOWN_DEAD` with a justification"), so the three modules are in
+`_KNOWN_DEAD` with that justification, and the resurrect check removes them
+the moment S2 wires them up. Verified alone:
+`python -m pytest tests/unit/test_dead_code.py` → `17 passed`; the fix is a
+baseline dict entry and touches nothing else.
+
+**Findings and repairs (the break-it rule).** Eight sampling audits of the
+areas over the last 200 commits, each verified by hand; every wrong shape
+fixed and made a test. Wrong findings per 40-area sample:
+
+- Audit 1 (seed 404, first reading): 12 (30%) — docstring prose counted as
+  code; the word "logging" read as a topic word (every `logging.getLogger`
+  line); `tarfile.open` read as path injection; a multi-line `re.compile(`
+  read as regex-from-text although its literal sits on a later line; a
+  `password=` kwarg in a call read as a default password; a path token
+  (`token.replace`).
+- Audit 2 (seed 404): 6 (15%) — all model tokens (`max_tokens`,
+  `grp_tokens`, `tokens = 0`) read as sign-in tokens.
+- Audit 3 (seed 505): 5 (12.5%) — path tokens
+  (`normalize_windows_backslash_token`), an error-message sentence read as a
+  default password, a prose string line, a fixture string.
+- Audit 4 (seed 606): 1 (2.5%) — `FROM session` read as a sign-in session;
+  it is a table.
+- Audit 5 (seed 707): 3 (7.5%) — `estimate_text_tokens` (the model-token
+  prefix list lacked `estimate` and `text`), a fixture string.
+- Audit 6 (seed 808): 2 (5%) — `authority` (a validation authority, not
+  authentication), a byte-string fixture.
+- Audit 7 (seed 909): 3 (7.5%) — `tokens +=`, `tokens > 0`,
+  `review_tokens: int` — all model-token counts.
+- Audit 8 (seed 1010, final): 1 (2.5%) — a TUI widget id (`id="sb_tokens"`),
+  a UI string. Recorded, not fixed: a compound-prefix rule would also drop
+  true function-name tokens such as `_reveal_stored_jenkins_token`.
+
+One wrong in forty — under one in ten. The known misses, said not hidden: a
+multi-line `re.compile(` whose evidence sits on a later line is missed (a
+miss, not a wrong finding — `test_a_multi_line_regex_call_with_evidence_later_is_a_known_miss`
+names it), and an auth word mentioned inside a message string can be read as
+an area.
+
+**Numbers over the last 200 commits (the ticket's done-when).** 1,386 changed
+files read through the same reading (`git cat-file --batch`; every changed
+file of every first-parent commit, diffed against its first parent): 714
+areas in 142 files; 100 of the 200 commits have areas. By category: A01 5,
+A02 3, A03 81, A04 81, A05 17, A07 145, A08 66, A09 1, A10 315. The counts
+moved during the audits (973 → 714) as wrong shapes were fixed; the number
+above is the final one.
+
+**Interpretations recorded.**
+
+- An area is not a finding: it says where the change touches. S1 ships as
+  the library and nothing calls it beyond its own tests yet — the first
+  consumer is S2, which turns areas into at most four questions with proof.
+  The report says so rather than wiring a half-step.
+- Build files: a wholly new build file is one area at its first real line;
+  a changed build file is an area at each added non-comment line. The
+  ticket's row 4 is "a new package or build step", and each added line of a
+  CI file is part of that step — a `]` line in `pyproject.toml` is an area.
+- Docstring detection is a crude toggle on triple quotes; an unterminated
+  triple quote marks the rest of the file as prose. A line that holds nothing
+  but a string (optionally with a b/r/f prefix) is prose; a dict entry or a
+  string joined to a variable is code.
+- The token guards are shape rules, not semantics: model tokens
+  (`max_tokens`, `tokens = 0`, `tokens > 0`, `review_tokens`,
+  `estimate_text_tokens`), path tokens (a `backslash` in the name, a
+  `.replace` with a backslash) and a table named `session` are not sign-in
+  tokens; the guards can in turn miss a true auth token in the same shapes.
+- The 200-commit count counts a file once per commit it changed in — the
+  honest reading of "over the last 200 commits".
+
+**Proof.**
+
+- `python -m pytest tests/unit/test_change_areas.py -q -p no:logging
+  --timeout=120 -o addopts=` → `44 passed`.
+- Whole suite after the ticket: `python -m pytest tests/unit -q
+  -p no:logging --timeout=600 -o addopts= --tb=line` →
+  `24 failed, 7251 passed, 64 skipped in 1464.34s (0:24:24)`. Twenty-three
+  are the environment failures of the baseline (10 basalt + 10 strata live
+  provider, 3 R5 job-object paths); none is of this branch. The 24th is the
+  dead-code ratchet above, fixed within the ticket and verified alone. The
+  43 passed over Q2's count are the 44 new tests minus the one ratchet test
+  that failed before its fix.
+- `python scripts/gates.py lint` → `all gates passed` (after fixing four
+  W292 no-trailing-newline findings in the new files).
+  `python scripts/gates.py types` → `Success: no issues found in 458 source
+  files` and `Success: no issues found in 14 source files` (island).
+- `python -m ruff check src/core/security/change_review/
+  tests/unit/test_change_areas.py --select=E,F,W --ignore=E501` → clean.
+- Commit: COMMIT-HASH — this follow-up names the S1 commit above it, the
+  pattern of D13, D14, D15, Q1 and Q2.

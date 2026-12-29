@@ -276,6 +276,19 @@ are treated as before/after comparisons, and a test named for the
 not-raising contract is taken at its name. Called from `code_findings.py`
 through the `code` step; the graph files hold no reading logic.
 
+`src/core/security/change_review/` is the new home of the S tickets. S1
+reads what a change touches: `areas.py` maps the added lines of the run's
+files — from the same step journal the proof steps use, through
+`files_of_the_run` — to the ten rows of the OWASP Top 10:2025 table, each
+area carrying the file, the line, the reason and the category;
+`patterns.py` holds the row matchers. Comments, docstrings and lines that
+hold nothing but a string are prose and carry no area; tests, documents,
+examples, generated files, scratch files and hidden directories are not
+read; A06 Insecure Design is no row because it cannot be seen in lines.
+An area is not a finding — it says where to look. Nothing calls the package
+beyond its own tests yet: the first consumer is S2, which turns areas into
+questions; the graph files hold no reading logic.
+
 The fast security scanner distinguishes checked files, intentional exclusions
 and unverified coverage; it is bounded heuristic scanning, not SAST/dependency
 certification. Quality cards from the installed lifecycle skill are advisory,

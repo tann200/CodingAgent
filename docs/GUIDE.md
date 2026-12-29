@@ -366,6 +366,15 @@ the clock, a random number or the network; and one that replaces the very code i
 reported, the worst first. A test whose contract is "the code does not raise" is not reported as checking nothing — the
 harness is its check — and a test that was there before the run belongs to step 3, not here.
 
+Alongside the steps the harness reads what a change touches, without a model: the added lines of the run are mapped to
+the OWASP Top 10:2025 categories — a new route, a request to an address that comes from outside, a server setting, a
+new package or build step, a password or key, text that becomes a command, sign-in code, foreign data that becomes an
+object, a log line about sign-in or payment, and error handling. Each area names the file, the line and the reason.
+Comments, docstrings and lines that hold nothing but a string are prose and carry no area; tests, documents, examples,
+generated files and a change of style or text have none either. The areas are not findings and are not a step yet: they
+say where to look, and the next ticket (S2) turns them into at most four questions with proof — a change without areas
+costs no call and no token.
+
 The reviewer is one separate model call that sees only the task and the change, and has
 no tools. It reports at most three problems, and the model that made the change must
 reproduce a problem before fixing it. The reviewer has to quote the task, and the task

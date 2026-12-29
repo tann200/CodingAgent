@@ -88,6 +88,12 @@ _KNOWN_DEAD: dict[str, str] = {
     "src.config.packs.godot.scripts.godot_check": "a script of the Godot pack: started as a program by a check, never imported",
     "src.config.packs.web.scripts.check_page": "a script of the web pack: started as a program by a check, never imported",
     "src.config.packs.java.scripts.java_check": "a script of the java pack: started as a program by a check, never imported",
+    # S1 (quality plan) ships the change review as a library ahead of its
+    # consumer; the first production importer is S2, the next ticket. The
+    # resurrect check below removes these the moment S2 wires them up.
+    "src.core.security.change_review": "S1: the change review ships ahead of its consumer; S2 turns areas into questions",
+    "src.core.security.change_review.areas": "S1: areas_of_the_run waits for S2, the first graph caller",
+    "src.core.security.change_review.patterns": "S1: the row matchers are read by areas.py, which waits for S2",
 }
 
 
