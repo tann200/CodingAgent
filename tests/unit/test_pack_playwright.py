@@ -108,30 +108,73 @@ def test_npm_runs_one_test_by_file_and_title(tmp_path):
     root = _project(tmp_path, {"package.json": "{}", "package-lock.json": "{}"})
     assert playwright_command(
         root, "tests/a.spec.ts", "Checkout works", windows=False
-    ) == ["npx", "playwright", "test", "tests/a.spec.ts", "--grep", "Checkout works"]
+    ) == ["npx", "playwright", "test", "tests/a.spec.ts", "--grep", "Checkout works$"]
 
 
 def test_pnpm_runs_one_test_with_exec(tmp_path):
     root = _project(tmp_path, {"package.json": "{}", "pnpm-lock.yaml": ""})
     assert playwright_command(
         root, "tests/a.spec.ts", "Checkout works", windows=False
-    ) == ["pnpm", "exec", "playwright", "test", "tests/a.spec.ts", "--grep", "Checkout works"]
+    ) == ["pnpm", "exec", "playwright", "test", "tests/a.spec.ts", "--grep", "Checkout works$"]
 
 
 def test_yarn_runs_one_test(tmp_path):
     root = _project(tmp_path, {"package.json": "{}", "yarn.lock": ""})
     assert playwright_command(
         root, "tests/a.spec.ts", "Checkout works", windows=False
-    ) == ["yarn", "playwright", "test", "tests/a.spec.ts", "--grep", "Checkout works"]
+    ) == ["yarn", "playwright", "test", "tests/a.spec.ts", "--grep", "Checkout works$"]
 
 
 def test_a_title_with_quotes_dollar_and_umlauts_stays_one_word(tmp_path):
     root = _project(tmp_path, {"package.json": "{}", "package-lock.json": "{}"})
     title = 'total "cost" $5 (main) über'
     command = playwright_command(root, "a.spec.ts", title, windows=False)
-    # The title is one argument, untouched: no shell ever sees it.
-    assert command[-1] == title
+    # The title is one argument: no shell ever sees it.  D9b item 2
+    # changed this pin: the title no longer stands as it is, it reaches
+    # --grep as the escaped JavaScript expression that finds exactly it.
+    assert command[-1] == 'total "cost" \\$5 \\(main\\) über$'
     assert command[-2] == "--grep"
+
+
+def test_a_grep_pattern_finds_its_own_test_and_no_other(tmp_path):
+    """D9b item 2: ``--grep`` takes a JavaScript regular expression.
+
+    Tried in the review: the title ``pays (EUR)`` as it stands does not
+    find the test ``pays (EUR)`` (the regex is ``pays`` plus the group
+    ``EUR``), and ``costs $5`` does not find ``costs $5`` (an end
+    anchor in the middle).  The pattern escapes every character with a
+    meaning in a JavaScript expression and ends with ``$``, so a title
+    runs only the tests that end with it: ``pays`` does not also run
+    ``pays later``.  Python's ``re`` stands in for the JavaScript engine
+    here — test titles carry no trailing newline, the one place the two
+    engines differ.
+    """
+    import re
+
+    from src.core.ci.rerun import _grep_pattern
+
+    root = _project(tmp_path, {"package.json": "{}", "package-lock.json": "{}"})
+
+    def pattern_for(title: str) -> str:
+        return playwright_command(root, "a.spec.ts", title, windows=False)[-1]
+
+    # The symptom of the review, and the repair:
+    eur = pattern_for("pays (EUR)")
+    assert re.search(eur, "pays (EUR)"), eur  # finds its own test
+    assert not re.search(eur, "pays (EUR) tax"), eur
+    dollars = pattern_for("costs $5")
+    assert re.search(dollars, "costs $5"), dollars
+    assert not re.search(dollars, "costs $50"), dollars
+    pays = pattern_for("pays")
+    assert re.search(pays, "pays"), pays
+    assert not re.search(pays, "pays later"), pays  # the ticket's reason for $
+
+    # The escaped form exactly: every character with a meaning is escaped.
+    assert eur == r"pays \(EUR\)$"
+    assert dollars == r"costs \$5$"
+    assert _grep_pattern(r"a.b*c+d?e(f)g[h]i{j}k|l\m^n$o") == (
+        r"a\.b\*c\+d\?e\(f\)g\[h\]i\{j\}k\|l\\m\^n\$o$"
+    )
 
 
 def test_a_file_name_with_a_space_stays_one_word(tmp_path):
@@ -213,7 +256,7 @@ def test_a_failed_playwright_test_maps_to_its_command(tmp_path):
     result = rerun_command(case, root, windows=False)
     assert result["framework"] == "playwright"
     assert result["command"][-3:] == [
-        "checkout.spec.ts", "--grep", "Checkout › total is right"
+        "checkout.spec.ts", "--grep", "Checkout › total is right$"
     ]
 
 
@@ -237,9 +280,9 @@ def test_a_junit_case_loses_the_file_prefix_in_its_title():
     junit_case = _case("total is right", "a.spec.ts › Checkout › total is right", "a.spec.ts")
     allure_case = _case("ok", "a.spec.ts › Checkout › ok", "a.spec.ts")
     assert rerun_command(junit_case, Path("."), windows=False)["command"][-1] == (
-        "Checkout › total is right"
+        "Checkout › total is right$"
     )
-    assert rerun_command(allure_case, Path("."), windows=False)["command"][-1] == "Checkout › ok"
+    assert rerun_command(allure_case, Path("."), windows=False)["command"][-1] == "Checkout › ok$"
     # A group name alone is not a file, so nothing is taken off.
     assert _grep_title("Checkout › total is right", "total is right") == (
         "Checkout › total is right"

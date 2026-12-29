@@ -437,9 +437,10 @@ def test_a_failed_test_carries_the_command_that_runs_it_here(clean_gate, tmp_pat
     rerun = case["rerun"]
     assert rerun["framework"] == "playwright"
     # npm reaches the local Playwright; the file and the title are the
-    # last arguments, and the title lost the file prefix of the report.
+    # last arguments, the title lost the file prefix of the report, and
+    # D9b item 2 escaped it for --grep (a JavaScript expression).
     assert rerun["command"][:3] == ["npx", "playwright", "test"]
-    assert rerun["command"][-3:] == ["a.spec.ts", "--grep", "Checkout › total is right"]
+    assert rerun["command"][-3:] == ["a.spec.ts", "--grep", "Checkout › total is right$"]
     assert rerun["cwd"] == str(project)
     assert "rerun" in result["next"]  # the answer says what the field is for
 

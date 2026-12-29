@@ -58,6 +58,9 @@ _PROJECT_MARKERS = (
 )
 #: The separator a JUnit report puts between the test file and the title.
 _JUNIT_SEP = " \u203a "
+#: The characters with a meaning in a JavaScript regular expression
+#: (D9b item 2): ``--grep`` takes such an expression, not a plain title.
+_GREP_SPECIALS = re.compile(r"[\^\$\.\*\+\?\(\)\[\]\{\}\|\\]")
 
 
 def _read(path: Path) -> str:
@@ -172,16 +175,19 @@ def playwright_command(
     The package manager of the project reaches the local Playwright
     (``npx`` for npm, ``pnpm exec`` for pnpm, ``yarn`` for yarn).  The file
     and the title are arguments: a title with quotes, ``$``, ``(`` or
-    umlauts stays one word.  When the file is not known the title alone
-    names the test.  The runner is a bare name on every platform; on
-    Windows ``windows_program`` resolves it when the command runs.
+    umlauts stays one word.  D9b item 2: ``--grep`` takes a JavaScript
+    regular expression, so the title reaches it as the escaped expression
+    that finds exactly this title (``_grep_pattern``).  When the file is
+    not known the title alone names the test.  The runner is a bare name
+    on every platform; on Windows ``windows_program`` resolves it when
+    the command runs.
     """
     root = Path(project)
     runner = _RUNNERS[node_package_manager(root)]
     command = [*runner, "playwright", "test"]
     if test_file:
         command.append(str(test_file))
-    command += ["--grep", str(title)]
+    command += ["--grep", _grep_pattern(title)]
     return [*allure_agent_prefix(root), *command]
 
 
@@ -273,6 +279,21 @@ def _grep_title(full_name: str, name: str) -> str:
     if sep and _looks_like_file(head):
         return rest
     return title
+
+
+def _grep_pattern(title: str) -> str:
+    """The ``--grep`` value for one title: an escaped JavaScript expression.
+
+    D9b item 2: ``--grep`` takes a JavaScript regular expression, not a
+    plain title.  The title ``pays (EUR)`` as it stands is the regex
+    ``pays`` plus the group ``EUR`` and finds nothing; ``costs $5`` has
+    an end-of-line anchor in the middle and never matches.  Every
+    character with a meaning in a JavaScript expression is escaped with
+    a backslash, and the pattern ends with ``$`` so that a title runs
+    only the tests that end with it — ``pays`` does not also run
+    ``pays later``.
+    """
+    return _GREP_SPECIALS.sub(lambda match: "\\" + match.group(0), str(title)) + "$"
 
 
 def _is_playwright(suite: str, full_name: str) -> bool:
