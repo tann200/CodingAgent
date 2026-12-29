@@ -242,6 +242,19 @@ is loaded, and what cannot be used last, with the reason. `/model WORD` takes th
 and a key if it wants one. "Test" asks it for its models. `Ctrl+E` changes or removes it. These servers stand in the
 `prefs.json` of the user (`"own": true`), never in a project. A key goes only to the server that it was typed for.
 
+`/mcp` opens the MCP server screen: every configured server in words — its
+name, its state and the number of tools it has — with search by part of the
+name. With the keyboard: `Ctrl+A` adds a server — a name, the program or
+address that starts it, and whether it is for this project or for all
+projects. **Test** connects and lists the tools before anything is saved; a
+missing program is named with where to get it. `Ctrl+T` tests the marked
+server, `Ctrl+O` turns it on or off, and `Ctrl+R` removes it after a second
+press. Saving asks first and shows the whole command: the server runs with
+the rights of the user and can read and change files and use the network.
+Suggestions only fill the form. A project never gains a server by itself.
+`/mcp list`, `/mcp add <name> <cmd…>` and `/mcp status` still answer in
+words beside the screen.
+
 ### Quality steps
 
 A model can say "done" too early. CodingAgent looks at what really happened and sends it

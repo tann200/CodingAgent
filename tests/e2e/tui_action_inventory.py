@@ -44,6 +44,7 @@ _FORK_ISOLATION = "tests/unit/test_session_screen_fork_isolation.py"
 _REVERT = "tests/unit/test_session_screen_revert_confirm.py"
 _DEADLOCKS = "tests/unit/test_tui_deadlocks_and_controls.py"
 _DP4 = "tests/unit/test_dp4_init_failure.py"
+_MCP = "tests/e2e/test_tui_mcp.py"
 
 
 @dataclass(frozen=True)
@@ -329,7 +330,7 @@ SLASH_COVERAGE: dict[str, Coverage] = {
         deferred="DP-7",
     ),
     "mcp": Coverage(
-        test=f"{_PILOT}::test_tui_pilot_slash_interrupt_reasoning_mcp_and_skill_commands",
+        test=f"{_MCP}::test_mcp_opens_a_screen",
         error=f"{_USABILITY}::test_tui_slash_mcp_add_requires_trust_confirmation",
     ),
     "quit": Coverage(
@@ -385,6 +386,19 @@ SCREEN_CONTROLS: tuple[tuple[str, str], ...] = (
     ("sessions", "btn_session_new"),
     ("delete_session", "cancel_delete"),
     ("delete_session", "confirm_delete"),
+    ("mcp", "mcp_search"),
+    ("mcp", "mcp_list"),
+    ("mcp_add", "mcp_add_name"),
+    ("mcp_add", "mcp_add_command"),
+    ("mcp_add", "mcp_add_scope"),
+    ("mcp_add", "mcp_add_suggest"),
+    ("mcp_add", "mcp_add_test"),
+    ("mcp_add", "mcp_add_save"),
+    ("mcp_add", "mcp_add_cancel"),
+    ("mcp_preset", "mcp_preset_search"),
+    ("mcp_preset", "mcp_preset_list"),
+    ("mcp_trust", "mcp_trust_yes"),
+    ("mcp_trust", "mcp_trust_no"),
 )
 
 
@@ -521,6 +535,58 @@ SCREEN_COVERAGE: dict[tuple[str, str], Coverage] = {
     ),
     ("delete_session", "cancel_delete"): Coverage(test=_LIFECYCLE, error=_LIFECYCLE),
     ("delete_session", "confirm_delete"): Coverage(test=_LIFECYCLE, error=_LIFECYCLE),
+    ("mcp", "mcp_search"): Coverage(
+        test=f"{_MCP}::test_the_list_shows_state_in_words_and_the_tool_count",
+        error=f"{_MCP}::test_a_search_with_no_result_says_so",
+    ),
+    ("mcp", "mcp_list"): Coverage(
+        test=f"{_MCP}::test_mcp_opens_a_screen",
+        error=f"{_MCP}::test_a_broken_entry_says_so_and_does_not_crash",
+    ),
+    ("mcp_add", "mcp_add_name"): Coverage(
+        test=f"{_MCP}::test_a_server_is_added_with_a_test_before_saving",
+        error=f"{_MCP}::test_an_empty_name_or_command_says_what_to_do",
+    ),
+    ("mcp_add", "mcp_add_command"): Coverage(
+        test=f"{_MCP}::test_a_server_is_added_with_a_test_before_saving",
+        error=f"{_MCP}::test_a_missing_program_is_named_with_where_to_get_it",
+    ),
+    ("mcp_add", "mcp_add_scope"): Coverage(
+        test=f"{_MCP}::test_the_scope_says_all_projects_or_this_project",
+        error_na="The choice only picks where the entry is saved; a failed write is reported by the save row.",
+    ),
+    ("mcp_add", "mcp_add_suggest"): Coverage(
+        test=f"{_MCP}::test_the_suggestions_fill_the_form_and_save_nothing",
+        error=f"{_MCP}::test_mcp_fields_are_reachable",
+    ),
+    ("mcp_add", "mcp_add_test"): Coverage(
+        test=f"{_MCP}::test_a_server_is_added_with_a_test_before_saving",
+        error=f"{_MCP}::test_a_missing_program_is_named_with_where_to_get_it",
+    ),
+    ("mcp_add", "mcp_add_save"): Coverage(
+        test=f"{_MCP}::test_a_server_is_added_with_a_test_before_saving",
+        error=f"{_MCP}::test_the_trust_question_shows_the_whole_command",
+    ),
+    ("mcp_add", "mcp_add_cancel"): Coverage(
+        test=f"{_MCP}::test_an_empty_name_or_command_says_what_to_do",
+        error_na="Cancel is the way out; the same test asserts nothing was saved.",
+    ),
+    ("mcp_preset", "mcp_preset_search"): Coverage(
+        test=f"{_MCP}::test_the_suggestions_fill_the_form_and_save_nothing",
+        error=f"{_MCP}::test_a_suggestion_search_with_no_result_says_so",
+    ),
+    ("mcp_preset", "mcp_preset_list"): Coverage(
+        test=f"{_MCP}::test_the_suggestions_fill_the_form_and_save_nothing",
+        error=f"{_MCP}::test_mcp_fields_are_reachable",
+    ),
+    ("mcp_trust", "mcp_trust_yes"): Coverage(
+        test=f"{_MCP}::test_a_server_is_added_with_a_test_before_saving",
+        error_na="A failed write after yes is reported by the save row; the button only confirms.",
+    ),
+    ("mcp_trust", "mcp_trust_no"): Coverage(
+        test=f"{_MCP}::test_the_trust_question_shows_the_whole_command",
+        error_na="Cancel is the error branch itself; the same test asserts nothing was saved.",
+    ),
 }
 
 

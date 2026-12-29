@@ -108,7 +108,7 @@ SLASH_COMMAND_DESCRIPTIONS: dict[str, str] = {
     "/export": "export a redacted Markdown transcript (alias for /share)",
     "/share": "export a redacted shareable session transcript",
     "/worktree": "manage isolated git worktrees for tasks",
-    "/mcp": "manage MCP servers: list | add <name> <cmd…> | status",
+    "/mcp": "open the MCP server screen (or: list | add <name> <cmd…> | status)",
     "/quit": "exit the application",
     "/exit": "alias for /quit",
 }

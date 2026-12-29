@@ -79,7 +79,7 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
         self.push_screen(_UndoConfirmScreen(), _after_confirm)
 
     async def _slash_mcp(self: AgentAppProtocol, args: str) -> None:
-        """S3-C: /mcp [list|add <name> <cmd…>|status] — manage MCP servers."""
+        """MCP-1: /mcp opens the server screen; list|add|status keep working."""
         try:
             from ._bridge_ui_services import BridgeUiServicesMixin as _Services
 
@@ -89,13 +89,24 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
                 or "."
             )
             sub = args.strip().split(None, 1)
-            subcmd = sub[0].lower() if sub else "list"
+            subcmd = sub[0].lower() if sub else ""
             rest = sub[1] if len(sub) > 1 else ""
 
-            if subcmd in ("list", ""):
+            if not subcmd:
+                # No words: open the screen (MCP-1 item 1).
+                from .features.mcp.screen import McpScreen
+
+                self.push_screen(McpScreen())
+                return
+
+            if subcmd == "list":
                 servers = _Services.list_mcp_servers(_wdir)
                 if not servers:
-                    text = "[dim]No MCP servers configured.[/]\n\nAdd one with: [bold]/mcp add <name> <cmd>[/]"
+                    text = (
+                        "[dim]No MCP servers configured.[/]\n\n"
+                        "Type [bold]/mcp[/] to open the server screen, or add "
+                        "one with: [bold]/mcp add <name> <cmd>[/]"
+                    )
                 else:
                     lines = ["[bold]Configured MCP servers:[/]"]
                     for s in servers:
@@ -169,10 +180,10 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
                     def __init__(self, name: str, cmd, workdir: str) -> None:
                         super().__init__()
                         self._message = (
-                            "Add and trust this MCP server for this workspace?\n\n"
+                            "Add and trust this MCP server for this project?\n\n"
                             f"Server: {name}\n"
                             f"Command: {' '.join(cmd)}\n"
-                            f"Workspace: {workdir}\n\n"
+                            f"Project folder: {workdir}\n\n"
                             "It will be eligible to start on the next session."
                         )
 
@@ -262,7 +273,8 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
 
             else:
                 self.notify(
-                    f"Unknown /mcp subcommand: {subcmd}. Use list, add, or status.",
+                    f"Unknown /mcp subcommand: {subcmd}. Type /mcp to open "
+                    "the server screen, or use list, add, or status.",
                     severity="warning",
                 )
         except Exception as exc:

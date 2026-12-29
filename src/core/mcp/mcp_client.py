@@ -36,6 +36,7 @@ import asyncio
 import json
 import logging
 import os
+import shutil
 import signal
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional
@@ -43,6 +44,27 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 from src.core.mcp.mcp_content import Picture, split_content, with_pictures
 
 logger = logging.getLogger(__name__)
+
+
+def _resolve_program(cmd: List[str]) -> List[str]:
+    """Resolve an extension-less program through PATHEXT on Windows.
+
+    CreateProcessW only appends ``.exe``, so a bare ``npx`` never finds
+    the ``npx.cmd`` shim.  Returns the command with its first element
+    replaced by the resolved path when one is found, else unchanged.
+    """
+    if os.name != "nt" or not cmd:
+        return list(cmd)
+    head = str(cmd[0])
+    if os.path.splitext(head)[1]:
+        return list(cmd)
+    try:
+        resolved = shutil.which(head)
+    except Exception:
+        return list(cmd)
+    if not resolved:
+        return list(cmd)
+    return [resolved, *cmd[1:]]
 
 _JSONRPC_VERSION = "2.0"
 _INITIALIZE_TIMEOUT = 10.0
@@ -138,7 +160,8 @@ class McpStdioClient:
         if self._connected:
             return
 
-        logger.info("mcp_client[%s]: starting subprocess %s", self.name, self.cmd)
+        spawn_cmd = _resolve_program(list(self.cmd))
+        logger.info("mcp_client[%s]: starting subprocess %s", self.name, spawn_cmd)
         # Scrub parent environment to prevent leaking secrets/API keys to untrusted MCP servers (SPEC-03).
         _SAFE_ENV_KEYS = {
             "PATH",
@@ -160,7 +183,7 @@ class McpStdioClient:
             proc_env.update({str(k): str(v) for k, v in self._env.items()})
 
         self._process = await asyncio.create_subprocess_exec(
-            *self.cmd,
+            *spawn_cmd,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,

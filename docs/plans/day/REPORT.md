@@ -514,3 +514,128 @@ on Linux. (5) A test name with `&` would meet the batch-argument trap of
 before the `group`/`test` parameters are applied (a D3 leftover), so the
 rerun wiring covers local reports; per-test answers for a Jenkins build are
 an open point for a later ticket.
+
+## D6 — `/mcp` opens a screen (MCP-1) — done
+
+**What was missing.** `/mcp` only answered in words (`list`, `add <name>
+<cmd…>`, `status`). There was no screen, no way to see a server's state or
+tool count, no add form with a test before saving, no on/off, no remove, no
+suggestions; a missing program was not named with where to get it.
+
+**What is different now.**
+
+- `/mcp` with no words opens a screen (MCP-1 item 1): every configured
+  server in words — name, state (`connected`, `off`, `sign-in needed`,
+  `error: <reason>`, `not connected`) and tool count — with search by part
+  of the name. The state merges the configuration with the live manager.
+- The keyboard does everything at 80×24: `Ctrl+A` adds, `Ctrl+T` tests,
+  `Ctrl+O` turns one on or off, `Ctrl+R` removes after a second press,
+  `Esc` closes. The add form (item 2) takes a name, a program or an
+  address, and "this project" or "all projects"; **Test** connects and
+  lists the tools before anything is saved, and Save asks first with the
+  whole command shown (the trap). Suggestions only fill the form. A
+  project never gains a server by itself.
+- The word forms keep working beside the screen: `/mcp list`, `/mcp add`,
+  `/mcp status`; an unknown subcommand says what to do.
+- `tui/tui_src/ui/_bridge_mcp.py` (`BridgeMcpMixin`) is the only path from
+  the screens to configuration, the MCP client and the catalog — `tui/`
+  never imports `src.core`. It is a new module because
+  `_bridge_ui_services.py` sits at 759 of its 800-line ceiling.
+- MCP-1 item 4 on Windows (outside the ticket's file list, required by the
+  done-when): `src/core/mcp/mcp_client.py` now resolves an extension-less
+  program through PATHEXT before spawning — a bare `npx` fails on Windows
+  (CreateProcessW appends only `.exe`), `npx.cmd` is found and run.
+- The inventory: 13 new `SCREEN_CONTROLS` rows with matching coverage, and
+  `SLASH_COVERAGE["mcp"]` now names the screen test. `docs/GUIDE.md`
+  describes the feature.
+
+**Tests.** New `tests/e2e/test_tui_mcp.py` (24 tests) drives the real Textual
+app at 80×24 with the keyboard alone and a canned bridge (no Node.js, no
+network); the bridge itself is tested with a fake client and a fake manager.
+`tests/unit/test_mcp_client.py` gains 6 tests for the Windows program
+resolution. The named usability test still pins the trust wording.
+
+**Break inputs of my own (day rule 2), more than five, each now a test.**
+A word form after the screen exists; a program that is not installed (the
+real probe says where to get it); an empty name, then an empty command; a
+command with unsafe shell characters (ampersand, semicolon, dollar,
+backquote, backslash, pipe, angle brackets); remove after a second press; a suggestion
+that fills the form and saves nothing; a suggestion search with no result;
+"all projects" into the user config; an entry with neither command nor
+address; a search with no result; on/off and remove aimed at the "+ Add a
+server" row; a very long command; two servers where the action must hit the
+marked one; a broken configuration row; sign-in and failure states in words.
+
+**Findings from breaking.** (1) My on/off condition was inverted — the words
+said "on" after turning off; the test caught it. (2) A Textual button
+swallows clicks for 0.2 s after a press (its active effect); a second click
+inside that window is ignored — the test now waits, and the same rule
+applies to any future double-click test. (3) The Cancel button had no
+handler at all — only its Esc binding worked; fixed. (4) The probe runs its
+own event loop, so a test inside a running loop must call it through
+`asyncio.to_thread`. (5) `action_toggle` clashed with `DOMNode.action_toggle`
+under mypy; renamed to `action_toggle_server` (the app's own pattern) rather
+than add a type-ignore.
+
+**Real-person reading of the printed texts (rule 4).** The stale-list
+messages said what happened but not what to do — they now say the list is
+out of date and to press Esc and open `/mcp` again. "has 1 tools" is now
+"has 1 tool". The SLASH_HELP line was one column off its section and is
+aligned. Every other message already says what happened and what to do:
+name the missing program with where to get it, name an unsafe character
+with how to fix it, say what the trust question means (the rights of the
+user) and that nothing is saved until yes.
+
+**MCP-1 item 3, decided.** "One test keeps names and form right" is
+`test_the_catalog_keeps_names_and_form_right` (with the existing
+`tests/unit/test_mcp_catalog.py`); "a script asks npm and PyPI whether they
+still exist" is the existing `scripts/check_mcp_catalog.py` (night N6) — it
+is not part of the tests because it needs the network, and is run by hand or
+from CI when the catalog changes. No new script was written.
+
+**Merge before the ticket (day rule 6).** `origin/review/night` has not
+moved (`f2c9c117`) and is already merged; nothing to merge.
+
+**Proof.**
+
+```
+python -m pytest tests/e2e/test_tui_mcp.py                          24 pass
+python -m pytest tests/e2e/test_tui_action_inventory.py            172 pass
+python -m pytest tests/unit/test_mcp_client.py                      26 pass
+python -m pytest <mcp manager/catalog/security/phase3, usability,
+  pilot flows, slash commands, bridge decomposition, module sizes,
+  quality pins, hygiene, dead code>                                 all pass
+python scripts/gates.py lint                                       all gates passed
+python scripts/gates.py types                                      all gates passed
+python scripts/gates.py pytest    first full run                   7395 pass, 2 fail (both fixed below)
+python scripts/gates.py pytest    second full run                  7396 pass, 1 flake (below)
+```
+
+**The full suite ran for the first time since D2, and found two things.**
+The per-ticket gate (named tests, changed files, lint, types) does not
+include `scripts/gates.py pytest`, so the whole offline suite had not run
+since D2. At D6 it ran: 7395 passed, 2 failed.
+
+- One failure was mine: the TUI boundary guard keeps a list of files allowed
+  to load the backend dynamically, and the new `_bridge_mcp.py` was not on
+  it. Declared — that is the ratchet working as designed.
+- One failure was older: the tool registry has two size caps, and D2 moved
+  one (the hygiene test, 25 -> 26 with `test_report`) but missed the other
+  (`test_tool_permission_kind_explicit.py`, still at 25). The count is a
+  legitimate 26; the missed cap now says so, with the history in a comment.
+  This is its own commit before the D6 commit, not part of it.
+
+After both fixes the suite ran again: 7396 passed, 1 failed —
+`test_ticket_loop_checks_work.py::test_real_commands_run_and_only_the_listed_ones`,
+which runs real commands with real timeouts and is sensitive to machine
+load (the same family as the known 5,000-file timing test). It passes when
+run alone and it passed in the first full run; the failure is a flake under
+load, not a regression.
+
+**To confirm on a real machine.** (1) The Test probe against a real server
+(`npx -y mcp-server-time`, `uvx …`) was not run end to end here — the
+positive probe is tested with a fake client; only the negative (missing
+program) ran for real. (2) The Windows `.cmd` resolution is proven by
+`shutil.which` finding `npx.CMD` and by unit tests; a real `npx` server
+spawn on Windows is not confirmed here. (3) `sign-in needed` depends on the
+manager reporting `needs_auth`; the real sign-in flow is D7.

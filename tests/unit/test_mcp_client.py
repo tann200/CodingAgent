@@ -51,6 +51,80 @@ class TestMcpStdioClientInit:
         assert client._next_id() == 3
 
 
+class TestMcpStdioCommandResolution:
+    """MCP-1 item 4: on Windows ``npx.cmd`` works too.
+
+    CreateProcessW only appends ``.exe``, so a bare ``npx`` on Windows
+    never finds the ``npx.cmd`` shim; the spawn command is resolved
+    through PATHEXT first.
+    """
+
+    def test_nt_resolves_an_extensionless_program(self, monkeypatch):
+        import src.core.mcp.mcp_client as mod
+
+        monkeypatch.setattr(mod.os, "name", "nt")
+        monkeypatch.setattr(mod.shutil, "which", lambda name: r"C:\nodejs\npx.CMD")
+        assert mod._resolve_program(["npx", "-y", "shop"]) == [
+            r"C:\nodejs\npx.CMD",
+            "-y",
+            "shop",
+        ]
+
+    def test_nt_leaves_a_program_that_already_has_an_extension(self, monkeypatch):
+        import src.core.mcp.mcp_client as mod
+
+        monkeypatch.setattr(mod.os, "name", "nt")
+        calls: list[str] = []
+        monkeypatch.setattr(mod.shutil, "which", lambda name: calls.append(name) or "x")
+        assert mod._resolve_program(["node.exe", "shop"]) == ["node.exe", "shop"]
+        assert calls == []
+
+    def test_nt_keeps_the_command_when_nothing_is_found(self, monkeypatch):
+        import src.core.mcp.mcp_client as mod
+
+        monkeypatch.setattr(mod.os, "name", "nt")
+        monkeypatch.setattr(mod.shutil, "which", lambda name: None)
+        assert mod._resolve_program(["npx", "-y"]) == ["npx", "-y"]
+
+    def test_other_platforms_are_left_alone(self, monkeypatch):
+        import src.core.mcp.mcp_client as mod
+
+        monkeypatch.setattr(mod.os, "name", "posix")
+        monkeypatch.setattr(mod.shutil, "which", lambda name: "/usr/local/bin/npx")
+        assert mod._resolve_program(["npx", "-y"]) == ["npx", "-y"]
+
+    def test_an_empty_command_is_left_alone(self):
+        import src.core.mcp.mcp_client as mod
+
+        assert mod._resolve_program([]) == []
+
+    @pytest.mark.asyncio
+    async def test_connect_spawns_the_resolved_program(self, monkeypatch):
+        import src.core.mcp.mcp_client as mod
+        from unittest.mock import AsyncMock
+
+        seen: dict = {}
+
+        async def fake_spawn(*args, **kwargs):
+            seen["args"] = args
+            return SimpleNamespace(returncode=0, pid=1)
+
+        async def noop(self):
+            return None
+
+        monkeypatch.setattr(mod.os, "name", "nt")
+        monkeypatch.setattr(mod.shutil, "which", lambda name: r"C:\nodejs\npx.CMD")
+        monkeypatch.setattr(mod.asyncio, "create_subprocess_exec", fake_spawn)
+        monkeypatch.setattr(McpStdioClient, "_read_loop", noop)
+        monkeypatch.setattr(McpStdioClient, "_stderr_loop", noop)
+        monkeypatch.setattr(McpStdioClient, "_initialize", AsyncMock())
+        client = McpStdioClient(name="shop", cmd=["npx", "-y", "shop-mcp"])
+        await client.connect()
+        assert seen["args"][0] == r"C:\nodejs\npx.CMD"
+        assert tuple(seen["args"][1:]) == ("-y", "shop-mcp")
+        assert client._connected is True
+
+
 class TestMcpClientCallTool:
     """Tests for call_tool without a real subprocess (mock the request)."""
 
