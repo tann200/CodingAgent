@@ -41,6 +41,7 @@ from src.tools._glob_and_list import (  # noqa: F401
 from src.tools._path_utils import safe_resolve as _safe_resolve
 from src.tools._tool import tool, PermissionKind
 from src.tools._diff_gate import review_write_preview
+from src.tools._read_guard import build_read_guard_cut
 from src.tools._workspace_guard import (
     WorkspaceGuard,  # type: ignore[assignment]
     check_file_safety as _check_file_safety,
@@ -486,7 +487,10 @@ def _resolve_read_guard_limits() -> tuple[int | None, int | None]:
 
     char_limit = max_chars
     if remaining_chars is not None:
-        char_limit = min(max_chars, max(500, int(remaining_chars * 0.40)))
+        # D10 / FA26-85: a quarter of the free context.  The tier ceiling
+        # no longer caps the guard — the pipeline reducer bounds what
+        # enters the model context, and the output store keeps the rest.
+        char_limit = max(500, int(remaining_chars * 0.25))
 
     line_limit = 500 if policy_tier in ("compact", "nano") else None
     return char_limit, line_limit
@@ -615,31 +619,21 @@ def read_file(
             pass
         return res_slice
 
-    # TASK-30: Context-Aware Read Guard (triggered only when no line range requested)
+    # D10 / FA26-85: Context-Aware Read Guard (triggered only when no line
+    # range requested).  A file is read as far as there is room; when it
+    # does not fit, it comes up to the room at whole lines, and the answer
+    # says which lines are there, how many there are and how to get the
+    # next ones.
     if not summarize:
         char_limit, line_limit = _resolve_read_guard_limits()
         exceeds_chars = char_limit is not None and len(content) > char_limit
         exceeds_lines = line_limit is not None and total_lines > line_limit
         if exceeds_chars or exceeds_lines:
-            preview_lines = [
-                (ln[:_READ_FILE_MAX_LINE] + "… [line truncated]\n")
-                if len(ln) > _READ_FILE_MAX_LINE
-                else ln
-                for ln in all_lines[:30]
-            ]
-            # CRITICAL: Do NOT call _mark_file_read here — a preview must not unlock blind full-file overwrite.
-            return {
-                "path": str(p),
-                "status": "ok",
-                "truncated_by_read_guard": True,
-                "total_lines": total_lines,
-                "total_chars": len(content),
-                "content": "".join(preview_lines),
-                "hint": (
-                    f"File is large ({total_lines} lines, {len(content)} chars). "
-                    f"Use grep or read_file(path={path!r}, start_line=..., end_line=...) to inspect relevant sections."
-                ),
-            }
+            # CRITICAL: no _mark_file_read here — a cut is not the file and
+            # must not unlock blind full-file overwrite.
+            return build_read_guard_cut(
+                p, path, all_lines, total_lines, len(content), char_limit, line_limit
+            )
 
     # GAP-S1: Mark file as read for guardrail enforcement
     try:

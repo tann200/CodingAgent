@@ -1151,3 +1151,121 @@ pytest test_mcp_tool_choice.py test_mcp_import.py             51 pass
 gitleaks 8.30.1 dir <named test file> -c .gitleaks.toml   no leaks (was 1)
 scripts/gates.py lint / types          all gates passed (before each commit)
 ```
+
+## D10 — A file is read as far as there is room (FA26-85) — done
+
+**Why 30 lines.** The ticket's file (477 lines, 26,235 characters) came
+back with 30 lines while 100,000 tokens were free.  The reason is in
+`_resolve_read_guard_limits`: `char_limit = min(max_chars,
+max(500, int(remaining * 0.40)))` — the tier's tool-output ceiling (nano
+6,000 / compact 12,000 / standard 24,000 / frontier 48,000) capped the
+guard, and free context could only lower it, never raise it; and a tripped
+guard returned a fixed 30-line preview (`all_lines[:30]`) whatever the
+room, with a hint that named no next line.  A test shows this first: 12
+failures before the implementation, for the right reason.
+
+**The new rule.**  The budget is a quarter of the free context,
+`max(500, int(remaining_chars * 0.25))`; the tier ceiling comes off the
+guard (the pipeline reducer still bounds what enters the model context,
+and the output store keeps the rest).  A tripped guard cuts at whole
+lines (`src/tools/_read_guard.py::build_read_guard_cut` — extracted from
+`_file_io.py` so the module stays within its ratchet); the answer carries
+`start_line`/`end_line`/`total_lines`/`total_chars`/
+`truncated_by_read_guard` and a hint naming the next `start_line`.  The
+cut does not mark the file read (read-before-write still sees it as
+unread).  When the cut covers every line (only possible with truncated
+long lines) the hint says all lines are shown and points at grep /
+`read_file_chunk` instead of promising a phantom next line — a real wart
+a break-it input found and the repair fixed.
+
+**Done when — the table** (ticket file: 477 lines, 26,235 chars; standard
+tier; fully free windows; pinned by `test_report_table_numbers`):
+
+| Free window | Before | After |
+|---|---|---|
+| 8,000 tokens | 30 lines / 1,650 chars | 145 lines / 7,975 chars |
+| 16,000 | 30 / 1,650 | 290 / 15,950 |
+| 32,000 | 30 / 1,650 | whole 477 / 26,235 |
+| 100,000 | 30 / 1,650 | whole 477 / 26,235 |
+| 200,000 | 30 / 1,650 | whole 477 / 26,235 |
+
+**Findings.**
+
+1. Two existing pins in `test_output_reducers_and_read_guard.py` held the
+   replaced 30-line preview; the ticket's behaviour change forces both, and
+   both are updated and recorded: `assert "def fn_50" not in content`
+   became `"def fn_50" in content` plus `"def fn_281" not in content` (the
+   compact cut is 500 lines, not 30), and the "unseen edit" case moved from
+   fn_100 (now inside the cut) to fn_400 (line 769, beyond it).  The
+   read-before-write invariant is unchanged and still tested.
+2. `_file_io.py` is 928 lines; its legacy ceiling is lowered 935 → 928 by
+   the split of `_read_guard.py` (ceilings may only be lowered by
+   splitting).  The full gate caught the second copy of the table: the pin
+   inventory in `test_quality_gate_pins.py` still held 935 and failed one
+   test.  Its header says "change mechanism + pin together, deliberately" —
+   both copies now say 928; recorded here.
+3. "Small windows must not get more than today" is read as the
+   free-context ratio comparison: 0.25 < 0.40, pinned by
+   `test_small_windows_do_not_get_more_than_today` (all four tiers × both
+   windows).  Where the old tier ceiling was the binding part, the new
+   allowance is larger: nano/8k 6,000 → 8,000, nano/16k 6,000 → 16,000,
+   compact/16k 12,000 → 16,000.  Every other small-window combination
+   gets a quarter at or below the old `min(ceiling, 0.40 × remaining)`.
+4. The full gate's one failure is not D10: `test_ticket_loop_checks_work.py::
+   test_real_commands_run_and_only_the_listed_ones` writes `assert 1 == 2`,
+   runs it, rewrites the file to `assert 1 == 1` and expects the check to
+   pass.  pytest 9 keys its assertion-rewrite cache on `int(st_mtime) +
+   st_size` (`_pytest/assertion/rewrite.py:320-321`): the rewrite is the
+   same size, so when both writes land in one wall-clock second the second
+   run reuses the OLD bytecode — the captured output shows the file's
+   `assert 1 == 1` explained as `assert 1 == 2`.  Under the warm gate the
+   two writes are ~0.5 s apart (15:54:11.2 → 15:54:11.7, one second); run
+   alone the test takes ~22 s, so its writes always cross a second
+   boundary.  Evidence: the test passed 8/8 alone; a three-attempt repro
+   shows same-second + same-size → stale, same-second + different-size →
+   fresh, different-second → fresh.  The test is on the pre-D10 flake list
+   and passed the earlier gate with the D10 code on disk.  Repair (the
+   commit after this one — a test change, recorded against "do not change
+   a test to make it pass": the test passed before the change, the change
+   removes the race, it weakens nothing — the assertion still demands a
+   real pass and the first run's `assert 1 == 2` output pin is untouched):
+   the rewritten file gets a different size as well (`assert 1 == 1` plus
+   `assert 2 == 2`), so the cache cannot go stale in any second; the file's
+   8 tests pass after the repair.
+
+**Open points.**
+
+1. Finding 3's three exceptions: whether the tier ceiling should survive
+   for small windows (the ticket sentence reads literally as "no more than
+   today" per read) is left to the reviewer; the design decision is in the
+   code comment at `_resolve_read_guard_limits`.
+2. To confirm on a real run: the guard against a real orchestrator token
+   monitor (the tests use a fake monitor with one budget; the real
+   `get_budget` may answer None, and the policy `context_window` path then
+   applies).
+
+**Rule 4 pass.** Every printed text re-read as a stranger: the cut hint
+names the lines shown, the total and the exact next `start_line`; the
+all-lines-shown hint promises no line that may not exist; the GUIDE
+paragraph says a cut does not count as having read the file.  The re-read
+also corrected the GUIDE's last sentence: "overwriting a file you saw only
+part of still needs the whole file first" overclaimed — a ranged read marks
+the file even when it covers part (`_file_io.py` line 599) — it now says a
+cut alone does not unlock overwriting and asking for the lines the answer
+names does.
+
+**Merge check.** `origin/review/night` is still `9b73a854` and already an
+ancestor of HEAD — nothing to merge.
+
+**Proof.**
+
+```
+pytest tests/unit/test_read_follows_free_context.py            31 pass
+pytest test_output_reducers_and_read_guard.py test_module_sizes.py
+  test_quality_gate_pins.py + the suites of the touched modules  all pass
+scripts/gates.py lint / types                                   all gates passed
+python scripts/gates.py pytest                                  1 failed, 7501 passed, 77 skipped
+                                                                 (Finding 4: the failure is a
+                                                                 pre-existing timing flake, not
+                                                                 D10; 8/8 re-runs alone pass)
+```

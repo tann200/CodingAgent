@@ -370,6 +370,14 @@ project, and the shortened answer names the file and says to open it with
 newest results, like the pictures folder). Reading it does not leak a
 secret: `read_file` redacts on the way.
 
+A `read_file` without a line range reads a file as far as there is room: a
+quarter of the free context, at least 500 characters. A file that fits
+comes whole. A file that does not fit comes up to that room at whole
+lines, and the answer names the lines it holds, the total number of lines,
+and the `start_line` of the next ones — ask for those, or use grep. A cut
+does not count as having read the file, so a cut alone does not unlock
+overwriting; asking for the lines the answer names does.
+
 A model that can see also gets the newest three to five pictures themselves. CodingAgent
 finds that out alone: the first time a run has a picture, the model has to name the colors
 of a small generated one. `codingagent doctor --images --provider basalt` shows the answer.

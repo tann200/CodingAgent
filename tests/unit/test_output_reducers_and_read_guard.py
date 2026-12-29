@@ -226,7 +226,11 @@ def test_context_aware_read_guard_and_read_before_write_invariant(tmp_path):
     assert inner["total_lines"] > 500
     assert "# header line 1\n" in inner["content"]
     assert "# header line 30\n" in inner["content"]
-    assert "def fn_50" not in inner["content"]
+    # D10 / FA26-85: the guard now cuts at whole lines within the room
+    # (500 lines on compact), not a fixed 30-line preview: fn_50 is shown,
+    # fn_281 (line 531) is beyond the cut.
+    assert "def fn_50" in inner["content"]
+    assert "def fn_281" not in inner["content"]
     assert "start_line" in inner["hint"]
 
     # 2. CRITICAL INVARIANT: read-guard preview must NOT satisfy read-before-write for blind write_file!
@@ -238,22 +242,23 @@ def test_context_aware_read_guard_and_read_before_write_invariant(tmp_path):
     assert write_attempt["ok"] is False
     assert "must read" in write_attempt["error"].lower()
 
-    # 3. Surgical edit on text NOT seen in the 30-line preview is STILL blocked
+    # 3. Surgical edit on text NOT seen in the guard's cut is STILL blocked
+    # (fn_400 is at line 769, beyond the 500-line cut)
     unseen_edit = execute_tool_impl(
         orch,
         {
             "name": "edit_file_atomic",
             "arguments": {
                 "path": "big_module.py",
-                "old_string": "def fn_100():\n    return 100",
-                "new_string": "def fn_100():\n    return 999",
+                "old_string": "def fn_400():\n    return 400",
+                "new_string": "def fn_400():\n    return 999",
             },
         },
     )
     assert unseen_edit["ok"] is False
     assert "must read" in unseen_edit["error"].lower()
 
-    # 4. Surgical edit strictly on lines ACTUALLY seen in the 30-line preview IS allowed
+    # 4. Surgical edit strictly on lines ACTUALLY seen in the cut IS allowed
     seen_edit = execute_tool_impl(
         orch,
         {
