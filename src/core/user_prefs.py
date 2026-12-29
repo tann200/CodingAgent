@@ -1,10 +1,11 @@
 import json
 import logging
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 import os
 from src.core.io_utils import atomic_write_json
 from src.core.paths import get_prefs_path
+from src.core.security.key_store import DPAPI_PREFIX, protect, reveal
 
 DEFAULT_FILENAME = os.getenv("CODINGAGENT_PREFS") or str(get_prefs_path())
 _INITIAL_DEFAULT_FILENAME = DEFAULT_FILENAME
@@ -37,6 +38,11 @@ class UserPrefs:
         # all reads/writes cleanly; self.data is the single source of truth.
         # Defaults that were previously set here are now handled by the property
         # getters (which return self.data.get(..., default)).
+        # N3 (TUI-8): stored api_key values that cannot be revealed (such as
+        # after a copy to another computer) are kept here as their original
+        # stored strings, so the next save keeps them unless a new key was
+        # set.  This is instance state, not part of self.data.
+        self._unrevealable: Dict[Tuple[str, str], str] = {}
 
     @classmethod
     def load(cls, path: Optional[str] = None, *, strict: bool = False) -> "UserPrefs":
@@ -51,10 +57,70 @@ class UserPrefs:
             if strict:
                 raise OSError("preferences_read_failed") from None
             d = {}
-        return cls(data=d, path=p)
+        prefs = cls(data=d, path=p)
+        prefs._reveal_stored_api_keys()
+        return prefs
+
+    def _reveal_stored_api_keys(self) -> None:
+        """Reveal every ``providers.*.api_key`` so memory holds plain text.
+
+        A plain key from before encryption reveals itself and stays plain in
+        memory; it is encrypted at the next save.  A ``dpapi:`` value that
+        cannot be revealed counts as missing: one log line names the
+        provider and never the value, and the stored string is kept for the
+        next save.
+        """
+        providers = self.data.get("providers")
+        if not isinstance(providers, dict):
+            return
+        for provider_name in sorted(providers):
+            provider = providers[provider_name]
+            if not isinstance(provider, dict):
+                continue
+            stored = provider.get("api_key")
+            if not isinstance(stored, str) or not stored:
+                continue
+            plain = reveal(stored)
+            if plain is None:
+                self._unrevealable[(provider_name, "api_key")] = stored
+                provider["api_key"] = None
+                logger.warning(
+                    "api key of provider %s could not be revealed; it counts as missing",
+                    provider_name,
+                )
+            else:
+                provider["api_key"] = plain
+
+    def _protected_data(self) -> Dict[str, Any]:
+        """A copy of ``self.data`` with every api_key protected for storage.
+
+        ``self.data`` itself is not changed: in memory the key stays plain.
+        A value that cannot be revealed keeps its stored string unless a new
+        key was set; an already stored ``dpapi:`` value is not protected
+        twice.
+        """
+        out = dict(self.data)
+        providers = self.data.get("providers")
+        if not isinstance(providers, dict):
+            return out
+        new_providers: Dict[str, Any] = {}
+        for provider_name, provider in providers.items():
+            if not isinstance(provider, dict) or "api_key" not in provider:
+                new_providers[provider_name] = provider
+                continue
+            new_provider = dict(provider)
+            value = provider["api_key"]
+            stored = self._unrevealable.get((provider_name, "api_key"))
+            if value is None and stored is not None:
+                new_provider["api_key"] = stored
+            elif isinstance(value, str) and value and not value.startswith(DPAPI_PREFIX):
+                new_provider["api_key"] = protect(value)
+            new_providers[provider_name] = new_provider
+        out["providers"] = new_providers
+        return out
 
     def save(self) -> None:
-        if not atomic_write_json(self.path, self.data, logger=logger, mode=0o600):
+        if not atomic_write_json(self.path, self._protected_data(), logger=logger, mode=0o600):
             raise OSError("preferences_write_failed")
 
     def get_provider_setting(self, provider_name: str, key: str) -> Optional[Any]:

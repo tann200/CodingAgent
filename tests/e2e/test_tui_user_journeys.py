@@ -487,7 +487,11 @@ async def test_settings_provider_route_persists_restarts_and_redacts(workspace, 
 
         prefs = json.loads(prefs_path.read_text(encoding="utf-8"))
         assert prefs["providers"]["strata"]["base_url"] == local_url
-        assert prefs["providers"]["openai"]["api_key"] == secret
+        # N3 (TUI-8): the key is stored protected on Windows and plain
+        # elsewhere; reveal restores the typed key from the stored value.
+        from src.core.security.key_store import reveal
+
+        assert reveal(prefs["providers"]["openai"]["api_key"]) == secret
         assert prefs["selected_model_provider"] == "strata"
 
         adapter = app._bridge._orchestrator.adapter
@@ -632,7 +636,11 @@ async def test_settings_rejects_invalid_input_and_recovers_provider_write_failur
         )
         assert key_input.value == "", "saved credential input is cleared"
         stored = json.loads(prefs_path.read_text(encoding="utf-8"))
-        assert stored["providers"]["openai"]["api_key"] == secret
+        # N3 (TUI-8): the stored value is protected on Windows; reveal
+        # restores the typed key from it.
+        from src.core.security.key_store import reveal
+
+        assert reveal(stored["providers"]["openai"]["api_key"]) == secret
         assert secret not in screen_text(app)
 
         assert await pilot.click("#save_btn")
@@ -845,7 +853,11 @@ async def test_provider_config_cloud_key_validation_save_and_cancel(workspace, t
         assert await pilot.click("#save_btn")
         assert await _wait_until(pilot, lambda: app.screen is not modal, timeout=5)
         stored = json.loads(prefs_path.read_text(encoding="utf-8"))
-        assert stored["providers"]["openai"]["api_key"] == secret
+        # N3 (TUI-8): the stored value is protected on Windows; reveal
+        # restores the typed key from it.
+        from src.core.security.key_store import reveal
+
+        assert reveal(stored["providers"]["openai"]["api_key"]) == secret
         assert secret not in screen_text(app)
 
         before = prefs_path.read_bytes()
