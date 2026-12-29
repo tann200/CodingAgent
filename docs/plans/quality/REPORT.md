@@ -517,5 +517,5 @@ same line asked twice. Each is a test above.
   `Success: no issues found in 14 source files` (island).
 - Module sizes: `questions.py` 278 LOC (ceiling 800); `quality_steps.py`
   355 (graph ceiling 600).
-- Commit: COMMIT-HASH-2 — this follow-up names the S2 commit above it, the
+- Commit: `e4c8a7cd` — this follow-up names the S2 commit above it, the
   pattern of D13, D14, D15, Q1, Q2 and S1.
