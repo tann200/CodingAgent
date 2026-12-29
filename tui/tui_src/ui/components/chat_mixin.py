@@ -3,7 +3,7 @@
 Extracted from ``tui/src/ui/app.py`` to reduce its line count toward the ≤400 line
 target.  Contains:
 
-- Stream widget lifecycle helpers (_ensure_stream_widget, _mount_and_scroll,
+- Stream widget lifecycle helpers (_ensure_stream_widget, _place,
   _finalize_stream, _prune_chat_log, _mount_chat_widget, _sched_chat_widget,
   _clear_chat_panel)
 - @file picker helpers (_list_workspace_files, _at_picker_navigate,
@@ -101,7 +101,7 @@ class ChatDisplayMixin(AgentAppProtocol):
             self._current_stream = StreamView(role=role, classes="stream_msg")
             self._active_stream_view = self._current_stream
             chat_log = self.query_one("#chat_log", VerticalScroll)
-            self.call_later(self._mount_and_scroll, self._current_stream, chat_log)
+            self._place(self._current_stream, chat_log)
         return self._current_stream
 
     @staticmethod
@@ -133,21 +133,24 @@ class ChatDisplayMixin(AgentAppProtocol):
         else:
             self._set_jump_banner_visible(True)
 
-    async def _mount_and_scroll(self: AgentAppProtocol, widget, container) -> None:
-        """Async-mount *widget* into *container* then smart-scroll to the end."""
-        if (getattr(widget, "_detached", False)
-                or getattr(self, "_shutdown_completion", None) is not None
-                or not container.is_mounted):
+    def _place(self: AgentAppProtocol, widget, container) -> None:
+        """Mount now, and not after the events that wait already: what happened first stands first."""
+        if self._is_closing(container):
             return
-        should_scroll = self._should_auto_scroll(container)
-        await container.mount(widget)
-        if getattr(self, "_shutdown_completion", None) is not None or not container.is_mounted:
+        follow = self._should_auto_scroll(container)
+        container.mount(widget)
+        self.call_later(self._after_mount, container, follow)
+
+    def _is_closing(self: AgentAppProtocol, container) -> bool:
+        return getattr(self, "_shutdown_completion", None) is not None or not container.is_mounted
+
+    def _after_mount(self: AgentAppProtocol, container, follow: bool) -> None:
+        if self._is_closing(container):
             return
-        if should_scroll:
+        if follow:
             container.scroll_end(animate=False)
-            self._set_jump_banner_visible(False)
-        else:
-            self._set_jump_banner_visible(True)
+        self._set_jump_banner_visible(not follow)
+        self._prune_chat_log()
 
     def _finalize_stream(self: AgentAppProtocol, *, detach: bool = False) -> None:
         """Tear down the current stream widget and update the status bar."""
@@ -203,10 +206,8 @@ class ChatDisplayMixin(AgentAppProtocol):
         self._prune_chat_log()
 
     def _sched_chat_widget(self: AgentAppProtocol, widget) -> None:
-        """Schedule a widget mount in the chat log from a sync handler."""
-        chat_log = self.query_one("#chat_log", VerticalScroll)
-        self.call_later(self._mount_and_scroll, widget, chat_log)
-        self.call_later(self._prune_chat_log)
+        """Mount a widget in the chat log from a sync handler."""
+        self._place(widget, self.query_one("#chat_log", VerticalScroll))
 
     def _clear_chat_panel(self: AgentAppProtocol) -> None:
         """Clear the stream, tool widget caches, and all chat log children."""

@@ -157,3 +157,21 @@ def test_the_model_of_the_old_role_is_kept(tmp_path):
     store = SettingsStore(path)
     assert (store.get("operational_model"), store.get("operational_provider")) == ("qwen4", "basalt")
     assert store.get("qa_lead_model") is None
+
+
+@pytest.mark.asyncio
+async def test_what_happened_first_stands_first(workspace):  # noqa: F811
+    """On a busy computer many events wait at once; a thought came before the tool that ran before it (macOS, 2026-12-29)."""
+    from tui.tui_src.ui.bus import AgentFinalResponse, DisplayReasoning, ToolCallStartEvent
+
+    app = AgentApp(working_dir=workspace, trusted=True)
+    async with app.run_test(size=(120, 40)) as pilot:
+        for event in (
+            ToolCallStartEvent("bash", {"command": "echo one"}, "c1"), DisplayReasoning("Thought two", 0.0, complete=True),
+            ToolCallStartEvent("bash", {"command": "echo three"}, "c2"), AgentFinalResponse("Answer four"),
+        ):
+            app.post_message(event)
+        assert await _wait_until(pilot, lambda: "Answer four" in screen_text(app), timeout=5)
+        text = screen_text(app)
+        places = [text.index(word) for word in ("echo one", "Thought two", "$ echo three", "Answer four")]
+        assert places == sorted(places), text

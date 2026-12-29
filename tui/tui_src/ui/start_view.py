@@ -59,4 +59,5 @@ def refresh_start_view(app: Any) -> None:
 
 def show_branch(app: Any) -> None:
     branch = branch_of(app._bridge.working_dir or ".")
-    app.query_one("#sb_git", Static).update(f"● {branch}" if branch else "○ no Git branch")
+    for shown in app.query("#sb_git").results(Static):  # none while the window closes
+        shown.update(f"● {branch}" if branch else "○ no Git branch")

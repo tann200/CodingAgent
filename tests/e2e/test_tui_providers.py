@@ -49,6 +49,12 @@ def _type(app, name, text):
     app.screen.query_one(f"#server_{name}", Input).value = text
 
 
+async def _press(app, pilot, button):
+    """Like a user: a second press counts only after the button came up again."""
+    assert await _wait_until(pilot, lambda: not app.screen.query_one(button).has_class("-active"), timeout=3)
+    await pilot.click(button)
+
+
 def _lines(app):
     listed = app.screen.query_one("#models_list", OptionList)
     return [str(listed.get_option_at_index(i).prompt) for i in range(listed.option_count)]
@@ -70,14 +76,14 @@ async def test_add_use_change_and_remove_a_server(workspace, server):  # noqa: F
         _type(app, "address", address)
         _type(app, "name", "My Box")
         await pilot.pause()
-        await pilot.click("#server_test")
+        await _press(app, pilot, "#server_test")
         assert await _wait_until(pilot, lambda: "wants an API key" in screen_text(app), timeout=8)
         _type(app, "key", "right-key")
         await pilot.pause()
-        await pilot.click("#server_test")
+        await _press(app, pilot, "#server_test")
         assert await _wait_until(pilot, lambda: "It works. Models: idle, loaded" in screen_text(app), timeout=8)
         assert "providers" not in UserPrefs.load().data  # a test stores nothing
-        await pilot.click("#server_save")
+        await _press(app, pilot, "#server_save")
         assert await _wait_until(pilot, lambda: isinstance(app.screen, ModelScreen), timeout=8)
         # The loaded model is first and marked; Enter uses it.
         assert await _wait_until(pilot, lambda: any("loaded   my_box   50,000 tokens" in line for line in _lines(app)), timeout=8)
@@ -99,15 +105,13 @@ async def test_add_use_change_and_remove_a_server(workspace, server):  # noqa: F
         server.asked.clear()
         _type(again, "address", f"localhost:{server.server_port}")
         await pilot.pause()
-        await pilot.click("#server_test")
+        await _press(again, pilot, "#server_test")
         assert await _wait_until(pilot, lambda: "wants an API key" in screen_text(again), timeout=8)
         assert server.asked == [None]
-        await pilot.click("#server_remove")
+        await _press(again, pilot, "#server_remove")
         await pilot.pause()
         assert "my_box" in UserPrefs.load().data["providers"] and "Press the button again" in screen_text(again)
-        # The second half of a double click does not count.
-        assert await _wait_until(pilot, lambda: not again.screen.query_one("#server_remove").has_class("-active"), timeout=3)
-        await pilot.click("#server_remove")
+        await _press(again, pilot, "#server_remove")
         assert await _wait_until(pilot, lambda: isinstance(again.screen, ModelScreen), timeout=5)
         assert "my_box" not in UserPrefs.load().data["providers"]
         assert again._settings.get("operational_provider") == "none"
@@ -121,7 +125,7 @@ async def test_a_wrong_name_keeps_what_was_typed(workspace, server):  # noqa: F8
         for name, text in (("address", f"127.0.0.1:{server.server_port}"), ("name", "basalt"), ("key", "right-key")):
             _type(app, name, text)
         await pilot.pause()
-        await pilot.click("#server_save")
+        await _press(app, pilot, "#server_save")
         assert await _wait_until(pilot, lambda: "known server already" in screen_text(app), timeout=8)
         assert app.screen.query_one("#server_key", Input).value == "right-key"
         assert "providers" not in UserPrefs.load().data
