@@ -33,8 +33,10 @@ _EMPTY_SCHEMA: Dict[str, Any] = {
 
 SERVER = "fakesrv"
 
-# A fabricated token for the redaction test; it is not a real key.
-_FAKE_TOKEN = "abcdefghijklmnopqrstuv1234"
+# A fabricated token for the redaction test; it is not a real key.  A
+# hyphenated phrase on purpose (D9b item 3): a long run of letters and
+# digits looks like a real key to the secret scan.
+_FAKE_TOKEN = "a-fake-token-for-the-redaction-test"
 
 
 def _noop(**_kwargs: Any) -> Dict[str, Any]:
