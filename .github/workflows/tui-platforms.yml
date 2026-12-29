@@ -45,4 +45,6 @@ jobs:
             tests/e2e/test_tui_menu_focus.py \
             tests/unit/test_speed_of_the_first_answer.py \
             tests/unit/test_startup_scripts.py \
-            -q -p no:logging --timeout=180
+            -q -p no:logging --timeout=180 -rf 2>&1 | tee result.txt; code=${PIPESTATUS[0]}
+          grep -aE '^(FAILED|ERROR|E  )' result.txt | head -40 | sed 's/^/::error::/' || true
+          exit $code
