@@ -25,6 +25,7 @@ from src.cli.headless_runner import (  # noqa: E402
     load_last_user_task as _load_last_user_task_impl,
     run_headless as _run_headless_impl,
 )
+from src.cli.project_loop import first_project, open_projects, start_env, switch  # noqa: E402
 from src.cli.terminal_output import prepare_output  # noqa: E402
 from src.cli.init_cmd import (  # noqa: E402
     run_init as _run_init_impl,
@@ -157,12 +158,21 @@ def _finalize_parallel_session(session: Any) -> int:
     return 0
 
 
+def _choose_project() -> Optional[str]:
+    from tui.tui_src.ui.screens.projects import ProjectApp
+
+    return ProjectApp().run()
+
+
 def main(argv: Optional[list] = None) -> int:
     argv = argv or sys.argv[1:]
     prepare_output()
     _dbg(f"[src.main] main() starting; argv={argv}")
 
     args = _parse_args(argv)
+    _env, _next_project_file = start_env()
+    if args.last_project and not args.workdir and not args.task:
+        return open_projects(first_project(_choose_project), [a for a in argv if a != "--last-project"], _env)
 
     # Phase 4: install a validated, default-off model escalation policy.
     if getattr(args, "escalate_provider", None) or getattr(args, "escalate_model", None):
@@ -604,15 +614,20 @@ def main(argv: Optional[list] = None) -> int:
             # name `tui_src` — no sys.path shadowing required.
             from tui.tui_src.ui.app import AgentApp  # type: ignore[import]
 
+            if not (_is_private or args.parallel):
+                from src.core.recent_projects import remember_project
+
+                remember_project(_working_dir or _Path.cwd())
             app = AgentApp(
                 working_dir=_working_dir,
                 trusted=getattr(args, "trusted", None),
                 plugin_dir=getattr(args, "plugin_dir", None),
             )
             _dbg("[src.main] Delegating startup to AgentApp (new TUI)")
-            app.run()
+            _next_project = app.run()
             _dbg("[src.main] AgentApp.run() returned")
-            return _finalize_parallel_session(_parallel_session)
+            _rc = _finalize_parallel_session(_parallel_session)
+            return switch(_next_project, argv, _env, _next_project_file) if _next_project and not _rc else _rc
         except Exception as e:
             _dbg(f"[src.main] Failed to start app: {e}")
             _err(f"Failed to start TUI: {e}")

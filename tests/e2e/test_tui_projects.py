@@ -1,0 +1,172 @@
+"""TUI-11 to TUI-13: the project is chosen in the TUI, work is visible at once, the classic console shows no "?"."""
+
+import os
+import subprocess
+
+import pytest
+from textual.widgets import Input
+
+from src.cli import project_loop
+from src.core import recent_projects as store
+from tests.e2e.test_tui_system_e2e import _wait_until
+from tests.e2e.test_tui_user_journeys import screen_text, workspace  # noqa: F401
+from tui.tui_src.ui import plain_console
+from tui.tui_src.ui.app import AgentApp
+from tui.tui_src.ui.components.task_receipt import quiet_receipt
+from tui.tui_src.ui.screens.projects import ProjectApp, ProjectScreen, folders_for, typed_folder
+
+
+@pytest.fixture
+def places(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "_file", lambda: tmp_path / "data" / "recent.json")
+    monkeypatch.setattr(store, "nearby_projects", lambda: [])
+    folders = [tmp_path / "work" / name for name in ("shop", "game", "my tests")]
+    for folder in folders:
+        folder.mkdir(parents=True)
+        store.remember_project(folder)
+    return folders
+
+
+def test_the_list_is_newest_first_and_leaves_out_what_is_no_project(places, tmp_path, monkeypatch):
+    shop, game, tests = places
+    store.remember_project(shop)
+    assert store.recent_projects() == [str(shop), str(tests), str(game)]
+    monkeypatch.setattr(store.Path, "home", lambda: tmp_path)
+    store.remember_project(tmp_path)
+    store.remember_project(tmp_path / "missing")
+    game.rmdir()
+    assert store.recent_projects() == [str(shop), str(tests)]
+    (tmp_path / "data" / "recent.json").write_text("{broken")
+    assert store.recent_projects() == []
+
+
+def test_typed_and_dragged_paths(places):
+    shop, _, tests = places
+    assert typed_folder(f'"{tests}"') == tests == typed_folder(f"& '{tests}'")
+    assert typed_folder("shop") is None and typed_folder("") is None
+    assert folders_for("SHOP", [str(p) for p in places]) == [str(shop)]
+    assert folders_for(str(shop.parent / "my"), []) == [str(tests)]
+    assert folders_for(str(shop.parent), [])[0] == str(shop.parent)
+
+
+@pytest.mark.asyncio
+async def test_first_start_shows_the_projects(places):
+    app = ProjectApp()
+    async with app.run_test(size=(80, 24)) as pilot:
+        assert await _wait_until(pilot, lambda: isinstance(app.screen, ProjectScreen), timeout=3)
+        await pilot.pause()
+        assert "my tests" in screen_text(app)
+        await pilot.press("down", "enter")
+        await pilot.pause()
+    assert app.return_value == str(places[1])
+
+
+@pytest.mark.asyncio
+async def test_a_wrong_folder_is_explained(places):
+    app = ProjectApp()
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        app.screen.query_one(Input).value = "nothing like this"
+        await pilot.press("enter")
+        await pilot.pause()
+        assert "There is no such folder." in screen_text(app)
+        app.screen.query_one(Input).value = os.path.abspath(os.sep)
+        await pilot.pause()
+        await pilot.press("enter")
+        await pilot.pause()
+        assert "whole drive" in screen_text(app)
+        await pilot.press("escape")
+        await pilot.pause()
+    assert app.return_value is None
+
+
+@pytest.mark.asyncio
+async def test_another_project_is_opened(workspace, places):  # noqa: F811
+    app = AgentApp(working_dir=workspace, trusted=True)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.press(*"/project", "enter")
+        assert await _wait_until(pilot, lambda: isinstance(app.screen, ProjectScreen), timeout=5)
+        await pilot.press(*"game", "enter")
+        await pilot.pause()
+    assert app.return_value == str(places[1])
+
+
+@pytest.mark.asyncio
+async def test_a_running_task_keeps_its_project(workspace, places):  # noqa: F811
+    app = AgentApp(working_dir=workspace, trusted=True)
+    async with app.run_test(size=(120, 40)) as pilot:
+        app.agent_running = True
+        app._slash_project(str(places[0]))
+        await pilot.pause()
+        assert not isinstance(app.screen, ProjectScreen) and app.return_value is None
+
+
+def test_each_project_gets_its_own_process(places, monkeypatch):
+    shop, game, _ = places
+    seen = []
+
+    def run(command, cwd, env):
+        seen.append((command[command.index("--workdir") :], "--trusted" in command, cwd, env.get("LEAK")))
+        if len(seen) == 1:
+            project_loop.Path(env[project_loop.NEXT_PROJECT]).write_text(str(game), encoding="utf-8")
+        return 0
+
+    monkeypatch.setattr(project_loop.subprocess, "call", run)
+    assert project_loop.open_projects(str(shop), ["--trusted", "--debug"], {"PATH": "x"}) == 0
+    assert seen == [(["--workdir", str(shop)], True, str(shop), None), (["--workdir", str(game)], False, str(game), None)]
+    assert project_loop.options_for_next(["--plugin-dir", "a", "--workdir=b", "--untrusted", "--private"]) == ["--untrusted", "--private"]
+
+
+def test_code_of_the_project_is_not_taken_for_ours(tmp_path):
+    (tmp_path / "src").mkdir()
+    for name in ("src/__init__.py", "src/main.py", "json.py"):
+        (tmp_path / name).write_text("raise SystemExit('the project was imported')")
+    command = project_loop.command_for(str(tmp_path), ["--help"])
+    done = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0 and "--last-project" in done.stdout, done.stderr
+
+
+@pytest.mark.asyncio
+async def test_work_is_visible_as_soon_as_the_message_is_sent(workspace, monkeypatch):  # noqa: F811
+    app = AgentApp(working_dir=workspace, trusted=True)
+    async with app.run_test(size=(100, 30)) as pilot:
+        monkeypatch.setattr(app._bridge, "send_prompt", lambda text: True)
+        await pilot.press(*"hello", "enter")
+        await pilot.pause()
+        assert "You: hello" in screen_text(app) and "Working 0 s" in screen_text(app)
+        from tui.tui_src.ui.bus import AgentRunningEvent
+
+        app.post_message(AgentRunningEvent(running=False))
+        assert await _wait_until(pilot, lambda: "Working" not in screen_text(app), timeout=3)
+
+
+def test_plain_characters_only_in_the_classic_console():
+    assert plain_console.needed({}, "win32")
+    assert not plain_console.needed({"WT_SESSION": "1"}, "win32") and not plain_console.needed({}, "linux")
+    assert plain_console.needed({"CODINGAGENT_PLAIN_CHARS": "1"}, "linux")
+    from textual._border import BORDER_CHARS
+
+    drawn = {c for rows in BORDER_CHARS.values() for row in rows for c in row} | set("▶▼✓✗●○…⚠⠿→•↓")
+    left = {c for c in drawn if not plain_console.plain(c).isascii()}
+    assert all(plain_console.plain(c) in "─│┌┐└┘═║╔╗╚╝█▀▄▌▐→•" for c in left)
+    assert plain_console.plain("õäöü \x1b[1m") == "õäöü \x1b[1m"
+
+
+def test_a_question_ends_with_one_line():
+    done = {"outcome": "success", "settlement": "no_open_snapshot", "files": [], "timings": {"total_ms": 101000}}
+    assert quiet_receipt(done) == "Receipt [SUCCESS]: nothing was changed, 101 s"
+    assert not quiet_receipt({**done, "files": ["a.py"]}) and not quiet_receipt({**done, "outcome": "blocked"})
+
+
+def test_a_new_session_knows_the_size_of_the_server():
+    from src.core.inference import provider_context
+    from src.core.orchestration.token_budget import TokenBudgetMonitor
+
+    before = provider_context._live_context_length, provider_context._live_context_provider
+    try:
+        provider_context.set_active_context_length(100_000, "basalt")
+        assert TokenBudgetMonitor().get_budget("new").max_tokens == 100_000
+        provider_context.set_active_context_length(0)
+        assert TokenBudgetMonitor().get_budget("new").max_tokens == 32_768
+    finally:
+        provider_context.set_active_context_length(*before)

@@ -212,6 +212,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
                 self.query_one("#sb_tool_activity", Static).update(f"{ok_icon} {escape(self._now_doing)}")
             except Exception:
                 pass
+            self._now_doing = ""
             return
 
         if len(result_lines) > 60:
@@ -249,6 +250,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
             )
         except Exception:
             pass
+        self._now_doing = ""
 
     @on(ToolCallErrorEvent)
     def handle_tool_error(self: AgentAppProtocol, event) -> None:

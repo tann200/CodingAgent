@@ -82,7 +82,7 @@ class ThinkingProcess(Vertical):
 
     def _seconds(self) -> str:
         # A thought that came in one piece has no time of its own.
-        return f" [{self.elapsed:.2f}s]" if self.elapsed >= 0.05 else ""
+        return f" [{self.elapsed:.2f}s]" if self.elapsed >= 1.0 else ""
 
     def compose(self) -> ComposeResult:
         yield Collapsible(

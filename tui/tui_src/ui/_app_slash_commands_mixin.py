@@ -36,6 +36,9 @@ Task
   /tasks           the to-do list of the agent (also in the sidebar)
   /status          what is running, with which model and settings
 
+Project
+  /project [folder]   open another project
+
 Changes
   /diff            what was changed in the project
   /revert [id]     list saved states of the project, or go back to one

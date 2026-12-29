@@ -165,6 +165,9 @@ Use `Alt+Y` for one request or `Alt+N` to deny it. Interrupting a task
 denies its outstanding approvals. Check the receipt for rollback failures
 and any files that still need recovery.
 
+`codingagent --last-project` opens the project of the last time, or a list of projects on the first start.
+`/project` opens another one. The classic Windows console gets plain characters; Windows Terminal shows all of them.
+
 In chat, press `Tab` repeatedly to cycle through matching slash commands.
 `Esc` closes an open dropdown before closing its dialog. Closing a menu
 returns you to your draft. `/timeline` lets you filter the conversation and

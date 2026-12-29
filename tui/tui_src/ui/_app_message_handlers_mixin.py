@@ -80,6 +80,7 @@ class AppMessageHandlersMixin(AgentAppProtocol):
             pass
 
         if not event.running:
+            self._run_clock(False)
             if self._pending_perm_count:
                 from .components import ApprovalBar
 
@@ -331,10 +332,12 @@ class AppMessageHandlersMixin(AgentAppProtocol):
             f"[bold #3b82f6]You:[/] {escape(display_val)}", classes="user_msg", markup=True
         )
         await self._mount_chat_widget(widget)
+        self._run_clock(True)
 
         self._last_task_text = val
         sent = self._bridge.send_prompt(val)
         if not sent:
+            self._run_clock(False)
             self.notify("Agent already running", severity="warning")
 
     @on(ChatTextArea.TextChanged)

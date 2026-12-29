@@ -180,6 +180,29 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
         text = "\n".join(f"  [{words.get(state, 'open'):>7}] {task}" for state, task in self._tasks)
         await self._mount_chat_widget(Static(text or "The agent has no to-do list.", classes="system_msg", markup=False))
 
+    def _slash_project(self: AgentAppProtocol, args: str) -> None:
+        """Open another project. The program starts anew in it, so nothing of this project goes along."""
+        if self.agent_running:
+            self.notify("Wait for the running task, or stop it with Esc twice", severity="warning")
+            return
+        from .screens.projects import ProjectScreen, typed_folder
+
+        def leave(folder: str | None) -> None:
+            if not folder or self._shutdown_completion is not None:
+                return
+            if folder == str(Path(self._bridge.working_dir or ".").resolve()):
+                self.notify("This project is open already")
+                return
+            self._save_session_snapshot()
+            self._begin_shutdown()
+            self.exit(folder)
+
+        path = typed_folder(args)
+        if path is not None and BridgeUiServicesMixin.is_project(path):
+            leave(str(path.resolve()))
+        else:
+            self.push_screen(ProjectScreen(str(Path(self._bridge.working_dir or ".").resolve()), args), leave)
+
     async def _slash_reasoning(self: AgentAppProtocol, args: str) -> None:
         """TASK-29: /reasoning [off|low|medium|high|unset|reset|status] (aliases: /effort, /thinking)."""
         arg = (args or "").strip().lower()

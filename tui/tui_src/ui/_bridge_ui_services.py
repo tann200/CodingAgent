@@ -125,6 +125,18 @@ class BridgeUiServicesMixin(BridgeProviderServicesMixin, AgentBridgeProtocol):
             return None
 
     @staticmethod
+    def recent_projects() -> list[str]:
+        return list(_load_backend_module("src.core.recent_projects", "src/core/recent_projects.py").recent_projects())
+
+    @staticmethod
+    def nearby_projects() -> list[str]:
+        return list(_load_backend_module("src.core.recent_projects", "src/core/recent_projects.py").nearby_projects())
+
+    @staticmethod
+    def is_project(folder: Path) -> bool:
+        return bool(_load_backend_module("src.core.recent_projects", "src/core/recent_projects.py").is_project(folder))
+
+    @staticmethod
     def _core_path(name: str, fallback: Path) -> Path:
         mod = BridgeUiServicesMixin.load_core_paths_module()
         fn = getattr(mod, name, None) if mod is not None else None

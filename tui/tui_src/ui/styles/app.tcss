@@ -65,6 +65,7 @@ Header { background: $surface; color: $text; height: 1; text-style: bold; }
     background: $surface;
     color: $text;
 }
+#working_line { height: 1; padding: 0 2; color: $warning; }
 #user_input.input_locked { border: round $warning; background: $boost; }
 
 /* ── Footer ────────────────────────────────────────────────────────────── */

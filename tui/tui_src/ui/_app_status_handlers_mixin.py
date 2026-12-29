@@ -35,6 +35,7 @@ from .bus import (
     TokenUsageEvent,
 )
 from .components import SideBySideDiff
+from .components.task_receipt import TaskReceiptCard, quiet_receipt, settlement_words
 from .logging import get_logger
 
 from ._app_protocol import AgentAppProtocol
@@ -253,26 +254,39 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         self._show_tasks([])
         self._show_thoughts = bool(self._settings.get("show_thoughts", True))
         self.query_one("#chat_log").anchor()  # follow new output until the user scrolls up
+        line = Static("", id="working_line", markup=False)
+        line.display = False
+        self.mount(line, before="#user_input")
 
     def _run_clock(self: AgentAppProtocol, running: bool) -> None:
-        """Show every second that the task goes on, and with what."""
-        timer = getattr(self, "_clock_timer", None)
+        """Show at once, and then every second, that the task goes on, and with what."""
+        timer, going = getattr(self, "_clock_timer", None), getattr(self, "_clock_started", None)
+        if running and timer is not None and going is not None and not self.agent_running:
+            return  # the clock of this task runs since the message was sent
         if timer is not None:
             timer.stop()
         self._clock_timer = None
+        for line in self.query("#working_line"):
+            line.display = running
         if not running:
             return
-        self._now_doing, started = "", time.monotonic()
+        self._now_doing, started = "", going if going is not None and timer is not None else time.monotonic()
+        self._clock_started, calls = started, self._tool_call_count
 
         def tick() -> None:
-            if not self.agent_running:
-                return
-            doing = getattr(self, "_now_doing", "") or "thinking"
-            self.query_one("#sb_task_status", Static).update(escape(f"Phase: working {int(time.monotonic() - started)} s | {doing} | Esc to cancel"))
+            seconds = int(time.monotonic() - started)
+            waiting = "the model thinks"
+            if self._tool_call_count == calls and seconds >= 5:
+                waiting = "the model reads your message; the first answer takes the longest"
+            doing = getattr(self, "_now_doing", "") or waiting
+            for line in self.query("#working_line"):
+                cast("Static", line).update(f"{'●' if seconds % 2 == 0 else '○'} Working {seconds} s: {doing}   (Esc twice stops)")
+            self.query_one("#sb_task_status", Static).update(escape(f"Phase: working {seconds} s | {doing} | Esc to cancel"))
 
         try:
             self.query_one("#sb_status", Static).update("Status: working")
             self._clock_timer = self.set_interval(1.0, tick)
+            tick()
         except Exception as exc:
             logger.debug("no clock: %s", exc)
 
@@ -333,9 +347,12 @@ class AppStatusHandlersMixin(AgentAppProtocol):
             self._finalize_stream(detach=True)
         self._latest_receipt = receipt
         if receipt.get("settlement"):
-            self.query_one("#sb_status", Static).update(f"Settlement: {escape(str(receipt['settlement']))}")
-        from .components.task_receipt import TaskReceiptCard
+            self.query_one("#sb_status", Static).update(f"Settlement: {escape(settlement_words(receipt['settlement']))}")
 
+        quiet = quiet_receipt(receipt)
+        if quiet:
+            await self._mount_chat_widget(Static(quiet, classes="system_msg task_receipt_card", markup=False))
+            return
         workdir = str(getattr(self._bridge, "working_dir", "") or "")
         card = TaskReceiptCard({**receipt, "files": [short_path(name, workdir) for name in receipt.get("files") or []]})
         await self._mount_chat_widget(card)

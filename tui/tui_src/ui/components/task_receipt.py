@@ -18,6 +18,22 @@ _SETTLEMENTS = {
 }
 
 
+def settlement_words(settlement: object) -> str:
+    words = _SETTLEMENTS.get(str(settlement))
+    return f"{settlement} ({words})" if words else str(settlement)
+
+
+def quiet_receipt(receipt: Mapping[str, Any]) -> str:
+    """One line for a task that went well and changed and checked nothing, such as a question."""
+    told = ("files", "checks_passed", "checks_failed", "tests_not_run", "residual_files", "reason")
+    if receipt.get("outcome") != "success" or any(receipt.get(name) for name in told):
+        return ""
+    if str(receipt.get("settlement") or "no_open_snapshot") != "no_open_snapshot":
+        return ""
+    seconds = int(float((receipt.get("timings") or {}).get("total_ms") or 0) / 1000)
+    return "Receipt [SUCCESS]: nothing was changed" + (f", {seconds} s" if seconds else "")
+
+
 def format_receipt_text(receipt: Mapping[str, Any]) -> str:
     """Format the main plain-text terminal receipt block (no reliance on color)."""
     outcome = str(receipt.get("outcome") or "blocked")
@@ -37,8 +53,7 @@ def format_receipt_text(receipt: Mapping[str, Any]) -> str:
     if failed:
         lines.append(f"  Checks FAIL:  {', '.join(failed)}")
     lines.append(f"  Not run:      {', '.join(not_run) if not_run else 'none'}")
-    words = _SETTLEMENTS.get(settlement)
-    lines.append(f"  Settlement:   {settlement}" + (f" ({words})" if words else ""))
+    lines.append(f"  Settlement:   {settlement_words(settlement)}")
     if residual:
         lines.append(f"  Residual:     {', '.join(residual)}")
     if reason:

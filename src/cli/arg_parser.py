@@ -761,6 +761,7 @@ def parse_args(argv: list) -> argparse.Namespace:
     parser.add_argument(
         "--debug", action="store_true", default=False, help="Enable debug logging (sets CODINGAGENT_DEBUG=1).",
     )
+    parser.add_argument("--last-project", action="store_true", help="Open the TUI in the project of the last time.")
     parser.add_argument("--unfinished", metavar="N", nargs="?", const="", help="List unfinished work, or go on with number N.")
     parser.add_argument(
         "--trusted",

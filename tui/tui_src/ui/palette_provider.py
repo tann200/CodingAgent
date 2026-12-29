@@ -17,6 +17,7 @@ from .events import PaletteCommand, SlashCommand
 # (display_label, slash_or_action, help_text)
 STATIC_PALETTE_COMMANDS: Tuple[Tuple[str, str, str], ...] = (
     ("Help (/help)", "slash:help", "Show all available slash commands"),
+    ("Open Project (/project)", "slash:project", "Work on another project"),
     ("Status (/status)", "slash:status", "Inspect provider, model, policy tier & toolset"),
     ("Doctor (/doctor)", "slash:doctor", "Diagnose local models, context & flat tool schemas"),
     ("Skills (/skills)", "slash:skills", "List discovered workspace, user & bundled skills"),

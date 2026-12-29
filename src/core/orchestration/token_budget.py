@@ -59,6 +59,13 @@ class TokenBudget(_UsageRatioMixin):
         self.last_compact_turn = self.current_turn
 
 
+def _served_window() -> int:
+    """What the server reported, so that a new session does not start with the size of a small model."""
+    from src.core.inference.provider_context import get_live_context_window
+
+    return get_live_context_window()
+
+
 class TokenBudgetMonitor:
     """
     Monitors token budget and triggers compaction via existing distillation.
@@ -102,7 +109,7 @@ class TokenBudgetMonitor:
             # count on the first update(), making usage_ratio always 1.0.
             self._budgets[session_id] = TokenBudget(
                 used_tokens=0,
-                max_tokens=32_768,
+                max_tokens=_served_window() or 32_768,
                 warning_threshold=self.warning_threshold,
                 compact_threshold=self.compact_threshold,
             )

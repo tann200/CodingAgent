@@ -25,6 +25,7 @@ _SIMPLE_COMMANDS: dict[str, tuple[str, bool]] = {
     "thinking": ("_slash_reasoning", True),
     "thoughts": ("_slash_thoughts", True),
     "tasks": ("_slash_tasks", False),
+    "project": ("_slash_project", True),
     "exit": ("action_quit_app", False),
     "provider": ("_slash_provider", True),
     "model": ("_slash_model", True),

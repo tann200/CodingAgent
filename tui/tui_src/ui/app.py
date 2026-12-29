@@ -62,7 +62,7 @@ _FOOTER_WIDE = f"shift+tab [b]plan[/b]  ctrl+b [b]sidebar[/b]  ctrl+s [b]setting
 
 
 class AgentApp(
-    App[None],
+    App[str | None],
     StatusBarMixin,
     ChatDisplayMixin,
     AppSessionMixin,
@@ -105,10 +105,10 @@ class AgentApp(
         plugin_dir: Optional[str] = None,
         *, mock_backend: bool = False,
     ) -> None:
-        super().__init__()
         import uuid as _uuid
-
         from .core_bridge import AgentBridge
+        from .plain_console import driver_for
+        super().__init__(driver_class=driver_for(App))
 
         if working_dir is not None:
             self._initial_working_dir = working_dir
