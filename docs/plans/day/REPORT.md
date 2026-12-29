@@ -10,6 +10,14 @@ with `.venv\Scripts\python.exe`; the last lines are copied, not retyped.
 no folder, so this work is in `CodingAgent` itself, on `feat/day-1`. The
 `CodingAgent-gpt` worktree stays on `feat/night-2` and is untouched. If the
 owner wants the day work in `CodingAgent-gpt`, the commits can be moved.
+**Owner, 2026-12-29: no real Jenkins or Allure yet.**  The
+confirmation items that need one stay open: D3, D4 and D9b (a real
+Jenkins server), D5 (a real Allure 3 project) and D7 item 1 (a real
+Basic-auth server; a Jenkins MCP was the named example).  The
+implementations were built from the public documentation, as the
+"ask" rule orders; each list in this report says what a real server
+or project must confirm when one exists.
+
 
 ## D1 — The reader and the groups, second round (CI-1, CI-2) — done
 
