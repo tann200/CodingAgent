@@ -433,7 +433,6 @@ def parse_args(argv: list) -> argparse.Namespace:
     hooks_parser.add_argument("--workdir", metavar="DIR", default=None, help="Working directory (default: cwd).")
     hooks_parser.add_argument("--json", action="store_true", default=False, help="Output as JSON.")
 
-    # Day tickets D2/D3 (CI-3, CI-4): `ci` — the overview the agent tool gives, and the Jenkins settings.
     ci_parser = subparsers.add_parser(
         "ci",
         help="Read a CI test report (Allure results, JUnit XML, a Jenkins build).",
@@ -452,6 +451,7 @@ def parse_args(argv: list) -> argparse.Namespace:
         help="For report: a folder, junit*.xml file, zip, or Jenkins build address. For add: the Jenkins address.",
     )
     ci_parser.add_argument("--json", action="store_true", default=False, help="Output as JSON.")
+    ci_parser.add_argument("--teams", action="store_true", default=False, help="With report and a master build address: show the teams of the master build.")
 
     # Evaluation harness subcommand (delegates to src.core.evaluation.cli)
     eval_parser = subparsers.add_parser(

@@ -269,6 +269,27 @@ def _jenkins_report(source: str) -> Dict[str, Any]:
     return overview
 
 
+def _jenkins_master(source: str) -> Dict[str, Any]:
+    """The master build and its teams (CI-5): one line per team, then the
+    groups over all teams; the answer says which model was found."""
+    from src.core.ci.jenkins_reader import load_jenkins_settings
+    from src.core.ci.jenkins_tree import read_master
+
+    settings = load_jenkins_settings()
+    if not settings.address:
+        return _error(
+            "No Jenkins server is saved. Run: codingagent ci add ADDRESS, or set "
+            "CODINGAGENT_JENKINS_ADDRESS, CODINGAGENT_JENKINS_USER and "
+            "CODINGAGENT_JENKINS_TOKEN in the environment."
+        )
+    result = read_master(source, settings)
+    if result.get("status") == "error":
+        return _error(str(result.get("error", "The master build could not be read.")))
+    answer = dict(result)
+    answer["source"] = source
+    return answer
+
+
 def _error(message: str) -> Dict[str, Any]:
     return {"status": "error", "error": message}
 
@@ -285,6 +306,7 @@ def test_report(
     test: Optional[str] = None,
     status: Optional[str] = None,
     team: Optional[str] = None,
+    teams: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Read a CI test report (Allure 2/3 results or report, JUnit XML) from a folder, one file, a zip, or one Jenkins build.
 
@@ -301,6 +323,8 @@ def test_report(
     test: the name of one test, for its full message and trace.
     status: failed, broken, passed or skipped.
     team: a team, suite or part of a test name to narrow the report.
+    teams: True reads the address as a master build and answers with its
+    teams (CI-5): one line per team, then the groups over all teams.
     """
     text = (source or "").strip()
     if not text:
@@ -310,7 +334,15 @@ def test_report(
             "or the address of one Jenkins build."
         )
     if text.lower().startswith(("http://", "https://")):
+        if teams:
+            return _jenkins_master(text)
         return _jenkins_report(text)
+    if teams:
+        return _error(
+            f"teams needs the address (http or https) of a master build, not "
+            f"the local path {text!r}. Point source at a Jenkins build address "
+            "or leave teams out for a local report."
+        )
     try:
         resolved = _resolve_source(text)
     except OSError as exc:

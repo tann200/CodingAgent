@@ -73,7 +73,16 @@ def _ci_report(args: argparse.Namespace) -> int:
         return 2
     path = str(path)
     if path.lower().startswith(("http://", "https://")):
+        if getattr(args, "teams", False):
+            return _ci_report_master(path, args)
         return _ci_report_jenkins(path, args)
+    if getattr(args, "teams", False):
+        print(
+            "--teams needs the address (http or https) of a master build, not a "
+            "local path. Leave it out for a local report.",
+            file=sys.stderr,
+        )
+        return 1
 
     from src.tools.ci_tools import render_overview, test_report
 
@@ -137,6 +146,83 @@ def _render_build(result: Dict[str, Any]) -> str:
     for note in result.get("omitted") or []:
         text = str(note)
         lines.append(text if text.endswith(".") else text + ".")
+    return "\n".join(lines)
+
+
+def _ci_report_master(address: str, args: argparse.Namespace) -> int:
+    from src.core.ci.jenkins_reader import load_jenkins_settings
+    from src.core.ci.jenkins_tree import read_master
+
+    settings = load_jenkins_settings()
+    if not settings.address and not settings.token:
+        print(
+            "No Jenkins server is saved. Run: codingagent ci add ADDRESS, or set "
+            "CODINGAGENT_JENKINS_ADDRESS, CODINGAGENT_JENKINS_USER and "
+            "CODINGAGENT_JENKINS_TOKEN in the environment.",
+            file=sys.stderr,
+        )
+        return 1
+    result = read_master(address, settings)
+    if result.get("status") == "error":
+        print(result.get("error", "The master build could not be read."), file=sys.stderr)
+        return 1
+    if getattr(args, "json", False):
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        print(_render_master(result))
+    return 0
+
+
+def _render_master(result: Dict[str, Any]) -> str:
+    """One master build and its teams as a person reads them."""
+    master = result.get("master") or {}
+    header = f"Jenkins master build #{master.get('number')}"
+    if master.get("result"):
+        header += f": {master['result']}"
+    lines = [f"{header} — teams found as {result.get('teams_from')}."]
+    rows = result.get("teams") or []
+    if rows:
+        lines.append(f"{len(rows)} team(s), one line each:")
+        for row in rows:
+            line = (
+                f"  {row.get('team')}: {row.get('result') or 'no result'}"
+                f" — {row.get('total', 0)} test(s), {row.get('failed', 0)} failed,"
+                f" {row.get('broken', 0)} broken."
+            )
+            state = row.get("state")
+            if state == "running":
+                line += " Still running — the result is not final."
+            elif state == "no report":
+                line += " No test report was found."
+            elif state == "not started":
+                line += " The job never started."
+            elif state == "aborted":
+                line += " The job broke off."
+            elif state == "could not be read":
+                line += " The build could not be read."
+            if row.get("address"):
+                line += f" {row['address']}"
+            lines.append(line)
+    else:
+        lines.append(str(result.get("message", "No teams were found.")))
+    groups = result.get("groups") or []
+    if groups:
+        lines.append(f"{len(groups)} failure group(s) over all teams, largest first:")
+        for entry in groups:
+            teams = ", ".join(entry.get("teams") or [])
+            line = f"  {entry['number']}. {entry['cause']} — {entry['size']} test(s)"
+            if teams:
+                line += f" [teams: {teams}]"
+            lines.append(line)
+            if entry.get("examples"):
+                lines.append(f"     examples: {', '.join(entry['examples'])}")
+    for note in result.get("omitted") or []:
+        text = str(note)
+        lines.append(text if text.endswith(".") else text + ".")
+    lines.append(
+        "For the data as JSON: codingagent ci report <address> --teams --json. "
+        "In an agent task, the test_report tool with teams=True gives the same answer."
+    )
     return "\n".join(lines)
 
 

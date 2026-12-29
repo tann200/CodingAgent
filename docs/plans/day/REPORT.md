@@ -322,3 +322,92 @@ version baseline (`whoAmI/api/json` needs a recent Jenkins).
 **Open for later tickets.** D4 (master job and teams) builds on this
 reader. The Allure plugin report address (item 3) is not implemented. The
 `team` filter stays provisional until D4.
+
+## D4 — The master job and its teams (CI-5) — done
+
+**What was missing.** The reader answered one build. A master build starts
+teams — and it is not known whether the teams are jobs of their own or
+stages of one pipeline — so one build could not say which team failed and
+why.
+
+**What is different now.**
+
+- `src/core/ci/jenkins_tree.py`: `read_master` answers with one line per
+  team (result, failed, broken, total, address), then the failure groups
+  over all teams (each names the teams it spans), and says which model was
+  found (`teams_from`: "downstream jobs", "pipeline stages" or "none").
+- Three paths to the children, in order: (1) the master's own actions name
+  the downstream builds; (2) else the cause each downstream build names
+  (`upstreamUrl`/`upstreamProject`/`upstreamBuild` must name this master
+  run — a build started by another build is not a team of this run, and is
+  named so); (3) else the pipeline stages are the teams, and the cases of
+  the one report are attributed by the same rule as the tool's `team`
+  filter (`filter_by_team`) — this finalises the D2 provisional `team`
+  semantics by construction.
+- Further levels are followed up to a limit; several teams load at the same
+  time but only a few (`_MAX_WORKERS = 4`); the number of teams in one
+  answer is limited and the rest is named.
+- A team is named, never silently green: no report, never started, broke
+  off (ABORTED), still running (the result is not final), or could not be
+  read.
+- Wiring: `--teams` on `ci report`, `teams=True` on the `test_report` tool
+  and `TestReportInputContract`; a local path is not a master address, and
+  the answer says so. GUIDE and the skill updated.
+
+**Tests.** New `tests/unit/test_ci_jenkins_tree.py`: 13 tests on a stdlib
+fake Jenkins with a topology (four teams, one without a report, one still
+running; a master that names its children in its actions; a stages master;
+a solo master). The D1/D2/D3 test files are untouched; the affected batch
+was re-run and is green.
+
+**Break inputs of my own (day rule 2), eight, each now a test.** A job that
+never started; a job that broke off; a child that cannot be read; deeper
+levels followed only to a limit; the number of teams limited; a master
+without teams says so; the actions path comes before the cause path;
+several teams load at the same time but only a few.
+
+**Findings from breaking.** (1) An `<error>` element is `broken`, not
+`failed` (the D1 mapping) — my first assertion was wrong, the report's
+mapping is right. (2) The team-name regex required `/job/X/` at the end of
+the URL, but a build URL ends with the build number, so a team named from a
+build address came out as the number; fixed to scan for the last non-numeric
+`job/` segment. (3) Rule-4 finding: a team that never started or broke off
+was listed first (its row was appended before the parallel load); fixed to
+keep the job-page order, pinned by a test. (4) `arg_parser.py` touched its
+819-line ceiling again — compacted inside the ceiling, no table edit.
+
+**Real-person reading of the printed texts (rule 4).** Every command was
+run against the fake server: the done-when topology, the never-started and
+aborted additions, the stages master, a solo master, and the two error
+paths. Each message says what happened and what to do now; the person view
+names the model found, one line per team, the groups over all teams with
+their teams, and the omitted notes.
+
+**Merge before the ticket (day rule 6).** Night did not move since the D3
+merge (`f2c9c117`); nothing to merge.
+
+**Proof.**
+
+```
+python -m pytest tests/unit/test_ci_jenkins_tree.py            13 pass
+python -m pytest <the D1/D2/D3 CI files, documentation contracts,
+  e2e smoke, doctor, hygiene, module sizes, quality pins,
+  cli subcommands, skill tests>                                all pass
+python scripts/gates.py lint                                   all gates passed
+python scripts/gates.py types                                  all gates passed
+```
+
+**To confirm on a real server (the ticket asks for the list).** The fake
+serves the anonymous example of the public documentation; these are the
+addresses it cannot confirm: (1) the exact shape of the action that names
+downstream builds (the trigger plugin differs — I match a build URL, or a
+job name with a build number); (2) whether the cause carries
+`upstreamUrl`/`upstreamProject`/`upstreamBuild` in this form on the server
+in front of us; (3) the stage status values and whether `wfapi/describe`
+exists (D3 item 2); (4) whether a downstream job's job page is readable
+with the saved token (D3 item 6); (5) whether the report carries a `team`
+label, which the stages attribution also reads.
+
+**Open for later tickets.** The Allure plugin report address (D3 item 3) is
+still not implemented. The D2 provisional `team` filter is now finalised by
+D4 (stage attribution shares `filter_by_team`).

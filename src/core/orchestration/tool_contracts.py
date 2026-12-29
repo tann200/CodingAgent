@@ -406,6 +406,7 @@ class TestReportInputContract(BaseModel):
     test: Optional[str] = None
     status: Optional[str] = None
     team: Optional[str] = None
+    teams: Optional[bool] = None
 
 
 class TestReportContract(BaseModel):

@@ -112,6 +112,20 @@ instead of https — and never in the address. A finished build is loaded once
 into the data folder of the user; what was left out (the beginning of the log,
 an artifact over the limit) is named.
 
+A master build that starts several teams can be read as a whole with `--teams`:
+`codingagent ci report http://jenkins.example.com/job/shop/42/ --teams` answers
+with one line per team — result, failed, broken, total and the build address —
+then the failure groups over all teams, largest first, each naming the teams it
+spans. The answer says which model was found (`teams found as downstream jobs`,
+`as pipeline stages`, or `none`): the teams may be jobs of their own or stages of
+one pipeline, and both are supported. A team is named, never silently green,
+when it has no report, never started, broke off, is still running (its result is
+not final), or cannot be read. In an agent task the same answer arrives through
+the `test_report` tool with `teams=True`; a local report path is not a master
+address, and the answer says so. Further levels of the tree are followed up to a
+limit, several teams load at the same time but only a few, and the number of
+teams in one answer is limited — the rest is named.
+
 The context size is set on the local server, together with the model. CodingAgent asks
 the server at the start of each task and uses all of it, for every model size; room for
 the answer stays free. Before the context is full, the history is summarized with its
