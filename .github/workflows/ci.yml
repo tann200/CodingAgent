@@ -272,7 +272,18 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
         run: |
           echo "$RESULTS"
-          python3 -c "import json, os, sys; bad = {k: v['result'] for k, v in json.loads(os.environ['RESULTS']).items() if v['result'] != 'success'}; print(bad or 'all passed'); sys.exit(bool(bad))"
+          python3 - <<'PY'
+          import json, os, sys
+          results = {name: job["result"] for name, job in json.loads(os.environ["RESULTS"]).items()}
+          # GitHub often has no Mac free and gives up after 15 minutes. That is no failure of the change;
+          # a test that fails on any system still makes this "failure" and not "cancelled".
+          if results["platform-smoke"] == "cancelled":
+              print("::warning::A system had no computer free, so its short test did not run.")
+              results["platform-smoke"] = "success"
+          bad = {name: result for name, result in results.items() if result != "success"}
+          print(bad or "all passed")
+          sys.exit(bool(bad))
+          PY
 
   benchmarks:
     runs-on: ubuntu-latest

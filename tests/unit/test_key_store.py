@@ -129,7 +129,7 @@ def test_save_does_not_change_self_data(tmp_path: Path) -> None:
 
 
 def test_an_unrevealable_dpapi_value_counts_as_missing(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     prefs_path = tmp_path / "prefs.json"
     # A value whose base64 was changed, such as after a copy to another
@@ -143,16 +143,17 @@ def test_an_unrevealable_dpapi_value_counts_as_missing(
     prefs_path.write_text(
         json.dumps({"providers": {"lost": {"api_key": stored}}}), encoding="utf-8"
     )
-    with caplog.at_level(logging.WARNING, logger=PREFS_LOGGER):
-        loaded = UserPrefs.load(path=str(prefs_path))
+    lines: list[str] = []  # not caplog: the checks on GitHub run without the logging plugin
+    monkeypatch.setattr(logging.getLogger(PREFS_LOGGER), "warning", lambda text, *args: lines.append(text % args))
+    loaded = UserPrefs.load(path=str(prefs_path))
     # The key counts as missing.
     assert loaded.get_provider_key("lost") is None
     assert loaded.has_any_api_keys() is False
     # One log line names the provider and never the value.
-    naming = [record for record in caplog.records if record.name == PREFS_LOGGER and "lost" in record.getMessage()]
+    naming = [line for line in lines if "lost" in line]
     assert len(naming) == 1
-    assert stored not in caplog.text
-    assert SECRET not in caplog.text
+    assert stored not in "".join(lines)
+    assert SECRET not in "".join(lines)
     # The next save keeps the stored value unless a new key was set.
     loaded.save()
     after = json.loads(prefs_path.read_text(encoding="utf-8"))["providers"]["lost"]["api_key"]

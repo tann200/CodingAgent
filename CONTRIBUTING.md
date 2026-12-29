@@ -11,7 +11,7 @@
 | `quality` | Style, types, size of modules |
 | `secret-scan` | Keys and passwords in all commits |
 | `unit-tests` | Python 3.11 and 3.12, with a minimum of coverage |
-| `platform-smoke` | Windows, macOS and Linux |
+| `platform-smoke` | Windows, macOS and Linux. When GitHub has no Mac free, `ready` says so and goes on |
 | `integration-*`, `e2e-mock`, `acceptance` | The parts together, without a real model |
 | `ready` | All of the above; the only one that the rule of `main` names |
 | `tui` | The window on Windows, macOS and Linux. It does not block, because Macs at GitHub can take long to start |
