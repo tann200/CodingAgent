@@ -183,4 +183,5 @@ temp gone after a mid-check stop; a stale verdict after the test changed.
   files` and `Success: no issues found in 14 source files` (island).
 - `python -m ruff check src/core/quality tests/unit/test_quality_proof.py
   --select=E,F,W` and `--select=B,ASYNC,S` over `src/core/quality` → clean.
-- Commit: (this branch's Q1 commit, named by the follow-up below).
+- Commit: `bb5e04a3` — this follow-up names the Q1 commit above it, the
+  pattern of D13, D14 and D15.
