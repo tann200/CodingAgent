@@ -1435,3 +1435,45 @@ the 42 consumer files of the write branch                770 pass, 3 skipped
 scripts/gates.py lint / types                            all gates passed
 post_hooks.py                                            400/400 lines
 ```
+
+### FA26-7 — `ok: true` around `status: error` — recorded, left as it is
+
+**The bug.** A failed tool returns `{"ok": True, "result":
+{"status": "error", ...}}`: `_run_post_execution` (`post_hooks.py`
+lines 398–400) wraps EVERY non-rejected result as `{"ok": True,
+"result": res}`, even when the result says error. Only `rejected` gets
+`ok: False`.
+
+**The ticket's rule.** First list who reads `ok` today; if more than ten
+places depend on it, write that down and leave it. The list
+(2026-12-29, this repo): **69 bare reads of an `ok` key** —
+`.get("ok")` or `["ok"]`, no default — across **41 files** in src/ and
+tui/; **55 of those lines** sit in the orchestration graph and the TUI,
+the heaviest consumers of tool results. More than ten places depend on
+it, so the behaviour is LEFT AS IT IS, and the writing-down is the
+named test.
+
+**Why leaving is honest.** Readers that need the truth already check
+`status` beside `ok` — `loop_guards.py:122` and
+`degenerate_governor.py:187` both test `ok is False or status ==
+"error"` (verified). Flipping `ok` to False on status error would move
+those 55 reader lines at once — a ticket of its own, not a D11 one.
+
+**The named test.** New `tests/unit/test_tool_result_ok_consistency.py`
+— 3 tests pinning the shape as it stands: a failed tool is wrapped
+`ok: True` around `status: error` (the lie, pinned); a successful tool
+`ok: True`; a rejected tool `ok: False` with the error (the one failure
+the envelope tells the truth about). **Green at HEAD by design** — a
+pin of the current shape, not red-then-green; the ticket says write it
+down and leave it, and the test IS the writing-down. Recorded against
+the test-first rule: no source change means no red is possible; the pin
+would go red if someone "fixed" the envelope without moving the 55
+readers.
+
+**Proof.**
+
+```
+pytest tests/unit/test_tool_result_ok_consistency.py    3 pass (green at HEAD by design)
+grep of the bare ok reads                               69 lines / 41 files, 55 in graph+tui
+scripts/gates.py lint / types                           all gates passed
+```
