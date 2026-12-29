@@ -9,7 +9,6 @@ from __future__ import annotations
 import os
 import time
 from pathlib import Path
-import anyio
 from rich.markup import escape
 from textual import on
 from textual.containers import VerticalScroll
@@ -22,6 +21,23 @@ from ._app_protocol import AgentAppProtocol
 from .calm_view import refresh, topic_of
 
 logger = get_logger("app_session")
+
+
+def _same_workspace_dir(ev_wd: str, own_wd: str) -> bool:
+    """Whether two working-directory strings name the same directory.
+
+    A sync helper — the ASYNC240 pattern of ``_resolved_workdir`` in lsp_tools:
+    ``handle_session_hydrated`` must not yield between reading the event and
+    deciding.  The anyio version of this comparison added a yield exactly
+    there, which changed the event interleaving the message-queue drain
+    depends on: ``test_tui_slash_queue_command`` failed 5 of 5 with it and
+    passes 5 of 5 without.
+    """
+    try:
+        return Path(ev_wd).resolve() == Path(own_wd).resolve()
+    except Exception:
+        return ev_wd == own_wd
+
 
 class AppSessionMixin(AgentAppProtocol):
     """Session lifecycle helpers — snapshot, new session, sidebar reset.
@@ -135,13 +151,8 @@ class AppSessionMixin(AgentAppProtocol):
             _orch = getattr(self._bridge, "_orchestrator", None)
             if _orch is not None and getattr(_orch, "working_dir", None):
                 own_wd = str(_orch.working_dir)
-        if ev_wd and own_wd:
-            try:
-                if await anyio.Path(ev_wd).resolve() != await anyio.Path(own_wd).resolve():
-                    return
-            except Exception:
-                if ev_wd != own_wd:
-                    return
+        if ev_wd and own_wd and not _same_workspace_dir(ev_wd, own_wd):
+            return
         if event.session_id and event.session_id != "default" and event.session_id != self._session_id:
             self._reset_sidebar()
         if not event.messages:
