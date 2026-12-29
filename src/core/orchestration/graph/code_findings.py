@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, List, Set
 
 from src.core.orchestration.graph.untried_conditions import added_lines, files_of_the_run, is_source
+from src.core.quality.weak_tests import weak_test_problems
 
 _MOST = 6
 _LONGEST_FUNCTION = 80
@@ -56,7 +57,9 @@ def code_problems(orchestrator: Any) -> List[str]:
     for name, before in files_of_the_run(orchestrator):
         if is_source(name) and (root / name).is_file():
             found += find_code_problems(name, before or "", (root / name).read_text(encoding="utf-8", errors="replace"))
-    return found[:_MOST]
+    # Q2: a test of the run that proves little is worse than a leftover TODO,
+    # so it comes first, at most three, worst first (weak_test_problems).
+    return (weak_test_problems(orchestrator) + found)[:_MOST]
 
 
 __all__ = ["code_problems", "find_code_problems"]

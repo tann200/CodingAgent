@@ -337,7 +337,8 @@ back, one missing step at a time:
 3. tests that were there before do not check less now
 4. the change has tests, when the project has tests and the task does not forbid it
 5. the new or changed tests fail without the change
-6. no hidden errors, debug code, open TODOs or functions over 80 lines in the change
+6. no hidden errors, debug code, open TODOs or functions over 80 lines in the change,
+   and no added test that proves little
 7. scratch files are gone
 
 Each step is asked for once, the first one twice at most, and never in the last quarter
@@ -357,6 +358,13 @@ project is not touched and the copy is removed afterwards, however the check end
 is not checked, and the step says so; a task that only adds tests, renames or changes text has nothing to prove. The
 commands run through the same permission and sandbox path as the checks after a run, with the time limit of the related
 tests; a test that does not compile counts as failed.
+
+For step 6 a test the run **added** is read without a model — in Java, Kotlin, TypeScript, JavaScript, Python, C# and Go —
+for the ways a test can pass and still prove little: a test that checks nothing; one with only loose checks; one whose
+expected value is computed by the function under test, so the function agrees with itself; a fixed wait; a dependence on
+the clock, a random number or the network; and one that replaces the very code it is about with a mock. At most three are
+reported, the worst first. A test whose contract is "the code does not raise" is not reported as checking nothing — the
+harness is its check — and a test that was there before the run belongs to step 3, not here.
 
 The reviewer is one separate model call that sees only the task and the change, and has
 no tools. It reports at most three problems, and the model that made the change must

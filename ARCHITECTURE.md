@@ -264,6 +264,18 @@ names them and asks for one that fails on the old code. Over 2,000 files or
 200 MB is not checked and is reported as such. The package is called from
 `quality_steps.py`; the graph file holds no proof logic.
 
+`src/core/quality/weak_tests.py` reads the tests a run added for the six ways
+a test can pass and still prove little — no check, a mock of the code under
+test, an expected value the function under test computes, a dependence on the
+clock/random/network that reaches a check line, only loose checks, a fixed
+wait — Python through ast and the other supported languages line-based,
+reusing the `test_weakening.py` check patterns. Only tests the run added
+(`before is None`) are read; changed tests belong to the weakening step. The
+readings are heuristic: order-dependence is not read, before/after captures
+are treated as before/after comparisons, and a test named for the
+not-raising contract is taken at its name. Called from `code_findings.py`
+through the `code` step; the graph files hold no reading logic.
+
 The fast security scanner distinguishes checked files, intentional exclusions
 and unverified coverage; it is bounded heuristic scanning, not SAST/dependency
 certification. Quality cards from the installed lifecycle skill are advisory,

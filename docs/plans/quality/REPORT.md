@@ -185,3 +185,118 @@ temp gone after a mid-check stop; a stale verdict after the test changed.
   --select=E,F,W` and `--select=B,ASYNC,S` over `src/core/quality` → clean.
 - Commit: `bb5e04a3` — this follow-up names the Q1 commit above it, the
   pattern of D13, D14 and D15.
+
+## Q2 — Tests that prove little — done
+
+`origin/review/night` (`a2a8721b`, which inserted S8 and S9 after S7) was
+merged before the ticket: merge commit `6961066c`, pushed with this ticket's
+commit as the plan order required.
+
+**What was built.** `src/core/quality/weak_tests.py` (new module; the graph
+file only calls it): the tests a run **added** (`before is None` — a test
+that was there before belongs to the weakening step, not here) are read
+without a model for the six ways a test can pass and still prove little,
+worst first: no check at all; the thing under test replaced by a mock; the
+expected value computed by the function under test; a dependence on the
+clock, a random number or the network that reaches a check line; only loose
+checks; a fixed wait. Python is read with the ast; Java, Kotlin, TypeScript,
+JavaScript, C# and Go line by line, reusing `test_weakening.py`'s patterns
+(`_LOOSE`, `_IS_CHECK`, `_TEST_START`, `_FIXED_WAIT`, `_bare`,
+`language_of`). Wired into `code_findings.py::code_problems`: the weak-test
+findings come before the leftover TODOs and the step's other problems, at
+most three, worst first — the step is `code`, as the ticket says.
+
+**Findings and repairs (the break-it rule).** Three sampling audits, each
+finding verified by hand against its test; every wrong shape fixed and made
+a test:
+
+- Audit 1 (24 findings): `assert result.startswith("")` read as a loose
+  check (the bare-assert pattern took calls); `_has_base_fields(event)` read
+  as "no check at all" although the helper asserts; before/after captures
+  (`before = f(); op(); assert f() == before`) read as tautologies.
+- Audit 2 (20 findings): a nested call matched the tautology reading
+  (`cmd = build(Path("x"))` vs `str(Path("x"))`); string blanking made
+  `get("a")` and `get("b")` the same call; a test with a tautological check
+  **and** real checks was flagged; work done on the check line itself
+  (`assert process(items)["ok"] and len(items) == count`) was read as a
+  tautology; keyword-argument continuation lines were read as assignments.
+- Audit 3 (25 findings): `(result is not None) is expected` read as loose —
+  the `is not None` is an operand of a real comparison; `isinstance(...) and
+  len(...) > 0` and `result is not None and result["ok"] is False` read as
+  loose although their strong halves can fail.
+
+The tautology reading is now: the assigned value's **top-level** call
+(receiver and arguments, strings kept) appears verbatim on the opposite
+operand side, the variable sits on one side, no call between the assignment
+and the check, no work on the check line itself — and a test is only a
+tautology finding when **every** check is such a self-agreement. The
+"no check" reading exempts a test whose contract is "the code does not
+raise" (name or comment says so — the harness is its check), a check
+delegated to a helper whose name says so or whose body asserts, and a
+fixture named `test_*`.
+
+**Tests.** `tests/unit/test_weak_tests.py`, fifty, all passing: the six
+kinds × four languages (Java, TypeScript, Python, C#) each with an example
+that is found — the ticket's done-when — plus the similar honest test that
+is not (`test_an_honest_test_is_left_alone`,
+`test_a_mock_of_a_dependency_is_not_the_thing_under_test`, ×4 each); the
+user path (`test_the_code_step_names_the_weak_test_of_the_run` through
+`quality_steps.missing_steps`, `test_at_most_three_findings_and_the_worst_first`,
+`test_a_changed_test_belongs_to_the_weaker_step_not_here`); a seeded random
+is not flaky; and fourteen break-it inputs of my own, each now a test (the
+audit lists above, plus the kwarg line, the must-not-raise contract, the
+method check, the strong comparison beside a weak one).
+
+**Numbers over the history of this repository (the ticket's done-when).**
+
+- Current tree: `tests/unit` 550 files → 68 files with findings (12%), 120
+  findings: no check 4, mock 0, tautology 2, flaky 18, loose 50, fixed wait
+  46. The 4 no-check and 2 tautology findings were verified true by hand.
+- History: the last 40 first-parent commits, 24,817 test-file snapshots read
+  through the same reading (`git cat-file --batch`, every file of every
+  commit): 3,161 snapshots with findings (13%), 5,308 findings — no check
+  240, mock 0, tautology 80, flaky 760, loose 2,121, fixed wait 2,107. A
+  file counts once per commit it existed in; that is the honest reading of
+  "over the history".
+- Mock of the thing under test: **0** in both readings — this repository's
+  tests mock dependencies, not the code under test. The shape is read; the
+  repository does not have it. Said, not hidden.
+
+**Interpretations recorded.**
+
+- The ticket lists "the order of tests" as a dependence to read. It is not
+  read: without running the suite twice, no pattern tells order-dependence
+  from shared state. The module says so; the other three are read, and only
+  when the value reaches a check line — a test that merely builds its
+  fixture from the clock is left alone, on purpose.
+- Timing-assertion tests (`time.monotonic()` deltas) are accepted as true
+  flaky findings: the result depends on the clock.
+- A single-check self-agreement test (`assert f(x) is f(x)`) is reported by
+  the ticket's wording — the expected value is the function under test's own
+  output. For cache-identity and determinism properties that is the property
+  itself; the two remaining such findings in `tests/unit` are exactly that,
+  kept as true findings of the category rather than argued away.
+- `assertTrue` in a Python test is loose per the reused `_LOOSE` (a
+  JUnit-shaped pattern); for a boolean flag it is the value check. The
+  pattern cannot know the type; recorded, not special-cased.
+- The loose reading exempts a strong comparison beside a weak one
+  (`is False`, `isinstance`, `is <word>`, `==`, `in`): the strong half can
+  fail. `assert result is not None` alone stays loose.
+
+**Proof.**
+
+- `python -m pytest tests/unit/test_weak_tests.py -q -p no:logging
+  --timeout=180 -o addopts=` → `50 passed`.
+- Whole suite after the ticket: `python -m pytest tests/unit -q
+  -p no:logging --timeout=600 -o addopts= --tb=line` →
+  `23 failed, 7208 passed, 64 skipped in 1436.65s (0:23:56)`. All 23 are
+  the environment failures of the baseline (10 basalt + 10 strata live
+  provider, 3 R5 job-object paths); none is of this branch. The 50 passed
+  over Q1's count are exactly the new Q2 tests.
+- `python scripts/gates.py lint` → `all gates passed`.
+  `python scripts/gates.py types` → `Success: no issues found in 455 source
+  files` and `Success: no issues found in 14 source files` (island).
+- `python -m ruff check src/core/quality/weak_tests.py
+  tests/unit/test_weak_tests.py --select=E,F,W` → clean.
+- Commit: COMMIT-HASH — this follow-up names the Q2 commit above it, the
+  pattern of D13, D14, D15 and Q1.
