@@ -35,6 +35,8 @@ def run_mcp(args: Any) -> int:
         return _init_servers(workdir, args)
     if sub == "inspect":
         return _inspect_server(workdir, args.name, as_json)
+    if sub == "import":
+        return _import_servers(workdir, args)
     if sub == "doctor":
         return _doctor(workdir, as_json)
     if sub in ("enable", "disable"):
@@ -551,4 +553,134 @@ def _remove_server(workdir: str, name: str, args: Any) -> int:
         print_json({"removed": name})
     else:
         print(f"MCP server removed: {name}")
+    return 0
+
+
+def _parse_selection(text: Any) -> List[str]:
+    names: List[str] = []
+    for part in str(text or "").split(","):
+        name = part.strip()
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def _import_servers(workdir: str, args: Any) -> int:
+    """MCP-2: show the importable servers; take over only the chosen ones."""
+    from src.core.mcp.config import redact_mcp_entry
+    from src.core.mcp.import_config import import_candidates, take_over
+
+    as_json = bool(getattr(args, "json", False))
+    text = getattr(args, "text", None)
+    from_paths = list(getattr(args, "from_paths", None) or [])
+    for raw_path in from_paths:
+        if not Path(str(raw_path)).is_file():
+            print(f"Error: the file {raw_path} does not exist", file=sys.stderr)
+            return 1
+    try:
+        candidates = import_candidates(
+            workdir, text=text, from_paths=from_paths or None
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    views = [
+        redact_mcp_entry({**candidate["entry"], "name": candidate["name"]})
+        for candidate in candidates
+    ]
+    if not as_json:
+        if not candidates:
+            print(
+                "No importable servers were found in the text or the known "
+                "config files."
+            )
+        else:
+            print("Importable MCP servers (the other tools' files were only read):")
+            for candidate, view in zip(candidates, views, strict=True):
+                target = view["command"] or view["url"] or "-"
+                mark = (
+                    " (already configured)" if candidate["already_configured"] else ""
+                )
+                error = f" | {view['config_error']}" if view["config_error"] else ""
+                print(
+                    f"  - {view['name']}  [{candidate['origin']}]  "
+                    f"{target}{mark}{error}"
+                )
+
+    selected = _parse_selection(getattr(args, "select", None))
+    if not selected and sys.stdin.isatty():
+        try:
+            answer = input(
+                "Take over which servers? (comma-separated names, "
+                "empty for none) "
+            ).strip()
+        except EOFError:
+            answer = ""
+        selected = _parse_selection(answer)
+
+    if not selected:
+        if as_json:
+            print_json(
+                {
+                    "candidates": views,
+                    "taken_over": [],
+                    "note": "nothing was taken over without a choice",
+                }
+            )
+        else:
+            print(
+                "Nothing was taken over: name the servers to take over "
+                "with --select."
+            )
+        return 0
+
+    cand_by_name = {str(candidate["name"]): candidate for candidate in candidates}
+    view_by_name = {str(view["name"]): view for view in views}
+    unknown = [name for name in selected if name not in cand_by_name]
+    if unknown:
+        print(
+            f"Error: not an importable server: {', '.join(unknown)}",
+            file=sys.stderr,
+        )
+        return 1
+
+    if getattr(args, "dry_run", False):
+        if as_json:
+            print_json(
+                {
+                    "plan": [view_by_name[name] for name in selected],
+                    "scope": getattr(args, "scope", None),
+                }
+            )
+        else:
+            print("Import plan (dry run; nothing was written):")
+            for name in selected:
+                view = view_by_name[name]
+                target = view["command"] or view["url"] or "-"
+                print(
+                    f"  - {view['name']}  "
+                    f"[{cand_by_name[name]['origin']}]  {target}"
+                )
+        return 0
+
+    if not _confirm(args):
+        return 2
+
+    result = take_over(
+        candidates,
+        selected,
+        scope=getattr(args, "scope", None),
+        workdir=workdir,
+    )
+    if as_json:
+        print_json({"taken_over": result["taken_over"], "paths": result["paths"]})
+    else:
+        for name in result["taken_over"]:
+            print(
+                f"MCP server imported: {name}  "
+                f"(saved to {result['paths'][name]})"
+            )
+        if result["taken_over"]:
+            print("Restart the agent session to connect to the new servers.")
     return 0

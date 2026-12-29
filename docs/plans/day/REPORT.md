@@ -955,3 +955,122 @@ above has the one known load-sensitive failure
 (verified passing alone; it flakes under load on a clean HEAD too, as
 recorded in the D6 and D7 sections). 7434 is 7410 plus the 24 new
 tool-choice tests.
+
+## D9 — Paste or import a configuration (MCP-2) — done
+
+**What was missing.** A server could be added only by retyping it (the
+`/mcp` form, `mcp add`, or a preset). The configuration the makers of
+servers publish (`mcpServers` JSON), and the config files of Claude Code,
+Claude Desktop, OpenCode, VS Code and Cursor, could not be brought in.
+Those files carry comments and trailing commas, which strict JSON rejects;
+and D7 had left "no writer for protected MCP values" open — nothing moved
+an imported secret into the key store.
+
+**What is different now.**
+
+- New `src/core/mcp/import_config.py`: a string-aware JSONC parser
+  (`//` and `/* */` comments and trailing commas; `{,` and `[,` stay
+  invalid for the parser to report); discovery of the known config files —
+  only the ones that exist, read-only: Claude Code `.mcp.json` and
+  `~/.claude.json` (global `mcpServers` plus the matching `projects`
+  entry), Claude Desktop's `claude_desktop_config.json` at the platform's
+  place, OpenCode project and global files, VS Code `.vscode/mcp.json`,
+  Cursor `~/.cursor/mcp.json`. Shape adaptation: OpenCode's `mcp` name
+  mapping, its `command` array and `environment` key become the canonical
+  entry; `${workspaceFolder}` interpolates against the target project.
+- Secret values go to the key store: a token-like environment value, an
+  authorization-style header value, a `Bearer`/`Basic` value, an auth
+  token — each is replaced by `key_store.protect` of the value (a
+  `dpapi:` string on Windows; on other systems the file is already
+  readable only for its owner, and the value stays as it is — the N3
+  design). An environment reference (`${NAME}`) or an already-protected
+  value is left alone; a user name is not a secret.
+- `codingagent mcp import` shows the list in redacted words (name, origin,
+  command or URL, an "already configured" mark, config errors), then takes
+  over only the chosen names: `--text '<json>'`, `--from <file>`
+  (repeatable), or discovery when neither is given; `--select name,name`
+  (an interactive prompt when a terminal is present); `--dry-run`, `--yes`,
+  `--scope`, `--json` as in `mcp add`. An unknown selected name is an
+  error; an empty choice writes nothing.
+- `~/.claude.json` global servers import as user scope, the matching
+  project's as workspace scope; the user's `--scope` overrides.
+- The `mcp` subparser tree moved to `src/cli/_mcp_parser.py` (finding 1).
+  `docs/GUIDE.md` gained the command in the list and a paragraph that says
+  the `/mcp` screen has no import flow yet.
+
+**Tests.** `tests/unit/test_mcp_import.py` — 27 tests, written first, seen
+red (`No module named 'src.core.mcp.import_config'`), then green. Named
+items: the pasted `mcpServers` JSON is read; the five products' files are
+found and read; comments and trailing commas parse; a list is shown and the
+user picks; secrets go to the key store and are replaced by their stored
+form; the other tools' files are read, never changed (content and mtime
+survive the import); nothing is taken over without the choice.
+
+Break inputs of my own (12): comment-like text inside strings, escaped
+quotes and braces inside strings, and broken text that names its line;
+OpenCode's local `command` array and `environment` key; VS Code's
+`${input:...}` reference stays; `~/.claude.json` global and project servers
+with a third project ignored; missing files are not an error; the desktop
+config is found where the platform keeps it; a secret-named env key is
+protected whatever its value; `${ENV}` and `dpapi:` values stay; the user
+name stays; a non-secret header stays; the input entry is not mutated; an
+unknown selection is reported; already-configured is marked; a config error
+is shown, not swallowed; `${workspaceFolder}` interpolates.
+
+**Findings.**
+
+1. `src/cli/arg_parser.py` sat exactly at its 819-line legacy ceiling; the
+   import action could not be added without exceeding it. The `mcp` parser
+   tree was extracted to `src/cli/_mcp_parser.py` (arg_parser now 762);
+   no ceiling was raised.
+2. The first trailing-comma rule required the previous character to be a
+   comma, so `["x"],}` (a comma after `]`) survived and broke the parse.
+   The rule is now look-ahead and look-behind around whitespace; invalid
+   `{,`/`[,` is left for `json` to report.
+3. `${workspaceFolder}` in imported text was not interpolated: the
+   extraction ran without the working directory. Fixed and pinned by test.
+4. D7's open point "no writer for protected MCP values" is closed for the
+   import path: imported secrets are written through `key_store.protect`.
+   The `/mcp` form still has no secret fields (D6 scope), unchanged.
+
+**Open points.**
+
+1. The `/mcp` TUI screen has no import flow; the ticket's file list names
+   `config.py` and `import_config.py`, so the CLI is the way in and the
+   GUIDE says so. A future ticket wires the screen (the bridge pattern of
+   D6 is the place).
+2. Secret detection is by key name (plus `Bearer`/`Basic` value prefixes);
+   an opaque secret value under a non-secret-looking key imports as it is.
+   Recorded, not guessed at: value-shape detection belongs to the redaction
+   patterns, a different boundary.
+3. To confirm on a real machine: real Claude Desktop / Cursor / OpenCode
+   config files (the tests write fabricated ones in the published shapes),
+   and a real DPAPI writer round trip on Windows (the tests monkeypatch
+   `protect`, as the D7 tests monkeypatch `reveal`, to stay honest on Linux
+   and macOS).
+
+**Rule 4 pass.** Every printed text re-read as a stranger: the list says
+the other tools' files were only read; an empty choice says what to do now
+(name the servers with `--select`); a dry run says nothing was written; a
+successful import says where it saved and that a restart connects it; the
+GUIDE paragraph says the screen has no import flow yet.
+
+**Merge check.** `origin/review/night` is still `f2c9c117` and already an
+ancestor of HEAD — nothing to merge.
+
+**Proof.**
+
+```
+python -m pytest tests/unit/test_mcp_import.py                 27 pass
+python -m pytest tests/unit/test_mcp_phase3_config_and_cli.py
+  test_cli_e2e_smoke.py test_hygiene_invariants.py
+  test_module_sizes.py test_mcp_catalog.py test_cli_doctor.py
+  test_mcp_sign_in.py test_mcp_manager.py                      all pass
+python scripts/gates.py lint                                   all gates passed
+python scripts/gates.py types                                  all gates passed
+python scripts/gates.py pytest          7462 pass, 77 skip, 0 fail
+```
+
+The run is clean: the load-sensitive ticket-loop test passed this time (it
+flaked under load on the D6–D8 runs; it is not a D9 change). 7462 is the
+7435 of the D8 final run plus the 27 new import tests.

@@ -55,6 +55,7 @@ codingagent ci report /path/to/junit.xml
 codingagent ci add https://jenkins.example.com
 codingagent ci test
 codingagent mcp list
+codingagent mcp import
 codingagent ticket-loop --goal-file goal.md --workdir /path/to/workspace
 codingagent --help
 ```
@@ -254,6 +255,26 @@ the rights of the user and can read and change files and use the network.
 Suggestions only fill the form. A project never gains a server by itself.
 `/mcp list`, `/mcp add <name> <cmd…>` and `/mcp status` still answer in
 words beside the screen.
+
+Servers from another tool can be imported instead of retyped: paste the JSON
+the makers of a server publish, or read the known config files of Claude
+Code, Claude Desktop, OpenCode, VS Code and Cursor. The other tools' files
+are only read, never changed, and comments or a trailing comma are fine. The
+list is shown and you choose which servers arrive — nothing is taken over
+without the choice:
+
+```bash
+codingagent mcp import
+codingagent mcp import --text '<json>' --select name1,name2
+codingagent mcp import --from path/to/mcp.json --select name1
+```
+
+A secret value in the imported text (a token-like environment value, an
+authorization header, an auth token) goes to the key store and is replaced
+by its stored form; an environment reference like `${NAME}` stays as it is.
+An imported server gets the same policy and the same asking before a change
+as one added by hand. The `/mcp` screen has no import flow yet; the command
+above is the way in.
 
 An added server does not flood the model. It becomes a tool group without a
 pack: its own name is one line in `load_tool_group`, and its tools arrive
