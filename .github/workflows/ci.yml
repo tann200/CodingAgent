@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'review/**' ]
   pull_request:
     branches: [ main ]
   schedule:
@@ -257,6 +257,21 @@ jobs:
       - name: Run CI-safe e2e tests
         run: |
           python -m pytest tests/e2e -q -p no:logging --timeout=120 -m "not real_llm and not strata and not basalt and not quarantine"
+
+  # The one check that protects `main` (.github/rulesets/main.json): green only when all of these are.
+  # A new job that must pass is added to `needs`, and the rule on GitHub stays as it is.
+  ready:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: always()
+    needs: [ quality, secret-scan, unit-tests, platform-smoke, integration-mock, integration-real, e2e-mock, acceptance ]
+    steps:
+      - name: Every check passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS"
+          python3 -c "import json, os, sys; bad = {k: v['result'] for k, v in json.loads(os.environ['RESULTS']).items() if v['result'] != 'success'}; print(bad or 'all passed'); sys.exit(bool(bad))"
 
   benchmarks:
     runs-on: ubuntu-latest
