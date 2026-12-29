@@ -1270,7 +1270,7 @@ python scripts/gates.py pytest                                  1 failed, 7501 p
                                                                  D10; 8/8 re-runs alone pass)
 ```
 
-## D11 — Five small errors — in progress
+## D11 — Five small errors — done
 
 One commit each, in the plan's order: FA26-55, FA26-10, FA26-14, FA26-7,
 PK-22 part 2. Merge check before each ticket: `origin/review/night` is
@@ -1476,4 +1476,66 @@ readers.
 pytest tests/unit/test_tool_result_ok_consistency.py    3 pass (green at HEAD by design)
 grep of the bare ok reads                               69 lines / 41 files, 55 in graph+tui
 scripts/gates.py lint / types                           all gates passed
+```
+
+### PK-22 part 2 — a .NET change also runs the referring test project — done
+
+**The gap (the PK-6 review note).** "tests in a project of their own
+beside the changed one are not run (PK-22)": a change to `App/Service.cs`
+built and tested `App`, while `App.Tests` — the project whose tests
+exercise the change — sat untouched.
+
+**The test-file judgement (recorded).** The tasklist names
+`tests/unit/test_pack_skills.py` for PK-22 — that is part 1's file
+(the pack's `skills/` in the skill list, wired at
+`agent_brain_loading.py:228`). Part 2's behaviour is
+`test_pack_dotnet.py`'s subject; the three cases are appended there.
+
+**The implementation** (`src/core/packs/run_checks.py`, 171 → 256 lines,
+limit 800):
+
+- `_referring_test_projects(root, project_file)` walks the repo the same
+  way `whole_suite._test_files` does (same `_SKIP` set, dot folders
+  pruned, 20,000-file cap) and returns every (project folder, .csproj)
+  whose text carries a test marker — `microsoft.net.test.sdk`, `xunit`,
+  `nunit`, `mstest`, `istestproject`, case-insensitive — AND a
+  `<ProjectReference Include="...">` that resolves to the changed
+  project file. Direct references only; a transitive chain (tests →
+  library → changed project) does not run. Recorded.
+- `_run` takes an explicit `project_file`: the referring run uses the
+  referring project's own .csproj, never the changed project's.
+- `_unique_key` and `_run_one` are the main loop's collision block and
+  run/log body, extracted unchanged — behaviour identical, the referring
+  runs reuse them.
+- The referring runs happen only when the changed project's own checks
+  did not fail (`failed` flag), and under the same `when` filter as the
+  main loop. Keys are `custom_cmd_dotnet_test_<sanitised folder name>`
+  (e.g. `custom_cmd_dotnet_test_App_Tests`);
+  `quality_report._PACK_CHECK` fullmatches it, so the report shows it as
+  `dotnet_test_App_Tests`.
+- A referring project with no test named after the change is skipped
+  WITH A REASON ("no related tests") — the same skip as any other check.
+
+**Tests.** Five cases appended to `tests/unit/test_pack_dotnet.py`
+using its `_checks` harness (DOTNET_BIN=sys.executable, `_run_subprocess`
+records argv — no real dotnet). Red at HEAD for the right reasons: the
+happy-path case fails with only the build call recorded (no test call at
+all); the no-related-tests case and the two-referring-projects case fail
+with the referring keys absent. Two controls pass at HEAD and must stay
+passing: a reference WITHOUT a test marker, and a test project inside
+pruned build output (`build/` is in `whole_suite._SKIP` — build output is
+not a source project). After the change: 30/30 in the file, the six
+consumer files pass, gates green.
+
+**GUIDE.** The test-suite paragraph now says a .NET change also runs the
+referring test project, what counts as a test marker, and that it runs
+only when the changed project's own checks did not fail.
+
+**Proof.**
+
+```
+pytest tests/unit/test_pack_dotnet.py                   30 pass (3 red at HEAD first, 2 controls)
+the six consumer files of run_pack_checks               84 pass
+scripts/gates.py lint / types                           all gates passed
+src/core/packs/run_checks.py                            256/800 lines
 ```

@@ -330,7 +330,12 @@ try its new conditions itself. By default the reviewer is the model of the run. 
 In a project with more than 25 test files, a command that runs the whole suite is refused
 with the names of the related tests, unless the task asks for the whole suite or the
 command is on the list of approved commands. After a small change, the final check of
-Go and Rust projects covers only the changed packages.
+Go and Rust projects covers only the changed packages. A change to a .NET project also
+runs the test project that refers to it: a project whose `.csproj` carries a test marker
+(Microsoft.NET.Test.Sdk, xUnit, NUnit, MSTest or IsTestProject) and whose
+`<ProjectReference>` points at the changed project file. Those tests run through the
+referring project's own project file, and only when the changed project's own checks did
+not fail.
 
 ### Effort
 

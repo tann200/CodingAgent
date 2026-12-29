@@ -53,6 +53,11 @@ _NOT_FETCHED = re.compile(r"\bNU1301\b|Unable to load the service index|NuGet-Mi
 # A script of a pack ends with this when it could check nothing.
 _NOT_CHECKED = 77
 
+# PK-22 part 2: a <ProjectReference> names another project; a test marker in
+# the .csproj text says the project looks like a test project.
+_PROJECT_REF = re.compile(r"<ProjectReference\b[^>]*\bInclude\s*=\s*['\"]([^'\"]+)['\"]", re.IGNORECASE)
+_TEST_MARKER = re.compile(r"microsoft\.net\.test\.sdk|xunit|nunit|mstest|istestproject", re.IGNORECASE)
+
 
 def _project_file(pack: Pack, project: Path) -> str | None:
     """The file that made the pack fit; its first pattern with exactly one file decides."""
@@ -62,6 +67,43 @@ def _project_file(pack: Pack, project: Path) -> str | None:
         if len(found) == 1:
             return str(project / found[0])
     return None
+
+
+def _referring_test_projects(root: Path, project_file: Path) -> list[tuple[Path, Path]]:
+    """PK-22 part 2: test projects whose <ProjectReference> names *project_file*.
+
+    The walk mirrors ``whole_suite._test_files``: the same skipped folders and
+    dot folders, the same 20,000-file cap.  Each hit is the (project folder,
+    .csproj) pair the referring run uses.
+    """
+    found: list[tuple[Path, Path]] = []
+    seen = 0
+    for current, folders, files in os.walk(root):
+        folders[:] = sorted(f for f in folders if f not in whole_suite._SKIP and not f.startswith("."))
+        for name in sorted(files):
+            if not name.endswith(".csproj"):
+                continue
+            seen += 1
+            csproj = Path(current) / name
+            if str(csproj) == str(project_file):
+                continue
+            try:
+                text = csproj.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            if not _TEST_MARKER.search(text):
+                continue
+            for include in _PROJECT_REF.findall(text):
+                try:
+                    referred = str((csproj.parent / include).resolve())
+                except (OSError, ValueError):
+                    continue
+                if referred == str(project_file):
+                    found.append((csproj.parent, csproj))
+                    break
+        if seen > 20_000:
+            break
+    return found
 
 
 def _concerns(pack: Pack, files: list[str]) -> bool:
@@ -76,7 +118,8 @@ def _related(project: Path, files: list[str]) -> list[str]:
     return [p for p in dict.fromkeys(named + others) if _start(project, project / p) is not None]
 
 
-def _run(root: Path, project: Path, pack: Pack, check: Check, files: list[str], small: bool) -> dict[str, Any]:
+def _run(root: Path, project: Path, pack: Pack, check: Check, files: list[str], small: bool,
+         project_file: str | None = None) -> dict[str, Any]:
     from src.core.orchestration.graph.nodes.verification_helpers import changed_crates, changed_go_packages
 
     # The {python} placeholder names the interpreter this process runs on: it is
@@ -86,7 +129,8 @@ def _run(root: Path, project: Path, pack: Pack, check: Check, files: list[str], 
         return {**_skip(f"{check.needs} is not installed"), "error": "missing_toolchain"}
     values = {"{project}": str(project), "{pack}": str(pack.folder), "{needs}": program, "{python}": sys.executable}
     if any("{project_file}" in arg for arg in check.command):
-        file = _project_file(pack, project)
+        # PK-22 part 2: a referring test project runs through ITS project file.
+        file = project_file or _project_file(pack, project)
         if file is None:
             return _skip("it is not clear which project file to use")
         values["{project_file}"] = file
@@ -133,6 +177,34 @@ def _run(root: Path, project: Path, pack: Pack, check: Check, files: list[str], 
     return result
 
 
+def _unique_key(results: dict[str, Any], base: str) -> str:
+    key = base
+    if key in results:
+        # A repeated name must not land on a key another check already holds.
+        suffix = len(results) + 1
+        while key in results:
+            key = f"{base}_{suffix}"
+            suffix += 1
+    return key
+
+
+def _run_one(orchestrator: Any, root: Path, project: Path, pack: Pack, check: Check,
+             files: list[str], small: bool, key: str, project_file: str | None = None) -> dict[str, Any]:
+    """Run one check, log it, and return its result (PK-22 part 2 extraction)."""
+    start = time.monotonic()
+    try:
+        if not is_trusted(orchestrator):
+            result = {"status": "error", "error": "blocked_approval"}
+        else:
+            result = _run(root, project, pack, check, files, small, project_file=project_file)
+    except (OSError, ValueError, RuntimeError) as exc:
+        result = {"status": "error", "error": type(exc).__name__}
+    output = result.get("output") or result.get("reason") or result.get("error", "")
+    log_event(orchestrator, "check", name=key, status=result["status"],
+              seconds=round(time.monotonic() - start, 1), output=redact_secrets(output)[-500:])
+    return result
+
+
 def run_pack_checks(orchestrator: Any, workdir: Path, changed: Iterable[str | Path], small: bool,
                     cancelled: Callable[[], bool], *, final: bool = True) -> dict[str, dict[str, Any]]:
     root, given = Path(workdir).resolve(), Path(os.path.abspath(workdir))
@@ -142,30 +214,43 @@ def run_pack_checks(orchestrator: Any, workdir: Path, changed: Iterable[str | Pa
         files = [p.relative_to(project).as_posix() for p in paths if _start(project, p) is not None]
         if paths and not _concerns(pack, files):
             continue
+        failed = False
         for check in pack.checks:
             if cancelled():
                 return results
             if not final and check.when != "always":
                 continue
-            key = f"custom_cmd_{pack.name}_{check.name}"
-            if key in results:
-                # A repeated name must not land on a key another check already holds.
-                base, suffix = key, len(results) + 1
-                while key in results:
-                    key = f"{base}_{suffix}"
-                    suffix += 1
-            start = time.monotonic()
-            try:
-                if not is_trusted(orchestrator):
-                    result = {"status": "error", "error": "blocked_approval"}
-                else:
-                    result = _run(root, project, pack, check, files, small)
-            except (OSError, ValueError, RuntimeError) as exc:
-                result = {"status": "error", "error": type(exc).__name__}
+            key = _unique_key(results, f"custom_cmd_{pack.name}_{check.name}")
+            result = _run_one(orchestrator, root, project, pack, check, files, small, key)
             results[key] = result
-            output = result.get("output") or result.get("reason") or result.get("error", "")
-            log_event(orchestrator, "check", name=key, status=result["status"],
-                      seconds=round(time.monotonic() - start, 1), output=redact_secrets(output)[-500:])
             if result["status"] in ("error", "fail"):
+                failed = True
                 break
+        if failed:
+            continue
+        # PK-22 part 2: a .NET change also runs the test project that refers
+        # to the changed project — found by its <ProjectReference> and its
+        # test marker — through that project's own project file.
+        refers = [
+            check for check in pack.checks
+            if check.name == "test" and check.needs == "dotnet"
+            and any("{project_file}" in arg for arg in check.command)
+            and (final or check.when == "always")
+        ]
+        project_file = _project_file(pack, project) if refers else None
+        if not (refers and project_file):
+            continue
+        for test_project, csproj in _referring_test_projects(root, Path(project_file)):
+            for check in refers:
+                if cancelled():
+                    return results
+                key = _unique_key(
+                    results,
+                    f"custom_cmd_{pack.name}_{check.name}_"
+                    + re.sub(r"[^A-Za-z0-9_-]+", "_", test_project.name)[:40],
+                )
+                results[key] = _run_one(
+                    orchestrator, root, test_project, pack, check, files, small, key,
+                    project_file=str(csproj),
+                )
     return results

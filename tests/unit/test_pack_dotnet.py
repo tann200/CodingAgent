@@ -206,3 +206,141 @@ def test_the_reason_of_a_missing_program_stays():
     results = {"custom_cmd_dotnet_build": {"status": "skipped", "error": "missing_toolchain", "reason": "dotnet is not installed"}}
     set_aside_unchecked(results)
     assert results["custom_cmd_dotnet_build"]["reason"] == "dotnet is not installed"
+
+
+# PK-22 part 2 (the PK-6 review note): tests in a project of their own
+# beside the changed one are run too — the referring test project is
+# found by its <ProjectReference> to the changed project file and by a
+# test marker in its .csproj; its own related tests run through its
+# project file.  No real dotnet: DOTNET_BIN=sys.executable, _run_subprocess
+# records argv.
+
+
+def test_a_change_also_runs_the_test_project_that_refers_to_it(tmp_path, monkeypatch):
+    """PK-22 part 2: the referring test project's related tests run."""
+    root, calls, check = _checks(monkeypatch, tmp_path)
+    app = root / "App"
+    app.mkdir()
+    (app / "App.csproj").touch()
+    (app / "Service.cs").touch()
+    tests = root / "App.Tests"
+    tests.mkdir()
+    (tests / "App.Tests.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+        '<ProjectReference Include="../App/App.csproj" />'
+        '</ItemGroup><ItemGroup>'
+        '<PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />'
+        '</ItemGroup></Project>',
+        encoding="utf-8",
+    )
+    (tests / "ServiceTests.cs").touch()
+    results = check("App/Service.cs")
+    # The changed project holds no tests of its own: its own test check is skipped.
+    assert results["custom_cmd_dotnet_test"]["reason"] == "no related tests"
+    # The referring test project runs through its own project file.
+    test_calls = [
+        c for c in calls
+        if len(c) > 1 and c[1] == "test" and any("App.Tests.csproj" in str(part) for part in c)
+    ]
+    assert test_calls, calls
+    assert test_calls[0][-2:] == ["--filter", "FullyQualifiedName~ServiceTests"]
+    entry = results.get("custom_cmd_dotnet_test_App_Tests")
+    assert entry is not None and entry["status"] == "ok", results
+
+
+def test_a_referring_project_without_a_test_marker_does_not_run(tmp_path, monkeypatch):
+    """The reference alone is not enough: the project must look like a test project."""
+    root, calls, check = _checks(monkeypatch, tmp_path)
+    app = root / "App"
+    app.mkdir()
+    (app / "App.csproj").touch()
+    (app / "Service.cs").touch()
+    cli = root / "Cli"
+    cli.mkdir()
+    (cli / "Cli.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+        '<ProjectReference Include="../App/App.csproj" />'
+        '</ItemGroup></Project>',
+        encoding="utf-8",
+    )
+    check("App/Service.cs")
+    assert not [c for c in calls if len(c) > 1 and c[1] == "test"], calls
+
+
+def test_a_referring_test_project_without_related_tests_says_so(tmp_path, monkeypatch):
+    """No test named after the change: the referring run is skipped with a reason."""
+    root, calls, check = _checks(monkeypatch, tmp_path)
+    app = root / "App"
+    app.mkdir()
+    (app / "App.csproj").touch()
+    (app / "Service.cs").touch()
+    tests = root / "App.Tests"
+    tests.mkdir()
+    (tests / "App.Tests.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+        '<ProjectReference Include="../App/App.csproj" />'
+        '<PackageReference Include="xunit" Version="2.6.0" />'
+        '</ItemGroup></Project>',
+        encoding="utf-8",
+    )
+    (tests / "UnrelatedTests.cs").touch()
+    results = check("App/Service.cs")
+    entry = results.get("custom_cmd_dotnet_test_App_Tests")
+    assert entry is not None and entry["status"] == "skipped", results
+    assert "no related tests" in entry.get("reason", ""), entry
+    assert not [c for c in calls if len(c) > 1 and c[1] == "test"], calls
+
+
+def test_a_test_project_inside_build_output_does_not_run(tmp_path, monkeypatch):
+    """The walk prunes whole_suite._SKIP folders: build output is not a source project."""
+    root, calls, check = _checks(monkeypatch, tmp_path)
+    app = root / "App"
+    app.mkdir()
+    (app / "App.csproj").touch()
+    (app / "Service.cs").touch()
+    stale = root / "build" / "App.Tests"
+    stale.mkdir(parents=True)
+    (stale / "App.Tests.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+        '<ProjectReference Include="../App/App.csproj" />'
+        '<PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />'
+        '</ItemGroup></Project>',
+        encoding="utf-8",
+    )
+    (stale / "ServiceTests.cs").touch()
+    results = check("App/Service.cs")
+    # The pruned copy never runs; the only test key is the changed project's own.
+    assert "custom_cmd_dotnet_test_App_Tests" not in results, results
+    assert not [c for c in calls if len(c) > 1 and c[1] == "test"
+                and any("build" in str(part) for part in c)], calls
+
+
+def test_two_referring_test_projects_both_run(tmp_path, monkeypatch):
+    """App.Tests and App.IntegrationTests beside the change: both run, both keyed."""
+    root, calls, check = _checks(monkeypatch, tmp_path)
+    app = root / "App"
+    app.mkdir()
+    (app / "App.csproj").touch()
+    (app / "Service.cs").touch()
+    for folder, project_file, test_file, marker in [
+        ("App.Tests", "App.Tests.csproj", "ServiceTests.cs", "Microsoft.NET.Test.Sdk"),
+        ("App.IntegrationTests", "App.IntegrationTests.csproj", "ServiceContractTests.cs", "xunit"),
+    ]:
+        tests = root / folder
+        tests.mkdir()
+        (tests / project_file).write_text(
+            '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+            '<ProjectReference Include="../App/App.csproj" />'
+            f'<PackageReference Include="{marker}" Version="17.8.0" />'
+            '</ItemGroup></Project>',
+            encoding="utf-8",
+        )
+        (tests / test_file).touch()
+    results = check("App/Service.cs")
+    first = results.get("custom_cmd_dotnet_test_App_Tests")
+    second = results.get("custom_cmd_dotnet_test_App_IntegrationTests")
+    assert first is not None and first["status"] == "ok", results
+    assert second is not None and second["status"] == "ok", results
+    ran = [" ".join(str(part) for part in c) for c in calls if len(c) > 1 and c[1] == "test"]
+    assert any("App.Tests.csproj" in text for text in ran), ran
+    assert any("App.IntegrationTests.csproj" in text for text in ran), ran
