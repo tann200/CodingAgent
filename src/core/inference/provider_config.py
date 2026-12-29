@@ -76,8 +76,11 @@ def apply_user_prefs_to_providers(
     if not isinstance(provider_overrides, dict):
         provider_overrides = {}
 
+    from src.core.inference.own_providers import own_entries
+
+    known = {canonical_provider(p.get("name") or p.get("type") or "") for p in providers if isinstance(p, dict)}
     layered: list[dict] = []
-    for entry in providers:
+    for entry in [*providers, *own_entries(provider_overrides, known)]:
         if not isinstance(entry, dict):
             continue
         item = dict(entry)

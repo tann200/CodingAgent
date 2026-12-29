@@ -83,6 +83,7 @@ def collect_providers_payload() -> List[Dict[str, Any]]:
                 "models": models,
                 "active": p.get("active", False),
                 "base_url": p.get("base_url") or "",
+                "own": p.get("own") is True,
             }
         )
     return providers

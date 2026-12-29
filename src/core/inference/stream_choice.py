@@ -19,6 +19,9 @@ def wants_stream(orchestrator: Any, provider: str | None, tools: Any) -> bool:
     """
     choice = getattr(orchestrator, "stream_responses", False)
     name = (provider or "").lower()
+    entry = getattr(getattr(orchestrator, "adapter", None), "provider", None)
+    if isinstance(entry, dict) and entry.get("own") is True:
+        name = "litellm"  # a server that the user added speaks the same protocol
     if choice is True:
         return name == "openai_compat" or (name in _LOCAL and bool(tools))
     return choice == "auto" and name in _LOCAL and bool(tools) and getattr(orchestrator, "_no_stream", False) is not True
