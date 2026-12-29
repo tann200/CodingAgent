@@ -117,7 +117,8 @@ jobs:
           curl -sSLo gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
           tar -xzf gitleaks.tar.gz gitleaks
-          ./gitleaks detect --source . --config .gitleaks.toml --redact --no-banner --exit-code 1
+          # Only what this branch holds: the checkout also fetches all other branches.
+          ./gitleaks detect --source . --log-opts=HEAD --config .gitleaks.toml --redact --no-banner --exit-code 1
 
   unit-tests:
     runs-on: ubuntu-latest

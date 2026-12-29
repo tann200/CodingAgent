@@ -331,14 +331,10 @@ def test_pty_settings_palette_paste_resize_and_normal_quit(tmp_path: Path) -> No
         wide_out = _read_until(
             sess.master,
             timeout=3.0,
-            predicate=lambda b: len(b) > 0,
+            predicate=lambda b: "CONTEXT" in _clean_text(b),
         )
-        assert len(wide_out) > 0, "Wide resize (120x36) produced no redraw"
+        assert "CONTEXT" in _clean_text(wide_out), "Wide resize (120x36) did not restore sidebar"
 
-        # The sidebar is hidden before the first message (TUI-14); Ctrl+B shows it all the same.
-        os.write(sess.master, b"\x02")
-        shown = _read_until(sess.master, timeout=3.0, predicate=lambda b: "CONTEXT" in _clean_text(b))
-        assert "CONTEXT" in _clean_text(shown), "Ctrl+B did not show the sidebar"
         os.write(sess.master, b"\x02")  # Ctrl+B toggle sidebar off
         toggle_off = _read_until(sess.master, timeout=3.0, predicate=lambda b: len(b) > 0)
         assert len(toggle_off) > 0
