@@ -1539,3 +1539,123 @@ the six consumer files of run_pack_checks               84 pass
 scripts/gates.py lint / types                           all gates passed
 src/core/packs/run_checks.py                            256/800 lines
 ```
+
+## D12 — The first day of a user (TUI-10) — done
+
+New `tests/e2e/test_tui_first_day.py`: 15 journeys, each run at **80x24 and
+155x60** (30 tests). Only keys and the mouse; a fake server that speaks the
+OpenAI protocol; **nothing is set from inside** — no `orch.adapter =`, no
+`app.active_role =`, no `_bind_scripted_llm`. Every journey starts from the
+fresh `workspace` fixture (empty HOME, git-backed repo) and connects through
+the real Settings screen. The harness (`workspace`, `_isolate_autonomy_state`,
+`pick_select`, `focus_input`, `_wait_until`, …) is imported from the existing
+journey modules; **no old test is removed**, per the day plan.
+
+Merge check before the ticket: `origin/review/night` is still `9b73a854`, an
+ancestor of HEAD — nothing to merge.
+
+### The fake server
+
+A `ThreadingHTTPServer` on `127.0.0.1:0` serving `GET */models` and
+`POST */chat/completions`. Each journey scripts its replies (plain text or a
+native `tool_calls` message); the server records the user turns and the
+requested model. The first reply can be held on an event so a "stop" journey
+can interrupt a turn that is genuinely in flight. The app reaches it only
+over real HTTP after the UI connect.
+
+### The journeys (9, each at both sizes)
+
+1. **connect** — Ctrl+S, pick the provider and model, type the base URL,
+   Save; the first task then comes back over HTTP and the route is in
+   `prefs.json`.
+2. **first task with an edit** — the model emits a `write_file` tool call over
+   HTTP and the file really appears on disk. This is the ground TUI-10 says
+   was blind: a fresh start, connected only through the UI, can edit.
+3. **approve and refuse** — a gated `delete_file` is allowed with Alt+Y (the
+   file goes) and refused with Alt+N (the file stays). The session makes each
+   file first, because the read-before-write guardrail refuses a file it has
+   never seen.
+4. **stop** — Escape twice halts a turn that is waiting on the model; the
+   interrupted reply never reaches the screen.
+5. **go on** — a follow-up turn in the same conversation is answered.
+6. **plan and build** — Shift+Tab shows the plan (reads-only) mode, then a
+   build turn writes the file.
+7. **open an old conversation** — `/rename`, `/new`, then `/sessions` and
+   resume put the history back on screen.
+8. **change the model** — the `/model` picker switches the operational model;
+   the choice is live afterwards.
+9. **close** — Ctrl+Q begins the shutdown.
+
+### The break-it inputs (6, each at both sizes)
+
+Real-user edge cases, all now tests: an empty Enter sends no blank message; a
+spaces-only message is not sent; unicode, quotes and markup (`café`, `ñ`,
+`日本語`) reach the model intact; a very long task is answered, not truncated;
+an unknown slash command does not kill the session (a real task after it is
+still answered); a task written over two lines (Shift+Enter) submits as one
+message.
+
+### Tests that prove the same ground (listed, none removed)
+
+- connect — `test_settings_route_used_by_next_request`,
+  `test_settings_provider_route_persists_restarts_and_redacts`,
+  `test_setup_route_failure_preserves_previous_and_save_reopens`
+- first task with an edit — `test_edit_updates_sidebar_and_expandable_evidence`,
+  `test_a_fresh_start_can_change_files_and_plan_mode_only_reads`,
+  `test_typed_prompt_response_receipt_and_history`
+- approve and refuse — `test_pending_gate_interrupt_and_other_session`,
+  `test_tui_e2e_keyboard_approval_bar_alt_y_and_alt_n_without_mouse`,
+  `test_bash_approval_preserves_identity_and_digest`
+- stop — `test_pending_gate_interrupt_and_other_session`,
+  `test_stream_and_recovery`
+- go on — `test_typed_prompt_response_receipt_and_history`,
+  `test_thinking_tools_files_and_tasks_are_shown`
+- plan and build — `test_a_fresh_start_can_change_files_and_plan_mode_only_reads`,
+  `test_plan_mode_uses_its_own_model_when_one_is_set`
+- open an old conversation — `test_restart_search_fork_resume_and_delete`,
+  `test_private_turn_and_restart`
+- change the model — `test_model_menu_empty_and_missing_provider`,
+  `test_role_models_survive_mount_and_unrelated_save`
+- close — `test_restart_search_fork_resume_and_delete` (Ctrl+Q),
+  `test_settings_save_cancel_restart`
+
+### Findings
+
+- **The `/model` list loads in the background.** For a moment the picker shows
+  provider rows reading `strata: asking the server ...`; a search typed before
+  that finishes matches nothing, and Enter then offers to
+  `Use "qwen3.5" on strata, though it is not in the list` — the typed text
+  becomes the model name. It self-corrects when the server answers, but a fast
+  typist can land on the free-text fallback. Recorded; not repaired (the
+  fallback is reasonable and transient). The journey waits for the real row.
+- **`delete_file` on an unseen file is refused, not gated.** A first-day
+  "delete this file" task only reaches the approval gate once the session has
+  read or made the file; before that the read-before-write guardrail answers
+  with an error and the file stays. This is correct (the D11 FA26-55 area) and
+  the first draft of the journey tripped over it. Recorded, no change.
+
+### Interpretations recorded
+
+- **"go on"** is a follow-up turn in the same conversation. The ticket lists
+  "stop, go on" adjacently, but resume-after-stop is not a distinct public
+  action over a live HTTP turn, so a continuation turn is the faithful
+  reading.
+- **"connect"** goes through the Settings screen, the proven fresh-start
+  route. The guided `/setup` wizard is loopback-scan oriented; its endpoint
+  override also reaches the fake server, but Settings is the deterministic
+  public path, so that is what the journey uses.
+- **A linter ignore was added** (`# noqa: F811` on the 15 journey function
+  lines): the imported `workspace` fixture used as a test parameter is a
+  false-positive redefinition. The same ignore is the established pattern in
+  `test_tui_settlement_journeys.py`. Recorded per the night rules.
+- **No GUIDE/README/ARCHITECTURE change**: TUI-10 adds a test suite, not a
+  user-facing feature or a behaviour change.
+
+### Proof
+
+```
+pytest tests/e2e/test_tui_first_day.py     30 pass (9 journeys + 6 break-it,
+                                           each at 80x24 and 155x60)
+scripts/gates.py lint                      all gates passed
+scripts/gates.py types                     all gates passed (446 + 14 files)
+```
