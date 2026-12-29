@@ -14,13 +14,17 @@ runtime policy exposes one group per turn), and the tools of a pack-managed
 server stay hidden until their group is loaded.  Loading a group approves
 nothing: the permission questions of the MCP tools stay as they are.
 
+MCP-4 (day D8): an added server becomes a tool group without a pack — the
+server's own name is the group, one line for the model, its tools when it
+asks.  A server a pack already groups does not get a second group, and a
+group name is never duplicated.  The tools of a server group resolve from
+the registry, read-only ones first (MCP-4 item 1: the choice at add time,
+by the mark of the server and by name; the manager records it).
+
 PK-13 item 4 — offering ``load_tool_group`` to the compact (9B/12B) tier —
-is deliberately left open: the compact toolset
-(``src/config/toolsets/compact-flat.yaml``) does not list the tool,
-``runtime_policy.py`` sits at its 810-line ceiling with no injection point,
-and the toolset loader has no extension API.  A correct fix needs a scope
-change (a loader extension API or runtime-policy headroom); until then the
-tool stays frontier-only.
+is closed: the compact and standard toolsets list the tool, and the runtime
+policy has headroom after the D2 split.  The loader needs no extension API:
+the toolset YAML is the extension point.
 """
 
 from __future__ import annotations
@@ -95,15 +99,102 @@ def _connected_servers(orchestrator: Any) -> set:
 
 
 def offered_groups(orchestrator: Any) -> list:
-    """Built-in groups plus the pack groups whose MCP server is connected."""
+    """Built-in groups, pack groups of connected servers, and the servers.
+
+    MCP-4 item 2: every connected server a pack does not already group
+    becomes a group of its own — the server's name, one line for the model.
+    A name is never offered twice.
+    """
     names = list(TOOL_GROUPS)
     connected = _connected_servers(orchestrator)
     if not connected:
         return names
-    for name, server, _tools in _pack_groups(_project_dir(orchestrator)):
+    pack_groups = _pack_groups(_project_dir(orchestrator))
+    pack_managed = {server for _name, server, _tools in pack_groups}
+    for name, server, _tools in pack_groups:
         if name not in TOOL_GROUPS and server in connected:
             names.append(name)
+    from src.core.mcp.tool_names import normalize_name_part
+
+    known = set(names)
+    for server in sorted(connected):
+        if server in pack_managed:
+            continue
+        group = normalize_name_part(server)
+        if group in known:
+            continue
+        known.add(group)
+        names.append(group)
     return names
+
+
+def _server_group_servers(orchestrator: Any, key: str) -> list:
+    """Servers whose name normalizes to *key*, known from the connection or
+    from the registry (registered tools remember their server even after a
+    drop, so a load can say the server is not connected instead of the group
+    is unknown)."""
+    from src.core.mcp.tool_names import normalize_name_part
+
+    found: list = []
+    seen: set = set()
+    for server in sorted(_connected_servers(orchestrator)):
+        if normalize_name_part(server) == key and server not in seen:
+            seen.add(server)
+            found.append(server)
+    registry = getattr(orchestrator, "tool_registry", None)
+    if registry is not None and callable(getattr(registry, "list", None)):
+        for name in registry.list():
+            entry = (
+                registry.get(name)
+                if callable(getattr(registry, "get", None))
+                else None
+            )
+            if not isinstance(entry, dict) or entry.get("origin") != "mcp":
+                continue
+            server = str(entry.get("mcp_server") or "")
+            if server and normalize_name_part(server) == key and server not in seen:
+                seen.add(server)
+                found.append(server)
+    return found
+
+
+def _server_group_tools(orchestrator: Any, key: str) -> Tuple[str, ...]:
+    """The tools of the connected servers whose name normalizes to *key*,
+    read-only ones first (MCP-4 item 1).  The registry is the single source:
+    a tool the schema path does not know cannot be exposed."""
+    from src.core.mcp.tool_choice import classify_read_only, order_read_only_first
+
+    servers = _connected_servers(orchestrator)
+    if not servers:
+        return ()
+    registry = getattr(orchestrator, "tool_registry", None)
+    if registry is None or not callable(getattr(registry, "list", None)):
+        return ()
+    from src.core.mcp.tool_names import normalize_name_part
+
+    wanted = {
+        server for server in servers if normalize_name_part(server) == key
+    }
+    if not wanted:
+        return ()
+    pairs: list = []
+    for name in registry.list():
+        entry = (
+            registry.get(name)
+            if callable(getattr(registry, "get", None))
+            else None
+        )
+        if not isinstance(entry, dict) or entry.get("origin") != "mcp":
+            continue
+        if str(entry.get("mcp_server") or "") not in wanted:
+            continue
+        if str(entry.get("schema_visibility") or "") == "alias_only":
+            continue
+        flag = entry.get("mcp_read_only")
+        if not isinstance(flag, bool):
+            flag = classify_read_only(str(entry.get("mcp_tool") or ""), None)
+        pairs.append((name, flag))
+    return tuple(order_read_only_first(pairs))
 
 
 def is_pack_managed_server(server: str) -> bool:
@@ -120,23 +211,25 @@ def _server_connected(orchestrator: Any, server: str) -> bool:
     return server in _connected_servers(orchestrator)
 
 
-def get_tools_for_group(group: str) -> Tuple[str, ...]:
+def get_tools_for_group(group: str, orchestrator: Any = None) -> Tuple[str, ...]:
     """Return the tool names belonging to *group*, or an empty tuple.
 
     Pack groups resolve to the canonical MCP registry names
     (``mcp__<server>__<tool>``) so the runtime policy exposes exactly the
-    tools the schema path knows.
+    tools the schema path knows.  An added server's group (MCP-4 item 2)
+    resolves from the registry: its tools, read-only ones first.
     """
     key = (group or "").strip().lower()
     tools = TOOL_GROUPS.get(key)
     if tools is not None:
         return tools
-    for name, server, group_tools in _pack_groups(_project_dir()):
+    orch = orchestrator if orchestrator is not None else _active_orchestrator()
+    for name, server, group_tools in _pack_groups(_project_dir(orch)):
         if name == key:
             from src.core.mcp.tool_names import model_facing_tool_name
 
             return tuple(model_facing_tool_name(server, tool_name) for tool_name in group_tools)
-    return ()
+    return _server_group_tools(orch, key)
 
 
 def _active_orchestrator() -> Any:
@@ -154,12 +247,14 @@ def load_tool_group(
 ) -> Dict[str, Any]:
     """Load an optional specialist tool group for subsequent turns.
 
-    The offered names are the built-in ``git-write`` and ``security`` groups
-    plus the groups of the packs that match the project and whose MCP server
-    is connected; the schema enum and description list them when the schema
-    is built.  Loading a group replaces the group loaded before it, so the
-    number of unlocked tools stays the same.  Loading approves nothing: the
-    permission questions of the MCP tools stay as they are.
+    The offered names are the built-in ``git-write`` and ``security`` groups,
+    the groups of the packs that match the project and whose MCP server is
+    connected, and — MCP-4 item 2 — one group per other connected server: an
+    added server is a group without a pack, its tools arrive when it asks.
+    The schema enum and description list them when the schema is built.
+    Loading a group replaces the group loaded before it, so the number of
+    unlocked tools stays the same.  Loading approves nothing: the permission
+    questions of the MCP tools stay as they are.
 
     group: the name of the group to load
     """
@@ -171,7 +266,10 @@ def load_tool_group(
             pack_group = (server, tuple(group_tools))
             break
     tools = TOOL_GROUPS.get(key)
+    server_group: list = []
     if tools is None and pack_group is None:
+        server_group = _server_group_servers(orch, key)
+    if tools is None and pack_group is None and not server_group:
         offered = ", ".join(offered_groups(orch))
         return {
             "status": "error",
@@ -193,6 +291,27 @@ def load_tool_group(
         from src.core.mcp.tool_names import model_facing_tool_name
 
         tool_list = [model_facing_tool_name(server, name) for name in group_tools]
+    elif server_group:
+        if not any(_server_connected(orch, server) for server in server_group):
+            return {
+                "status": "error",
+                "error": (
+                    f"Tool group {key!r} needs the MCP server {server_group[0]!r}, "
+                    "which is not connected."
+                ),
+            }
+        tool_list = list(get_tools_for_group(key, orch))
+        if not tool_list:
+            return {
+                "status": "ok",
+                "group": key,
+                "already_loaded": False,
+                "tools": [],
+                "message": (
+                    f"Loaded tool group '{key}'; the server behind it currently "
+                    "offers no tools, so there is nothing to use yet."
+                ),
+            }
     else:
         tool_list = list(tools or ())
 

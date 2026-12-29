@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any, Dict, List, Mapping
+from typing import Any, Dict, List, Mapping, Sequence
 
 
 @dataclass(frozen=True)
@@ -163,6 +163,26 @@ def effective_tool_limit(
 def estimate_tokens(text: str) -> int:
     """Deterministic four-characters-per-token estimate used by diagnostics."""
     return (len(text) + 3) // 4
+
+
+def bounded_surface(
+    policy_tier: str | Mapping[str, Any],
+    base_names: Sequence[str],
+) -> List[str]:
+    """The tool names the bounded selection keeps for *policy_tier*.
+
+    The runtime's own priority: unlocked and core tools first, displacable
+    baseline tools last; the first ``max_visible_tools`` are what a model
+    sees when the toolset is larger than the cap.  Diagnostics use this to
+    report the surface a model actually gets, not the raw toolset (D8).
+    """
+    if isinstance(policy_tier, Mapping):
+        policy_tier = str(policy_tier.get("policy_tier") or "standard")
+    key = str(policy_tier or "standard").strip().lower()
+    budget = _TOOL_BUDGETS.get(key, _TOOL_BUDGETS["standard"])
+    cap = effective_tool_limit(key, budget.max_visible_tools)
+    priority = prioritize_tool_names(list(base_names), [], remote_names=[])
+    return priority[:cap]
 
 
 def select_bounded_schemas(

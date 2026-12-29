@@ -100,9 +100,26 @@ def _wrap_mcp_output(value: Any, tool_name: str, _depth: int = 0) -> Any:
 class _LoopTaggingRegistryProxy:
     """Proxy around a ToolRegistry that stamps ``_mcp_loop`` and wraps MCP outputs."""
 
-    def __init__(self, target: Any, loop: Optional[asyncio.AbstractEventLoop]) -> None:
+    def __init__(
+        self,
+        target: Any,
+        loop: Optional[asyncio.AbstractEventLoop],
+        working_dir: Optional[Path] = None,
+    ) -> None:
         self._target = target
         self._loop = loop
+        self._working_dir = working_dir
+
+    def _store_long(self, name: str, result: Any) -> Any:
+        """MCP-4 item 3: a long result is shortened; the whole goes to a file."""
+        if self._working_dir is None:
+            return result
+        try:
+            from src.core.mcp.mcp_content import store_long_output
+
+            return store_long_output(self._working_dir, name, result)
+        except Exception:  # noqa: BLE001
+            return result
 
     def register(self, name: str, fn: Any, *args: Any, **kwargs: Any) -> Any:
         tagged = fn
@@ -110,7 +127,7 @@ class _LoopTaggingRegistryProxy:
             _orig = fn
             if inspect.iscoroutinefunction(fn):
                 async def _wrapped_async(*a: Any, **kw: Any) -> Any:
-                    return _wrap_mcp_output(await _orig(*a, **kw), name)
+                    return _wrap_mcp_output(self._store_long(name, await _orig(*a, **kw)), name)
 
                 if self._loop is not None:
                     # Function objects have no declared attribute surface; stamp the
@@ -119,7 +136,7 @@ class _LoopTaggingRegistryProxy:
                 tagged = _wrapped_async
             else:
                 def _wrapped_sync(*a: Any, **kw: Any) -> Any:
-                    return _wrap_mcp_output(_orig(*a, **kw), name)
+                    return _wrap_mcp_output(self._store_long(name, _orig(*a, **kw)), name)
 
                 if self._loop is not None:
                     setattr(_wrapped_sync, "_mcp_loop", self._loop)  # noqa: B010 -- dynamic stamp on function object
@@ -218,7 +235,7 @@ class McpServerManager:
             running_loop = self._owner_loop
         if running_loop is not None:
             self._owner_loop = running_loop
-            return _LoopTaggingRegistryProxy(registry, running_loop)
+            return _LoopTaggingRegistryProxy(registry, running_loop, working_dir=self._working_dir)
         return registry
 
     def _normalize_server_cmd(self, cfg: Dict[str, Any]) -> List[str]:
@@ -351,6 +368,29 @@ class McpServerManager:
                 return await client.register_tools(wrapped_registry, policy=tool_policy)
         return await client.register_tools(wrapped_registry)
 
+    def _stamp_tool_choice(self, server_name: str) -> None:
+        """Record which of a server's tools only read (MCP-4 item 1).
+
+        The mark of the server and the tool name together decide; the mark
+        is not proof (a change name overrides it).  The choice orders the
+        tools of the server's group, read-only ones first, and approves
+        nothing: every MCP tool keeps its permission question.
+        """
+        from src.core.mcp.tool_choice import marks_from_client, stamp_registry_choice
+
+        try:
+            with self._lock:
+                client = self._clients.get(server_name)
+            marks = marks_from_client(client)
+        except Exception:  # noqa: BLE001
+            marks = {}
+        try:
+            stamp_registry_choice(self._registry, server_name, marks)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(
+                "mcp manager: tool choice stamp failed for %s: %s", server_name, exc
+            )
+
     async def refresh_tools(self, server_name: str) -> int:
         """Re-list and register tools from one connected server."""
         with self._lock:
@@ -361,6 +401,7 @@ class McpServerManager:
         count = await self._register_client_tools(
             client, self._wrap_registry_for_loop(self._registry), policy
         )
+        self._stamp_tool_choice(server_name)
         with self._lock:
             st = self._states.get(server_name)
             if st is not None:
@@ -595,6 +636,7 @@ class McpServerManager:
                     count = await self._register_client_tools(
                         client, wrapped_registry, tool_policy
                     )
+                    self._stamp_tool_choice(name)
                     with self._lock:
                         st.tool_count = count
 
@@ -736,5 +778,6 @@ class McpServerManager:
             if hasattr(client, "register_tools"):
                 try:
                     await self._register_client_tools(client, wrapped, policy)
+                    self._stamp_tool_choice(name)
                 except Exception as exc:
                     logger.debug("Failed to re-register MCP tools for %s: %s", name, exc)

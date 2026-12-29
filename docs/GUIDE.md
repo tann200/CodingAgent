@@ -255,6 +255,13 @@ Suggestions only fill the form. A project never gains a server by itself.
 `/mcp list`, `/mcp add <name> <cmd…>` and `/mcp status` still answer in
 words beside the screen.
 
+An added server does not flood the model. It becomes a tool group without a
+pack: its own name is one line in `load_tool_group`, and its tools arrive
+only when the model asks for that group — read-only tools first, decided at
+add time by the server's mark and by the tool name (the mark is not proof: a
+name that says change overrides it, and every MCP tool still asks before a
+change). This holds in every flat tier, including the 9B/12B compact tier.
+
 An MCP server that asks for a key, a name and a token, or a header of its own
 can be given it in the server's config: an `auth` block with `"type": "bearer"`
 and a `"token"`, or `"type": "basic"` with a `"user"` and a `"token"`, and any
@@ -333,6 +340,15 @@ A picture that an MCP tool returns, such as a Blender render, is stored in
 `.codingAgent/images/` of the project. The model gets one line with its size and path
 instead of the data. The folder keeps the newest 200 files, up to 200 MB.
 
+### Long results from tools
+
+A server result longer than 8,000 characters is shortened in the answer to
+head and tail. The whole result is kept in `.codingAgent/tool-output/` of the
+project, and the shortened answer names the file and says to open it with
+`read_file` (`start_line` and `end_line` choose lines; the file keeps the
+newest results, like the pictures folder). Reading it does not leak a
+secret: `read_file` redacts on the way.
+
 A model that can see also gets the newest three to five pictures themselves. CodingAgent
 finds that out alone: the first time a run has a picture, the model has to name the colors
 of a small generated one. `codingagent doctor --images --provider basalt` shows the answer.
@@ -409,9 +425,13 @@ sandbox and path rules. An untrusted project cannot change the `skills` settings
   shared pipeline: alias normalization, permissions, workspace checks,
   read-before-write, validation, preimages, timeout/cancellation and redaction.
   The built-in registry currently has **25 canonical tools**; dynamic exposure
-  is smaller. Flat toolsets contain **10 / 14 / 18** tools, with runtime schema
-  ceilings **10 / 10 / 14 / 18** for nano/compact/standard/frontier profiles.
-- `load_tool_group` exposes supported optional groups on demand; tools such as
+  is smaller. Flat toolsets contain **12 / 16 / 19** definitions, with runtime
+  schema ceilings **10 / 10 / 14 / 18** for nano/compact/standard/frontier
+  profiles; a toolset larger than a ceiling is reported as the surface the
+  bounded selection keeps — the displacable tool is the one left out.
+- `load_tool_group` exposes supported optional groups on demand in every flat
+  tier; an added MCP server is a group without a pack (its own name, one line
+  for the model, tools when asked, read-only ones first). Tools such as
   `ask_user`, LSP, Git and saved-output inspection are conditionally advertised.
 - Approval is bound to the pending action's session and digest. Required
   previews need a responder; reviewed writes do not secretly autoformat after
@@ -467,8 +487,8 @@ untrusted security/provider overrides.
 
 | Flat toolset | Bundled definitions |
 | --- | --- |
-| `compact-flat` | 11 |
-| `standard-flat` | 15 |
+| `compact-flat` | 12 |
+| `standard-flat` | 16 |
 | `frontier-flat` | 19 |
 
 Common environment controls: `CODINGAGENT_DATA_DIR` (user data/config),

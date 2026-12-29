@@ -769,3 +769,189 @@ The one full-suite failure is the known load-sensitive test
 (the same test that flaked in the D6 second run); it passes when run alone
 and is sensitive to machine load, not a D7 regression. 7410 is 7396 plus
 the 14 new sign-in tests.
+
+## D8 — Choose the tools of a server (MCP-4) — done
+
+**What was missing.** All four transport clients parsed `tools/list` and
+dropped `annotations.readOnlyHint`. An added server registered its tools
+hidden, and there was no group per server: before this ticket the compact and
+standard toolsets did not list `load_tool_group` at all (frontier only — PK-13
+item 4 was left open), so a server's tools were unusable unless a pack or a
+preset exposed them. A long server result was shortened in memory by the
+pipeline and the whole text was lost.
+
+**What is different now.**
+
+- New `src/core/mcp/tool_choice.py`: the choice at add time. A name that says
+  change overrides the server's mark (`delete_everything` marked read-only is
+  a change); the mark is believed when the name does not contradict it; a
+  read-only name selects when the server said nothing; an unknown name is a
+  change. The tokenizer splits camelCase, snake and kebab names.
+- All four clients keep the mark (`McpToolDefinition.read_only_hint`), and the
+  manager stamps `mcp_read_only` on the registered entries when it registers
+  them (start, refresh, re-register). Ordering is read-only first, stable.
+- An added server becomes a tool group without a pack: its own name is one
+  line in `load_tool_group`, its tools arrive when the model asks. A pack-
+  managed server gets no second group; a name is never offered twice; two
+  servers whose names normalize alike share one group. Loading a group whose
+  server dropped says "not connected" and names the server; a server with no
+  tools loads as ok and says so. Hidden exposure does not block loading: the
+  group path checks registered and permitted, never exposure.
+- `load_tool_group` is in the compact and standard toolsets (12 and 16
+  definitions); the runtime policy passes its orchestrator to group
+  resolution. PK-13 item 4 is closed — the toolset YAML was the extension
+  point; no loader API or headroom change was needed.
+- A result longer than 8,000 characters is shortened to head and tail, and
+  the whole result is kept in `.codingAgent/tool-output/` (bounded like the
+  pictures folder); the shortened answer names the file and says to open it
+  with `read_file` (`start_line`/`end_line` choose lines). `read_file`
+  redacts on the way, so opening the file does not leak a secret.
+- `codingagent context-report` and `codingagent doctor` now report the
+  surface the bounded selection keeps when a toolset is larger than the tier
+  cap — the displacable tool (`delete_file`) is the one left out, not an
+  arbitrary one.
+
+**Tests.** `tests/unit/test_mcp_tool_choice.py` — 24 tests, written first,
+seen red (22 fail for the right reasons: the missing module, the missing
+`read_only_hint` field, the one-argument `get_tools_for_group`, the missing
+server groups and long-result machinery, `load_tool_group` missing from the
+compact/standard toolsets; 2 pass already as regression pins). Named items:
+the mark and a read name select; a change name overrides the mark; an unknown
+name is a change; read-only first; the manager stamps; a server becomes an
+offered group and resolves read-only first; one line per server; loading
+exposes tools on the next turn; confirmation before a change stays; a
+pack-managed server gets no second group; the compact tier can load groups;
+ten servers cost a task that does not use them less than 500 tokens; a long
+result is shortened and the file opens with `read_file`.
+
+Break inputs of my own (8): camelCase and kebab names are classified by
+words; a server never duplicates a built-in group name; two servers whose
+names normalize alike share one group; a server that dropped between offer
+and load is reported "not connected", not "unknown"; a server with many
+tools keeps the read ones first; a structured (non-text) result is left
+alone; a short result is untouched; a long result with pictures keeps the
+pictures.
+
+**The numbers** (the ticket's done-when, measured with the counter the code
+uses, `estimate_tokens` over the serialized schemas of
+`resolve_effective_tool_schemas`; ten added servers, four tools each, hidden
+as `mcp add` writes them; a task that does not use them):
+
+| Tier | Before (no server) | After (10 servers) | Cost of ten |
+| --- | --- | --- | --- |
+| nano | 1015 tokens, 9 schemas | 1035, 9 | +20 |
+| compact-flat | 1015, 9 | 1035, 9 | +20 |
+| standard-flat | 1584, 12 | 1619, 12 | +35 |
+| frontier-flat | 1690, 13 | 1725, 13 | +35 |
+
+The cost is one enum line per server. The `load_tool_group` schema alone is
+134 tokens with ten servers in its enum (99 with the built-in groups only).
+The honest "before" picture: hidden exposure added 0 tokens but the tools
+were unusable in compact/standard (no `load_tool_group` there); direct
+exposure — the only way to use them before — cost 1870 tokens for the same
+40 tools, unclipped (the real runtime clamps further: tier caps 10/10/14/18
+and per-tier MCP limits 2/3/6/10). After: +20/+35 tokens, usable on demand.
+The named test measures the frontier tier and asserts under 500; it passes.
+
+**Findings.**
+
+1. The ticket's done-when as literally written (ten servers, eight tools
+   each = 80 registrations) hit the 50-slot external-tool pool
+   (`_max_plugin_tools`, env `TOOL_POOL_MAX_PLUGINS`) before D8 code was
+   even involved. Adjusted the test to four tools per server (40 < 50); the
+   ticket's "ten added servers" stands. The pool cap is a real limit a user
+   can hit with ten chatty servers — worth a note, not this ticket.
+2. `manager.py` grew past the 800-LOC ratchet (740 → 820). Split the
+   stamping into `tool_choice.py` (`client_tool_definitions`,
+   `marks_from_client`, `stamp_registry_choice`); the manager is now 783.
+   No ceiling was raised.
+3. An existing test fake had to follow the API: the `get_tools_for_group`
+   fake in `test_tool_budget.py` now takes the optional orchestrator
+   argument (`lambda group, _orchestrator=None`). The assertion — one group
+   per turn — is untouched. Following an API is not weakening a test.
+4. `context-report` and `doctor` counted the raw toolset against the tier
+   cap and flagged the 12-tool compact toolset (11 visible > 10). Both now
+   model the bounded selection (`bounded_surface` in `tool_budget.py`) and
+   report what a model actually sees. Every count pin (10/14) and every cap
+   stayed; no pin was edited.
+5. The GUIDE prose "10 / 14 / 18" was stale since D2 (the true definition
+   counts are 12 / 16 / 19); fixed together with the table.
+6. The compact-tier pin in `test_unified_tools_and_gating.py` recorded the
+   pre-D8 surface. D8 changes it by design: the 12-tool compact toolset
+   minus the gated `test_report` leaves 11 candidates for the cap of 10, so
+   `delete_file` — the only displacable baseline tool at that tier — drops
+   out and `load_tool_group` takes its place. The pin now records the new
+   fact, the same pattern the frontier pin in the same test already uses for
+   `web_search`. The cap stays 10; raising it would also change the policy
+   `tool_limit` and the documented ceilings, a decision of its own.
+
+**Rule 4 pass.** Every printed text re-read as a stranger: the unknown-group
+error lists the offered groups (built-in, pack, server); the dropped-server
+error says the group needs the named server, which is not connected; the
+empty-server answer says what happened and that there is nothing to use yet;
+the long-result marker says where the whole result is and how to open it;
+the GUIDE paragraphs say what an added server costs and what happens to a
+long result.
+
+**Scope note.** The ticket names 9B/12B models explicitly (the compact
+tier); `load_tool_group` also went into `standard-flat` so "tools when it
+asks" holds in every flat tier. The cap difference (10 vs 14) is handled by
+the bounded selection, not by a per-tier exclusion.
+
+**Open points.**
+
+1. The group enum has no size cap: offered groups grow with connected
+   servers (registered tools are capped at 50 by the pool, the enum is not).
+   The schema-token budget check catches a pathological enum, but nothing
+   trims it. A future ticket could cap the offered list.
+2. The stored long-result file is written unredacted; redaction happens on
+   `read_file`. A secret in a long result sits in the workspace file until
+   the bounded folder evicts it. Recorded as a decision: redacting at write
+   would lose the original for every consumer, not just `read_file`.
+3. The long-result store runs through the manager's loop proxy; production
+   registration always has a running loop, but a no-loop registration falls
+   back to the pipeline's in-memory reduction (whole text not kept).
+4. The 8,000-character threshold is a judgement call: it is the pipeline's
+   default limit, not the per-tier one. A nano-tier result of 6,000–8,000
+   characters is therefore shortened inline by the pipeline (the evicted part
+   stays reachable through the existing `read_tool_output` path) instead of
+   being stored as a file. The stored file covers every result over 8,000 in
+   every tier, and the inline budget keeps the marker inside the smallest
+   per-tier ceiling, so no tier trims the marker away.
+5. To confirm on a real machine: a real server that actually sends
+   `readOnlyHint` (the tests prove parsing and choice, not that a server
+   marks honestly), and a real `read_file` open of a stored output.
+
+**Merge check.** `origin/review/night` is still `f2c9c117` and already an
+ancestor of HEAD — nothing to merge.
+
+**Proof.**
+
+```
+python -m pytest tests/unit/test_mcp_tool_choice.py               24 pass
+python -m pytest <mcp manager/client/pictures/security/phase3-
+  config-and-cli/catalog/phase-a-redaction/prewrite-ssrf/
+  sandbox-ssrf/spec19, pack tool-groups/godot, tui mcp + status,
+  e2e tui mcp>                                                   all pass
+python -m pytest tests/unit/test_module_sizes.py
+  test_tool_budget test_toolsets test_toolset_coverage
+  test_toolset_format_selection test_toolset_cache_consistency
+  test_orchestrator_model_aware_toolset                          all pass
+python -m pytest tests/unit/test_cli_doctor.py
+  test_bench_diff_and_context_report.py
+  test_progressive_skills_and_nested_agents.py
+  test_cli_e2e_smoke.py                                          all pass
+python -m pytest tests/benchmarks/test_pipeline_benchmarks.py
+  -k compact_vs_frontier                                         pass
+python scripts/gates.py lint                                     all gates passed
+python scripts/gates.py types                                    all gates passed
+python scripts/gates.py pytest                                   7434 pass, 1 flake
+```
+
+The first full run caught the compact-tier pin of finding 6 (fixed by
+recording the new surface, the pin test re-run green alone); the final run
+above has the one known load-sensitive failure
+`test_ticket_loop_checks_work.py::test_real_commands_run_and_only_the_listed_ones`
+(verified passing alone; it flakes under load on a clean HEAD too, as
+recorded in the D6 and D7 sections). 7434 is 7410 plus the 24 new
+tool-choice tests.

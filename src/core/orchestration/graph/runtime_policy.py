@@ -585,7 +585,7 @@ def resolve_effective_tool_schemas(
                         ordered_groups[0],
                     )
                 for grp in ordered_groups[:1]:
-                    for g_tool in get_tools_for_group(grp):
+                    for g_tool in get_tools_for_group(grp, orchestrator):
                         if (
                             g_tool in registered
                             and g_tool not in base_names

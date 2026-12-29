@@ -163,7 +163,7 @@ def test_only_one_tool_group_is_exposed_per_turn(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(rp, "_is_lsp_available", lambda _wd=None: False)
     monkeypatch.setattr(
         "src.tools.tool_group_tools.get_tools_for_group",
-        lambda group: {
+        lambda group, _orchestrator=None: {
             "group-a": ["group_a_tool"],
             "group-b": ["group_b_tool"],
         }.get(group, []),

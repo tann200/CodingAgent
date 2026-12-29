@@ -149,8 +149,8 @@ def get_toolset_for_role(role: str) -> str:
     """Map an input role or tier name to one of the 3 canonical flat toolsets.
 
     Canonical flat toolsets (TASK-33):
-      - ``compact-flat``  — read-only / scouting / compact 7–14B models (11 tools, 1 gated, no delegation)
-      - ``standard-flat`` — standard implementation / debugging (15 tools, 1 gated)
+      - ``compact-flat``  — read-only / scouting / compact 7–14B models (12 tools, 1 gated, no delegation)
+      - ``standard-flat`` — standard implementation / debugging (16 tools, 1 gated)
       - ``frontier-flat`` — full frontier capability including opt-in delegation & tool groups (19 tools, 1 gated)
     """
     role_in = (role or "").strip().lower()

@@ -262,6 +262,28 @@ def build_context_report(
             name = str((fn_block or {}).get("name") or "")
             if name in tool_names:
                 tier_schemas.append(schema)
+        # D8 (MCP-4): the report shows the surface the bounded selection
+        # keeps.  A toolset larger than the tier cap reports the tools a
+        # model actually sees: the runtime's own priority, so a displacable
+        # tool is the one left out — not an arbitrary one.
+        from src.core.orchestration.graph.tool_budget import bounded_surface
+
+        keep = set(
+            bounded_surface(
+                policy_tier,
+                [
+                    name
+                    for name in (get_tools_for_toolset(_TIER_TO_TOOLSET[tier]) or [])
+                    if name in tool_names
+                ],
+            )
+        )
+        if len(tier_schemas) > len(keep):
+            tier_schemas = [
+                schema
+                for schema in tier_schemas
+                if str((schema.get("function") or {}).get("name") or "") in keep
+            ]
         mcp_report = _collect_mcp_report(
             wd, registry, include_mcp=False, tier_schemas=[]
         )

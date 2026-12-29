@@ -160,6 +160,82 @@ def _store(picture: Picture, workdir: Path) -> str:
     return path.relative_to(workdir).as_posix()
 
 
+#: MCP-4 item 3: a server result longer than this is shortened in the answer;
+#: the whole result is kept in a file that ``read_file`` can open.  The value
+#: is the pipeline's default tool-result limit (``RESULT_MAX_CHARS``).  The
+#: pipeline then applies its own per-tier ceiling on the shortened text; the
+#: inline budget below keeps the marker inside even the smallest ceiling, so
+#: the generic reducer does not cut the same text twice.
+MCP_OUTPUT_MAX_CHARS = 8_000
+
+#: The inline head+tail budget after shortening.  With the marker it stays
+#: under the smallest per-tier ceiling (6,000 characters), so no tier trims
+#: the marker away.
+_OUTPUT_INLINE_BUDGET = 5_700
+
+_OUTPUT_FOLDER = "tool-output"
+
+
+def _slice_head_tail(text: str, budget: int) -> Tuple[str, int]:
+    """Slice *text* into head + tail within *budget* chars; return (body, omitted)."""
+    if len(text) <= budget:
+        return text, 0
+    safe_budget = max(80, budget)
+    head_len = max(32, int(safe_budget * 0.40))
+    tail_len = max(32, safe_budget - head_len)
+    if head_len + tail_len >= len(text):
+        return text, 0
+    omitted = len(text) - head_len - tail_len
+    return text[:head_len] + "\n...\n" + text[-tail_len:], omitted
+
+
+def store_long_output(working_dir: Any, tool_name: str, result: Any) -> Any:
+    """MCP-4 item 3: shorten a long MCP result; the whole result goes to a file.
+
+    The file is kept below the project's agent-context folder, where
+    ``read_file`` can open it (and redacts it on the way); the shortened
+    answer says the path and what to do now.  Pictures and structured
+    (non-text) output are left alone; without a working directory or when the
+    file cannot be written, the result travels unchanged and the pipeline's
+    generic reduction still applies.
+    """
+    if not isinstance(result, dict) or result.get("ok") is not True:
+        return result
+    output = result.get("output")
+    if not isinstance(output, str) or len(output) <= MCP_OUTPUT_MAX_CHARS:
+        return result
+    if not working_dir:
+        return result
+    try:
+        workdir = Path(str(working_dir))
+        from src.tools.tools_config import agent_context_path
+
+        folder = Path(agent_context_path(workdir)) / _OUTPUT_FOLDER
+        folder.mkdir(parents=True, exist_ok=True)
+        if not folder.resolve().is_relative_to(workdir.resolve()):
+            return result
+        encoded = output.encode("utf-8")
+        path = folder / f"{hashlib.sha256(encoded).hexdigest()[:20]}.txt"
+        if path.is_file():
+            path.touch()
+        else:
+            _make_room(folder, len(encoded))
+            path.write_bytes(encoded)
+        relative = path.relative_to(workdir).as_posix()
+    except (OSError, ValueError) as exc:
+        logger.warning("mcp_content: long result not stored: %s", type(exc).__name__)
+        return result
+    body, omitted = _slice_head_tail(output, _OUTPUT_INLINE_BUDGET)
+    answer = dict(result)
+    answer["output"] = (
+        body
+        + f"\n[... {omitted} characters omitted; the whole result of {tool_name} "
+        + f"is kept in {relative} - open it with read_file "
+        + "(start_line and end_line choose lines) ...]"
+    )
+    return answer
+
+
 def store_pictures(orchestrator: Any, result: Any) -> Any:
     """Replace the bytes in *result* by files: ``images`` lists them, the text names them."""
     if not isinstance(result, dict):
@@ -187,4 +263,14 @@ def store_pictures(orchestrator: Any, result: Any) -> Any:
     return result
 
 
-__all__ = ["MAX_PICTURE_BYTES", "PICTURES", "Picture", "read_picture", "split_content", "store_pictures", "with_pictures"]
+__all__ = [
+    "MAX_PICTURE_BYTES",
+    "MCP_OUTPUT_MAX_CHARS",
+    "PICTURES",
+    "Picture",
+    "read_picture",
+    "split_content",
+    "store_long_output",
+    "store_pictures",
+    "with_pictures",
+]

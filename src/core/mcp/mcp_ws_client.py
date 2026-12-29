@@ -36,7 +36,11 @@ from typing import Any, Callable, Dict, List, Optional, Awaitable, TYPE_CHECKING
 if TYPE_CHECKING:
     import aiohttp  # type: ignore
 
-from src.core.mcp.mcp_client import McpToolDefinition, McpToolResult
+from src.core.mcp.mcp_client import (
+    McpToolDefinition,
+    McpToolResult,
+    read_only_hint_from_raw,
+)
 from src.core.mcp.mcp_content import split_content, with_pictures
 
 logger = logging.getLogger(__name__)
@@ -375,6 +379,7 @@ class McpWsClient:
                 description=t.get("description", ""),
                 input_schema=t.get("inputSchema", {}),
                 server_name=self.name,
+                read_only_hint=read_only_hint_from_raw(t),
             )
             for t in raw_tools
             if isinstance(t, dict) and t.get("name")

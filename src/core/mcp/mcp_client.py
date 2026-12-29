@@ -79,6 +79,21 @@ class McpToolDefinition:
     description: str
     input_schema: Dict[str, Any] = field(default_factory=dict)
     server_name: str = ""
+    #: The server's own mark (``annotations.readOnlyHint``); not proof
+    #: (MCP-4 item 1) — ``tool_choice.classify_read_only`` weighs it with
+    #: the tool name.
+    read_only_hint: Optional[bool] = None
+
+
+def read_only_hint_from_raw(raw_tool: Any) -> Optional[bool]:
+    """The server's read-only mark of one ``tools/list`` entry, if it gave one."""
+    if not isinstance(raw_tool, dict):
+        return None
+    annotations = raw_tool.get("annotations")
+    if not isinstance(annotations, dict):
+        return None
+    hint = annotations.get("readOnlyHint")
+    return hint if isinstance(hint, bool) else None
 
 
 @dataclass
@@ -283,6 +298,7 @@ class McpStdioClient:
                 description=t.get("description", ""),
                 input_schema=t.get("inputSchema", {}),
                 server_name=self.name,
+                read_only_hint=read_only_hint_from_raw(t),
             )
             for t in raw_tools
             if t.get("name")

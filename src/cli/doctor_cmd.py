@@ -82,7 +82,9 @@ def check_endpoint_reachability(url: str, timeout: float = 2.0) -> Tuple[bool, O
         return False, None, str(exc)
 
 
-def get_tool_schemas_for_tier(toolset_name: str) -> List[Dict[str, Any]]:
+def get_tool_schemas_for_tier(
+    toolset_name: str, policy_tier: Optional[str] = None
+) -> List[Dict[str, Any]]:
     """Build and return OpenAI tool function schemas for a given flat toolset.
 
     Conditionally active tools (``git_read``, ``lsp``, ``lsp_rename``,
@@ -91,6 +93,10 @@ def get_tool_schemas_for_tier(toolset_name: str) -> List[Dict[str, Any]]:
     that only appears with a live state (a CI report in the project, for
     ``test_report``) stays out of the count.  This answers "what does the
     model see by default", not "what could it ever see".
+
+    With *policy_tier*, the bounded selection is applied as well (D8): a
+    toolset larger than the tier cap reports the surface the runtime keeps —
+    the displacable tool is the one left out.
     """
     try:
         from src.core.orchestration.graph.runtime_policy import _is_conditionally_active_tool
@@ -101,6 +107,11 @@ def get_tool_schemas_for_tier(toolset_name: str) -> List[Dict[str, Any]]:
             for name in (get_tools_for_toolset(toolset_name) or [])
             if _is_conditionally_active_tool(name, None)
         ]
+        if policy_tier:
+            from src.core.orchestration.graph.tool_budget import bounded_surface
+
+            keep = set(bounded_surface(policy_tier, tool_names))
+            tool_names = [name for name in tool_names if name in keep]
         sub_reg = reg.filter_by_names(tool_names)
         compact = "nano" in toolset_name.lower() or "compact" in toolset_name.lower()
         return sub_reg.get_openai_functions(compact=compact)
@@ -377,7 +388,7 @@ def diagnose_openai_compat_provider(
     }
 
     # Validate tool schemas
-    schemas = get_tool_schemas_for_tier(policy.toolset_name)
+    schemas = get_tool_schemas_for_tier(policy.toolset_name, policy.policy_tier)
     schemas_valid, schema_errors = validate_tool_schemas(schemas)
     diag["tool_validation"] = {
         "schemas_count": len(schemas),
@@ -457,7 +468,7 @@ def diagnose_cloud_provider(
     chosen_model = target_model or first_model
 
     policy: ModelRuntimePolicy = resolve_runtime_policy(model=chosen_model, provider=provider_name)
-    schemas = get_tool_schemas_for_tier(policy.toolset_name)
+    schemas = get_tool_schemas_for_tier(policy.toolset_name, policy.policy_tier)
     schemas_valid, schema_errors = validate_tool_schemas(schemas)
 
     # Check for credentials (api_key or OAuth token)

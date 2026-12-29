@@ -128,7 +128,11 @@ def test_conditional_tool_gating_git_lsp_and_background_task(tmp_path: Path, mon
     assert "web_search" not in fr_full_names
     assert len(fr_full_names) == 18
 
-    # Compact tier (idle) includes delete_file, excludes manage_todo/list_files/git_read/check_background_task
+    # Compact tier (idle) excludes manage_todo/list_files/git_read/check_background_task.
+    # 12 yaml tools minus the gated test_report leave 11 candidates for the
+    # cap of 10, so the displacable baseline tool (delete_file) drops out and
+    # load_tool_group takes its place — the same bounded selection the
+    # frontier pin above records for web_search.
     comp_names = {
         s["function"]["name"]
         for s in rp.resolve_effective_tool_schemas(orch_plain, rp.COMPACT_RUNTIME_POLICY)
@@ -140,7 +144,7 @@ def test_conditional_tool_gating_git_lsp_and_background_task(tmp_path: Path, mon
         "grep",
         "edit_file_atomic",
         "write_file",
-        "delete_file",
+        "load_tool_group",
         "bash",
         "ask_user",
         "load_skill",
