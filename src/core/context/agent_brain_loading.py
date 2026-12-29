@@ -195,7 +195,8 @@ def discover_skills(
       1. Project: ``.codingagent``, ``.agents``, ``.claude``, ``.opencode`` (each ``/skills/``)
       2. User: ``~/.codingagent``, ``~/.agents``, ``~/.claude``, ``~/.config/opencode``
       3. Folders from ``skills.paths`` in ``config.json``
-      4. Bundled ``src/config/skills/`` and ``src/config/agent-brain/skills/``
+      4. The ``skills`` folders of the packs that match the project (N4, PK-22)
+      5. Bundled ``src/config/skills/`` and ``src/config/agent-brain/skills/``
 
     Skills named in ``skills.disabled`` are left out.
     """
@@ -221,6 +222,13 @@ def discover_skills(
         scopes.append((home / rel, "user", label, None))
     for path in settings.paths:
         scopes.append((path, "user", "config", None))
+    # N4 (PK-22): the skills folders of the packs that match the project,
+    # after the user's folders and before the bundled ones, as bundled.
+    if wd is not None:
+        from src.core.packs.pack_skills import pack_skill_dirs
+
+        for pdir in pack_skill_dirs(wd):
+            scopes.append((pdir, "bundled", "bundled", None))
     for bdir in b_dirs:
         scopes.append((bdir, "bundled", "bundled", None))
 
