@@ -1,0 +1,29 @@
+name: Something does not work
+description: A crash, a wrong result, or something that looks broken
+labels: [ bug ]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, what happened, and what did you expect?
+      description: Remove keys, passwords and private code first. This page is public.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version (codingagent --version)
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System and terminal
+      placeholder: Windows 11, Windows Terminal
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model and server
+      placeholder: qwen4-35b on llama.cpp

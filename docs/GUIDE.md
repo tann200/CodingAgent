@@ -1,0 +1,471 @@
+# Guide
+
+Everything that can be used and set. For the start, see the [README](../README.md).
+
+## Run
+
+```bash
+codingagent --workdir /path/to/repository
+codingagent --task "Explain this repository" --workdir /path/to/repository
+codingagent --task "Fix the parser" --workdir /path/to/repository \
+  --provider gemini --model YOUR_MODEL --output json
+```
+
+OS launchers bootstrap a project `.venv` and forward CLI arguments:
+`scripts/start_macos.sh`, `scripts/start_linux.sh`,
+`scripts/start_windows.ps1` / `scripts/start_windows.bat`.
+
+Configure a provider through Settings, `codingagent setup`, user preferences,
+or supported environment variables. Provider adapters serve local inference
+engines through the generic OpenAI-compatible adapter (llama-server, MLX, and
+the bundled Strata, Basalt and LiteLLM presets), plus Gemini, Anthropic,
+NVIDIA NIM, Groq, Copilot and other OpenAI-compatible endpoints. A bundled
+preset or saved credential
+is **configuration**, not proof of connectivity, model availability or task
+completion. Use an explicit provider/model for reproducible runs; one-run
+CLI overrides do not change saved defaults.
+
+Keys belong in user-scoped preferences (private atomic writes) or environment
+variables such as `GEMINI_API_KEY` / `GOOGLE_API_KEY`, `ANTHROPIC_API_KEY`,
+`OPENAI_API_KEY`, `NVIDIA_API_KEY`, `GROQ_API_KEY` or `OPENROUTER_API_KEY`.
+Never commit keys into workspace config, prompts, tests or result artifacts.
+
+Model calls carry a per-attempt read window scaled to the provider class:
+bundled local engines and presets (`llama_server`, `mlx`, `strata`, `basalt`,
+`litellm`, `ollama`, or an unset provider) allow `CODINGAGENT_LOCAL_TIMEOUT`
+seconds (default 600) for silent prefill and slow decode; hosted providers
+default to 120 seconds. The project setting `max_llm_wait_seconds` overrides
+both (`0` removes the turn deadline). Transient network failures — including
+read timeouts during slow generation — retry with bounded backoff before the
+turn fails, and the turn-level deadline covers that retry chain.
+
+## CLI and TUI
+
+```bash
+codingagent init --dir /path/to/repository
+codingagent setup
+codingagent status
+codingagent doctor --json
+codingagent context-report --tier compact-flat --json
+codingagent security diff --json
+codingagent session list --json
+codingagent eval list
+codingagent skill list
+codingagent mcp list
+codingagent ticket-loop --goal-file goal.md --workdir /path/to/workspace
+codingagent --help
+```
+
+`ticket-loop` splits a big goal into tickets and works through them unattended, each
+in a fresh run with its own context:
+
+1. A planning run reads the project and writes 1-8 tickets (`.codingAgent/todo.json`),
+   each with the commands that prove it is done.
+2. Each run gets its ticket, what earlier runs changed and decided, and what its
+   checks say now.
+3. The loop runs the checks itself. They decide, not the word of the model; a failed
+   check goes to the next attempt with its output.
+4. A ticket that is not finished after `--retries` attempts is split once into 2-5
+   smaller ones. The last of them keeps the checks of the whole ticket.
+5. At the end all checks run once more on the finished project. If the parts break
+   each other, one more ticket repairs that.
+
+Shell approvals per run come only from the ticket's `verify` commands (exact match)
+plus `--approve`/`--approve-bash`. Progress is kept, so a stopped loop continues where
+it was. It never asks questions and never widens sandboxing. Use `--dry-run` to print
+the first command only.
+
+`doctor` may probe configured endpoints; tool-schema validation is an explicit
+diagnostic. `context-report` is an offline character-based token estimate, not
+provider tokenization or a throughput benchmark. `local-launch` generates
+local-model launch recommendations; it does not certify external runtime flags,
+hardware capacity or current model performance.
+
+The context size is set on the local server, together with the model. CodingAgent asks
+the server at the start of each task and uses all of it, for every model size; room for
+the answer stays free. Before the context is full, the history is summarized with its
+facts and notes. To use less for one model, add `"modelContextLimits":
+{"qwen4-35b-a3b": 128000}` to the provider's `options`. `codingagent doctor` shows the
+size in use and the server's. If the server does not report a size, defaults per model
+size apply.
+
+On Basalt, a 35B model also gets its own earlier thinking back with each request.
+`"keepThinking": false` in the provider entry turns that off.
+
+`--version` prints the version. Output sent to a file or a pipe is UTF-8 without
+color codes; `NO_COLOR=1` turns colors off in a terminal too.
+
+The TUI supports streaming chat, settings/setup, sessions, diff review,
+questions, approvals, a command palette and a responsive sidebar.
+Answers of servers on this computer appear while they are written; a server that cannot do
+that is noticed and asked in the usual way. `CODINGAGENT_TUI_STREAM=1` does the same for an
+`openai_compat` endpoint, `0` turns it off. A stream that ends before `[DONE]` is
+incomplete; wait for the receipt before retrying with `/continue`. Late
+chunks that race ahead of the final response are dropped so the final
+answer is rendered exactly once.
+
+The line under the message box shows mode, model, server and context. The sidebar
+shows the name of the conversation, tasks, changed files, tokens, MCP servers and the
+project with its Git branch; parts without content are left out, and waiting prompts
+appear only while there are any. It is hidden before the first message and below 110
+columns until you toggle it. After a change, the chat says what was changed and checked;
+"Details" holds the full receipt. A dash means that no usage was reported yet; the estimated
+cost appears only for servers that cost money. `/queue` adds follow-ups to run after the
+current task. Starting a new
+session or switching sessions clears queued prompts and sidebar totals.
+
+Layout and endurance are exercised at 80×24, 110×32 and 160×50 in light and
+dark themes: control bounds and hit targets, long paths, Unicode, scroll
+anchor and jump-to-latest, plus a 100-turn × 100-chunk streaming stress lane
+across mount/quit cycles that bounds RSS, widget count and worker lifetime.
+
+Start with a fresh chat or use `/sessions` to search and resume a saved
+conversation from the current workspace. `/rename NAME` sets its listing
+title. Ctrl+F forks the selected session. Ctrl+D asks before deleting its
+stored history and moving its snapshot to trash; switch away from an active
+session first. This does not erase prompt recall or previous exports.
+Each answer has links to copy it or its code. `/copy`, `/copy code [N]` and
+`/copy all` do the same. When an answer ends with a question and a numbered
+list, the options appear above the input; `1`–`9` sends one as your reply.
+`/share` and `/export` copy redacted Markdown to the clipboard or save a
+file if the clipboard is unavailable. `CODINGAGENT_PRIVATE=1` disables
+saved sessions, persisted prompt recall and transcript exports.
+
+| Key | Action |
+| --- | --- |
+| `Ctrl+P` / `Ctrl+O` | Command palette |
+| `F2` | Models and servers |
+| `Alt+C` | Copy the last answer (also `/copy`) |
+| `Shift+Enter` / `Ctrl+J` | New line; a backslash before Enter does the same. Many terminals send `Shift+Enter` as Enter |
+| `Ctrl+S` | Settings |
+| `Ctrl+B` | Toggle sidebar |
+| `Ctrl+L` | Console drawer |
+| `Ctrl+R` | Sessions |
+| `Shift+Tab` | Build or plan mode; in plan mode the model only reads |
+| `Esc` twice | Interrupt current work from chat (within 500 ms) |
+| `Alt+Y` / `Alt+A` / `Alt+N` | Allow / always allow where supported / deny; everywhere: `Tab`, then `Y`, `A` or `N`, or the mouse |
+
+For shell and file deletion requests, `Alt+A` leaves the decision pending.
+Use `Alt+Y` for one request or `Alt+N` to deny it. Interrupting a task
+denies its outstanding approvals. Check the receipt for rollback failures
+and any files that still need recovery.
+
+`codingagent --last-project` opens the project of the last time, or a list of projects on the first start.
+`/project` opens another one. The TUI needs no special terminal, font or program: consoles with a small font, such as the
+classic Windows console and the text console of Linux, get plain characters (`CODINGAGENT_PLAIN_CHARS`, 1 or 0, decides otherwise).
+
+In chat, press `Tab` repeatedly to cycle through matching slash commands.
+`Esc` closes an open dropdown before closing its dialog. Closing a menu
+returns you to your draft. `/timeline` lets you filter the conversation and
+press `Enter` to show a preview of the selected turn in chat.
+Use `/help` for slash commands, including `/status`, `/doctor`, `/setup`,
+`/security`, `/skills`, `/theme`, `/queue`, `/reasoning`, `/compact`, `/diff`,
+`/sessions`, `/share` and `/revert`.
+Settings retains each role’s model when reopened. Changing providers clears
+an incompatible model. Saving display edits alone leaves the active route
+unchanged. Cancel restores the original theme. Scroll speed accepts whole
+numbers from 1 to 10. Provider base URLs must use HTTP or HTTPS and omit
+credentials, query strings and fragments. Failed saves keep the form open
+for retry. Provider preferences are saved separately from display settings.
+Changing the setup endpoint requires fresh discovery and verification.
+`/undo` removes a conversation turn; it is **not workspace rollback**.
+`/revert [id]` lists or restores an **existing saved snapshot**, not an undo
+point guaranteed for every successful edit. It refuses restore during a run;
+restore disk work is offloaded from the UI loop.
+
+Settings distinguish configured/checking/reachable/model-ready states.
+A failed preference save keeps the dialog/draft and does not claim a successful
+provider switch. CLI and TUI share the effective-route projection. When a
+provider has credentials, model listings merge live discovery results from the
+provider's models endpoint with the bundled catalog (sanitized, TTL-cached in
+memory); the bundled catalog is never rewritten and discovery failures never
+block startup.
+
+A new model on a local server needs no configuration. Without `--model`, a headless run uses
+the default model of the provider, or the only model that the server has. `--model` also takes
+a part of the name, such as `--model glimmer`. If nothing fits, the models of the server are listed.
+In the TUI, `F2` or `/model` shows one list with search: models of your servers first, with the size of the context where one
+is loaded, and what cannot be used last, with the reason. `/model WORD` takes the only model that fits.
+
+"Add a server" in that list connects any program or service with the OpenAI protocol by its address, with or without `http://`
+and `/v1`, and a key if it wants one. "Test" asks it for its models. `Ctrl+E` changes or removes it. These servers stand in the
+`prefs.json` of the user (`"own": true`), never in a project. A key goes only to the server that it was typed for.
+
+### Quality steps
+
+A model can say "done" too early. CodingAgent looks at what really happened and sends it
+back, one missing step at a time:
+
+1. a test or script ran successfully after the last edit
+2. a reviewer looked at the change, and the problems that it reported were tried
+3. the change has tests, when the project has tests and the task does not forbid it
+4. no hidden errors, debug code, open TODOs or functions over 80 lines in the change
+5. scratch files are gone
+
+Each step is asked for once, the first one twice at most, and never in the last quarter
+of the turns. A step that is already done is not mentioned. `"quality_steps": false` in
+the user `config.json` turns this off, for example to measure its effect.
+
+The reviewer is one separate model call that sees only the task and the change, and has
+no tools. It reports at most three problems, and the model that made the change must
+reproduce a problem before fixing it. The reviewer has to quote the task, and the task
+decides: a point that contradicts it is left alone. If the code changes after a review, a
+fresh call compares both versions with the task. When the new one contradicts it, the
+model goes back to the version before. Changes
+of up to ten lines without a new condition are not reviewed. If the reviewer does not answer, the model is asked to
+try its new conditions itself. By default the reviewer is the model of the run. The user
+`config.json` can choose another one or turn it off:
+
+```json
+{"reviewer": {"enabled": true, "provider": "basalt", "model": "another-model"}}
+```
+
+`timeout_s`, `max_tokens` and `rounds` can be added there. Without them `effort` decides.
+
+In a project with more than 25 test files, a command that runs the whole suite is refused
+with the names of the related tests, unless the task asks for the whole suite or the
+command is on the list of approved commands. After a small change, the final check of
+Go and Rust projects covers only the changed packages.
+
+### Effort
+
+`"effort"` in the user `config.json` says how much time a run may spend on quality:
+
+| | `fast` | `normal` (default) | `thorough` |
+|---|---|---|---|
+| Turns, as a safety net | 24 to 150 by model size | 500 | 2000 |
+| One review may take | 3 minutes | 15 minutes | 60 minutes |
+| Reviews per run | 1 | 1 | 2 |
+| Reviewed changes | over 10 lines or new conditions | the same | all |
+
+Models below 8.5B get 16, 100 or 300 turns. The number of turns should not end a run
+that is getting somewhere. A run is stopped when it makes no progress: after 6 turns in
+a row without a new result the model gets a hint, and after 15 a new attempt starts. When
+the attempts are used up, the run ends as failed.
+
+### Run log
+
+`.codingAgent/run_log.jsonl` in the project shows what happened in a run: each command, the
+start of its result, the answers of the model, what the harness asked for and what the
+reviewer said. Secrets are removed and the content of written files is left out. The
+file stays on your computer. `"run_log": false` in the user `config.json` turns it off.
+
+### Pictures from tools
+
+A picture that an MCP tool returns, such as a Blender render, is stored in
+`.codingAgent/images/` of the project. The model gets one line with its size and path
+instead of the data. The folder keeps the newest 200 files, up to 200 MB.
+
+A model that can see also gets the newest three to five pictures themselves. CodingAgent
+finds that out alone: the first time a run has a picture, the model has to name the colors
+of a small generated one. `codingagent doctor --images --provider basalt` shows the answer.
+`"imageModels": ["qwen4-*"]` in the options of a provider decides without asking; an empty
+list means that no model of it can see.
+
+`read_file` shows the model a png, jpeg or webp file of the project in the same way, such
+as a screenshot that a test just made. `--image FILE` (repeatable) adds pictures to a
+`--task`; these files may lie outside the project.
+
+### Work that is not finished
+
+When the checks still fail after two repairs, or a run reaches its limit, the changed files
+stay as they are and the answer says **Not finished**. The work is noted in
+`.codingAgent/unfinished/`: `3.md` is a complete follow-up task with the original request, the
+changed files and what failed. You can also give it to another agent. `3.patch` holds the change.
+
+- `/unfinished` or `codingagent --unfinished` lists the notes of the project.
+- `/unfinished 3` or `codingagent --unfinished 3` reviews the change and finishes it as a new
+  task. The note moves to `unfinished/done/` when its checks pass.
+- `/unfinished 3 done` or `codingagent --unfinished "3 done"` closes a note without a run.
+
+Secrets and the contents of binary files are left out of the notes. In private mode the
+changed files stay, but no note is written.
+
+Changes are still undone when the security scan finds something dangerous, when a file lies
+where the run may not write, and when you cancel. A check that could not run is named in the
+answer and does not count as a failure. `"on_failure": "undo"` in the user `config.json` undoes
+all work that failed its checks. `ticket-loop` always works that way, because every attempt has
+to start clean.
+
+### Sandbox
+
+`"sandbox"` in the user `config.json` says what a computer without a sandbox may do.
+Windows has none of its own.
+
+| Value | Meaning |
+| --- | --- |
+| `"required"` | The default. Only results from a sandbox prove that a failing test is fixed; without one, a run can end as "not finished" although its tests pass, and Go, Node and TypeScript checks are left out. |
+| `"optional"` | Do without where there is none: checks run with your own rights, as in most coding agents, and their results count. The model may also use `python -c`, `node -e` and simple command chains. An existing sandbox is still used. |
+| `"wsl"` | Windows: run commands in WSL2 with bubblewrap. The tools of the project must be installed inside WSL. |
+
+With `"optional"` programs of the project run unprotected on Windows, so work only on
+projects that you trust. A project file cannot change this setting.
+
+### Skills
+
+A skill is a folder with a `SKILL.md`, as in Claude Code, OpenCode and other agents
+that follow the [Agent Skills](https://agentskills.io) standard. Copy the folder to
+one of these places; no conversion is needed:
+
+- for one project: `.codingagent/skills/`, `.agents/skills/`, `.claude/skills/` or
+  `.opencode/skills/`
+- for all projects: the same places in your home folder (OpenCode: `~/.config/opencode/skills/`)
+
+Skills that live somewhere else, such as a cloned repository, are added in the user
+`config.json`. `disabled` takes names and patterns and also works for bundled skills:
+
+```json
+{"skills": {"paths": ["~/repositories/opencode-skills"], "disabled": ["marketing-*"]}}
+```
+
+A project skill hides a personal one of the same name, and both hide a bundled one.
+The model sees names and descriptions, loads a skill with `load_skill`, and reads its
+other files with `load_skill(name, file="references/api.md")`. Skills that do not ship
+with CodingAgent are treated as untrusted text and gain no extra permissions: scripts
+outside the project can be read this way, but running them stays subject to the
+sandbox and path rules. An untrusted project cannot change the `skills` settings.
+`codingagent skill list` shows what was found.
+
+## Safety and execution boundaries
+
+- Model-controlled tools pass through `Orchestrator.execute_tool()` and the
+  shared pipeline: alias normalization, permissions, workspace checks,
+  read-before-write, validation, preimages, timeout/cancellation and redaction.
+  The built-in registry currently has **25 canonical tools**; dynamic exposure
+  is smaller. Flat toolsets contain **10 / 14 / 18** tools, with runtime schema
+  ceilings **10 / 10 / 14 / 18** for nano/compact/standard/frontier profiles.
+- `load_tool_group` exposes supported optional groups on demand; tools such as
+  `ask_user`, LSP, Git and saved-output inspection are conditionally advertised.
+- Approval is bound to the pending action's session and digest. Required
+  previews need a responder; reviewed writes do not secretly autoformat after
+  approval. Preview truncation/redaction is disclosed. Revalidation is not a
+  filesystem lock and cannot eliminate every external race.
+- Use `--permission-mode read_only`, `workspace_write`, or `--dry-run` as
+  appropriate. `--autonomous-approve bash` or `'*'` does **not** authorize shell
+  commands: unattended shell approval needs exact commands via
+  `--autonomous-approve-bash` or `CODINGAGENT_AUTONOMOUS_APPROVE_BASH`.
+- For long unattended runs, `--autonomous-permissive` (or
+  `CODINGAGENT_AUTONOMOUS_PERMISSIVE=1`, or the TUI **Settings → Autonomy**
+  switches) is an explicit operator opt-in that auto-approves **every** gated
+  tool and **every** shell command at the approval gates (superseding
+  `--autonomous-approve` and the exact-command list). Command-safety layers
+  (Gate 1/2 analysis, denylist, git-flag safety, sandbox, workspace
+  confinement) and audit recording remain in force, and untrusted workspaces
+  cannot enable the policy. The TUI switches persist to the user `config.json`
+  and render live `[auto]` / `[permissive]` markers in the status bar.
+- Without an enforcing OS sandbox (always on native Windows) shell operators
+  are refused. `"sandbox": "optional"` or `CODINGAGENT_COMMAND_CHAINS=1` allows simple
+  chains (`0` turns them off again):
+  `a && b`, `a ; b`, `2>&1` and `| head/tail/grep/wc -l`. No shell is started;
+  each command passes the same checks as a separate call, all before the first
+  one runs. Redirection to files, `||`, `&` and other pipes stay refused.
+- Shell sandboxing fails closed by default. Linux bwrap and enforcing macOS
+  sandbox-exec provide OS containment. Windows Job Objects limit processes/UI/
+  temp resources, **not kernel filesystem/network access**. Opt-in WSL2 bwrap
+  exists, but its availability probe is not policy-parity certification.
+  `CODINGAGENT_SANDBOX_ALLOW_UNENFORCED=1` is an explicit unsafe opt-out.
+- Supported declared file mutations require preimages before dispatch.
+  Cancelled steps and dangerous changes roll back, others that failed are kept (see
+  "Work that is not finished"); a failed rollback is reported
+  as recovery-required with residual metadata. Use
+  `codingagent session errors SESSION_ID --json` to inspect persisted errors.
+  Arbitrary shell and remote side effects are **not transactional**. `git_commit`
+  captures no preimage; undo after a commit is left to git
+  (`reset`/`revert`/`restore`).
+- `--private` disables session/index/trace/snapshot persistence and model/
+  provider fallback, while allowing requested workspace edits. Cross-provider
+  fallback otherwise requires explicit opt-in; escalation is default-off,
+  confirmed, run-scoped and capped.
+- Workspace config, instructions, memory, hook output, provider responses and
+  web/MCP content are untrusted. Nonce envelopes and redaction reduce risk;
+  they are not a universal prompt-injection guarantee.
+- Outbound MCP supports stdio/http/sse/ws with destination validation and
+  guarded redirects; remote MCP uses IP pinning. Setup stores secret-reference
+  names, not values. TUI `/mcp add` requires trust confirmation.
+
+Configuration precedence: bundled defaults < user config < workspace
+`config.json` < `config.local.json` < `settings.json` < `settings.local.json`.
+Readers consume the relevant layers through the shared resolver and filter
+untrusted security/provider overrides.
+
+| Flat toolset | Bundled definitions |
+| --- | --- |
+| `compact-flat` | 10 |
+| `standard-flat` | 14 |
+| `frontier-flat` | 18 |
+
+Common environment controls: `CODINGAGENT_DATA_DIR` (user data/config),
+`CODINGAGENT_PREFS` (preferences), `CODINGAGENT_CONTEXT_DIR` (one relative
+workspace context directory), `CODINGAGENT_PRIVATE`,
+`CODINGAGENT_SANDBOX_LEVEL`, `CODINGAGENT_SANDBOX_EXPOSE`,
+`CODINGAGENT_WINDOWS_WSL_SANDBOX`, `CODINGAGENT_DEBUG`.
+See `codingagent --help` and `docs/SPEC.md` before changing safety settings.
+
+## Tests and evidence
+
+```bash
+python scripts/gates.py          # full offline gate: lint + types + pytest
+python scripts/gates.py lint     # the three ruff gates only
+python scripts/gates.py types    # the two mypy gates only
+python scripts/gates.py pytest   # the offline pytest suites only
+python scripts/gates.py --list   # inspect the frozen command table
+```
+
+The canonical gate command table lives in `scripts/gates.py` (DP-14 item 10,
+frozen by `tests/unit/test_quality_gate_pins.py`; the CI quality job calls
+the same table for its lint and type steps). The pytest gate covers the five
+offline suites with the CI unit-job marker filter; `tests/benchmarks` stays a
+CI-only scope.
+
+Local fast-gate hooks ship with the repo (`.pre-commit-config.yaml`, every
+revision pinned): after `pip install -e '.[dev]'`, run `pre-commit install`
+once per clone; `pre-commit run --all-files` mirrors the CI lint verdicts —
+the three ruff gates at the dev-dependency ruff revision — plus file hygiene
+(trailing whitespace with Markdown hard breaks preserved, end-of-file
+newlines, YAML/TOML validity). CI remains the authoritative gate.
+
+Shared Python, Node/JavaScript, TypeScript and Go exercises use identical tasks
+and executable grading for CLI and TUI:
+[exercise instructions](../tests/exercises/README.md). Live Google runs require an
+explicit opt-in; missing toolchains and OS prerequisites are skips, not passes.
+For trusted, dependency-free projects without `package.json`, verification
+recognizes a root `test.cjs` and compiles root TypeScript sources with
+`tsc -p tsconfig.json` before running the script. It uses a fresh directory
+and requires installed tools. Go modules use `go vet` and final `go test ./...`.
+Pilot drives the real Textual message loop but is not a physical-terminal,
+accessibility or human-usability study.
+
+Run the Python TUI journeys with
+`python -m pytest tests/e2e/test_tui_user_journeys.py -p no:logging -o addopts='' -q`.
+They exercise settings across restarts, menus, sidebar resizing, chat,
+and Python edits. The conversation uses a local HTTP fixture with the
+production provider adapter. No API key, TypeScript or Go is required.
+
+CI checks quality, Python 3.11/3.12 unit tests, platform smoke, integrations,
+acceptance, e2e and synthetic benchmarks, and scans the full git history for
+secrets with a version-pinned gitleaks (`.gitleaks.toml` extends the default
+ruleset; allowlist entries are path-AND-shape scoped to triaged false
+positives only). Optional live-provider jobs are separate. Local green is not
+hosted CI green; dated measurements are not SLAs.
+
+## Current limitations
+
+Supervised local work on a reviewed branch is the recommended use. See the
+[tasklist](TASKLIST.md) for known limitations, priorities and verification
+requirements.
+
+Quitting the TUI stops new prompts, denies that backend's pending approvals
+and signals cancellation. Quit and unmount share a three-second cleanup budget.
+An incomplete-shutdown warning means a worker or persistence operation may
+still be outstanding. Check the workspace and `codingagent session errors`
+before resuming interrupted edits.
+
+If the TUI shows **Backend unavailable**, input is disabled. Run
+`codingagent doctor` in a terminal, check the installation and restart.
+Startup errors identify the failing component without printing exception
+details. A failed launch does not replace saved conversation history.
+
+No general unattended, hostile-workspace, platform-parity or provider-accuracy
+certificate is claimed. Historical audits/benchmarks remain available through
+the [documentation index](README.md), clearly separated from current
+operating instructions.

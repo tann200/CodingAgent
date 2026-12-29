@@ -7,7 +7,7 @@
    implementation cards, historical findings and validation commands.
 3. [December 13 review](audit/2026-12-13-remediation-review.md):
    corrected CI attribution and the lifecycle issue map.
-4. [README](../README.md) / [architecture](../ARCHITECTURE.md):
+4. [README](../README.md) / [guide](GUIDE.md) / [architecture](../ARCHITECTURE.md):
    current commands, runtime boundaries and limitations.
 5. [December 12 full-stack/TUI audit](audit/2026-12-12-full-stack-and-tui-audit.md):
    scoped evidence and findings, not a universal readiness certificate.

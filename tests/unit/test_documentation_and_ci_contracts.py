@@ -11,6 +11,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 LINK_CHECKED = (
     "README.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "docs/GUIDE.md",
     "ARCHITECTURE.md",
     "docs/README.md",
     "docs/TASKLIST.md",

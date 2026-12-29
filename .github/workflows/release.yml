@@ -1,0 +1,55 @@
+name: Release
+
+# A tag such as v0.2.0 makes a release. The number has to be the one in pyproject.toml.
+on:
+  push:
+    tags: [ 'v*' ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: The tag fits the version
+        run: |
+          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "::error::The tag is $GITHUB_REF_NAME, but pyproject.toml says $version"; exit 1; }
+      - name: Check everything
+        run: |
+          python -m pip install --upgrade pip build
+          pip install -e .[dev]
+          python scripts/gates.py lint
+          python scripts/gates.py types
+          python -m pytest tests/unit tests/e2e -q -p no:logging --timeout=120 -m "not real_llm and not strata and not basalt and not quarantine"
+      - name: Build, and start what was built
+        run: |
+          python -m build
+          python -m venv /tmp/clean
+          /tmp/clean/bin/pip install dist/*.whl
+          cd /tmp && /tmp/clean/bin/codingagent --version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Publish on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_id }}
+        run: |
+          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name packages --dir dist
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --generate-notes --verify-tag

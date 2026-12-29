@@ -6,7 +6,7 @@
 - `docs/SPEC.md` defines the mandatory engineering specification and non-negotiable system invariants that must be followed for all changes.
 - `docs/TASKLIST.md` tracks the prioritized remediation and gap-closure tasks derived from system audits.
 - `docs/audit/audit-instructions.md` defines the audit scope and required report structure.
-- `README.md` and `ARCHITECTURE.md` describe the current implementation and must be updated when behavior, commands, boundaries, or safety guarantees change.
+- `README.md` (the start), `docs/GUIDE.md` (everything else) and `ARCHITECTURE.md` describe the current implementation and must be updated when behavior, commands, boundaries, or safety guarantees change.
 - Do not restore deleted historical documentation without validating every claim against current code.
 
 ## Environment
@@ -71,7 +71,7 @@ Local pre-commit hooks (`.pre-commit-config.yaml`, pinned revisions) mirror the 
 
 ## Documentation Rules
 
-- Update `README.md` when installation, commands, configuration, or operational safety changes.
+- Update `docs/GUIDE.md`, and `README.md` where the start changes, when installation, commands, configuration, or operational safety changes.
 - Update `ARCHITECTURE.md` when a runtime path, component boundary, graph selection, persistence mechanism, or trust boundary changes.
 - Update the latest audit report (`docs/audit/2026-12-02-full-engineering-audit.md` or newer) only when resolving or reassessing an audit item; include source evidence and tests.
 - Keep documentation factual. State limitations rather than presenting unfinished or disabled systems as available capabilities.

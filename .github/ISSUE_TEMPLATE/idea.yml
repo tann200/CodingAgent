@@ -1,0 +1,10 @@
+name: Idea
+description: Something that CodingAgent should be able to do
+labels: [ enhancement ]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to get done, and what is in the way today?
+    validations:
+      required: true
