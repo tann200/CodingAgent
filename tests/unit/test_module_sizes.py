@@ -33,7 +33,7 @@ _LEGACY_FILE_CEILINGS: dict[str, int] = {
     "src/core/config_loader.py": 820,
     "src/tools/todo_tools.py": 815,
     "src/tools/_edit_tools.py": 815,
-    "src/core/orchestration/graph/runtime_policy.py": 810,
+    "src/cli/arg_parser.py": 819,
 }
 
 

@@ -313,6 +313,12 @@ def main(argv: Optional[list] = None) -> int:
 
         return run_ticket_loop(args)
 
+    # Day ticket D2 (CI-3): Dispatch `ci` subcommand
+    if getattr(args, "subcommand", None) == "ci":
+        from src.cli.ci_cmd import run_ci
+
+        return run_ci(args)
+
     # UX-2: Dispatch --validate-config flag
     if getattr(args, "validate_config", False):
         return _run_validate_config(getattr(args, "workdir", None))

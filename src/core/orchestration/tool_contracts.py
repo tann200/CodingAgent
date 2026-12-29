@@ -400,7 +400,21 @@ class SecurityScanContract(BaseModel):
     status: str = ""
 
 
-# Register contracts for all 25 registered canonical tools
+class TestReportInputContract(BaseModel):
+    source: str
+    group: Optional[int] = None
+    test: Optional[str] = None
+    status: Optional[str] = None
+    team: Optional[str] = None
+
+
+class TestReportContract(BaseModel):
+    input_model: ClassVar[Type[BaseModel]] = TestReportInputContract
+    output_model: ClassVar[Type[BaseModel]] = GenericStatusOutputContract
+    status: str = ""
+
+
+# Register contracts for all 26 registered canonical tools
 try:
     register_tool_contract("read_file", ReadFileContract)
     register_tool_contract("read_tool_output", ReadToolOutputContract)
@@ -427,5 +441,6 @@ try:
     register_tool_contract("lsp_rename", LspRenameContract)
     register_tool_contract("load_tool_group", LoadToolGroupContract)
     register_tool_contract("security_scan", SecurityScanContract)
+    register_tool_contract("test_report", TestReportContract)
 except Exception as _e:
     logger.warning("tool_contracts: registration failed: %s", _e)

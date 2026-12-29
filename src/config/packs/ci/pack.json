@@ -1,0 +1,9 @@
+{
+  "name": "ci",
+  "description": "Projects with CI test reports: Allure results, JUnit XML",
+  "detect": ["junit*.xml", "TEST-*.xml", "*-result.json"],
+  "sources": [],
+  "visual": false,
+  "tools": [],
+  "checks": []
+}

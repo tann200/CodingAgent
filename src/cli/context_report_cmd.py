@@ -242,8 +242,16 @@ def build_context_report(
         )
     else:
         from src.config.toolsets.loader import get_tools_for_toolset
+        from src.core.orchestration.graph.runtime_policy import _is_conditionally_active_tool
 
-        tool_names = set(get_tools_for_toolset(_TIER_TO_TOOLSET[tier]))
+        # The default surface: conditionally active tools are counted with a
+        # gate that has no project context, so a tool that only appears with
+        # a live state (a CI report, for ``test_report``) stays out.
+        tool_names = {
+            name
+            for name in (get_tools_for_toolset(_TIER_TO_TOOLSET[tier]) or [])
+            if _is_conditionally_active_tool(name, None)
+        }
         all_schemas = registry.get_openai_functions(
             include_aliases=False,
             compact=(policy_tier in ("nano", "compact")),

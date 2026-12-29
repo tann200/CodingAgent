@@ -5,7 +5,8 @@ Enforces structural boundaries so regressions cannot quietly creep back in:
    ``src/main.py``.
 2. 100% of built-in registered tools have explicit Pydantic contracts in
    ``src/core/orchestration/tool_contracts.py``, and the registered built-in
-   tool count stays slim (<= 25).
+   tool count stays slim (<= 26; the cap moved 25 -> 26 with the gated
+   ``test_report`` tool of day ticket D2 / CI-3).
 3. ``src/cli/init_cmd.py:_KNOWN_KEYS`` stays synchronized with active config
    keys (``mcp``, ``web``, ``roles``, ``preview_confirmation``,
    ``graph_checkpointing``, ``verify``).
@@ -55,8 +56,8 @@ def test_builtin_tool_registry_slim_and_100pct_contract_covered():
     reg = build_registry()
     registered = set(reg.list())
 
-    assert len(registered) <= 25, (
-        f"Built-in tool registry bloated to {len(registered)} tools (cap 25): {sorted(registered)}"
+    assert len(registered) <= 26, (
+        f"Built-in tool registry bloated to {len(registered)} tools (cap 26): {sorted(registered)}"
     )
     missing_contracts = sorted(registered - set(_TOOL_CONTRACTS.keys()))
     assert missing_contracts == [], (

@@ -1,5 +1,5 @@
 name: compact-flat
-description: Flat single-purpose core primitives for 7-14B compact models (10 tools)
+description: Flat single-purpose core primitives for 7-14B compact models (11 tools, 1 gated)
 tools:
   - read_file
   - read_tool_output
@@ -11,3 +11,4 @@ tools:
   - bash
   - ask_user
   - load_skill
+  - test_report

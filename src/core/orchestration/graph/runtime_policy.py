@@ -21,6 +21,10 @@ from src.core.context.quality_profiles import (
 )
 from src.core.inference.model_tiers import ModelTier, classify_model, is_nano_model
 from src.core.orchestration.effort import with_effort
+from src.core.orchestration.graph.runtime_policy_overrides import (
+    _resolve_provider_policy_tier_override,
+    _resolve_quality_profile_overrides,
+)
 from src.core.orchestration.graph.tool_budget import (
     effective_tool_limit,
     is_model_visible_mcp,
@@ -238,183 +242,6 @@ def resolve_policy_tier(model_name: str, context_window: int = 0) -> PolicyTier:
     if tier_enum == ModelTier.MEDIUM:
         return "standard"
     return "frontier"
-
-
-_VALID_POLICY_TIERS: frozenset[str] = frozenset({"nano", "compact", "standard", "frontier"})
-
-
-def _resolve_provider_policy_tier_override(
-    orchestrator: Any,
-    provider: Optional[str],
-    model: str,
-) -> Optional[PolicyTier]:
-    """Return an explicit ``policy_tier`` override configured for a provider or model.
-
-    Lookup order:
-      1. ``adapter.provider`` dict (``model_policy_tiers[model]`` then ``policy_tier``)
-      2. ``UserPrefs`` ``providers.<provider>`` (``model_policy_tiers[model]`` then ``policy_tier``)
-      3. Bundled ``src/config/providers.json`` matching *provider*
-    """
-    adapter = (
-        (getattr(orchestrator, "_adapter", None) or getattr(orchestrator, "adapter", None))
-        if orchestrator is not None
-        else None
-    )
-    prov_name = (
-        provider
-        or (getattr(orchestrator, "_provider_name", None) if orchestrator is not None else None)
-        or (getattr(adapter, "name", None) if adapter is not None else None)
-        or ""
-    )
-    prov_key = str(prov_name).strip().lower().replace("-", "_").replace(" ", "_")
-    model_lower = (model or "").strip().lower()
-
-    def _extract_from_cfg(cfg: Any) -> Optional[PolicyTier]:
-        if not isinstance(cfg, dict):
-            return None
-        mpt = cfg.get("model_policy_tiers")
-        if isinstance(mpt, dict) and model_lower:
-            for mk, mv in mpt.items():
-                if str(mk).strip().lower() == model_lower:
-                    cand = str(mv).strip().lower()
-                    if cand in _VALID_POLICY_TIERS:
-                        return cand  # type: ignore[return-value]
-        pt = cfg.get("policy_tier")
-        if isinstance(pt, str):
-            cand = pt.strip().lower()
-            if cand in _VALID_POLICY_TIERS:
-                return cand  # type: ignore[return-value]
-        return None
-
-    # 1. Adapter provider dict
-    if adapter is not None:
-        hit = _extract_from_cfg(getattr(adapter, "provider", None))
-        if hit:
-            return hit
-
-    if not prov_key:
-        return None
-
-    # 2. UserPrefs provider override
-    try:
-        from src.core.user_prefs import UserPrefs
-
-        prefs = UserPrefs.load()
-        provs = prefs.data.get("providers")
-        if isinstance(provs, dict):
-            hit = _extract_from_cfg(provs.get(prov_key))
-            if hit:
-                return hit
-    except Exception:
-        pass
-
-    # 3. Bundled providers.json entry
-    try:
-        import json
-        from pathlib import Path
-
-        cfg_path = Path(__file__).parents[3] / "config" / "providers.json"
-        if cfg_path.exists():
-            raw = json.loads(cfg_path.read_text(encoding="utf-8"))
-            entries = raw if isinstance(raw, list) else [raw]
-            for entry in entries:
-                if not isinstance(entry, dict):
-                    continue
-                ek = str(entry.get("type") or entry.get("name") or "").strip().lower().replace("-", "_").replace(" ", "_")
-                if ek == prov_key:
-                    hit = _extract_from_cfg(entry)
-                    if hit:
-                        return hit
-    except Exception:
-        pass
-
-    return None
-
-
-def _resolve_quality_profile_overrides(
-    orchestrator: Any,
-    provider: Optional[str],
-    model: str,
-) -> tuple[Any, Any, Any]:
-    """Return trusted (model, provider, global) quality-profile overrides.
-
-    Sources are limited to the adapter, ``UserPrefs``, and bundled provider
-    config.  Workspace configuration is filtered by ``config_loader`` and is
-    never consulted here.
-    """
-    from src.core.context.quality_profiles import normalize_quality_profile
-
-    adapter = (
-        (getattr(orchestrator, "_adapter", None) or getattr(orchestrator, "adapter", None))
-        if orchestrator is not None
-        else None
-    )
-    prov_name = (
-        provider
-        or (getattr(orchestrator, "_provider_name", None) if orchestrator is not None else None)
-        or (getattr(adapter, "name", None) if adapter is not None else None)
-        or ""
-    )
-    prov_key = str(prov_name).strip().lower().replace("-", "_").replace(" ", "_")
-    model_lower = (model or "").strip().lower()
-
-    def _extract(cfg: Any) -> tuple[Any, Any]:
-        if not isinstance(cfg, dict):
-            return None, None
-        model_value = None
-        mapping = cfg.get("model_quality_profiles")
-        if isinstance(mapping, dict) and model_lower:
-            for key, value in mapping.items():
-                if str(key).strip().lower() == model_lower:
-                    candidate = normalize_quality_profile(value)
-                    if candidate is not None:
-                        model_value = candidate
-                        break
-        provider_value = normalize_quality_profile(cfg.get("quality_profile"))
-        return model_value, provider_value
-
-    model_override = None
-    provider_override = None
-    global_override = None
-
-    if adapter is not None:
-        m, p = _extract(getattr(adapter, "provider", None))
-        model_override = model_override or m
-        provider_override = provider_override or p
-
-    try:
-        from src.core.user_prefs import UserPrefs
-
-        prefs = UserPrefs.load()
-        global_override = normalize_quality_profile(prefs.data.get("quality_profile"))
-        provs = prefs.data.get("providers")
-        if isinstance(provs, dict) and prov_key:
-            m, p = _extract(provs.get(prov_key))
-            model_override = model_override or m
-            provider_override = provider_override or p
-    except Exception:
-        pass
-
-    try:
-        import json
-        from pathlib import Path
-
-        cfg_path = Path(__file__).parents[3] / "config" / "providers.json"
-        if cfg_path.exists():
-            raw = json.loads(cfg_path.read_text(encoding="utf-8"))
-            entries = raw if isinstance(raw, list) else [raw]
-            for entry in entries:
-                if not isinstance(entry, dict):
-                    continue
-                key = str(entry.get("type") or entry.get("name") or "").strip().lower().replace("-", "_").replace(" ", "_")
-                if key == prov_key:
-                    m, p = _extract(entry)
-                    model_override = model_override or m
-                    provider_override = provider_override or p
-    except Exception:
-        pass
-
-    return model_override, provider_override, global_override
 
 
 def resolve_runtime_policy(
@@ -641,7 +468,7 @@ def _has_evicted_tool_outputs(orchestrator: Any = None) -> bool:
 
 
 def _is_conditionally_active_tool(tool_name: str, orchestrator: Any) -> bool:
-    """Gate situational tools (`git_read`, `lsp`, `lsp_rename`, `read_tool_output`, `ask_user`)."""
+    """Gate situational tools (`git_read`, `lsp`, `lsp_rename`, `read_tool_output`, `ask_user`, `test_report`)."""
     if tool_name == "git_read":
         return _is_git_workspace(getattr(orchestrator, "working_dir", None))
     if tool_name in ("lsp", "lsp_rename"):
@@ -650,6 +477,12 @@ def _is_conditionally_active_tool(tool_name: str, orchestrator: Any) -> bool:
         return _is_lsp_available(getattr(orchestrator, "working_dir", None))
     if tool_name == "read_tool_output":
         return _has_evicted_tool_outputs(orchestrator)
+    if tool_name == "test_report":
+        # CI-3 (day ticket D2): offered only when a CI report is in the
+        # project or CI words are in the task; otherwise it costs nothing.
+        from src.tools.ci_tools import ci_report_useful
+
+        return ci_report_useful(orchestrator)
     if tool_name == "ask_user":
         try:
             from src.tools.tools_config import is_autonomous

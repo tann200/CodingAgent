@@ -83,10 +83,24 @@ def check_endpoint_reachability(url: str, timeout: float = 2.0) -> Tuple[bool, O
 
 
 def get_tool_schemas_for_tier(toolset_name: str) -> List[Dict[str, Any]]:
-    """Build and return OpenAI tool function schemas for a given flat toolset."""
+    """Build and return OpenAI tool function schemas for a given flat toolset.
+
+    Conditionally active tools (``git_read``, ``lsp``, ``lsp_rename``,
+    ``read_tool_output``, ``ask_user``, ``test_report``) are counted as the
+    default surface: their gate runs without a project context, so a tool
+    that only appears with a live state (a CI report in the project, for
+    ``test_report``) stays out of the count.  This answers "what does the
+    model see by default", not "what could it ever see".
+    """
     try:
+        from src.core.orchestration.graph.runtime_policy import _is_conditionally_active_tool
+
         reg = build_registry()
-        tool_names = get_tools_for_toolset(toolset_name) or []
+        tool_names = [
+            name
+            for name in (get_tools_for_toolset(toolset_name) or [])
+            if _is_conditionally_active_tool(name, None)
+        ]
         sub_reg = reg.filter_by_names(tool_names)
         compact = "nano" in toolset_name.lower() or "compact" in toolset_name.lower()
         return sub_reg.get_openai_functions(compact=compact)

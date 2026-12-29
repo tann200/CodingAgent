@@ -51,6 +51,7 @@ codingagent security diff --json
 codingagent session list --json
 codingagent eval list
 codingagent skill list
+codingagent ci report /path/to/junit.xml
 codingagent mcp list
 codingagent ticket-loop --goal-file goal.md --workdir /path/to/workspace
 codingagent --help
@@ -80,6 +81,19 @@ diagnostic. `context-report` is an offline character-based token estimate, not
 provider tokenization or a throughput benchmark. `local-launch` generates
 local-model launch recommendations; it does not certify external runtime flags,
 hardware capacity or current model performance.
+
+`codingagent ci report PATH` reads a CI test report — an Allure results or report
+folder, one `junit*.xml` file, or a zip of them — and prints its overview: every
+total, the failure groups largest first, and how many files could not be read.
+`--json` gives the same data as JSON. Inside an agent task the same data arrives
+through the `test_report` tool. The tool is offered only when it can be useful —
+a CI report in the project, or CI words such as Allure, Jenkins or JUnit in the
+task — so the number of tools a model always sees does not grow. Its overview
+stays small (at most 1,500 tokens for 3,000 tests with 200 failed in 12 groups);
+the cases of one group (`group=<number>`) and the full message and trace of one
+test (`test=<name>`) are separate answers. The message and trace come from the
+report file; the surroundings (for example "refused connection") are hints, not
+a verdict. A project that holds such a report is recognised by the `ci` pack.
 
 The context size is set on the local server, together with the model. CodingAgent asks
 the server at the start of each task and uses all of it, for every model size; room for
@@ -390,9 +404,9 @@ untrusted security/provider overrides.
 
 | Flat toolset | Bundled definitions |
 | --- | --- |
-| `compact-flat` | 10 |
-| `standard-flat` | 14 |
-| `frontier-flat` | 18 |
+| `compact-flat` | 11 |
+| `standard-flat` | 15 |
+| `frontier-flat` | 19 |
 
 Common environment controls: `CODINGAGENT_DATA_DIR` (user data/config),
 `CODINGAGENT_PREFS` (preferences), `CODINGAGENT_CONTEXT_DIR` (one relative

@@ -1,5 +1,5 @@
 name: standard-flat
-description: Flat single-purpose toolset for 15-70B dense and 20-35B MoE workhorse models (14 tools)
+description: Flat single-purpose toolset for 15-70B dense and 20-35B MoE workhorse models (15 tools, 1 gated)
 tools:
   - read_file
   - read_tool_output
@@ -15,3 +15,4 @@ tools:
   - manage_todo
   - git_read
   - read_web_page
+  - test_report

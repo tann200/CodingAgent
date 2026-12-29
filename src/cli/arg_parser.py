@@ -433,6 +433,26 @@ def parse_args(argv: list) -> argparse.Namespace:
     hooks_parser.add_argument("--workdir", metavar="DIR", default=None, help="Working directory (default: cwd).")
     hooks_parser.add_argument("--json", action="store_true", default=False, help="Output as JSON.")
 
+    # Day ticket D2 (CI-3): `ci` subcommand — the same overview the agent tool gives
+    ci_parser = subparsers.add_parser(
+        "ci",
+        help="Read a CI test report (Allure results, JUnit XML) and show its overview.",
+    )
+    ci_parser.add_argument(
+        "ci_action",
+        nargs="?",
+        default=None,
+        choices=["report"],
+        help="Action: report — print the overview of a report.",
+    )
+    ci_parser.add_argument(
+        "path",
+        nargs="?",
+        default=None,
+        help="A folder, one junit*.xml file, or a zip of a CI test report.",
+    )
+    ci_parser.add_argument("--json", action="store_true", default=False, help="Output as JSON.")
+
     # Evaluation harness subcommand (delegates to src.core.evaluation.cli)
     eval_parser = subparsers.add_parser(
         "eval",
