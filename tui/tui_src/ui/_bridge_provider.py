@@ -403,7 +403,8 @@ class BridgeProviderMixin(AgentBridgeProtocol):
             try:
                 from tui.tui_src.ui.events import UpdateSettings
 
-                self._post(UpdateSettings(updates={"context_window": int(ctx)}))
+                model = str(getattr(getattr(self._orchestrator, "adapter", None), "default_model", "") or "")
+                self._post(UpdateSettings(updates={"context_window": int(ctx), "told_for": model}))
             except Exception:
                 pass
             # Also propagate to the token_monitor so the budget limit reflects

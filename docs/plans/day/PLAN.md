@@ -19,6 +19,7 @@ The nine rules of the [night plan](../night/PLAN.md#rules-for-every-ticket) hold
 6. Merge `origin/review/night` into your branch before each ticket. If that conflicts in a file that you did not change, stop and say so.
 7. Tests must also pass on Linux and macOS. Nothing may depend on `C:\`, `\`, the order of a folder or a time zone.
    `python scripts/gates.py types` reports other errors on Linux: anything that exists only on Windows needs `# type: ignore[attr-defined]`.
+   The checks on GitHub run with `-p no:logging`, so the fixture `caplog` does not exist there.
 8. A made-up key in a test looks made up: `not a real key`, never `sk-...`. The secret scan stops everything else.
 9. The report is `docs/plans/day/REPORT.md`, written after **each** ticket, one page per ticket at most.
 

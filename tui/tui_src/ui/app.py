@@ -490,7 +490,7 @@ class AgentApp(
         logger.info(f"Settings updated: {list(event.updates.keys())}")
         if isinstance(size := event.updates.get("context_window"), int):
             self.context_window = size
-            self._sized_model = self._model_in_use()[1]  # the server told it: no guess replaces it
+            self._sized_model = event.updates.get("told_for")  # the server told it: no guess replaces it
         if "theme" in event.updates:
             try:
                 self.theme = event.updates["theme"]
