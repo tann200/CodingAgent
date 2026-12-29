@@ -421,3 +421,101 @@ above is the final one.
   tests/unit/test_change_areas.py --select=E,F,W --ignore=E501` → clean.
 - Commit: `4fecad1e` — this follow-up names the S1 commit above it, the
   pattern of D13, D14, D15, Q1 and Q2.
+
+## S2 — Few questions, with proof — done
+
+`origin/review/night` had not moved since the S1 merge (still `adc2ad48`), so
+no merge was needed before this ticket.
+
+**What was built.** `src/core/security/change_review/questions.py`:
+`questions_of(areas)` turns the areas into at most four questions, the most
+damage first, the same line in the same category asked once;
+`build_questions_prompt` is the small call — the questions and the change,
+nothing else; `parse_answers` reads `SAFE | <file:line> | <the code>` and
+`OPEN | <what is missing>` lines with or without numbering — a question the
+reviewer did not answer is OPEN, and a SAFE without real code is OPEN too;
+`prove` is the proof rule: the quoted code must be in one of the files the
+run changed, on the line the reviewer names, and code rather than a comment
+or a docstring; `request_text` sends the open questions as one request —
+show each with a small test, then repair it. `ask_about_the_change(orchestrator)`
+is the graph-facing entry: a change without areas costs no call and no
+token, the call happens once per step, an unusable answer is tried twice,
+and the result is logged as an `areas` event. The wiring is
+`quality_steps._review`: after the normal review, a clean review returns the
+open-questions request and a review with problems gets them folded into the
+same request; the `_areas_check` wrapper keeps a failure of the second call
+from taking a review request with it. The normal review keeps its room: its
+own logic, gate and rounds are untouched.
+
+**Done-when, as tests.** `tests/unit/test_change_questions.py`, nineteen, all
+passing. The done-when itself: a fake reviewer that invents a quotation is
+caught, in three shapes — code not in the file at all; code that is really
+there but on another line (the doubt names the right line); and a comment
+such as "security was checked", which is text of the project and not proof.
+With it: at most four questions, the most damage first; a SAFE without code
+counts as OPEN; a file the run did not change is not proof; answers with or
+without numbers are read; an unanswered question is OPEN; all open questions
+go as one request with the test-then-repair wording; a change without areas
+costs no call and no token; the call happens once per step; the wiring — a
+clean review returns the open-questions request, a review with a problem
+gets both in one request; and the user path — `accept_or_ask` does not
+accept the verdict of a finished run while an open question stands.
+
+**The dead-code ratchet.** The three `_KNOWN_DEAD` entries S1 added are
+removed: the ratchet's resurrect check forces it, and the package now has
+its production importer — `quality_steps` → `questions` → `areas` →
+`patterns`. `python -m pytest tests/unit/test_dead_code.py` → 17 passed.
+
+**Findings and repairs (the break-it rule).** No sampling audit this time —
+the ticket's done-when is the caught-invented-quotation, and the break-it
+inputs are written against the proof rule before the wiring: a quotation not
+in the file; a quotation at the wrong line; a comment quoted as proof; a
+SAFE with no file, no line or no code; a file the run did not change; a
+question left unanswered; numbered, bulleted and bare answer shapes; the
+same line asked twice. Each is a test above.
+
+**Interpretations recorded.**
+
+- The damage order is the order of the OWASP Top 10:2025 category numbers
+  (A01 first): the category number is the only order that is not a judgement
+  of one particular change.
+- The quoted file must be one the run changed: the harness's corpus is the
+  change, as `check_quotes`'s corpus is the task.
+- An unanswered question is OPEN: no answer is no proof.
+- The proof checks the quotation, not relevance: a true quotation on a true
+  line is believed even when it answers the question weakly — the model that
+  made the change still has to try the situation, and the request says so.
+- The areas call fires after the review whatever the size gate said: the
+  small-change gate is the normal review's room and keeps it; S2's only gate
+  is areas. It fires even when the review has problems, folded into the same
+  request.
+- The reviewer quiz is `python scripts/eval_review.py --repeats 5`. It needs
+  the local provider at `127.0.0.1:8080`, which is not on this machine — the
+  reason of the twenty baseline failures — so the owner runs it. The latest
+  recorded numbers (TASKLIST FA26-56, eval `a5f7cfb`): good repairs kept
+  24/25, right code left alone 25/25, mistakes found 19/20, spoiled work
+  noticed 17/20. S2 touches none of the code the quiz evaluates
+  (`reviewer.py`, `second_opinion.py` and `untried_conditions.py` are
+  unchanged, and the quiz script imports cleanly), so the numbers cannot be
+  lower; the confirmation stays with the owner, like the Jenkins/Allure ones.
+
+**Proof.**
+
+- `python -m pytest tests/unit/test_change_questions.py` → `19 passed`;
+  `tests/unit/test_change_areas.py` → `44 passed` (S1 regression);
+  `tests/unit/test_dead_code.py` → `17 passed`.
+- Whole suite after the ticket: `python -m pytest tests/unit -q
+  -p no:logging --timeout=600 -o addopts= --tb=line` →
+  `23 failed, 7271 passed, 64 skipped in 1595.58s (0:26:35)`. All
+  twenty-three are the environment failures of the baseline (10 basalt +
+  10 strata live provider, 3 R5 job-object paths); none is of this branch.
+  The passed count is the 7252 of the S1 baseline plus the 19 tests of
+  this ticket.
+- `python scripts/gates.py lint` → `all gates passed` (after fixing one
+  B905 `zip()` without `strict=` in the new code). `python scripts/gates.py
+  types` → `Success: no issues found in 459 source files` and
+  `Success: no issues found in 14 source files` (island).
+- Module sizes: `questions.py` 278 LOC (ceiling 800); `quality_steps.py`
+  355 (graph ceiling 600).
+- Commit: COMMIT-HASH-2 — this follow-up names the S2 commit above it, the
+  pattern of D13, D14, D15, Q1, Q2 and S1.

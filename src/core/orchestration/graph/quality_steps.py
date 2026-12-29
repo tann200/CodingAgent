@@ -27,6 +27,7 @@ from src.core.orchestration.graph.untried_conditions import (
 )
 from src.core.orchestration.run_log import log_event
 from src.core.quality.proof import proof_step
+from src.core.security.change_review.questions import ask_about_the_change
 
 logger = logging.getLogger(__name__)
 
@@ -286,6 +287,15 @@ def _not_finished(request: str) -> str:
     return f"Not finished yet. {request}\nThen give your complete final answer."
 
 
+async def _areas_check(orchestrator: Any) -> Optional[str]:
+    """S2's second, small call; its failure never takes a review request with it."""
+    try:
+        return await ask_about_the_change(orchestrator)
+    except Exception as exc:  # the change review never stops a finished run
+        logger.warning("quality_steps: no areas check: %s", type(exc).__name__)
+        return None
+
+
 async def _review(orchestrator: Any, task: str) -> Optional[str]:
     """The request that follows from a review; ``None`` when there is nothing to do.
 
@@ -305,9 +315,12 @@ async def _review(orchestrator: Any, task: str) -> Optional[str]:
     if review is None:
         return missing_steps(orchestrator, [], 0, 1, task, steps=("conditions",)) if rounds == 0 else None
     if not review.problems:
-        return None
+        areas_request = await _areas_check(orchestrator)
+        return _not_finished(areas_request) if areas_request else None
     remember_version(orchestrator)
-    return _not_finished(request_for(review))
+    request = _not_finished(request_for(review))
+    areas_request = await _areas_check(orchestrator)
+    return f"{request}\n\n{areas_request}" if areas_request else request
 
 
 async def accept_or_ask(

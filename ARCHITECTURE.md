@@ -285,9 +285,17 @@ area carrying the file, the line, the reason and the category;
 hold nothing but a string are prose and carry no area; tests, documents,
 examples, generated files, scratch files and hidden directories are not
 read; A06 Insecure Design is no row because it cannot be seen in lines.
-An area is not a finding — it says where to look. Nothing calls the package
-beyond its own tests yet: the first consumer is S2, which turns areas into
-questions; the graph files hold no reading logic.
+An area is not a finding — it says where to look. S2 turns the areas into
+at most four questions — those with the most damage first, in the order of
+the OWASP categories — and `questions.py` holds the questions, the prompt,
+the answer reading and the proof rule: a `SAFE` is believed only when the
+quoted code is in one of the files the run changed, on the quoted line, and
+code rather than a comment or a docstring; a `SAFE` without real code
+counts as `OPEN`, and the open questions go to the model as one request —
+show each with a test, then repair it. `ask_about_the_change` is called
+from `quality_steps._review` after the normal review, once per step; a
+change without areas costs no call and no token, and its failure never
+takes a review request with it. The graph files hold no reading logic.
 
 The fast security scanner distinguishes checked files, intentional exclusions
 and unverified coverage; it is bounded heuristic scanning, not SAST/dependency

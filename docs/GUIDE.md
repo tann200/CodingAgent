@@ -371,9 +371,16 @@ the OWASP Top 10:2025 categories — a new route, a request to an address that c
 new package or build step, a password or key, text that becomes a command, sign-in code, foreign data that becomes an
 object, a log line about sign-in or payment, and error handling. Each area names the file, the line and the reason.
 Comments, docstrings and lines that hold nothing but a string are prose and carry no area; tests, documents, examples,
-generated files and a change of style or text have none either. The areas are not findings and are not a step yet: they
-say where to look, and the next ticket (S2) turns them into at most four questions with proof — a change without areas
-costs no call and no token.
+generated files and a change of style or text have none either. The areas are not findings: they say where to look.
+
+After the review, a change with areas costs one more small call. The areas become at most four questions, the ones
+with the most damage first — who is allowed to reach a new route, whether a setting is safe by default, whether text
+that becomes a command can carry a second command — and the reviewer answers each with real code at a real line or
+with what is missing. The harness checks every quotation: code that is not in the file the run changed, code that is
+on another line, or a comment such as "security was checked" is not proof and counts as open. The open questions go to
+the model as one request: show each with a small test, then repair it; a test that passes before the repair too means
+nothing was missing. A change without areas costs no call and no token, the call happens once per step, and its
+failure never stops a finished run.
 
 The reviewer is one separate model call that sees only the task and the change, and has
 no tools. It reports at most three problems, and the model that made the change must
