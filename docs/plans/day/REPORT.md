@@ -1269,3 +1269,69 @@ python scripts/gates.py pytest                                  1 failed, 7501 p
                                                                  pre-existing timing flake, not
                                                                  D10; 8/8 re-runs alone pass)
 ```
+
+## D11 — Five small errors — in progress
+
+One commit each, in the plan's order: FA26-55, FA26-10, FA26-14, FA26-7,
+PK-22 part 2. Merge check before each ticket: `origin/review/night` is
+still `9b73a854`, an ancestor of HEAD — nothing to merge.
+
+### FA26-55 — a folder that is deleted — done
+
+**The old behaviour.** `delete_file` on a folder answered "File '...' has
+not been read in this session" — a folder can never be read (`read_file`
+reads files), so the agent re-read and stayed blocked (eight times in
+three runs). A directory listing marked the folder PATH and the old file
+rule accepted it, so whether deletion worked depended on whether the
+agent had listed the folder first.
+
+**The new rule.** A folder is known by its files: every file inside, at
+any depth, must have been read or made by the session — the same
+membership and version rules as a file, computed inside `_global_lock`
+(`check_read_before_write` in `src/tools/guardrails.py`). An empty folder
+is known (nothing to know). On a violation the error says the path is a
+folder, not a file, and names up to ten files the session does not know,
+with the way out: read or make them, or delete the files one at a time.
+`delete_file` itself is unchanged — the branch is in the shared
+guardrail, so `write_file`, `edit_file` and `rename_file` on a folder
+path get the honest message too.
+
+**Interpretation recorded.** The ticket says "made in this run"; the rule
+is read OR made — the guardrail's rule is knowledge, and a file the
+session read is known (its version matches). A directory listing alone no
+longer unlocks folder deletion: the listing marks the folder path, the
+files inside are still unknown.
+
+**Tests.** New `tests/unit/test_delete_file_on_a_folder.py` — 9 tests:
+unknown files named; a made-in-run folder removed; a read folder removed;
+a mixed folder stays and names the unknown one; a directory listing does
+not make the files known; an empty folder removed; nested subfolders
+counted; a file changed outside the session makes its folder unknown;
+standalone reads (no orchestrator) still make a folder known. All 9 red
+at HEAD for the right reason — verified by stashing the source change:
+seven answer the old "has not been read" wording or `status: error` where
+`ok` is demanded, and the listing test shows HEAD answering
+`{'deleted': True, 'status': 'ok'}` — the old rule's hole. All 9 green
+after the change. One test bug of mine was found on the way (the first
+test wrote a file before its folder existed) and fixed before the red
+evidence above was taken.
+
+**Existing test changed (recorded).** `test_mutating_tool_guardrails.py::
+test_revert_last_tool_directory` held the old premise — its comment said
+"Pre-read directory path so delete_file passes RBW" and listed the
+folder. The test's subject is the REVERT restoring a deleted directory;
+the pre-read is incidental setup, updated to read the file inside
+(`data/record.txt`). No assertion touched. Same precedent as D9b item 2:
+the ticket's behaviour change forces the pin, and it is said here.
+
+**GUIDE.** The pipeline bullet under "Safety and execution boundaries"
+now says a folder is known when every file inside it has been read or
+made.
+
+**Proof.**
+
+```
+pytest tests/unit/test_delete_file_on_a_folder.py        9 pass (9 red at HEAD first)
+the 35 unit test files that use the guardrails           525 pass, 3 skipped, 0 failed
+scripts/gates.py lint / types                            all gates passed
+```

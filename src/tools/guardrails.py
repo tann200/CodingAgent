@@ -9,6 +9,7 @@ edits and corrupted files.
 import contextvars
 import hashlib
 import logging
+import os
 import threading
 from pathlib import Path
 from typing import Dict, Set, Any, Optional
@@ -143,6 +144,13 @@ def check_read_before_write(path: str, workdir: Optional[str] = None) -> Dict[st
     (faceoff evidence 2026-12-26, click-3362 CA cell).  Otherwise checks
     the ContextVar and global sets under ``_global_lock``.
 
+    A folder is known by its files: every file inside it must have been
+    read or made by the session, under the same knowledge and version
+    rules as a file (FA26-55 — a folder itself can never be read, so
+    answering "you must read it first" on a folder blocked forever).  An
+    empty folder is known; on a violation the error says the path is a
+    folder and names up to ten files the session does not know.
+
     Args:
         path: The path of the file to write (resolved or relative).
         workdir: Optional working directory anchor for resolving relative paths.
@@ -170,6 +178,39 @@ def check_read_before_write(path: str, workdir: Optional[str] = None) -> Dict[st
                 if isinstance(orch_writes, (set, frozenset, list, tuple))
                 else ()
             )
+        else:
+            known_written = ()
+        if Path(p).is_dir():
+            # FA26-55: a folder can never be read; it is known by its files.
+            unknown: list[str] = []
+            for current, folders, names in os.walk(p):
+                folders[:] = sorted(folders)
+                for fname in sorted(names):
+                    cp = str((Path(current) / fname).resolve())
+                    if isinstance(orch_reads, set):
+                        known = (
+                            (cp in orch_reads)
+                            or (cp in _get_ctx_read_files())
+                            or (cp in known_written)
+                        ) and version_matches(active_orch, cp)
+                    else:
+                        known = (cp in _get_ctx_read_files()) or (cp in _global_read_files)
+                    if not known:
+                        unknown.append(cp)
+            if unknown:
+                shown = ", ".join(unknown[:10])
+                if len(unknown) > 10:
+                    shown = f"{shown}, and {len(unknown) - 10} more"
+                return {
+                    "error": (
+                        f"'{p}' is a folder, not a file. The session has not read "
+                        f"or made {len(unknown)} of its files: {shown}. Read or make "
+                        "them first, or delete the files one at a time."
+                    ),
+                    "requires_read_first": True,
+                }
+            return {}
+        if isinstance(orch_reads, set):
             was_read = (
                 (p in orch_reads)
                 or (p in _get_ctx_read_files())

@@ -193,8 +193,10 @@ def test_revert_last_tool_directory(tmp_path: Path):
     token = _ACTIVE_ORCHESTRATOR_VAR.set(orch)
     configure(autonomous_mode=True, autonomous_approve={"*"})
     try:
-        # Pre-read directory path so delete_file passes RBW
-        read_file(path="data", workdir=workspace)
+        # Pre-read the file inside so delete_file passes RBW: since FA26-55
+        # a folder is known by its files — a directory listing alone (which
+        # marks the folder path) no longer unlocks folder deletion.
+        read_file(path="data/record.txt", workdir=workspace)
 
         del_res = orch.execute_tool({"name": "delete_file", "arguments": {"path": "data"}})
         assert del_res.get("ok") is True

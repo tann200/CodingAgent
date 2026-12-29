@@ -452,7 +452,8 @@ sandbox and path rules. An untrusted project cannot change the `skills` settings
 
 - Model-controlled tools pass through `Orchestrator.execute_tool()` and the
   shared pipeline: alias normalization, permissions, workspace checks,
-  read-before-write, validation, preimages, timeout/cancellation and redaction.
+  read-before-write (a folder is known when every file inside it has been
+  read or made), validation, preimages, timeout/cancellation and redaction.
   The built-in registry currently has **25 canonical tools**; dynamic exposure
   is smaller. Flat toolsets contain **12 / 16 / 19** definitions, with runtime
   schema ceilings **10 / 10 / 14 / 18** for nano/compact/standard/frontier
