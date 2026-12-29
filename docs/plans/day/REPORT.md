@@ -1375,3 +1375,63 @@ the write branch's consumers (7 files, incl. the         245 pass
   400-line pipeline pin and the TUI event contracts)
 scripts/gates.py lint / types                            all gates passed
 ```
+
+### FA26-14 — a re-created file loses its deleted mark — done
+
+**The stale-mark harm.** The deletion set is consulted only for MISSING
+files, so a re-created file is scanned normally (the FA26-5 test
+`test_recreated_file_is_scanned` pins that). The harm is one step later:
+the stale mark lets a SECOND, unaudited vanish pass as a confirmed
+deletion — the FA26-5 trap ("a file that vanished without `delete_file`
+must still fail") silently broken.
+
+**The fix.** In the write branch of `_record_file_side_effects`, a
+write-side call that leaves the path ON DISK discards its deletion mark
+(`elif Path(resolved_path).exists(): _del.discard(...)`). In the
+`rename_file` branch, the marks of both src and dst are discarded — a
+successful rename leaves both paths seen, and any deletion mark on them
+is stale. The src discard is defensive: by rename time the src mark is
+always already cleared by the write-branch discard (every re-creation
+path goes through a write-side call); the tested case is the ticket's —
+renaming over a deleted path re-creates it.
+
+**Line budget.** `post_hooks.py` goes 393 → 400 — exactly AT the
+pipeline's 400-line limit (the pin is `<= 400`). The next change to this
+module must split it, not add to it. Recorded.
+
+**Tests.** Two cases APPENDED to
+`tests/unit/test_verification_after_scratch_cleanup.py`, reusing the
+file's `_make_orch`/`_delete_file_hook`: re-creation clears the mark and
+the second vanish fails verification again (`missing=1`, status error
+under `require_complete`); renaming over a deleted path clears the mark.
+Both red at HEAD for the right reason — the stale mark persists
+(`assert '...\y.py' not in {...'\y.py'}` fails); both green after the
+change. The file now holds 6 tests.
+
+**Finding — the folder-deletion audit gap (open point, not fixed).**
+While tracing this ticket I found that when `delete_file` removes a
+FOLDER, the audit records the folder path only; the files inside it (in
+`_session_modified_files`, since the session made them) vanish with no
+mark of their own, and the verification scanner counts them `missing`.
+It does not fail the run: `set_aside_unchecked` (`unfinished.py`)
+demotes a security error whose gaps are all in `_NOT_READ` — which
+includes `missing` — to `incomplete/unchecked` ("N file(s) could not be
+read: missing"). So an autonomous agent that deletes a scratch folder it
+made passes verification, but the run's note tells the user files
+"could not be read" although the folder deletion was audited. No named
+test in the tasklist covers it and it is FA26-5's area, so it is
+recorded, not fixed. Candidate fix: the scanner treats a vanished file
+under an audited, now-absent deleted folder path as a confirmed
+deletion. Evidence: the real flow traced end to end (post_hooks records
+the folder; `scan_files_for_verification` answers
+`excluded={'confirmed_deletion': 1}, unverified={'missing': 1}`).
+
+**Proof.**
+
+```
+pytest tests/unit/test_verification_after_scratch_cleanup.py
+       6 pass (2 new red at HEAD first)
+the 42 consumer files of the write branch                770 pass, 3 skipped
+scripts/gates.py lint / types                            all gates passed
+post_hooks.py                                            400/400 lines
+```

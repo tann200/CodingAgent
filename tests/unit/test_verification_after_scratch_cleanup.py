@@ -151,3 +151,62 @@ def test_delete_hook_records_only_gone_files(tmp_path: Path) -> None:
     recorded = {Path(p) for p in orch._session_deleted_files}
     assert (tmp_path / "stay.py").resolve() not in recorded
     assert str((tmp_path / "stay.py").resolve()) in orch._session_modified_files
+
+
+def test_re_creation_clears_the_deleted_mark(tmp_path: Path) -> None:
+    """FA26-14: a write tool that re-creates a deleted file clears its mark.
+
+    The stale mark's harm: the deletion set is only consulted for MISSING
+    files, so a re-created file is scanned normally -- but the stale mark
+    lets a SECOND, unaudited vanish pass as a confirmed deletion.  With
+    the discard, the FA26-5 trap holds again.
+    """
+    (tmp_path / "r.py").write_text("OLD = 1\n", encoding="utf-8")
+    orch = _make_orch(tmp_path)
+    (tmp_path / "r.py").unlink()
+    _delete_file_hook(orch, "r.py")
+    assert str((tmp_path / "r.py").resolve()) in orch._session_deleted_files
+
+    (tmp_path / "r.py").write_text("NEW = 2\n", encoding="utf-8")  # re-created
+    _record_file_side_effects(
+        orch,
+        "write_file",
+        {"path": "r.py"},
+        {"side_effects": ["write"]},
+        "r.py",
+        contextlib.nullcontext(),
+        res={"status": "ok"},
+    )
+    assert str((tmp_path / "r.py").resolve()) not in orch._session_deleted_files
+
+    (tmp_path / "r.py").unlink()  # vanishes again, NOT via delete_file
+    strict = scan_files_for_verification(
+        ["r.py"],
+        tmp_path,
+        require_complete=True,
+        confirmed_deletions=orch._session_deleted_files,
+    )
+    assert strict["status"] == "error", strict
+    assert strict.get("unverified", {}).get("missing") == 1
+
+
+def test_rename_over_a_deleted_path_clears_the_mark(tmp_path: Path) -> None:
+    """FA26-14 edge: renaming onto a deleted path re-creates it; the mark goes."""
+    (tmp_path / "x.py").write_text("X = 1\n", encoding="utf-8")
+    (tmp_path / "y.py").write_text("Y = 1\n", encoding="utf-8")
+    orch = _make_orch(tmp_path)
+    (tmp_path / "y.py").unlink()
+    _delete_file_hook(orch, "y.py")
+    assert str((tmp_path / "y.py").resolve()) in orch._session_deleted_files
+
+    (tmp_path / "y.py").write_text("Y = 2\n", encoding="utf-8")  # the rename re-creates the target
+    _record_file_side_effects(
+        orch,
+        "rename_file",
+        {"path": "x.py", "new_path": "y.py"},
+        {"side_effects": ["write"]},
+        "x.py",
+        contextlib.nullcontext(),
+        res={"status": "ok"},
+    )
+    assert str((tmp_path / "y.py").resolve()) not in orch._session_deleted_files

@@ -159,11 +159,14 @@ def _record_file_side_effects(
             src_res = str((wd / src_raw).resolve()) if src_raw else None
             dst_res = str((wd / dst_raw).resolve()) if dst_raw else None
             with lock_ctx:
+                _del = getattr(orch, "_session_deleted_files", None)
                 for p_res in (src_res, dst_res):
                     if p_res:
                         orch._session_modified_files.add(p_res)
                         orch._session_read_files.add(p_res)
                         remember_file_version(orch, p_res)
+                        if isinstance(_del, set):
+                            _del.discard(p_res)  # FA26-14: stale mark
                 if dst_res:
                     try:
                         from src.tools.guardrails import mark_file_read
@@ -200,12 +203,16 @@ def _record_file_side_effects(
                 # FA26-10: delete_file lands here (side_effects=["write"]);
                 # a real removal publishes FileDeleted, not FileModified.
                 removed = name == "delete_file" and not Path(resolved_path).exists()
+                _del = getattr(orch, "_session_deleted_files", None)
+                if not isinstance(_del, set):
+                    _del = set()
+                    orch._session_deleted_files = _del
                 if removed:
-                    _del = getattr(orch, "_session_deleted_files", None)
-                    if not isinstance(_del, set):
-                        _del = set()
-                        orch._session_deleted_files = _del
                     _del.add(resolved_path)
+                elif Path(resolved_path).exists():
+                    # FA26-14: the path is on disk after a write-side call;
+                    # its deletion mark is stale.
+                    _del.discard(resolved_path)
             try:
                 if removed:
                     orch.event_bus.publish_typed(
