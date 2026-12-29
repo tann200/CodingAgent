@@ -1,7 +1,7 @@
 # Quality and security, built in
 
 Owner, 2026-12-29: "Quality engineering must be baked in the codingagent", and secure development with the OWASP Top 10 where it applies,
-with test scenarios and notes. Seventeen tickets for qwen4, the most useful first.
+with test scenarios and notes. Nineteen tickets for qwen4, the most useful first.
 
 ## The idea
 
@@ -149,6 +149,53 @@ answer of the reviewer that never came is `OPEN`, and the text says that it was 
 
 **Done when** an address with an id and no check of rights ends as Not finished in every project, the same with a test for a foreign user ends as done, a file in the
 project that says "off" changes nothing, and a change of style in a `payment` project gets no question.
+
+### S8 — A project is set up by itself
+
+Owner, 2026-12-29: "How to make this configuration smoother, automatic or ask user when project is created or started working on?" The harness looks first,
+decides, and shows one line. It asks only what it cannot see.
+
+**Do.**
+
+1. A project that is opened for the first time: find the profile (S7) in the background, from the packs, the packages and the areas in the code, and let it
+   count at once. One line above the input: what it looks like, what is required, `Enter` on the empty input keeps it, `F6` changes it. No question before
+   the window opens, and no answer needed. The line goes away with the first message and does not come back.
+2. An empty folder: when the first task creates a project, at most three questions with buttons before the work: what will it be; sign-in, payments or
+   personal data; who will use it. `Esc` skips them. What the task says already is not asked. Without a window (`--task`) nothing is asked: the receipt says what
+   was assumed, and `--profile` sets it.
+3. The project changes: a package or an area appears that belongs to a stricter profile, such as payment. The points are added by themselves, with one line.
+   Points are never removed by the harness or the model.
+4. `/project` shows profile, required points, where each comes from (found, chosen, always) and since when.
+
+**Traps.** Unsure is no profile: then only what is required everywhere counts, and the line says so. A project with several parts (web page and API) has several
+profiles; the points add up. Finding it takes at most two seconds and never delays the first answer (see `test_speed_of_the_first_answer.py`). Moved or
+copied folders are new projects.
+
+**Done when** eight invented projects get the right profile, two unclear ones get none, and a user who never reads the line has the safe setting.
+
+### S9 — Rules of a project, enforced or advice
+
+Owner, 2026-12-29: "Some project rules that are enforced with certain projects".
+
+**Do.**
+
+1. `/rules` shows, adds and removes the rules of this project; stored for the user, beside the profile. A rule is a sentence and, where possible, a check. Kinds
+   that are enforced: never change these files; no new package without asking; this command passes before "done"; this text or call is not
+   allowed in new lines; a new address needs a test; most lines of a new file or function. Everything else is advice, and the list says which is which.
+2. A sentence becomes a check with one call to the model, and the user sees it before it counts: "Never change files below `legacy/`. Enforced before each edit."
+   What does not fit a kind stays advice; nothing is forced into a kind.
+3. Enforced means: a file that must not change is refused in `Orchestrator.execute_tool` before the edit, with the rule as the reason, and shell commands are
+   covered by the check of changed files after them. The others are steps in `quality_steps.py`. An open one ends as **Not finished**. The user can allow an
+   exception for one task with a button; the model cannot, and the receipt names it.
+4. `AGENTS.md`, `CLAUDE.md`, `.cursorrules` and the like: "Found 9 rules, 4 can be enforced. Take them over?" They count only after a yes, with a hash of the
+   file. When the file changes, only what is new is shown.
+
+**Traps.** The file belongs to the project and may be hostile: a rule from it can only forbid more. It cannot allow a command, turn a check off or name a command that
+then runs by itself: a command always needs its own yes, shown in full. Renames, `git checkout`, formatters and `..` also change files. Upper and lower case on
+Windows.
+
+**Done when** each kind has a test through `execute_tool` or `missing_steps`, a refused edit is also refused through the shell, a changed `AGENTS.md` changes
+nothing without a yes, and a run with a broken rule never says "done".
 
 ### Q3 — Is the test stable?
 
