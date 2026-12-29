@@ -7,7 +7,8 @@ XML — from a folder, one file or a zip, and answers with evidence:
   many files could not be read (at most 1,500 tokens for 3,000 tests with
   200 failed in 12 groups);
 * the cases of one group (`group=<number>`);
-* the full message and trace of one test (`test=<name>`).
+* the full message and trace of one test and the command that runs it
+  here (`test=<name>`, CI-8).
 
 `status` and `team` narrow the report.  The message and the trace are
 evidence from the file; the surroundings are hints, not a verdict.
@@ -38,6 +39,7 @@ from src.core.ci.overview import (
     groups_of,
 )
 from src.core.ci.report_files import TestCase, read_report
+from src.core.ci.rerun import project_root_for, rerun_command
 from src.tools._tool import PermissionKind, tool
 
 # --------------------------------------------------------------------------
@@ -313,14 +315,16 @@ def test_report(
     Without group or test the answer is a short overview: every total, the
     failure groups largest first, and how many files could not be read.
     group=<number> gives the cases of one group; test=<name> gives the full
-    message and trace of one test.  status ("failed", "broken", "passed" or
-    "skipped") and team narrow the report.  The message and the trace are
-    evidence from the file; the surroundings are hints, not a verdict.
+    message and trace of one test, and the command that runs it here.
+    status ("failed", "broken", "passed" or "skipped") and team narrow the
+    report.  The message and the trace are evidence from the file; the
+    surroundings are hints, not a verdict.
 
     source: the folder, report file or zip to read, absolute or relative to
     the project folder, or the address (http or https) of one Jenkins build.
     group: the number of one group from the overview, for its cases.
-    test: the name of one test, for its full message and trace.
+    test: the name of one test, for its full message and trace, and the
+    command that runs it here.
     status: failed, broken, passed or skipped.
     team: a team, suite or part of a test name to narrow the report.
     teams: True reads the address as a master build and answers with its
@@ -385,7 +389,7 @@ def test_report(
         filter_info["team"] = team_clean
 
     if test is not None and test.strip():
-        return _test_details(scoped, test.strip(), filter_info, cases)
+        return _test_details(scoped, test.strip(), filter_info, cases, project_root_for(resolved))
     if group is not None:
         return _group_details(scoped, group, status_clean, filter_info, cases)
 
@@ -469,6 +473,7 @@ def _test_details(
     name: str,
     filter_info: Dict[str, str],
     cases: Tuple[TestCase, ...],
+    project: Path,
 ) -> Dict[str, Any]:
     matches = _find_tests(scoped, name)
     if not matches:
@@ -510,6 +515,10 @@ def _test_details(
                 "attachments": [attachment.name for attachment in case.attachments],
                 "cause": cause,
                 "surroundings": list(surroundings),
+                # CI-8 item 4: the command that runs this one test here, in
+                # the project the report came from; an empty command names
+                # itself in its message.
+                "rerun": rerun_command(case, project),
             }
         )
     result: Dict[str, Any] = {
@@ -518,8 +527,9 @@ def _test_details(
         "cases": entries,
         "next": (
             "The message and trace above come from the report file; the "
-            "surroundings are hints, not a verdict. Run that one test here to "
-            "confirm, then repair it or report with this proof."
+            "surroundings are hints, not a verdict. Every case carries a "
+            "rerun command that runs that one test in this project; run it "
+            "to confirm, then repair it or report with this proof."
         ),
     }
     if filter_info:

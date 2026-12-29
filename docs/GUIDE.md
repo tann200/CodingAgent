@@ -95,7 +95,13 @@ stays small (at most 1,500 tokens for 3,000 tests with 200 failed in 12 groups);
 the cases of one group (`group=<number>`) and the full message and trace of one
 test (`test=<name>`) are separate answers. The message and trace come from the
 report file; the surroundings (for example "refused connection") are hints, not
-a verdict. A project that holds such a report is recognised by the `ci` pack.
+a verdict. The answer of one test also carries the command that runs it here:
+a Playwright test runs by file and title, a Java test by class and method, and
+the package manager or the build tool of the project decides the command. A
+project that holds such a report is recognised by the `ci` pack. A Playwright
+project is recognised by `playwright.config.*` and a Java project by `pom.xml`
+or `build.gradle`; their checks build the project and run the related tests,
+never the whole suite against a shared environment without asking.
 
 PATH may also be the address of one Jenkins build (http or https):
 `codingagent ci report http://jenkins.example.com/job/shop/12/` reads that build

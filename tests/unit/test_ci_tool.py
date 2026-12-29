@@ -411,3 +411,74 @@ def test_break_the_gate_words_are_case_insensitive(clean_gate, tmp_path) -> None
     assert ci_report_useful(_orch(tmp_path, task="check ALLURE results")) is True
     reset_ci_gate_state()
     assert ci_report_useful(_orch(tmp_path, task="refactor the parser")) is False
+
+
+# ------------------------------------------------- the rerun command (D5)
+
+
+def test_a_failed_test_carries_the_command_that_runs_it_here(clean_gate, tmp_path) -> None:
+    # A real user's project: a Node project with a Playwright report inside
+    # it.  The answer of one test names the command that runs it here.
+    project = tmp_path / "shop"
+    reports = project / "allure-results"
+    reports.mkdir(parents=True)
+    (project / "package.json").write_text('{"name": "shop"}', encoding="utf-8")
+    (project / "package-lock.json").write_text("{}", encoding="utf-8")
+    (reports / "junit.xml").write_text(
+        '<testsuites><testsuite name="a.spec.ts" tests="1">'
+        '<testcase name="Checkout › total is right" classname="a.spec.ts" time="0.1">'
+        '<failure message="boom">the trace</failure>'
+        "</testcase></testsuite></testsuites>",
+        encoding="utf-8",
+    )
+    result = test_report(str(reports / "junit.xml"), test="total is right")
+    assert result["status"] == "ok", result
+    case = result["cases"][0]
+    rerun = case["rerun"]
+    assert rerun["framework"] == "playwright"
+    # npm reaches the local Playwright; the file and the title are the
+    # last arguments, and the title lost the file prefix of the report.
+    assert rerun["command"][:3] == ["npx", "playwright", "test"]
+    assert rerun["command"][-3:] == ["a.spec.ts", "--grep", "Checkout › total is right"]
+    assert rerun["cwd"] == str(project)
+    assert "rerun" in result["next"]  # the answer says what the field is for
+
+
+def test_a_java_report_carries_the_maven_command(clean_gate, tmp_path) -> None:
+    project = tmp_path / "service"
+    reports = project / "surefire-reports"
+    reports.mkdir(parents=True)
+    (project / "pom.xml").write_text("<project/>", encoding="utf-8")
+    (reports / "TEST-cart.xml").write_text(
+        '<testsuite name="com.shop.CartTest" tests="1">'
+        '<testcase name="checkout" classname="com.shop.CartTest" time="0.1">'
+        '<failure message="boom">the trace</failure>'
+        "</testcase></testsuite>",
+        encoding="utf-8",
+    )
+    result = test_report(str(reports / "TEST-cart.xml"), test="checkout")
+    assert result["status"] == "ok", result
+    case = result["cases"][0]
+    rerun = case["rerun"]
+    assert rerun["framework"] == "java"
+    assert rerun["command"][-1] == "-Dtest=com.shop.CartTest#checkout"
+    assert rerun["cwd"] == str(project)
+
+
+def test_a_test_that_is_neither_framework_says_so(clean_gate, tmp_path) -> None:
+    # A report of something else: the answer names the case and says that
+    # no command fits, instead of inventing one.
+    xml = (
+        '<testsuites><testsuite name="s">'
+        '<testcase name="some case" classname="c" time="0.1">'
+        '<failure message="boom">the trace</failure>'
+        "</testcase></testsuite></testsuites>"
+    )
+    path = tmp_path / "other.xml"
+    path.write_text(xml, encoding="utf-8")
+    result = test_report(str(path), test="some case")
+    assert result["status"] == "ok", result
+    rerun = result["cases"][0]["rerun"]
+    assert rerun["framework"] is None
+    assert rerun["command"] == []
+    assert rerun["message"]

@@ -411,3 +411,106 @@ label, which the stages attribution also reads.
 **Open for later tickets.** The Allure plugin report address (D3 item 3) is
 still not implemented. The D2 provisional `team` filter is now finalised by
 D4 (stage attribution shares `filter_by_team`).
+
+## D5 — Run one test of Playwright or Selenide here (CI-8) — done
+
+**What was missing.** The report could show a failed test but not run it:
+no command mapped a failed case to the test run here, and no pack knew
+Playwright or Java.
+
+**What is different now.**
+
+- `src/core/ci/rerun.py`, a pure command builder (the tests need no Node.js,
+  no Java and no browser): the package manager from the project's own files
+  (lock file, else the `packageManager` field, else npm); the build tool
+  from the build file (pom.xml -> maven, build.gradle(.kts) -> gradle); the
+  wrapper before the installed program; Allure 3 detection adds the
+  `allure agent --` prefix (CI-8 item 3). `playwright_command` runs one test
+  by file and `--grep` title; `java_command` by `-Dtest=Class#method` (maven)
+  or `--tests Class.method` (gradle), `mvnw.cmd`/`gradlew.bat` on Windows.
+  Every command is an argv list: a title with quotes, `$`, `(` or umlauts is
+  one argument and no shell re-reads it. `rerun_command` maps a CI-1
+  `TestCase` to {framework, command, cwd}; a case that is neither framework
+  is named as such, not guessed. `project_root_for` finds the project folder
+  above a report; a report with no project above it names its own folder.
+- Wiring (CI-8 item 4): the answer of one test (`test=<name>`) carries a
+  `rerun` field per case — the command that runs that one test in the
+  project the report came from — and the answer says what the field is for.
+  Tool docstring and GUIDE updated.
+- Packs: `src/config/packs/playwright/` (recognised by `playwright.config.*`;
+  type check, then only the related tests by file) and
+  `src/config/packs/java/` (recognised by `pom.xml`/`build.gradle`; a pack
+  script builds, then runs the changed test classes, wrapper first, the
+  program resolved on the machine before it runs). Selenide is recognised by
+  its dependency. Each pack has a SKILL.md in the dotnet form, including
+  "no network and no browser are not a failure of the code".
+
+**Tests.** New `tests/unit/test_pack_playwright.py` (24 tests) and
+`tests/unit/test_pack_java.py` (34 tests): the matrix the ticket names —
+Windows and Linux, npm/pnpm/yarn, maven/gradle with and without a wrapper,
+titles with quotes, `$`, `(` and umlauts, a project that is a part of a
+larger one — plus the pack manifests, the detection, the pack script, and
+three wiring tests in `test_ci_tool.py` (34 total). The D1–D4 files are
+untouched.
+
+**Break inputs of my own (day rule 2), ten, each now a test.** No lock file
+and no field (npm fallback); two lock files (one answer); a title with
+quotes, `$`, `(` and umlauts (one argument); a file path with a space; the
+same command on Windows and Linux; a wrapper without a build file and two
+build files at once (one answer); a class without a method (the class
+runs); a monorepo sub-project (its own files decide, node and java); the
+JUnit `file › title` shape (the file prefix is taken off the `--grep`
+title; an Allure group name is left alone); the project folder above a
+report (a zip uses the folder around it; no project above names its own
+folder).
+
+**Findings from breaking.** (1) The JUnit reader joins classname and name
+(`file › title`); a naive `--grep` title would carry the file prefix and
+match nothing — the prefix is now taken off, but only when it is a code
+file, so an Allure group name is not mistaken for one. My first test used
+an Allure shape that does not exist (suite = group name); the real fixture
+(suite label = the file) corrected it. (2) The java pack script first ran
+bare `mvn`/`gradlew` through a subprocess; on Windows a `.cmd` shim is not
+found that way — the program is now resolved before it runs (the wrapper in
+the project first, then the machine's path), and an absent one says what to
+do. (3) Rule-4 finding: the "no build file" message said what happened but
+not what to do — rewritten.
+
+**Real-person reading of the printed texts (rule 4).** The answer of one
+test ends: every case carries a rerun command that runs that one test in
+this project; run it to confirm, then repair or report with the proof. A
+case that is neither framework names itself and says no command fits. The
+pack script says what to do: install the tool or add a wrapper, restore a
+gone wrapper, the project needs a build file to build.
+
+**Merge before the ticket (day rule 6).** Night did not move since the D3/D4
+check (`f2c9c117`); nothing to merge.
+
+**Proof.**
+
+```
+python -m pytest tests/unit/test_pack_playwright.py tests/unit/test_pack_java.py
+  tests/unit/test_ci_tool.py                                        92 pass
+python -m pytest <the other pack tests, the D1-D4 CI files, module
+  sizes, dead code>                                                 all pass
+python scripts/gates.py lint                                       all gates passed
+python scripts/gates.py types                                      all gates passed
+```
+
+**To confirm on a real project (the ticket asks for the list).** (1) Allure
+3 detection is best-effort: a dependency regex over package.json, pom.xml
+and the gradle files; the real Allure 3 package and artifact names on the
+project in front of us are not confirmed. (2) Framework inference reads the
+shape of the suite and full name; an Allure result whose suite label is a
+group name and not a file is "neither" and says so — the real label shapes
+need a real report. (3) `--grep` takes the title as a regular expression: a
+title with `(`, `)`, `$` or `[` can match more than intended; the title is
+passed verbatim (one argument), and whether to escape it is an open
+decision. (4) A wrapper downloaded through a zip may lack its execute bit
+on Linux. (5) A test name with `&` would meet the batch-argument trap of
+`windows_programs`; none is known in practice.
+
+**Open for later tickets.** The Jenkins build path answers the overview
+before the `group`/`test` parameters are applied (a D3 leftover), so the
+rerun wiring covers local reports; per-test answers for a Jenkins build are
+an open point for a later ticket.

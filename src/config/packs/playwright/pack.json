@@ -1,0 +1,12 @@
+{
+  "name": "playwright",
+  "description": "Playwright end-to-end tests (TypeScript and JavaScript)",
+  "detect": ["playwright.config.*"],
+  "sources": [".ts", ".js", ".tsx", ".jsx"],
+  "visual": false,
+  "tools": [],
+  "checks": [
+    {"name": "typecheck", "command": ["npx", "tsc", "--noEmit"], "when": "always", "timeout_s": 300},
+    {"name": "test", "command": ["npx", "playwright", "test", "{related_tests}"], "when": "small", "timeout_s": 600}
+  ]
+}

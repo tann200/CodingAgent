@@ -1,0 +1,11 @@
+{
+  "name": "java",
+  "description": "Java tests (Maven, Gradle, Selenide)",
+  "detect": ["pom.xml", "build.gradle", "build.gradle.kts"],
+  "sources": [".java", ".kt"],
+  "visual": false,
+  "tools": [],
+  "checks": [
+    {"name": "check", "command": ["{python}", "{pack}/scripts/java_check.py", "{project}", "{changed}"], "when": "small", "timeout_s": 900}
+  ]
+}
