@@ -21,6 +21,7 @@ message instead.
 
 from __future__ import annotations
 
+import anyio
 import asyncio
 import json
 import logging
@@ -691,9 +692,9 @@ class LSPClient:
 
             parsed = urlparse(file_uri)
             if parsed.scheme == "file":
-                path = Path(url2pathname(parsed.path))
-                if path.exists() and path.is_file():
-                    content = path.read_text(encoding="utf-8", errors="replace")
+                path = anyio.Path(url2pathname(parsed.path))
+                if await path.exists() and await path.is_file():
+                    content = await path.read_text(encoding="utf-8", errors="replace")
                     ext = path.suffix.lstrip(".").lower()
                     lang_map = {
                         "py": "python", "js": "javascript", "mjs": "javascript", "cjs": "javascript",
@@ -740,11 +741,11 @@ class LSPClient:
             parsed = urlparse(file_uri)
             if parsed.scheme != "file":
                 return
-            path = Path(url2pathname(parsed.path))
+            path = anyio.Path(url2pathname(parsed.path))
         except Exception:
             return
         try:
-            mtime_ns = path.stat().st_mtime_ns
+            mtime_ns = (await path.stat()).st_mtime_ns
         except FileNotFoundError:
             # Externally deleted: the server must not keep a stale document.
             await self.notify_file_closed(file_uri)
@@ -754,7 +755,7 @@ class LSPClient:
         if self._document_mtimes.get(file_uri) == mtime_ns:
             return
         try:
-            text = path.read_text(encoding="utf-8", errors="replace")
+            text = await path.read_text(encoding="utf-8", errors="replace")
         except Exception:
             return
         version = self._document_versions.get(file_uri, 1) + 1
@@ -803,9 +804,9 @@ class LSPClient:
 
                 parsed = urlparse(file_uri)
                 if parsed.scheme == "file":
-                    p = Path(url2pathname(parsed.path))
-                    if p.exists() and p.is_file():
-                        text = p.read_text(encoding="utf-8", errors="replace")
+                    p = anyio.Path(url2pathname(parsed.path))
+                    if await p.exists() and await p.is_file():
+                        text = await p.read_text(encoding="utf-8", errors="replace")
             except Exception:
                 return
         if text is None:

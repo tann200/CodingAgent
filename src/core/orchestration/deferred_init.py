@@ -20,6 +20,7 @@ Usage::
 
 from __future__ import annotations
 
+import anyio
 import logging
 import os
 import stat as _stat
@@ -153,10 +154,8 @@ async def run_deferred_init(
                         plugin_dir = candidate
                         break
         if plugin_dir is not None:
-            from pathlib import Path
-
-            _dir = Path(plugin_dir)
-            if _dir.is_dir():
+            _dir = anyio.Path(plugin_dir)
+            if await _dir.is_dir():
                 import importlib.util
                 import sys
 
@@ -173,7 +172,7 @@ async def run_deferred_init(
                 # remains the controlling boundary on that platform.
                 if os.name == "posix":
                     try:
-                        _target_stat = _dir.stat()  # follows symlinks → checks target
+                        _target_stat = await _dir.stat()  # follows symlinks → checks target
                         _link_stat = os.lstat(
                             _dir
                         )  # does NOT follow → checks symlink itself
@@ -202,7 +201,7 @@ async def run_deferred_init(
                     return result
 
                 count = 0
-                for plugin_path in sorted(_dir.glob("*.py")):
+                for plugin_path in sorted([p async for p in _dir.glob("*.py")]):
                     if plugin_path.stem.startswith("_"):
                         continue
                     try:

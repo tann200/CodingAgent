@@ -81,6 +81,15 @@ def _get_manager(working_dir: Optional[str] = None):
     return get_lsp_manager(workspace=root)
 
 
+def _resolved_workdir(working_dir: Optional[str] = None) -> Path:
+    """Resolve *working_dir* (or the cwd) to an absolute Path.
+
+    A sync helper: the async ``lsp_rename`` should not do pathlib work
+    inside the coroutine (ASYNC240); behaviour is unchanged.
+    """
+    return Path(working_dir).resolve() if working_dir else Path.cwd()
+
+
 async def _query(working_dir: Optional[str], path: Path, method: str, *args: Any) -> Any:
     from src.core.indexing.lsp_runtime import run_rpc
 
@@ -583,7 +592,7 @@ async def lsp_rename(
     if not edit.changes:
         return ok("No rename edits produced — symbol may not support renaming.")
 
-    workdir_path = Path(working_dir).resolve() if working_dir else Path.cwd()
+    workdir_path = _resolved_workdir(working_dir)
 
     try:
         return _apply_rename_targets(edit, new_name, workdir_path)

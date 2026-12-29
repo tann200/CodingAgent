@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import anyio
 from rich.markup import escape
 from textual.widgets import Static
 
@@ -78,9 +79,9 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
 
             doc_path = meta.get("path")
             content = ""
-            if doc_path and Path(doc_path).exists():
+            if doc_path and await anyio.Path(doc_path).exists():
                 try:
-                    content = Path(doc_path).read_text(encoding="utf-8")
+                    content = await anyio.Path(doc_path).read_text(encoding="utf-8")
                 except Exception:
                     pass
 

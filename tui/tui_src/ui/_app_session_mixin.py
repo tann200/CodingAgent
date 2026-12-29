@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import time
 from pathlib import Path
+import anyio
 from rich.markup import escape
 from textual import on
 from textual.containers import VerticalScroll
@@ -136,7 +137,7 @@ class AppSessionMixin(AgentAppProtocol):
                 own_wd = str(_orch.working_dir)
         if ev_wd and own_wd:
             try:
-                if Path(ev_wd).resolve() != Path(own_wd).resolve():
+                if await anyio.Path(ev_wd).resolve() != await anyio.Path(own_wd).resolve():
                     return
             except Exception:
                 if ev_wd != own_wd:
