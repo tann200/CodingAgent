@@ -43,22 +43,25 @@
       "alias": "docs"
     },
     "github-read": {
-      "description": "Read-only GitHub access limited to repos, issues, and pull requests.",
+      "description": "Read-only GitHub access via the official remote MCP server (github/github-mcp-server), limited to repos, issues, and pull requests.",
       "entry": {
-        "cmd": ["npx", "-y", "@modelcontextprotocol/server-github"],
-        "transport": "stdio",
+        "transport": "http",
+        "url": "https://api.githubcopilot.com/mcp/",
         "scope": "user",
         "enabled": true,
         "exposure": "deferred",
         "readOnly": true,
         "bearerTokenEnvVar": "GITHUB_PERSONAL_ACCESS_TOKEN",
-        "toolsets": ["repos", "issues", "pull_requests"]
+        "headers": {
+          "X-MCP-Readonly": "true",
+          "X-MCP-Toolsets": "repos,issues,pull_requests"
+        }
       }
     },
     "time": {
       "description": "Small deterministic time and timezone lookup server.",
       "entry": {
-        "cmd": ["npx", "-y", "@modelcontextprotocol/server-time"],
+        "cmd": ["uvx", "mcp-server-time"],
         "transport": "stdio",
         "scope": "user",
         "enabled": true,
