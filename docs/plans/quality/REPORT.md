@@ -937,17 +937,120 @@ Point 1: `ec3ce210`. Point 2: `277d87f3`. Point 3: `e9aab0f6`.
 Point 4: `19cb9989`. Point 5: `18bcd398`. Point 6: `7b876028`.
 Point 7: `ed2069bb`.
 
+## The abliterated Qwen4 conf — done
+
+**The ticket (owner, 2026-12-30).** Add the qwen-4-35b-a3b abliterated conf
+to CodingAgent, using the OpenCode conf as the reference.
+
+**What was added.** The conf is the OpenCode provider of the same name,
+copied: a new `basalt_qwen_abliterated` entry in `src/config/providers.json`
+— OpenAI-compatible on `http://127.0.0.1:8081/v1`, model
+`qwen4-35b-a3b-abliterated`, context 300000 pinned in `modelContextLimits`,
+the model known for pictures through `imageModels`, `wireSessionId` like the
+base Basalt, and `active: false` until it is chosen. A `ModelProfile` for
+the abliterated name carries the reference context (300000) and the base
+model's shape; the longest-key match in `get_model_profile` makes the
+abliterated name win over the `qwen4-35b-a3b` substring key. The provider
+joins the two local classes — the read window (`CODINGAGENT_LOCAL_TIMEOUT`)
+and the streaming set — because it is on this computer; the two exact
+`basalt` name checks in `thinking_utils` became a prefix match, so the
+Basalt thinking behaviour reaches any Basalt server. The live server on
+8081 confirms the reference exactly (context 300000, text+image,
+reasoning). `docs/GUIDE.md` describes the provider.
+
+**Tests.** Seven new in `tests/unit/test_abliterated_provider_conf.py`;
+six fail before the conf (the seventh — the base profile unchanged — passes
+both ways by design). Two pins of the bundled conf were updated to the new
+entry, and both fail before it now: the wireSessionId opt-in list is the
+Basalt family (renamed `test_only_basalt_family_opts_in`), and the doctor
+test's simulated server serves both bundled Basalt models, as the two real
+servers do — with the old single-model server the new provider's block fell
+back to the 65536 default and broke the report's whole-output assertion.
+The shipped-settings test pins the new entry too (port 8081).
+
+**The suite.** The first run failed the two pins (`7450 passed, 2 failed`).
+After updating them, the second run failed two other tests —
+`test_display_settings_failure_keeps_dialog_open` and
+`test_cancel_keeps_v2_and_confirm_reverts_real_git_repo_to_v1`, both async
+TUI timing tests that pass in isolation (the first one's own comment
+documents the CPU-contention hazard): load flakes, nothing to do with the
+conf. The rerun with nothing else running: `7452 passed, 65 skipped, 25
+deselected in 1063.30s (0:17:43)` — 0 failed.
+
+**Commit.** `8deb1cab`.
+
+## The merge of origin/review/night — done
+
+**The ticket (owner, 2026-12-30).** Merge `origin/review/night` into
+`feat/quality-1`; the one conflict in
+`src/core/orchestration/inference_loop_responses.py` keeps both sides:
+`orchestrator=orch` goes inside `build_task_receipt( ... )` and
+`without_earlier_work( ... )` stays around it.
+
+**The merge.** Night had moved again — `7eade21d..2519f009`, TUI-20 to
+TUI-24 and the FE30 audit fixes — and the merge took it all: `935bc08f`.
+The one conflict was exactly the described one; the resolved call keeps
+both sides:
+
+    envelope["receipt"] = without_earlier_work(orch, final_state, build_task_receipt(
+        result=envelope,
+        final_state=final_state,
+        clock=_clock,
+        task_id=raw_tid if isinstance(raw_tid, str) else "",
+        orchestrator=orch,
+    ))
+
+with night's `this_run` import in place. `docs/GUIDE.md` and the other
+files both sides touched auto-merged clean.
+
+**The post-merge suite and what it found.** `7548 passed, 2 failed` — both
+in night's new `tests/integration/test_runs_that_were_killed.py`. The
+failure was not the merge and not the conf: `_process_alive` in
+`src/tools/file_lock.py` asks `os.kill(pid, 0)` whether a process lives,
+and on this machine that call keeps succeeding after a process has exited —
+the process object survives while a handle is held (by the parent, by
+antivirus, or by a pid not yet reused), so a killed run was never taken up
+at the next start. The same test passes and fails by timing on night's own
+tree (it passed once in a worktree, failed on the rerun minutes later), so
+this is machine-level nondeterminism in night's new code, not a regression
+of this branch.
+
+**The fix.** `_process_alive` now asks the Windows kernel for the truth:
+`GetExitCodeProcess` — 259 (`STILL_ACTIVE`) is alive, any other value is
+done; when the code cannot be read, the conservative answer stands. POSIX
+is unchanged. This serves both callers: a killed run is taken up (FE30-7)
+and a stale lock from a dead-but-still-existing process is reclaimed. Two
+new tests in `tests/unit/test_file_lock_cross_platform.py`: a child that
+died is not alive — checked while the parent's handle is still open, so
+the process object is surely there and only the exit code can say the
+child is done; it fails on the pre-fix code — and a child that still runs
+is alive. Night's integration test is the end-to-end proof: it fails
+before the fix and passes after.
+
+**The suite.** After the fix, the full suite with the CI command:
+`7552 passed, 70 skipped, 25 deselected in 1053.81s (0:17:33)` — 0
+failed; the two killed-run tests now pass, and the two new liveness tests
+are added (7550 + 2 collected).
+
+**Commits.** The merge: `935bc08f`. The fix: `5fa3494c`.
+
 ## Open items and the queue after R1 — 2026-12-30
 
+- **Next: S7** (profiles, required points, the skill at the right moment):
+  the profile data in `src/config/quality/profiles.json`, the `security`
+  key in the user preferences (`src/core/config_loader.py`), the gating
+  hooks in `src/core/orchestration/unfinished.py`, and the Windows path
+  identity of a project folder. Q9's forward reference — the part of the
+  skill a request holds, at most 30 lines — stays open until S7 builds it.
 - **TUI tickets (owner, 2026-12-30).** Division: qwen4 finishes R1 first;
   the owner takes TUI-21 (approval shown twice, fills half of a small
   window), TUI-22 (typing `/` shows no list of commands) and TUI-23 (the
-  context size shows three different numbers) now, so the two do not edit
-  the same files; TUI-19 (one-line install and update, like OpenCode)
-  comes after those; TUI-9 (plan mode can write plan documents) and TUI-17
-  (browser view) later. Sign-off needs TUI-21, 22, 23; TUI-19 is needed
-  before other people use it. The TUI files belong to the owner's tickets;
-  this branch touches none of them.
+  context size shows three different numbers), TUI-19 (one-line install
+  and update, like OpenCode) after those, TUI-9 (plan mode can write plan
+  documents) and TUI-17 (browser view) later. The owner's TUI-20 to TUI-24
+  work landed on `origin/review/night` and is merged into this branch
+  (`935bc08f`); the branch's own commits touch no TUI files. Sign-off
+  needs TUI-21, 22, 23; TUI-19 is needed before other people use it.
 - **S2 reviewer quiz.** The done-when of S2 needs the quiz numbers:
   `python scripts/eval_review.py --repeats 5` (cases in
   `benchmarks/review/cases.json`, graded against the local model server at
