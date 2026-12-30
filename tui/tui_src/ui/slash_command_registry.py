@@ -42,14 +42,6 @@ _SIMPLE_COMMANDS: dict[str, tuple[str, bool]] = {
 }
 
 
-def build_simple_slash_handlers(mixin: object) -> dict[str, SlashHandler]:
-    """Build the full catalog for callers that explicitly need it."""
-    return {
-        cmd: SlashHandler(getattr(mixin, name), pass_args)
-        for cmd, (name, pass_args) in _SIMPLE_COMMANDS.items()
-    }
-
-
 def resolve_simple_slash_handler(mixin: object, cmd: str) -> Optional[SlashHandler]:
     """Bind only the requested handler; unknown commands touch no host state."""
     spec = _SIMPLE_COMMANDS.get(cmd.lower())

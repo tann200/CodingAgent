@@ -36,8 +36,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
-import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -197,22 +195,6 @@ def normalize_providers_payload(raw: Any) -> List[Dict[str, Any]]:
     return []
 
 
-def normalize_file_or_none(path: Path | str) -> Optional[List[Dict[str, Any]]]:
-    """Read and normalize a providers.json file, or None on failure."""
-    try:
-        text = Path(path).read_text(encoding="utf-8")
-    except (OSError, ValueError):
-        return None
-    if not text.strip():
-        return None
-    try:
-        raw = json.loads(text)
-    except json.JSONDecodeError:
-        _logger.debug("provider_schema: invalid JSON in %s", path)
-        return None
-    return normalize_providers_payload(raw)
-
-
 def load_providers_file(path: Path | str) -> List[Dict[str, Any]]:
     """Read and normalize a providers.json file.  Returns [] on any failure."""
     try:
@@ -227,46 +209,6 @@ def load_providers_file(path: Path | str) -> List[Dict[str, Any]]:
         _logger.debug("provider_schema: invalid JSON in %s", path)
         return []
     return normalize_providers_payload(raw)
-
-
-def write_providers_file(path: Path | str, entries: List[Dict[str, Any]]) -> bool:
-    """Atomically write internal flat entries as the nested on-disk payload."""
-    target = Path(path)
-    payload = serialize_providers_payload(entries)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        from src.core.io_utils import atomic_write_json
-
-        if atomic_write_json(target, payload):
-            return True
-    except Exception:
-        pass
-    fd = None
-    tmp = None
-    try:
-        fd, tmp = tempfile.mkstemp(dir=str(target.parent), suffix=".tmp")
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            fd = None
-            json.dump(payload, handle, indent=2, ensure_ascii=False)
-            try:
-                handle.flush()
-                os.fsync(handle.fileno())
-            except OSError:
-                pass
-        os.replace(tmp, str(target))
-        return True
-    except Exception:
-        try:
-            if fd is not None:
-                os.close(fd)
-        except OSError:
-            pass
-        try:
-            if tmp and os.path.exists(tmp):
-                os.unlink(tmp)
-        except OSError:
-            pass
-        raise
 
 
 def merge_provider_entry(

@@ -158,3 +158,12 @@ another run `.git/hooks/pre-commit` written, which runs with the rights of the u
 FE30-4 and `git_commit` of the agent itself: the commit tool has to keep working, so the protection is for scripts, not for that tool.
 
 **New tests must use dirty projects:** `\r\n`, old warnings, old failing tests, files of other encodings. That is why these findings stayed hidden.
+
+## Addendum, the same day: repairs
+
+All findings FE30-1 to FE30-17 were repaired on `review/night` after this audit; the [tasklist](../TASKLIST.md) names the test of each. The text above stays as it was found.
+
+- **FE30-18 (High), missed by the audit:** a question that the model answered with the help of a command ended as "failed", even with `ls`. The exit code 1 stood in the results of check 6 and was taken for the refused commands. Repaired.
+- **FE30-3 had a second half:** on Windows, an edit of a file with `\n` gave every line `\r\n`. Repaired with it.
+- **Limits that stay:** a project that is trusted for the first time after a run wrote into it is taken as it is then. A folder given with `--plugin-dir` is not asked about. On native Windows a script can still delete `.git`; that is reported, not prevented.
+- **Unused names (FE30-14):** what nothing touched is gone, with two old functions and the three tests that only tested them. Small helpers that tests use stay.

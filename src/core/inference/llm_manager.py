@@ -389,42 +389,6 @@ def save_provider(
 
 
 # Backwards compatible aliases expected by adapters
-def lm_resolve_config_path(path: Optional[str] = None) -> Path:
-    return resolve_config_path(path)
-
-
-def lm_load_provider(path: Optional[str] = None) -> Any:
-    return load_provider(path)
-
-
-def lm_save_provider(
-    data: Any, path: Optional[str] = None, initial_path: Optional[Path] = None
-) -> bool:
-    return save_provider(data, path=path, initial_path=initial_path)
-
-
-def lm_select_model_name(
-    models: List[Any], requested: Optional[str] = None
-) -> Optional[str]:
-    return select_model_name(models, requested)
-
-
-def lm_call_requests(method: str, url: str, **kwargs) -> Any:
-    return call_requests(method, url, **kwargs)
-
-
-def lm_post_stream_compatible(
-    url: str,
-    json_data: Any = None,
-    headers: Optional[Dict[str, str]] = None,
-    timeout: Optional[float] = None,
-):
-    # delegate to post_stream_compatible but adapt signature
-    return post_stream_compatible(
-        url, json_data=json_data, headers=headers, timeout=timeout
-    )
-
-
 def _camelize(s: str) -> str:
     """Convert a snake_case or hyphenated string to CamelCase."""
     parts = [x for x in s.replace("_", " ").split() if x]

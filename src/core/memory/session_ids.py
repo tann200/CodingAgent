@@ -66,12 +66,4 @@ def resolve_session_id(candidate: Optional[str], *, context: str) -> str:
     return fallback
 
 
-def reset_fallback_for_tests() -> None:
-    """Test seam: clear the per-process fallback id and the warning memo."""
-    global _fallback_id
-    with _lock:
-        _fallback_id = None
-        _warned_contexts.clear()
-
-
-__all__ = ["resolve_session_id", "reset_fallback_for_tests", "FALLBACK_PREFIX"]
+__all__ = ["resolve_session_id", "FALLBACK_PREFIX"]

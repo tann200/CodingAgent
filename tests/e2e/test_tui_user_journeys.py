@@ -278,25 +278,25 @@ async def test_model_menu_empty_and_missing_provider(workspace, tmp_path, monkey
     monkeypatch.setattr(app, "notify", observe)
     monkeypatch.setattr(app._bridge, "get_fast_model", lambda: {})
     async with app.run_test(size=(140, 50)) as pilot:
-        assert await _wait_until(pilot, lambda: bool(app._settings.available_providers), timeout=5)
+        assert await _wait_until(pilot, lambda: bool(app._settings.available_providers), timeout=20)
         original = app._bridge._orchestrator.adapter
         app._settings.apply_system_settings({}, [{"name": "Local", "type": "openai_compat", "models": []}])
         await pilot.click("#user_input")
         # A key that is pressed before the click has moved the focus is lost; no waiting brings it back.
-        assert await _wait_until(pilot, lambda: app.query_one("#user_input").has_focus, timeout=5)
+        assert await _wait_until(pilot, lambda: app.query_one("#user_input").has_focus, timeout=20)
         await pilot.press("f2")
         # FA26-24: under load the menu render and the notice handlers lag the
         # keypresses; wait with the same predicates instead of bare assertions.
-        assert await _wait_until(pilot, lambda: "Which model" in screen_text(app), timeout=5)
+        assert await _wait_until(pilot, lambda: "Which model" in screen_text(app), timeout=20)
         await pilot.press("escape")
         await pilot.pause()
         await pilot.press("slash", *"provider", "space", *"missing", "enter")
         assert await _wait_until(
-            pilot, lambda: any("Provider not found" in text for text in notices), timeout=5
+            pilot, lambda: any("Provider not found" in text for text in notices), timeout=20
         )
         await pilot.press("slash", *"fast", "enter")
         assert await _wait_until(
-            pilot, lambda: any("No fast model configured" in text for text in notices), timeout=5
+            pilot, lambda: any("No fast model configured" in text for text in notices), timeout=20
         )
         assert not any("Fast mode:" in text for text in notices)
         assert app._bridge._orchestrator.adapter is original

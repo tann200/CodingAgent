@@ -45,6 +45,7 @@ from typing import Any, Dict, List, Mapping, Optional
 from src.tools import git_folder
 
 _ORIG_SUBPROCESS_RUN = subprocess.run
+_CHECK_SCRIPTS = Path(__file__).resolve().parents[1] / "config" / "packs"  # beside Python in a package, elsewhere in a source folder
 
 _SANDBOX_SECRET_ENV_TOKENS = (
     "API_KEY", "SECRET", "TOKEN", "PASSWORD", "PASSWD", "PRIVATE_KEY", "CREDENTIAL", "AUTH",
@@ -384,7 +385,7 @@ def _build_bwrap_args(
             args += ["--ro-bind", d, d]
 
     # Mount the active Python environment and base prefix if they exist and are outside standard paths
-    for pfx in (sys.prefix, getattr(sys, "base_prefix", None)):
+    for pfx in (sys.prefix, getattr(sys, "base_prefix", None), str(_CHECK_SCRIPTS)):
         if pfx:
             p_res = str(Path(pfx).resolve())
             if Path(p_res).exists() and not any(

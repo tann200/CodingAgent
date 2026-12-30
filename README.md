@@ -61,4 +61,4 @@ pre-commit install                   # the quick checks before each commit
 python scripts/gates.py              # style, types and all tests, without a real model
 ```
 
-GitHub runs the same checks for each pull request, on three systems, and scans all commits for secrets with gitleaks.
+GitHub runs the same checks for each pull request on Linux and Windows, the window also on macOS, and scans all commits for secrets with gitleaks.

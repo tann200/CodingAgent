@@ -225,6 +225,7 @@ def build_sandbox_exc_profile(
             sys.base_prefix,
             sys.exec_prefix,
             str(Path(sys.executable).resolve().parent.parent),
+            str(Path(__file__).resolve().parents[1] / "config" / "packs"),
         ):
             try:
                 pr = Path(py_root).resolve()

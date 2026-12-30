@@ -641,7 +641,9 @@ def build_doctor_diagnosis(args: Any = None) -> Dict[str, Any]:
             )
 
         provider_results.append(res)
-        if res.get("recommendations"):
+        # A service on the internet that nobody chose needs no key (FE30-16).
+        wanted = provider_filter or str(res.get("provider") or "").lower() == str((effective_route.get("provider") or {}).get("value") or "").lower()
+        if res.get("recommendations") and (wanted or res.get("status") != "no_credentials"):
             all_recommendations.extend(res["recommendations"])
 
     # The route is built without asking a server; show what this one reported.
@@ -664,7 +666,7 @@ def build_doctor_diagnosis(args: Any = None) -> Dict[str, Any]:
         overall_status = "error"
     elif online_count == 0 and len(provider_results) > 0:
         overall_status = "offline"
-    elif any(p.get("status") in ("warning", "no_credentials") for p in provider_results):
+    elif all_recommendations and any(p.get("status") in ("warning", "no_credentials") for p in provider_results):
         overall_status = "warning"
 
     # Zero-config local runtime auto-tune profile (TASK-27)
