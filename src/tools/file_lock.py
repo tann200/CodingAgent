@@ -68,16 +68,47 @@ def _process_alive(pid: int) -> bool:
     POSIX raises ESRCH for a dead pid; Windows maps "no such process" to
     EINVAL, so both are treated as dead here. EPERM/EACCES means the process
     exists but cannot be signalled by us, which is conservatively alive.
+
+    Windows additionally keeps the process object — and ``os.kill(pid, 0)``
+    succeeding — after the process has exited, while a handle is held (by
+    the parent, by antivirus, or by a pid not yet reused).  There the exit
+    code decides: 259 (STILL_ACTIVE) is alive, any other value is done
+    (FE30-7: a killed run must be taken up at the next start).
     """
     try:
         os.kill(pid, 0)
-        return True
+        return _windows_alive(pid)
     except OSError as e:
         if e.errno in (errno.ESRCH, errno.EINVAL):
             return False
         return True
     except Exception:
         return True
+
+
+def _windows_alive(pid: int) -> bool:
+    """Whether *pid* is alive after ``os.kill(pid, 0)`` succeeded.
+
+    On other platforms ``os.kill`` is the whole answer.  On Windows the
+    kernel is asked for the exit code: a dead process whose object still
+    exists answers with its real exit code, not STILL_ACTIVE (259).  When
+    the code cannot be read, the conservative answer stands.
+    """
+    if sys.platform != "win32":
+        return True
+    import ctypes
+
+    kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]  # Windows only
+    handle = kernel32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
+    if not handle:
+        return True
+    try:
+        code = ctypes.c_ulong()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return True
+        return code.value == 259  # STILL_ACTIVE
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 def _is_network_filesystem(path: Path) -> bool:
