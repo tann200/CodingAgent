@@ -39,7 +39,7 @@ def format_doctor_tui_markup(diag: Dict[str, Any]) -> str:
         r_dest = route.get("destination") or {}
         r_cred = route.get("credential") or {}
         r_perm = route.get("permission_mode") or {}
-        r_ctx = route.get("requested_context") or {}
+        r_ctx = route.get("context") or {}
         lines.append("[bold]Active Route[/]")
         lines.append(
             f"  • Route:       [bold]{_e(r_prov.get('value') or '(none)')}[/] ({_e(r_prov.get('source', 'none'))}) / "
@@ -49,9 +49,8 @@ def format_doctor_tui_markup(diag: Dict[str, Any]) -> str:
         lines.append(
             f"  • Destination: {_e(r_dest.get('value', 'unknown'))} @ {ep_val} ({_e(r_ep.get('source', 'none'))})"
         )
-        ctx_text = f"requested {_e(r_ctx.get('value') or '—')} ({_e(r_ctx.get('source', 'unknown'))})"
-        if route.get("served_context"):
-            ctx_text += f", served {_e(route['served_context'])}"
+        size = str(r_ctx.get("value") or "")
+        ctx_text = f"{int(size):,} tokens ({_e(r_ctx.get('detail'))})" if size.isdigit() else "unknown"
         lines.append(f"  • Context:     {ctx_text}")
         lines.append(
             f"  • Security:    credential {_e(r_cred.get('value', 'unknown'))} ({_e(r_cred.get('source', 'none'))}) | "

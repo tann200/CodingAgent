@@ -119,17 +119,11 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         except Exception:
             pass
 
-        # SPEC-P3.3: Dynamically scale token budget limit in sidebar based on routed model profile
+        # SPEC-P3.3: Dynamically scale token budget limit in sidebar for the model in use
         ctx = getattr(event, "context_window", None)
         if not ctx and getattr(event, "model", None) and event.model != getattr(self, "_sized_model", None):
             try:
-                from ._bridge_ui_services import BridgeUiServicesMixin
-
-                profile_ctx = BridgeUiServicesMixin.get_model_context_window(
-                    str(event.model)
-                )
-                if profile_ctx:
-                    ctx = profile_ctx
+                ctx, self._context_source = self._bridge.context_in_use(str(event.provider or ""), str(event.model))
             except Exception:
                 pass
         if ctx and ctx > 0:

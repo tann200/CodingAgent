@@ -169,8 +169,9 @@ the server at the start of each task and uses all of it, for every model size; r
 the answer stays free. Before the context is full, the history is summarized with its
 facts and notes. To use less for one model, choose a number under *Context* in the settings, or add `"modelContextLimits":
 {"qwen4-35b-a3b": 128000}` to the provider's `options`. `codingagent doctor` shows the
-size in use and the server's. If the server does not report a size, defaults per model
-size apply.
+size in use and the server's. If the server does not report a size, the number you choose applies,
+else a default per model size. The sidebar, the settings, `/status` and `codingagent status`
+show the same size and where it comes from: your limit, the server, the settings, or an assumption.
 
 On Basalt, a 35B model also gets its own earlier thinking back with each request.
 `"keepThinking": false` in the provider entry turns that off.
@@ -237,7 +238,11 @@ and any files that still need recovery.
 `/project` opens another one. The TUI needs no special terminal, font or program: consoles with a small font, such as the
 classic Windows console and the text console of Linux, get plain characters (`CODINGAGENT_PLAIN_CHARS`, 1 or 0, decides otherwise).
 
-In chat, press `Tab` repeatedly to cycle through matching slash commands.
+A question for permission stands above the message box with the whole command; `Tab`, then the arrow keys, reads on
+in a long one. Your answer stays as one line in the conversation.
+
+`/` shows the commands and what each one does. Type on to filter, choose with the arrow keys, take one with
+`Tab` or `Enter`; `Enter` after a whole command runs it. `Tab` again goes to the next one, `Esc` closes the list.
 `Esc` closes an open dropdown before closing its dialog. Closing a menu
 returns you to your draft. `/timeline` lets you filter the conversation and
 press `Enter` to show a preview of the selected turn in chat.

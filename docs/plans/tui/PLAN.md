@@ -132,6 +132,8 @@ now and then get a real cause or are replaced. Tests that prove the same as a jo
 
 ## TUI-21 — One place for an approval
 
+Done 2026-12-30.
+
 Size S. **Files:** `_app_message_handlers_mixin.py`, `components/approval_bar.py`, `approval_ui.py`
 
 **Do:** the question and its buttons only above the message box. In the conversation one line after the answer: what was asked, and allowed or denied.
@@ -143,6 +145,8 @@ replaces here, so change them and say so in the report. Several questions at onc
 
 ## TUI-22 — `/` shows the commands
 
+Done 2026-12-30.
+
 Size M. **Files:** `components/chat_input.py`, `components/chat_mixin.py`, `components/file_picker` (the list for `@` files is the model)
 
 **Do:** `/` opens a list above the message box with name and explanation (`chat_input.py` has both). Letters filter, up and down choose, `Enter` or `Tab` takes it, `Esc` closes.
@@ -153,6 +157,8 @@ most eight lines on 80x24. An invisible list once caught the keys: when nothing 
 **Test:** a journey with keys only, at both sizes.
 
 ## TUI-23 — One number for the context
+
+Done 2026-12-30.
 
 Size S. **Do:** sidebar, line under the message box, settings and `codingagent status` take the size from one function: the limit of the user for this model, else what the
 server says, else the default; and show which of the three it is.

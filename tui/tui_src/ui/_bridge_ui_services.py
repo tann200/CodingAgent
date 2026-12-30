@@ -263,19 +263,6 @@ class BridgeUiServicesMixin(BridgeProviderServicesMixin, AgentBridgeProtocol):
     # ── Model/security/permission lookups ──────────────────────────────────
 
     @staticmethod
-    def get_model_context_window(model: str) -> int | None:
-        try:
-            mod = _load_backend_module(
-                "src.core.inference.model_capability_profile",
-                "src/core/inference/model_capability_profile.py",
-            )
-            profile = mod.get_model_profile(str(model))
-            value = getattr(profile, "max_context", None) if profile else None
-            return int(value) if value else None
-        except Exception:
-            return None
-
-    @staticmethod
     def is_secret_path(path: Any) -> bool:
         try:
             mod = _load_backend_module(

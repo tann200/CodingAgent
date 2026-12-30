@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any, Dict
 
 from src.cli.terminal_output import colors
+from src.core.inference.context_in_use import in_words
 
 _C = colors()
 _C_RESET = _C["reset"]
@@ -39,7 +40,7 @@ def print_doctor_report(payload: Dict[str, Any]) -> None:
         r_dest = route.get("destination") or {}
         r_cred = route.get("credential") or {}
         r_perm = route.get("permission_mode") or {}
-        r_ctx = route.get("requested_context") or {}
+        r_ctx = route.get("context") or {}
         print(f"{_C_BOLD}[0] Active Configuration & Route{_C_RESET}")
         print(
             f"  • Route:        {r_prov.get('value') or '(none)'} ({r_prov.get('source', 'none')}) / "
@@ -49,9 +50,7 @@ def print_doctor_report(payload: Dict[str, Any]) -> None:
             f"  • Destination:  {r_dest.get('value', 'unknown')} @ {r_ep.get('value') or '(none)'} "
             f"({r_ep.get('source', 'none')})"
         )
-        ctx_desc = f"requested {r_ctx.get('value') or '—'} ({r_ctx.get('source', 'unknown')})"
-        if route.get("served_context"):
-            ctx_desc += f", served {route['served_context']}"
+        ctx_desc = in_words(r_ctx) or "unknown"
         print(f"  • Context:      {ctx_desc}")
         print(
             f"  • Security:     credential {r_cred.get('value', 'unknown')} ({r_cred.get('source', 'none')}) | "

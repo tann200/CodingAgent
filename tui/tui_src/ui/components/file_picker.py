@@ -52,10 +52,11 @@ class FilePickerOverlay(Static):
         for i, path in enumerate(shown, first):
             safe_path = escape(path)
             if notes is not None:
-                safe_path = f"{escape(path.ljust(width))}  {escape(notes.get(path, ''))}"
+                safe_path = f"{escape(path.ljust(width))}  [#b0b0b0]{escape(notes.get(path, ''))}[/]"
             if i == selected:
                 lines.append(f"[bold white on #003f6f] {safe_path} [/bold white on #003f6f]")
             else:
                 lines.append(f"[cyan] {safe_path}[/cyan]")
+        self.border_subtitle = f"{selected + 1} of {len(matches)}" if len(matches) > _ROWS else ""
         self.update("\n".join(lines))
         self.display = True

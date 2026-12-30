@@ -8,24 +8,20 @@ from tui.tui_src.ui._app_message_handlers_mixin import AppMessageHandlersMixin
 from tui.tui_src.ui.bus import ModelRoutingEvent
 
 
-def test_model_routing_scales_context_window():
+def test_another_model_brings_the_size_that_a_run_uses():
+    """TUI-23: not the size in a table of models, which the run does not use."""
     class DummyApp(AppMessageHandlersMixin):
         def __init__(self):
             self.context_window = 32000
             self.total_tokens = 0
             self.query_one = MagicMock()
+            self._bridge = MagicMock()
+            self._bridge.context_in_use.return_value = (65_536, "assumed, not reported")
 
     app = DummyApp()
-
-    # Route to a model with 1,000,000 token context
-    ev = ModelRoutingEvent(
-        provider="gemini",
-        model="gemini-1.5-pro",
-    )
-    app.handle_model_routing(ev)
-
-    # Context window should scale up from 32000 to the model profile max_context (>= 1,000,000)
-    assert app.context_window >= 1_000_000
+    app.handle_model_routing(ModelRoutingEvent(provider="gemini", model="gemini-1.5-pro"))
+    app._bridge.context_in_use.assert_called_once_with("gemini", "gemini-1.5-pro")
+    assert (app.context_window, app._context_source) == (65_536, "assumed, not reported")
 
 
 @pytest.mark.asyncio

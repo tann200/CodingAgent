@@ -135,6 +135,8 @@ class BridgeProviderServicesMixin(AgentBridgeProtocol):
             "src.core.inference.effective_route",
             "src/core/inference/effective_route.py",
         )
+        from src.core.inference.context_in_use import in_words
+
         route = eff.build_effective_route(working_dir)
         lines = [
             f"Provider:    {route.provider.value or '(none)'} (from {route.provider.source}, applies: {route.applies.get('provider', 'next run')})",
@@ -146,15 +148,8 @@ class BridgeProviderServicesMixin(AgentBridgeProtocol):
                 else ""
             ),
         ]
-        ctx_parts: list[str] = []
-        if route.requested_context.value:
-            ctx_parts.append(
-                f"requested {route.requested_context.value} ({route.requested_context.source}, applies: {route.applies.get('requested_context', 'restart')})"
-            )
-        if route.served_context:
-            ctx_parts.append(f"served {route.served_context}")
-        if ctx_parts:
-            lines.append(f"Context:     {', '.join(ctx_parts)} tokens")
+        if context := in_words(route.to_dict()["context"]):
+            lines.append(f"Context:     {context}")
         if route.policy:
             lines.append(
                 f"Policy:      {route.policy.get('tier', '—')} / {route.policy.get('toolset', '—')} "
@@ -412,6 +407,13 @@ class BridgeProviderServicesMixin(AgentBridgeProtocol):
 
         return model_choices(current) if online else model_choices(current, ask=None)
 
+    def context_in_use(self, provider: str = "", model: str = "") -> tuple[int, str]:
+        """The size that a run has now, and where it comes from. Every part of the window shows this one."""
+        from src.core.inference.effective_route import build_effective_route
+
+        field = build_effective_route(getattr(self, "_working_dir", None), provider=provider or None, model=model or None).context
+        return (int(field.value) if field.value.isdigit() else 0), field.detail
+
     @staticmethod
     def context_limit(provider: str, model: str) -> int:
         from src.core.inference.own_providers import context_limits
@@ -446,10 +448,18 @@ class BridgeProviderServicesMixin(AgentBridgeProtocol):
                 size = ask()
                 if isinstance(size, int) and size > 0:
                     self._schedule_callback(self._on_provider_context_window, {"context_window": size, "provider": provider})
+                else:  # the size of the model before must not stay
+                    self._schedule_callback(self._on_no_context_size)
             except Exception as exc:
                 logger.debug("no context size: %s", type(exc).__name__)
 
         pool.submit(work)
+
+    def _on_no_context_size(self) -> None:
+        from src.core.inference.provider_context import set_active_context_length
+
+        set_active_context_length(0)
+        self._seed_context_window_from_config()
 
     @staticmethod
     def own_server(key: str) -> dict[str, Any]:

@@ -176,8 +176,8 @@ class BridgeSubscriptionsMixin(AgentBridgeProtocol):
             schedule()
 
     def _seed_context_window_from_config(self) -> None:
-        """Seed the token budget monitor and sidebar with the providers.json
-        context_length immediately after setup_subscriptions() completes.
+        """Seed the token budget monitor and sidebar with the size that a run
+        has (TUI-23) immediately after setup_subscriptions() completes.
 
         This avoids the race condition where ProviderManager.initialize() fires
         ``provider.context_window`` before setup_subscriptions() has registered
@@ -185,16 +185,8 @@ class BridgeSubscriptionsMixin(AgentBridgeProtocol):
         and the sidebar to fall back to the 32,768 default.
         """
         try:
-            from src.core.inference.provider_context import (  # type: ignore[import]
-                _load_active_context_length,
-                set_active_context_length,
-            )
-
-            ctx = _load_active_context_length()
-            if ctx and ctx > 0:
-                # Persist to the provider_context module so all consumers see it
-                set_active_context_length(ctx)
-
+            ctx, source = self.context_in_use()
+            if ctx > 0:
                 # Seed the token monitor under the "default" session (used before
                 # the first task starts) so get_budget("default").max_tokens is
                 # correct when the first token.budget event arrives.
@@ -214,7 +206,7 @@ class BridgeSubscriptionsMixin(AgentBridgeProtocol):
                 try:
                     from tui.tui_src.ui.events import UpdateSettings
 
-                    self._post(UpdateSettings(updates={"context_window": ctx}))
+                    self._post(UpdateSettings(updates={"context_window": ctx, "context_source": source}))
                 except Exception:
                     pass
         except Exception:

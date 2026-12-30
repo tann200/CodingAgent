@@ -228,7 +228,8 @@ class SettingsScreen(ModalScreen):
                         allow_blank=False,
                     )
 
-                yield from build_context_section(getattr(self.app, "_model_in_use", tuple)())
+                yield from build_context_section(
+                    getattr(self.app, "_model_in_use", tuple)(), getattr(self.app, "context_window", 0), getattr(self.app, "_context_source", ""))
 
                 # ── API Keys / Provider Auth ───────────────────────────────
                 yield Label("Servers and keys", classes="section_title")

@@ -64,6 +64,8 @@ def learn_from_the_run(app: Any, receipt: Mapping[str, Any]) -> None:
 def show_sidebar(app: Any) -> None:
     """Parts of the sidebar without content take no room."""
     app.query_one("#sb_session").display = bool(app.pending_tasks or app.queue_size or app._pending_perm_count)
+    source = getattr(app, "_context_source", "")
+    app.query_one("#sb_context_title", Label).update("CONTEXT" + (f" [dim]{escape(source)}[/]" if source else ""))
     app.query_one("#sb_cost").display = app._session_cost > 0
     for name in ("#sb_files_title", "#sb_files"):
         app.query_one(name).display = bool(app._modified_files)

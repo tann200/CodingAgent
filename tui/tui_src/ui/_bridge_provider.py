@@ -69,21 +69,9 @@ class BridgeProviderMixin(AgentBridgeProtocol):
         except Exception:
             pass
 
-        # Derive context_window from the active provider's context_length field
-        # (providers.json), falling back to cfg.get("max_tokens") or 32_768.
-        # This ensures the sidebar TOKEN BUDGET max reflects the real config value
-        # rather than a hardcoded default.
-        _context_window: int = cfg.get("max_tokens", 0) or 0
-        if not _context_window:
-            try:
-                from src.core.inference.provider_context import (  # type: ignore[import]
-                    _load_active_context_length,
-                )
-
-                _context_window = _load_active_context_length()
-            except Exception:
-                _context_window = 32_768
-        if not _context_window:
+        try:
+            _context_window = self.context_in_use()[0] or 32_768
+        except Exception:
             _context_window = 32_768
 
         cls_sys = _import_event("SystemSettings")
@@ -404,7 +392,9 @@ class BridgeProviderMixin(AgentBridgeProtocol):
                 from tui.tui_src.ui.events import UpdateSettings
 
                 model = str(getattr(getattr(self._orchestrator, "adapter", None), "default_model", "") or "")
-                self._post(UpdateSettings(updates={"context_window": int(ctx), "told_for": model}))
+                size, source = self.context_in_use()
+                source = source if size == int(ctx) else "from the server"
+                self._post(UpdateSettings(updates={"context_window": int(ctx), "told_for": model, "context_source": source}))
             except Exception:
                 pass
             # Also propagate to the token_monitor so the budget limit reflects

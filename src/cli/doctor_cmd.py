@@ -30,6 +30,7 @@ from src.cli._helpers import (
 )
 from src.core.inference.hardware_capability_profile import detect_hardware
 from src.cli.terminal_output import colors
+from src.core.inference.context_in_use import WORDS as CONTEXT_WORDS
 from src.core.orchestration.graph.runtime_policy import (
     ModelRuntimePolicy,
     resolve_runtime_policy,
@@ -655,6 +656,11 @@ def build_doctor_diagnosis(args: Any = None) -> Dict[str, Any]:
             effective_route["requested_context"] = {
                 "value": str(res["policy"]["context_window"]), "source": "server",
                 "detail": "working limit within the size that the server reports",
+            }
+            size, limited = int(res["policy"]["context_window"]), int(res["policy"]["context_window"]) < int(served)
+            effective_route["context"] = {
+                "value": str(size), "source": "user_limit" if limited else "server",
+                "detail": CONTEXT_WORDS["user_limit" if limited else "server"],
             }
 
     # Compute overall health score
