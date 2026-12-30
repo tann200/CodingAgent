@@ -13,6 +13,7 @@ from src.core.inference.image_messages import with_pictures
 from src.core.inference.model_output_caps import apply_tier_call_policy
 from src.core.inference.stream_choice import call_with_stream, wants_stream
 from src.core.orchestration.graph.completion_contract import _MODIFYING_TOOL_NAMES
+from src.core.orchestration.graph.nodes.model_errors import failed_call
 from src.core.orchestration.graph.nodes.frontier_dispatch import (
     append_tool_result_to_history,
     capture_workspace_file_state,
@@ -196,16 +197,9 @@ async def call_llm_for_turn_impl(
     )
 
     record_turn_token_usage(orchestrator, response, model_name or provider_name)
-    if isinstance(response, dict) and response.get("ok") is False and (
-        response.get("streamed") or _call_kwargs.get("stream")
-    ):
-        # Surface the provider's error message so the user sees why the
-        # turn failed instead of a generic failure.
-        um = response.get("user_message") or ""
-        em = response.get("error") or {}
-        sc = em.get("status_code") if isinstance(em, dict) else None
-        detail = f"Provider stream failed (HTTP {sc}): {um}" if um else "Provider stream failed; retry the request"
-        raise RuntimeError(detail)
+    failure = failed_call(response, isinstance(response, dict) and bool(response.get("streamed") or _call_kwargs.get("stream")))
+    if failure:
+        raise RuntimeError(failure)
 
     content_text = _extract_content_text(response)
 

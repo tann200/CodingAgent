@@ -23,6 +23,9 @@ logger = logging.getLogger(__name__)
 #: Turns in a row without anything new: first a hint, then a new attempt.
 _HINT_AFTER = 6
 _STOP_AFTER = 15
+#: The same for the very same call again: there is nothing to wait for, and each turn of a local model is long.
+_HINT_AFTER_SAME = 3
+_STOP_AFTER_SAME = 6
 #: Turns without a new edit after which the model is asked to take stock.
 _TAKE_STOCK_EVERY = 60
 
@@ -30,6 +33,7 @@ _TAKE_STOCK_EVERY = 60
 _WAITING = "check_background_task"
 
 _ATTR = "_run_progress"
+NO_PROGRESS = "No progress"
 #: Times and ids differ in every result and say nothing.
 _NOISE = re.compile(
     r"\d+(?:\.\d+)?\s*(?:ms|s|sec|secs|seconds)\b|0x[0-9a-f]+|\d{4}-\d\d-\d\dT[\d:.]+\S*"
@@ -43,8 +47,11 @@ class _Progress:
         self.step = step
         self.seen: Set[str] = set()
         self.idle = 0
+        self.same = 0
+        self.last: List[tuple[str, str]] = []
         self.since_edit = 0
         self.stuck = False
+        self.turns = 0
 
 
 def _of_run(orchestrator: Any) -> _Progress:
@@ -99,13 +106,16 @@ def note_progress(orchestrator: Any, history: List[Dict[str, Any]]) -> List[Dict
             edited = edited or (tool in _FILE_MUTATING_TOOL_NAMES and not failed)
     progress.idle = 0 if new else progress.idle + 1
     progress.since_edit = 0 if edited else progress.since_edit + 1
-    if progress.idle >= _STOP_AFTER:
+    now = [(tool, arguments) for tool, arguments, _result in calls]
+    progress.same = progress.same + 1 if not new and now == progress.last else 0
+    progress.last = now
+    if progress.idle >= _STOP_AFTER or progress.same >= _STOP_AFTER_SAME:
         logger.info("progress: nothing new for %d turns", progress.idle)
-        progress.stuck, progress.idle = True, 0
+        progress.stuck, progress.turns, progress.idle, progress.same = True, progress.idle, 0, 0
         return history
-    if progress.idle == _HINT_AFTER:
+    if progress.idle == _HINT_AFTER or progress.same == _HINT_AFTER_SAME:
         hint = (
-            f"The last {_HINT_AFTER} turns brought nothing new: the same calls gave the same results. "
+            f"The last {progress.idle} turns brought nothing new: the same calls gave the same results. "
             "Say in one sentence what blocks you. Then try a different way, or, if the task is done, "
             "give your final answer and name what is still open."
         )
@@ -125,8 +135,8 @@ def repeat_or_stuck(orchestrator: Any, last_failed_sig: Optional[List[str]], las
     progress = getattr(orchestrator, _ATTR, None)
     if isinstance(progress, _Progress) and progress.stuck:
         progress.stuck = False
-        return f"No progress: {_STOP_AFTER} turns in a row repeated calls whose results were already known"
+        return f"{NO_PROGRESS}: {progress.turns} turns in a row repeated calls whose results were already known"
     return repeat_replan_trigger(last_failed_sig, last_tool_name)
 
 
-__all__ = ["note_progress", "repeat_or_stuck"]
+__all__ = ["NO_PROGRESS", "note_progress", "repeat_or_stuck"]

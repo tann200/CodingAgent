@@ -29,6 +29,7 @@ from src.core.orchestration.graph.nodes.frontier_completion import (
     plan_completion_patch,
 )
 from src.core.orchestration.graph.state import replace_state_list
+from src.core.orchestration.progress import NO_PROGRESS
 
 logger = logging.getLogger(__name__)
 
@@ -158,6 +159,8 @@ def finalize_frontier_exit(
             result["history"] = replace_state_list(guidance_hist)
         else:
             run_state["status"], run_state["outcome"] = "failed", "failed"
+            if str(replan_required or "").startswith(NO_PROGRESS):
+                run_state["stopped_at"] = "the model repeated the same steps, and they brought nothing new"
     elif mod_files:
         run_state["status"], run_state["outcome"] = "verifying", "verify"
     elif result.get("plan_completed") or (last_result and last_result.get("completed_without_tool")):
