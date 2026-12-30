@@ -25,7 +25,7 @@ from src.core.orchestration.graph.routing_constants import MAX_GRAPH_ROUNDS
 
 __all__ = ["run_agent_once_impl", "MAX_GRAPH_ROUNDS"]
 
-from src.core.orchestration.this_run import remember_files
+from src.core.orchestration.this_run import remember_files, say_when_nothing_changed
 from src.core.orchestration.inference_loop_responses import (
     _build_graph_failure_response,
     _build_success_response,
@@ -538,11 +538,11 @@ def _run_agent_once_with_runtime(
             _lifecycle_clock.mark_result_flush_start()
             _lifecycle_clock.mark_result_flush_end()
             loop_exit_response["timings"] = _lifecycle_clock.to_timings_dict()
-            loop_exit_response["receipt"] = build_task_receipt(
+            loop_exit_response["receipt"] = say_when_nothing_changed(orch, build_task_receipt(
                 result=loop_exit_response,
                 final_state=final_state,
                 clock=_lifecycle_clock,
-            )
+            ))
             from src.core.orchestration.durable_step_state import persist_terminal_receipt
 
             persist_terminal_receipt(orch, final_state, loop_exit_response["receipt"])

@@ -49,7 +49,7 @@ def short_receipt(receipt: Mapping[str, Any], end: str = "") -> str:
     rows = (
         ("Changed", receipt.get("files")), ("Checked", receipt.get("checks_passed")), ("Failed", receipt.get("checks_failed")),
         ("Not run", [name for name in receipt.get("tests_not_run") or [] if "test" in str(name).lower()]), ("Left behind", receipt.get("residual_files")),
-        ("Files", [_SETTLEMENTS.get(settlement, settlement)] if settlement not in kept else None),
+        ("Files", [_SETTLEMENTS.get(settlement, settlement)] if settlement not in kept and not receipt.get("changed_nothing") else None),
         ("Reason", [_REASONS.get(str(receipt["reason"]), receipt["reason"])] if receipt.get("reason") else None),
     )
     lines += [f"  {name:<12}{', '.join(str(item) for item in items)}" for name, items in rows if items]
@@ -75,7 +75,7 @@ def format_receipt_text(receipt: Mapping[str, Any]) -> str:
     if failed:
         lines.append(f"  Checks FAIL:  {', '.join(failed)}")
     lines.append(f"  Not run:      {', '.join(not_run) if not_run else 'none'}")
-    lines.append(f"  Settlement:   {settlement_words(settlement)}")
+    lines.append(f"  Settlement:   {'nothing was changed' if receipt.get('changed_nothing') else settlement_words(settlement)}")
     if residual:
         lines.append(f"  Residual:     {', '.join(residual)}")
     if reason:

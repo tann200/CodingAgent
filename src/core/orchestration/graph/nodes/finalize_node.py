@@ -307,6 +307,9 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
         )
         # The status of a question is decided above in run_state, not yet in the state.
         untouched = (not is_cancelled_or_failed) and left_everything_as_it_was(orchestrator, {**state, "run": run_state}, snap_id)
+        if is_cancelled_or_failed:  # only for the words at the end; it is undone in the same way
+            quiet = {**state, "run": {"status": "completed"}, "errors": [], "verification_passed": None}
+            orchestrator._stopped_without_a_change = left_everything_as_it_was(orchestrator, quiet, snap_id)
         can_commit = (not is_cancelled_or_failed) and (
             state.get("verification_passed") is True
             or state.get("use_verification") is False

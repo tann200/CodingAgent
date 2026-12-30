@@ -407,6 +407,13 @@ class BridgeProviderServicesMixin(AgentBridgeProtocol):
 
         return model_choices(current) if online else model_choices(current, ask=None)
 
+    @staticmethod
+    def is_local_address(address: str) -> bool:
+        """A server on this computer or in the own network needs no key, whatever its name is."""
+        from src.core.inference.server_context import is_local_server
+
+        return bool(address) and is_local_server(address)
+
     def context_in_use(self, provider: str = "", model: str = "") -> tuple[int, str]:
         """The size that a run has now, and where it comes from. Every part of the window shows this one."""
         from src.core.inference.effective_route import build_effective_route

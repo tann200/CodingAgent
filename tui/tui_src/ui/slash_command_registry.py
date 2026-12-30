@@ -33,6 +33,7 @@ _SIMPLE_COMMANDS: dict[str, tuple[str, bool]] = {
     "diff": ("_slash_diff", False),
     "unfinished": ("_slash_unfinished", True),
     "fork": ("_slash_fork", False),
+    "turbo": ("_slash_turbo", True),
     "copy": ("_slash_copy", True),
     "share": ("_slash_share", False),
     "export": ("_slash_share", False),

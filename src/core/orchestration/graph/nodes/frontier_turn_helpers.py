@@ -151,8 +151,9 @@ async def call_llm_for_turn_impl(
             orchestrator, runtime_policy, active_role=role
         )
 
+    from src.core.inference.server_context import runs_here
     _llm_timeout: int | None = 120
-    if (provider_name or "").lower() in ("", "llama_server", "mlx", "mlx_lm", "ollama", "strata", "basalt", "litellm"):  # TG-18: bundled local engines + presets
+    if (provider_name or "").lower() in ("", "llama_server", "mlx", "mlx_lm", "ollama", "strata", "basalt", "litellm") or runs_here(orchestrator):
         _llm_timeout = int(float(os.getenv("CODINGAGENT_LOCAL_TIMEOUT", "600")))
     try:
         from src.core.orchestration.project_settings import get_active_settings as _gas_fl

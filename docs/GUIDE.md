@@ -233,15 +233,22 @@ saved sessions, persisted prompt recall and transcript exports.
 | `Ctrl+L` | Console drawer |
 | `Ctrl+R` | Sessions |
 | `Shift+Tab` | Build or plan mode; in plan mode the model only reads |
+| `Ctrl+T` | Turbo: no questions, on or off |
 | `Esc` twice | Interrupt current work from chat (within 500 ms) |
 | `Alt+Y` / `Alt+A` / `Alt+N` | Allow / always allow where supported / deny; everywhere: `Tab`, then `Y`, `A` or `N`, or the mouse |
 
-For shell and file deletion requests, `Alt+A` leaves the decision pending.
-Use `Alt+Y` for one request or `Alt+N` to deny it. Interrupting a task
+For a command, `Alt+A` allows this kind for as long as the window is open; the question says what that covers, such as
+every `git diff` or every `python -m pytest`. For a deletion it covers all deletions of the session. A look into the
+project (`ls`, `cat`, `grep`, `git diff`, `git log` and the like, inside of the project) is not asked for.
+
+`Ctrl+T` or `/turbo` switches turbo on: commands and deletions run without a question until you switch it off or close
+the window, and `TURBO` stands under the message box. What CodingAgent refuses stays refused: secret files, `sudo`, moving
+files out of the project, programs that destroy disks, and your own deny rules. Use it on a Git branch. Interrupting a task
 denies its outstanding approvals. Check the receipt for rollback failures
 and any files that still need recovery.
 
 `codingagent --last-project` opens the project of the last time, or a list of projects on the first start.
+A start inside of a Git project opens the whole project, also from a folder in it.
 `/project` opens another one. The TUI needs no special terminal, font or program: consoles with a small font, such as the
 classic Windows console and the text console of Linux, get plain characters (`CODINGAGENT_PLAIN_CHARS`, 1 or 0, decides otherwise).
 

@@ -27,6 +27,8 @@ class PendingApproval:
     tool_name: str
     summary: str
     allow_always: bool = True
+    covers: tuple[str, ...] = ()  # what a yes for the session covers; empty: "always" is a rule that is stored
+    args: dict | None = None
     session_id: str = ""
     action_digest: str = ""
 
@@ -51,6 +53,11 @@ class ApprovalBar(Vertical):
     #approval_bar_title {
         height: auto;
         color: $text;
+    }
+    #approval_bar_covers {
+        height: auto;
+        max-height: 2;
+        color: $text-muted;
     }
     #approval_bar_asked {
         height: auto;
@@ -90,6 +97,7 @@ class ApprovalBar(Vertical):
     def compose(self) -> ComposeResult:
         with VerticalScroll(id="approval_bar_asked", can_focus=False):
             yield Static("", id="approval_bar_title", markup=True)
+        yield Static("", id="approval_bar_covers", markup=False)
         with Horizontal(id="approval_bar_actions"):
             yield Button("Allow (Alt+Y)", id="approval_bar_allow", variant="success")
             yield Button("Always (Alt+A)", id="approval_bar_always", variant="warning")
@@ -163,11 +171,15 @@ class ApprovalBar(Vertical):
             self.query_one("#approval_bar_asked").scroll_home(animate=False)
             always_btn = self.query_one("#approval_bar_always", Button)
             always_btn.display = item.allow_always
+            always_btn.label = "This session (Alt+A)" if item.covers else "Always (Alt+A)"
             hint = (
                 "[dim]or Tab, then Y, A or N[/]"
                 if item.allow_always
                 else "[dim]or Tab, then Y or N[/]"
             )
+            covers = self.query_one("#approval_bar_covers", Static)
+            covers.update(f"This session: {', '.join(item.covers)}")
+            covers.display = bool(item.covers)
             if lines > 7 or len(item.summary) > 400:
                 hint += "[dim], ↑↓ reads on[/]"
             self.query_one("#approval_bar_hint", Static).update(hint)

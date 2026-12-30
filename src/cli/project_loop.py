@@ -38,6 +38,20 @@ def options_for_next(options: list[str]) -> list[str]:
     return kept
 
 
+def project_of(start: str | Path) -> Path:
+    """The Git project that *start* is a part of, so that a start in ``scripts`` can read ``docs`` too.
+
+    The home folder is no project, also when it is kept in Git.
+    """
+    folder = Path(start).resolve()
+    for place in (folder, *folder.parents):
+        if place in (Path.home().resolve(), Path(place.anchor)):
+            break
+        if (place / ".git").exists():
+            return place
+    return folder
+
+
 def first_project(choose: Callable[[], str | None]) -> str | None:
     """The project of the last time, or the one the user chooses now."""
     from src.core.recent_projects import recent_projects

@@ -8,6 +8,7 @@ from typing import Any, Mapping
 from rich.markup import escape
 from textual.widgets import Label, Static
 
+from ._bridge_approvals import turbo
 from ._bridge_ui_services import BridgeUiServicesMixin
 
 _FINE = {"connected", "reachable", "model ready", "configured"}
@@ -25,7 +26,7 @@ def topic_of(text: str) -> str:
 
 
 def mode_words(app: Any) -> str:
-    return "PLAN" if app.active_role == "strategic" else "BUILD"
+    return "PLAN" if app.active_role == "strategic" else "TURBO" if turbo() else "BUILD"
 
 
 def model_words(app: Any) -> str:
@@ -41,8 +42,9 @@ def show_mode_line(app: Any) -> None:
     if state in _ASKING:  # nobody knows yet: no alarm
         provider, state = f"{provider} ({state})", "configured"
     server = escape(provider) if state in _FINE else f"[bold #ff5555]{escape(provider)}{f' ({escape(state)})' if state else ''}[/]"
-    color = ROLE_COLORS.get(app.active_role, "#3b82f6")
-    mode = f"[bold {color}]{mode_words(app)}[/]" + (" [dim](reads only)[/]" if app.active_role == "strategic" else "")
+    fast = mode_words(app) == "TURBO"
+    color = "#ff8800" if fast else ROLE_COLORS.get(app.active_role, "#3b82f6")
+    mode = f"[bold {color}]{mode_words(app)}[/]" + (" [dim](reads only)[/]" if app.active_role == "strategic" else " [dim](asks nothing)[/]" if fast else "")
     parts = [mode, escape(model_words(app)), f"[dim]{server}[/]" if state in _FINE else server]
     limit = int(app.context_window or 0)
     if app.total_tokens and limit:
@@ -104,6 +106,17 @@ def refresh(app: Any) -> None:
             show(app)
         except Exception:  # noqa: BLE001, S112 -- the display never stops the work
             continue
+
+
+def resized(app: Any, width: int) -> None:
+    """Fit the sidebar, and draw all again: the Windows console leaves parts of the old size on the screen."""
+    try:
+        app._apply_responsive_sidebar(width)
+        if (driver := getattr(app, "_driver", None)) is not None:
+            driver.write("\x1b[2J\x1b[?25l")
+        app.screen.refresh(layout=True)
+    except Exception:  # noqa: BLE001, S110 -- while the window opens or closes
+        pass
 
 
 def end_words(app: Any, seconds: float) -> str:

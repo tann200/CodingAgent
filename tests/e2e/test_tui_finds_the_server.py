@@ -88,7 +88,10 @@ def chosen(workspace, monkeypatch):  # noqa: F811
     prefs.selected_model_provider, prefs.selected_model_name = "llama_server", "qwen4-35b-a3b"
     prefs.data.setdefault("providers", {})["llama_server"] = {"base_url": f"http://127.0.0.1:{free_port()}/v1"}
     prefs.save()
-    return workspace
+    from src.core.inference.provider_context import set_active_context_length
+
+    yield workspace
+    set_active_context_length(0)
 
 
 def ports(monkeypatch, *numbers: int) -> None:

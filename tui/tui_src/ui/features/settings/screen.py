@@ -57,7 +57,7 @@ _LOCAL_PROVIDER_TYPES = {
 def _is_local_provider(p: dict) -> bool:
     """Return True if *p* is a local/self-hosted provider that needs no API key."""
     ptype = (p.get("type") or "").lower().replace("-", "_")
-    return ptype in _LOCAL_PROVIDER_TYPES
+    return ptype in _LOCAL_PROVIDER_TYPES or BridgeUiServicesMixin.is_local_address(str(p.get("base_url") or ""))
 
 
 def _valid_endpoint(value: str) -> bool:
@@ -685,7 +685,7 @@ class ProviderConfigScreen(ModalScreen):
         self.provider_id = provider_id
         self.provider_name = provider_name
         norm = provider_id.lower().replace("-", "_")
-        self._is_local = norm in self._LOCAL_IDS
+        self._is_local = norm in self._LOCAL_IDS or BridgeUiServicesMixin.is_local_address(existing_base_url)
         # Pre-fill with saved value, fallback to known default, then empty.
         self._initial_base_url = existing_base_url or self._DEFAULT_URLS.get(norm, "")
 

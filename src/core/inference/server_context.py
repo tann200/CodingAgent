@@ -33,6 +33,12 @@ def is_local_server(url: Optional[str]) -> bool:
     return address.is_loopback or address.is_private
 
 
+def runs_here(orchestrator: Any) -> bool:
+    """The model of this run is on this computer or in the own network, whatever the server is called."""
+    entry = getattr(getattr(orchestrator, "adapter", None), "provider", None)
+    return isinstance(entry, dict) and is_local_server(entry.get("base_url"))
+
+
 def _fetch_models(url: str, headers: Mapping[str, str]) -> List[Dict[str, Any]]:
     import requests
 

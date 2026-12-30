@@ -156,3 +156,15 @@ def test_a_double_click_that_fails_says_so(tmp_path: Path):
     assert clicked.returncode == 1
     elsewhere = _start(["cmd", "/c", str(start)], tmp_path)
     assert "got --last-project" not in elsewhere.stdout, "in a project folder that project opens"
+
+
+def test_a_start_in_a_part_of_a_project_opens_the_project(tmp_path: Path, monkeypatch):
+    from src.cli.project_loop import project_of
+
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "work" / ".git").mkdir(parents=True)
+    (tmp_path / "work" / "scripts" / "deep").mkdir(parents=True)
+    (tmp_path / "plain" / "notes").mkdir(parents=True)
+    assert project_of(tmp_path / "work" / "scripts" / "deep") == (tmp_path / "work").resolve()
+    assert project_of(tmp_path / "plain" / "notes") == (tmp_path / "plain" / "notes").resolve(), "the home folder is no project"

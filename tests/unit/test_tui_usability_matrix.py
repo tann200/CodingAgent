@@ -129,14 +129,16 @@ async def test_tui_resize_and_streaming_while_modal_holds_focus(
     app = AgentApp(working_dir=tmp_path)
     async with app.run_test(size=initial_size) as pilot:
         await pilot.pause()
-        # Provider status progression renders plain-text labels without relying on color
+        # Provider status progression renders plain-text labels without relying on color.
+        # TUI-25: the line is about the server in use; another one does not take its place.
+        in_use = app._model_in_use()[0]
         for status, expected in (
             ("configured", "configured"),
             ("checking", "checking"),
             ("reachable", "reachable"),
             ("model_ready", "model ready"),
         ):
-            app.post_message(ProviderStatusChangeEvent(provider="llama_server", new_status=status, old_status=""))
+            app.post_message(ProviderStatusChangeEvent(provider=in_use, new_status=status, old_status=""))
             await pilot.pause()
             assert expected in str(app.query_one("#sb_provider", Static).render())
 

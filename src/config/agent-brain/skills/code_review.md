@@ -1,13 +1,13 @@
 ---
 name: code_review
 description: Structured diff review for correctness, edge cases, style, and test coverage.
-triggers: [review, pr, pull request, code quality, LGTM]
+triggers: [review of a code change, pull request, code quality]
 roles: [reviewer, analyst]
 ---
 # Skill: Code Review
 
 ## When to Use
-Apply when asked to review a pull request, diff, or code change. Also apply proactively when you have just written or modified code and want to self-review before completing a task.
+Apply when asked to review a pull request, diff, or code change. Also apply proactively when you have just written or modified code and want to self-review before completing a task. A request to review documents, a plan or a text is not this: read those files themselves.
 
 ## Strategy
 Systematic multi-pass review: correctness first, then security, then style. Never approve code you cannot explain.

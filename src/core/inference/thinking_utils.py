@@ -460,7 +460,7 @@ def sends_thinking_back(provider: object, kwargs: dict) -> bool:
     template shows the model an empty thought for each earlier step.  Internet APIs
     may refuse the field.  Off with ``keepThinking: false`` in the provider entry.
     """
-    if not isinstance(provider, dict) or str(provider.get("name") or "").strip().lower() != "basalt":
+    if not isinstance(provider, dict) or not str(provider.get("name") or "").strip().lower().startswith("basalt"):
         return False
     if kwargs.get("policy_tier") in ("nano", "compact"):
         return False

@@ -111,8 +111,9 @@ async def test_approval_ownership_scoped_to_session(
         )
         bar = app_b.query_one("#approval_bar", ApprovalBar)
         assert await _wait_until(pilot, lambda: bar.has_class("visible"), timeout=5)
-        assert not bar.query_one("#approval_bar_always").display
-        await pilot.press("alt+a")
+        if kind == "bash":  # TUI-26: a deletion can be allowed for the session
+            assert not bar.query_one("#approval_bar_always").display
+            await pilot.press("alt+a")
         assert not b.is_set() and bar.pending_count == 1
         orch_b._current_task_id = "different-session"
         await pilot.press("alt+y")
