@@ -52,6 +52,7 @@ from src.core.orchestration.graph.untried_conditions import (
     is_test,
 )
 from src.core.orchestration.run_log import log_event
+from src.tools.windows_programs import trusted_program
 
 #: Directories a copy leaves out: the repository, packages (linked instead),
 #: build outputs and caches of every kind.
@@ -269,19 +270,24 @@ def _tree_size(root: Path) -> Tuple[int, int]:
 
 def _link(source: Path, link: Path) -> None:
     """A directory link into the copy: a symlink where allowed, a junction
-    on Windows, where ``mklink /J`` needs no rights."""
+    on Windows, which needs no rights."""
     try:
         link.symlink_to(source, target_is_directory=True)
         return
     except OSError:
         if os.name != "nt":
             return
-    subprocess.run(  # noqa: S603 -- fixed argv, never a shell
-        ["cmd", "/c", "mklink", "/J", str(link), str(source)],  # noqa: S607
-        capture_output=True,
-        timeout=15,
-        check=False,
-    )
+    _junction(source, link)
+
+
+def _junction(source: Path, link: Path) -> None:
+    """Not through ``cmd /c mklink``: a "&" in the name of a folder would be a command there."""
+    import _winapi
+
+    try:
+        _winapi.CreateJunction(str(source), str(link))  # type: ignore[attr-defined,unused-ignore]
+    except OSError:
+        return
 
 
 def _restore(copy: Path, target: Target) -> None:
@@ -388,7 +394,7 @@ def _node_is_modern() -> bool:
     version error into a false failure of the proof."""
     try:
         proc = subprocess.run(  # noqa: S603 -- fixed argv, never a shell
-            ["node", "--version"],  # noqa: S607 -- a fixed command, not user input
+            [trusted_program("node"), "--version"],  # never a node.exe of the project
             capture_output=True, text=True, timeout=15, check=False,
         )
         return int(proc.stdout.strip().lstrip("v").split(".")[0]) >= 18

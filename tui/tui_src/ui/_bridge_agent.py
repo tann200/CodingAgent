@@ -55,6 +55,10 @@ def _apply_autonomy_settings(merged_cfg: dict, role_cfg: dict) -> None:
 class BridgeAgentMixin(AgentBridgeProtocol):
     """Mixin providing agent execution, interrupt, and usage tracking."""
 
+    #: What the user sent during this run and the model does not have yet.  The
+    #: buffer next to it also holds refusals of the gate: those end with the run.
+    _sent_during_run: tuple[str, ...] = ()
+
     def send_prompt(self, text: str) -> bool:
         """Thread-safe prompt submission.
 
@@ -76,6 +80,7 @@ class BridgeAgentMixin(AgentBridgeProtocol):
             if self._agent_running:  # type: ignore[has-type]
                 # MID-INJ: buffer for mid-run injection
                 self._pending_injections.append(text)
+                self._sent_during_run += (text,)
                 return False
             # A copied worker context may still hold the previous turn's fence.
             self._cancel_event = threading.Event()
@@ -83,6 +88,7 @@ class BridgeAgentMixin(AgentBridgeProtocol):
             next_seq = int(getattr(self, "_run_seq", 0) or 0) + 1
             self._run_seq = next_seq
             self._pending_injections.clear()
+            self._sent_during_run = ()
             pool = getattr(self, "_thread_pool", None)
             if pool is None:
                 pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="bridge")
@@ -300,7 +306,11 @@ class BridgeAgentMixin(AgentBridgeProtocol):
                 pass
             with self._agent_lock:
                 self._agent_running = False
-            self._post(AgentRunningEvent(running=False))
+                left = () if getattr(self, "_closed", False) else self._sent_during_run
+                self._sent_during_run = ()
+                self._pending_injections.clear()
+                stopped = self._cancel_event.is_set()
+            self._post(AgentRunningEvent(running=False, left=left, stopped=stopped))
             # TASK-05: persist session snapshot after each agent run so headless /
             # autonomous runs are captured even without a UI quit event.
             # FRAG-8: this runs on the background worker thread, so marshal the
@@ -328,6 +338,14 @@ class BridgeAgentMixin(AgentBridgeProtocol):
         with self._agent_lock:
             msgs = list(self._pending_injections)
             self._pending_injections.clear()
+            taken, self._sent_during_run = self._sent_during_run, ()
+            if taken:
+                with self._history_lock:
+                    self.history.extend(("user", text) for text in taken)
+        if taken:
+            from tui.tui_src.ui.bus import MessagesTakenEvent
+
+            self._post(MessagesTakenEvent(taken))
         return msgs
 
     def get_turn_count(self) -> int:

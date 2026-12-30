@@ -16,6 +16,7 @@ from .bus import (
     DisplayReasoning,
     DoomLoopEvent,
     McpServerStatusEvent,
+    MessagesTakenEvent,
     ModelRoutingEvent,
     StepFinishEvent,
     StepStartEvent,
@@ -33,6 +34,11 @@ from ._app_protocol import AgentAppProtocol
 from .calm_view import refresh, show_mcp_servers, topic_of
 
 logger = get_logger("app_msghandlers")
+
+
+def _short(text: str) -> str:
+    return text if len(text) <= 200 else text[:200] + f"… ({len(text)} chars)"
+
 
 class AppMessageHandlersMixin(AgentAppProtocol):
     """Streaming output, agent-running gating, message queuing, and text-input handlers.
@@ -89,8 +95,41 @@ class AppMessageHandlersMixin(AgentAppProtocol):
                     item = bar.active_item
                     bar.remove_by_tid(item.safe_tid, kind=item.kind)
                 self._update_perm_badge(-self._pending_perm_count)
-            if self._queued_messages:
+            self._take_over_what_is_left(event.left, event.stopped)
+            if self._queued_messages and not event.stopped:
                 self.call_later(self._drain_message_queue)
+
+    # ── Messages sent while the agent works (TUI-29) ──────────────────────
+
+    @on(MessagesTakenEvent)
+    def handle_messages_taken(self: AgentAppProtocol, event) -> None:
+        self._no_longer_waiting(event.texts)
+
+    def _no_longer_waiting(self: AgentAppProtocol, texts: tuple[str, ...], remove: bool = False) -> None:
+        for text in texts:
+            for row in self.query(".waiting_msg"):
+                if getattr(row, "waiting_text", None) == text:
+                    row.remove_class("waiting_msg")
+                    if remove:
+                        row.remove()
+                    else:
+                        row.update(escape(_short(text)))
+                    break
+
+    def _take_over_what_is_left(self: AgentAppProtocol, left: tuple[str, ...], stopped: bool) -> None:
+        """The run ended before the model got these: they are the next prompt.
+        After a stop nothing starts by itself; they go back into the box."""
+        if not left:
+            return
+        words = "\n\n".join(left)
+        self._no_longer_waiting(left, remove=stopped)
+        if not stopped:
+            self._queued_messages.appendleft(words)
+            return
+        box = self.query_one("#user_input", ChatTextArea)
+        box.load_text(f"{words}\n\n{box.text}" if box.text.strip() else words)
+        box.move_cursor(box.document.end)
+        self.notify("Your message was not sent. It is back in the box.")
 
     def _drain_message_queue(self: AgentAppProtocol) -> None:
         # TASK-37: Dispatch strictly ONE queued message at a time and wait for
@@ -276,18 +315,16 @@ class AppMessageHandlersMixin(AgentAppProtocol):
             return
 
         if self.agent_running:
-            display_val_q = (
-                raw_val
-                if len(raw_val) <= 200
-                else raw_val[:200] + f"… ({len(raw_val)} chars)"
-            )
-            q_widget = Static(
-                f"{escape(display_val_q)}  [bold #a78bfa reverse] INJECTING [/]",
-                classes="user_msg",
+            words = self._expand_at_tokens(raw_val)
+            row = Static(
+                f"{escape(_short(words))}  [bold #a78bfa reverse] waits [/]",
+                classes="user_msg waiting_msg",
                 markup=True,
             )
-            self.call_later(self._mount_chat_widget, q_widget)
-            self._bridge.send_prompt(raw_val)
+            row.waiting_text = words  # type: ignore[attr-defined]
+            await self._mount_chat_widget(row)
+            if self._bridge.send_prompt(words):  # the run ended just now: this is a new one
+                self._no_longer_waiting((words,))
             return
 
         val = self._expand_at_tokens(raw_val)
