@@ -74,13 +74,18 @@ def activate_provider_impl(bridge: Any, provider_id: str) -> bool:
                         pass
                     raise
 
-        from src.core.user_prefs import UserPrefs
+        from src.core.user_prefs import UserPrefs, update_prefs
 
         try:
             prefs = UserPrefs.load(strict=True)
             if prefs.selected_model_provider != norm_id:
-                prefs.selected_model_provider = norm_id
-                prefs.save()
+                # S8 review, point 2: the one locked read-modify-write — the
+                # choice is applied to the file's fresh content.
+                def _apply(data: dict) -> dict:
+                    data["selected_model_provider"] = norm_id
+                    return data
+
+                update_prefs(_apply, strict=True)
         except OSError:
             if is_bundled:
                 raise

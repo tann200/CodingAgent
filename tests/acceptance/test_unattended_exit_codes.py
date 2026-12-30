@@ -303,3 +303,62 @@ def test_real_orchestrator_provider_failure_exits_nonzero(
     assert payload["error"] == "llm_call_failed"
     assert "llm_call_failed" in payload.get("errors", [])
     assert os.environ.get("CODINGAGENT_PRIVATE") == "1"
+
+
+class _WorkingSuccessOrchestrator(_SuccessOrchestrator):
+    """The scripted success, with the workdir the receipt reads."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.working_dir = str(kwargs.get("working_dir") or "")
+
+
+def test_a_headless_task_in_an_empty_folder_is_asked_nothing(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """S8 item 2: without a window (``--task``) nothing is asked — the
+    receipt says what was assumed, and ``--profile`` sets it."""
+    from src.main import main
+
+    monkeypatch.setenv("CODINGAGENT_PREFS", str(tmp_path / "prefs.json"))
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    with patch("src.core.orchestration.orchestrator.Orchestrator", _WorkingSuccessOrchestrator):
+        rc = main(
+            [
+                "--task",
+                "build me a todo app",
+                "--workdir",
+                str(fresh),
+                "--private",
+                "--output-format",
+                "json",
+            ]
+        )
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    receipt = payload.get("receipt") if isinstance(payload.get("receipt"), dict) else {}
+    # Nothing is asked: the receipt is the record of the safe setting.
+    assert "defaults apply" in receipt.get("security_setup", "")
+
+    # --profile sets it: a chosen profile is what the receipt says.
+    with patch("src.core.orchestration.orchestrator.Orchestrator", _WorkingSuccessOrchestrator):
+        rc = main(
+            [
+                "--task",
+                "build me a todo app",
+                "--workdir",
+                str(fresh),
+                "--profile",
+                "payment",
+                "--private",
+                "--output-format",
+                "json",
+            ]
+        )
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    receipt = payload.get("receipt") if isinstance(payload.get("receipt"), dict) else {}
+    assert "payment (chosen)" in receipt.get("security_setup", "")

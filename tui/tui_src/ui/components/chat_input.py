@@ -96,7 +96,7 @@ SLASH_COMMAND_DESCRIPTIONS: dict[str, str] = {
     "/thinking": "alias for /reasoning",
     "/thoughts": "show or hide the thoughts of the model",
     "/tasks": "show the to-do list of the agent",
-    "/project": "open another project",
+    "/project": "the setup of this project, or open another project",
     "/provider": "list or switch provider",
     "/model": "list or switch model",
     "/models": "alias for /model",

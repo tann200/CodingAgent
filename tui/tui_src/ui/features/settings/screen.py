@@ -86,11 +86,12 @@ def _safe_dom_id(raw: str) -> str:
 class SettingsScreen(ModalScreen):
     BINDINGS = [("escape", "cancel", "Close")]
 
-    def __init__(self, settings_store, working_dir=None) -> None:
+    def __init__(self, settings_store, working_dir=None, *, focus_security: bool = False) -> None:
         super().__init__()
         self.settings = settings_store
         self._initial_roles: dict[str, tuple[str, str]] = {}
         self._working_dir = working_dir
+        self._focus_security = focus_security  # S8 item 1: F6 lands on the profile
         # Build providers lookup: {provider_id: {name, models, ...}}
         # Filter out any entries with empty/missing names to avoid silent key errors.
         raw_providers = settings_store.available_providers or []
@@ -113,6 +114,17 @@ class SettingsScreen(ModalScreen):
             self._prov_models[pid] = list(models)
         # Check Copilot auth state once at construction time (cheap — no network call)
         self._copilot_authenticated: bool = self._check_copilot_auth()
+
+    def on_mount(self) -> None:
+        """S8 item 1: F6 opens this screen at the security section."""
+        if self._focus_security:
+            self.call_after_refresh(self._focus_security_field)
+
+    def _focus_security_field(self) -> None:
+        try:
+            self.query_one("#field_security_profile").focus()
+        except Exception:
+            pass
 
     # ── Compose ──────────────────────────────────────────────────────────────
 

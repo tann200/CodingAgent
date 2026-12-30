@@ -106,23 +106,13 @@ def project_key(folder: Any) -> str:
     return text.lower() or "/"
 
 
-def _security_section() -> Dict[str, Any]:
-    """The ``security`` section of the user's preferences."""
-    try:
-        from src.core.user_prefs import UserPrefs
-
-        prefs = UserPrefs.load()
-    except Exception as exc:  # a missing preference is no failure of the check
-        logger.debug("profiles: the preferences could not be read: %s", type(exc).__name__)
-        return {}
-    section = prefs.data.get("security") if prefs is not None else None
-    return section if isinstance(section, dict) else {}
-
-
-def project_entry(root: Any) -> Dict[str, Any]:
-    """The stored entry for *root*: the nearest stored folder at or above it.
-    A folder below a project is the same project."""
-    projects = _security_section().get("projects")
+def _entry_from_data(data: Dict[str, Any], root: Any) -> Dict[str, Any]:
+    """The stored entry for *root* inside loaded preferences *data*: the
+    nearest stored folder at or above it.  A folder below a project is the
+    same project.  The locked writers use it on the fresh data (S8 review,
+    point 2), so their change is applied to what the file holds now."""
+    section = data.get("security") if isinstance(data, dict) else None
+    projects = section.get("projects") if isinstance(section, dict) else None
     if not isinstance(projects, dict):
         return {}
     normalized: Dict[str, Dict[str, Any]] = {}
@@ -138,6 +128,37 @@ def project_entry(root: Any) -> Dict[str, Any]:
         if entry is not None:
             return entry
     return {}
+
+
+def _put_entry_in_data(data: Dict[str, Any], root: Any, entry: Dict[str, Any]) -> None:
+    """Store *entry* for *root* inside loaded preferences *data* — the
+    locked writers use it (S8 review, point 2)."""
+    security = data.get("security")
+    if not isinstance(security, dict):
+        security = {}
+        data["security"] = security
+    projects = security.get("projects")
+    if not isinstance(projects, dict):
+        projects = {}
+        security["projects"] = projects
+    key = project_key(root)
+    if entry:
+        projects[key] = entry
+    else:
+        projects.pop(key, None)
+
+
+def project_entry(root: Any) -> Dict[str, Any]:
+    """The stored entry for *root*: the nearest stored folder at or above it.
+    A folder below a project is the same project."""
+    try:
+        from src.core.user_prefs import UserPrefs
+
+        prefs = UserPrefs.load()
+        return _entry_from_data(prefs.data if prefs is not None else {}, root)
+    except Exception as exc:  # a missing preference is no failure of the check
+        logger.debug("profiles: the preferences could not be read: %s", type(exc).__name__)
+        return {}
 
 
 def is_off(root: Any) -> bool:
@@ -170,7 +191,13 @@ def effective_required(root: Any) -> List[str]:
     that applies everywhere.  Empty when off.  The harness and the model add
     points and never remove them (S8): detection grows the explicit list
     when one stands, and the profiles list when it does not."""
-    entry = project_entry(root)
+    return _effective_required_entry(project_entry(root))
+
+
+def _effective_required_entry(entry: Dict[str, Any]) -> List[str]:
+    """The required points of a stored *entry* — the same read, on the entry
+    itself.  S8 item 2 seeds the explicit list with it, so the answered
+    points never remove what already counts."""
     if entry.get("off") is True:
         return []
     known = points()
@@ -228,18 +255,17 @@ def required_point_of(area: Area, root: Any) -> str:
 
 def set_project_security(root: Any, entry: Dict[str, Any]) -> None:
     """Store the security entry for *root* in the preferences of the user.
-    The model cannot do this: its tools write inside the workspace only."""
-    from src.core.user_prefs import UserPrefs
+    The model cannot do this: its tools write inside the workspace only.
+    S8 review, point 2: through the one locked read-modify-write — the
+    entry is put into the file's fresh content, so a concurrent save of
+    another part of the file is not written back over."""
+    from src.core.user_prefs import update_prefs
 
-    prefs = UserPrefs.load()
-    security = prefs.data.setdefault("security", {})
-    projects = security.setdefault("projects", {})
-    key = project_key(root)
-    if entry:
-        projects[key] = entry
-    else:
-        projects.pop(key, None)
-    prefs.save()
+    def _apply(data: Dict[str, Any]) -> Dict[str, Any]:
+        _put_entry_in_data(data, root, entry)
+        return data
+
+    update_prefs(_apply)
 
 
 def _grow_required(entry: Dict[str, Any], pids: List[str]) -> None:
@@ -269,17 +295,29 @@ def choose_profile(root: Any, profile_id: str) -> None:
     """S8: record that the user chose *profile_id* for this project
     (``--profile`` or the settings screen).  Additive: the profile joins the
     ones that count, with the source ``chosen``, and grows the explicit
-    required list when one stands.  Nothing is removed."""
-    entry = dict(project_entry(root))
+    required list when one stands.  Nothing is removed.  S8 review, point 2:
+    the merge runs on the file's fresh content inside the lock."""
+    from src.core.user_prefs import update_prefs
+
     pid = str(profile_id)
-    if pid not in _stored_profile_ids(entry):
-        stored = entry.get("profiles")
-        plist = [dict(one) for one in stored if isinstance(one, dict)] if isinstance(stored, list) else []
-        plist.append({"id": pid, "source": "chosen", "since": date.today().isoformat()})
-        entry["profiles"] = plist
-    entry["profile"] = pid
-    _grow_required(entry, [pid])
-    set_project_security(root, entry)
+
+    def _apply(data: Dict[str, Any]) -> Dict[str, Any]:
+        entry = dict(_entry_from_data(data, root))
+        if pid not in _stored_profile_ids(entry):
+            stored = entry.get("profiles")
+            plist = (
+                [dict(one) for one in stored if isinstance(one, dict)]
+                if isinstance(stored, list)
+                else []
+            )
+            plist.append({"id": pid, "source": "chosen", "since": date.today().isoformat()})
+            entry["profiles"] = plist
+        entry["profile"] = pid
+        _grow_required(entry, [pid])
+        _put_entry_in_data(data, root, entry)
+        return data
+
+    update_prefs(_apply)
 
 
 def detect_and_store(root: Any, now: Optional[date] = None) -> Dict[str, Any]:
@@ -292,30 +330,43 @@ def detect_and_store(root: Any, now: Optional[date] = None) -> Dict[str, Any]:
     now) and ``required`` (the points that apply now).  The line goes away
     with the first message and does not come back: an entry that stands —
     even one that found nothing — ends the first open.  Points are never
-    removed by the harness or the model."""
-    entry = dict(project_entry(root))
-    first_open = not entry
-    stored_ids = _stored_profile_ids(entry)
+    removed by the harness or the model.  S8 review, point 2: the entry is
+    read, merged and stored on the file's fresh content inside the lock, so
+    a concurrent save of another part of the file survives."""
+    from src.core.user_prefs import update_prefs
+
     found_ids = found_profiles(root)
-    new_ids = [pid for pid in found_ids if pid not in stored_ids]
     today = (now or date.today()).isoformat()
-    if first_open or new_ids:
-        stored = entry.get("profiles")
-        plist = [dict(one) for one in stored if isinstance(one, dict)] if isinstance(stored, list) else []
-        for pid in new_ids:
-            plist.append({"id": pid, "source": "found", "since": today})
-        entry["profiles"] = plist
-        entry["detected"] = today
-        if not str(entry.get("profile") or "").strip() and plist:
-            entry["profile"] = str(plist[0].get("id") or "")
-        _grow_required(entry, new_ids)
-        set_project_security(root, entry)
-    return {
-        "first_open": first_open,
-        "new": new_ids,
-        "profiles": _stored_profile_ids(entry),
-        "required": effective_required(root),
-    }
+    outcome: Dict[str, Any] = {}
+
+    def _apply(data: Dict[str, Any]) -> Dict[str, Any]:
+        entry = dict(_entry_from_data(data, root))
+        first_open = not entry
+        stored_ids = _stored_profile_ids(entry)
+        new_ids = [pid for pid in found_ids if pid not in stored_ids]
+        if first_open or new_ids:
+            stored = entry.get("profiles")
+            plist = (
+                [dict(one) for one in stored if isinstance(one, dict)]
+                if isinstance(stored, list)
+                else []
+            )
+            for pid in new_ids:
+                plist.append({"id": pid, "source": "found", "since": today})
+            entry["profiles"] = plist
+            entry["detected"] = today
+            if not str(entry.get("profile") or "").strip() and plist:
+                entry["profile"] = str(plist[0].get("id") or "")
+            _grow_required(entry, new_ids)
+            _put_entry_in_data(data, root, entry)
+        outcome["first_open"] = first_open
+        outcome["new"] = new_ids
+        outcome["profiles"] = _stored_profile_ids(entry)
+        outcome["required"] = _effective_required_entry(entry)
+        return data
+
+    update_prefs(_apply)
+    return outcome
 
 
 def security_state_note(root: Any) -> str:
@@ -349,9 +400,14 @@ def profile_assumption_note(root: Any) -> str:
     ids = _stored_profile_ids(entry)
     required = effective_required(root)
     if not ids:
-        return "No security profile was found for this project — the defaults apply: " + ", ".join(required) + "."
-    parts = [f"{pid} ({_profile_source(entry, pid)})" for pid in ids]
-    return "Security profile: " + ", ".join(parts) + ". Required: " + ", ".join(required) + "."
+        note = "No security profile was found for this project — the defaults apply: " + ", ".join(required) + "."
+    else:
+        parts = [f"{pid} ({_profile_source(entry, pid)})" for pid in ids]
+        note = "Security profile: " + ", ".join(parts) + ". Required: " + ", ".join(required) + "."
+    audience = str(entry.get("audience") or "")
+    if audience:
+        note += f" The user said it is for {audience}."
+    return note
 
 
 def provenance(root: Any) -> Dict[str, Any]:
@@ -397,6 +453,7 @@ def provenance(root: Any) -> Dict[str, Any]:
                 point_from[name] = "chosen"
                 point_since[name] = ""
     return {
+        "off": entry.get("off") is True,
         "profiles": [
             {"id": pid, "from": src_of.get(pid, ("found", ""))[0], "since": src_of.get(pid, ("found", ""))[1]}
             for pid in ids

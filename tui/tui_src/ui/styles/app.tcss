@@ -81,6 +81,7 @@ Header { display: none; background: $surface; color: $text; height: 1; text-styl
 .end_line { color: $text-muted; padding: 0 1; margin: 0 0 1 0; }
 StreamView > .stream_role_header { display: none; }
 #working_line { height: 1; padding: 0 2; color: $warning; }
+#project_notice { height: 1; padding: 0 2; color: $success; }
 #user_input.input_locked { border: round $warning; background: $boost; }
 
 /* ── Footer ────────────────────────────────────────────────────────────── */

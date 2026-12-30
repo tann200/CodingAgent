@@ -320,6 +320,107 @@ def test_the_receipt_says_what_was_assumed(prefs: Path, tmp_path: Path) -> None:
     assert "security_setup" not in gone
 
 
+# --- item 2: an empty folder asks before its first task ----------------------
+
+
+def test_a_greeting_or_a_plain_question_creates_no_project(prefs: Path, tmp_path: Path) -> None:
+    """S8 item 2 break-it: "hello" and a plain question in an empty folder
+    ask nothing — no project is created for chat.  A task does."""
+    from src.core.security.change_review import setup_questions as sq
+
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    for chat in ("hello", "hey", "what is python?", "how do I sort a list", "ok", "thanks"):
+        questions, pre = sq.setup_questions(fresh, chat)
+        assert questions == [] and pre == {}, chat
+    questions, _pre = sq.setup_questions(fresh, "build me a todo app")
+    assert [one["key"] for one in questions] == ["what", "data", "who"]
+
+
+def test_a_signal_is_whole_word_and_fills_the_answer(prefs: Path, tmp_path: Path) -> None:
+    """S8 item 2 break-it: what the task says already is not asked — and
+    "payload" is not "pay"."""
+    from src.core.security.change_review import setup_questions as sq
+
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    questions, pre = sq.setup_questions(fresh, "send the payload over")
+    assert "data" not in pre  # payload is not payment
+    assert any(one["key"] == "data" for one in questions)
+    # A task that says everything is asked nothing, and what it says stands.
+    questions, pre = sq.setup_questions(fresh, "a website with payments for my team")
+    assert questions == []
+    assert pre["what"] == [{"profile": "web-page"}]
+    assert pre["data"] == [{"points": ["payment"]}]
+    assert pre["who"] == [{"audience": "a small team"}]
+
+
+def test_free_text_answers_parse_like_the_task_scan(prefs: Path, tmp_path: Path) -> None:
+    """S8 item 2: a typed answer counts like the task scan — a free-text
+    answer is parsed by the same signals."""
+    from src.core.security.change_review import setup_questions as sq
+
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    entry = sq.apply_setup_answers(
+        fresh,
+        {"what": "library", "data": "sign-in and privacy", "who": "a small team"},
+        {},
+    )
+    assert entry["profile"] == "library"
+    assert entry["setup"] == "done"
+    assert entry["audience"] == "a small team"
+    required = profiles.effective_required(fresh)
+    assert "sign-in" in required and "access" in required
+
+
+def test_answers_grow_points_and_never_remove_them(prefs: Path, tmp_path: Path) -> None:
+    """S8 item 2: the answered points are added to what already counts —
+    points are never removed."""
+    from src.core.security.change_review import setup_questions as sq
+
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    profiles.set_project_security(fresh, {"required": ["access", "errors"]})
+    sq.apply_setup_answers(fresh, {"data": "payments"}, {})
+    required = profiles.effective_required(fresh)
+    assert "access" in required and "errors" in required  # not removed
+    assert "payment" in required  # added
+
+
+def test_the_markers_stop_the_asking(prefs: Path, tmp_path: Path) -> None:
+    """S8 item 2: done and skipped both end the asking — a later task in
+    the same empty folder is not questioned again."""
+    from src.core.security.change_review import setup_questions as sq
+
+    done = tmp_path / "done"
+    done.mkdir()
+    sq.apply_setup_answers(done, {"what": "A game"}, {})
+    assert profiles.project_entry(done)["setup"] == "done"
+    assert sq.setup_questions(done, "build me a website") == ([], {})
+
+    skipped = tmp_path / "skipped"
+    skipped.mkdir()
+    sq.skip_setup_questions(skipped)
+    assert profiles.project_entry(skipped)["setup"] == "skipped"
+    assert sq.setup_questions(skipped, "build me a website") == ([], {})
+
+
+def test_a_filled_folder_or_an_off_review_asks_nothing(prefs: Path, tmp_path: Path) -> None:
+    """S8 item 2: only an empty folder with the review on is asked."""
+    from src.core.security.change_review import setup_questions as sq
+
+    full = tmp_path / "full"
+    full.mkdir()
+    (full / "main.py").write_text("print('hi')\n", encoding="utf-8")
+    assert sq.setup_questions(full, "build me a website") == ([], {})
+
+    off = tmp_path / "off"
+    off.mkdir()
+    profiles.set_project_security(off, {"off": True})
+    assert sq.setup_questions(off, "build me a website") == ([], {})
+
+
 # --- item 4: /project shows where each point comes from ----------------------
 
 

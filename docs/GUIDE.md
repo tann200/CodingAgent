@@ -230,6 +230,7 @@ saved sessions, persisted prompt recall and transcript exports.
 | --- | --- |
 | `Ctrl+P` / `Ctrl+O` | Command palette |
 | `F2` | Models and servers |
+| `F6` | This project's security profile |
 | `Alt+C` | Copy the last answer (also `/copy`) |
 | `Shift+Enter` / `Ctrl+J` | New line; a backslash before Enter does the same. Many terminals send `Shift+Enter` as Enter |
 | `Ctrl+S` | Settings |
@@ -246,7 +247,7 @@ denies its outstanding approvals. Check the receipt for rollback failures
 and any files that still need recovery.
 
 `codingagent --last-project` opens the project of the last time, or a list of projects on the first start.
-`/project` opens another one. The TUI needs no special terminal, font or program: consoles with a small font, such as the
+`/project` shows where the points of this project come from; `/project <folder>` opens another one. The TUI needs no special terminal, font or program: consoles with a small font, such as the
 classic Windows console and the text console of Linux, get plain characters (`CODINGAGENT_PLAIN_CHARS`, 1 or 0, decides otherwise).
 
 A question for permission stands above the message box with the whole command; `Tab`, then the arrow keys, reads on
@@ -472,6 +473,30 @@ required points (comma separated; leave them empty and the profile decides
 them) and the off switch. When the files of the project suggest a profile — a
 payment library, a web framework — the section says so; the suggestion is
 advice, you choose. With no profile stored, the default required points apply.
+
+A project opened for the first time is looked at on its own: the harness checks
+the bundled packs, the package manifests and the areas the code touches, and one
+line above the input says what the project looks like and what is required of it
+now. A project that cannot be made out gets no profile — the points required
+everywhere apply, which is the safe setting, and the line says so. `Enter` on the
+empty input keeps the line; the first message ends it for good, and `F6` opens the
+Security section to change it. When a project later grows a part of a stricter
+profile — a payment library appears — its points are added by themselves, with one
+line. The harness and the model never remove a point.
+
+The first task that creates a project is preceded by three short questions:
+what kind of project it is, whether it handles personal data, and who it is for.
+The answers choose the profile and the required points and are stored with the
+project. A greeting, a plain question or a single word is chat — no project is
+created for it, and nothing is asked. The questions stand above the message box:
+`Esc` once skips them and the held task runs; `Esc` twice stops the task and
+stores nothing, and the task text is back in the input. A command typed on the
+question bar runs as a command and the question stays. A headless run (`--task`)
+is asked nothing: its receipt says what was assumed, and `--profile` sets the
+profile.
+
+A bare `/project` shows where each profile and required point of this project
+comes from — found, chosen or always — and since when; an off project says so.
 
 A required point that is still open when the run wants to end is checked once
 more: the areas are read again and a fresh reviewer answers — the model may have

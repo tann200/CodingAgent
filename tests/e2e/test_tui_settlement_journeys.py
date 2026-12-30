@@ -71,6 +71,11 @@ async def test_pending_gate_interrupt_and_other_session(workspace, monkeypatch, 
     first = AgentApp(working_dir=workspace, trusted=True)
     other_dir = workspace.parent / "other"
     other_dir.mkdir()
+    # S8 item 2: an empty folder asks before its first task; this test is
+    # about the gate interrupt, so the questions are already skipped.
+    from src.core.security.change_review.setup_questions import skip_setup_questions
+
+    skip_setup_questions(other_dir)
     second = AgentApp(working_dir=other_dir, trusted=True)
     for app in (first, second):
         app.active_role = "operational"

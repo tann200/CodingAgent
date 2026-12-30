@@ -20,7 +20,7 @@ from __future__ import annotations
 import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Dict, Optional
 from urllib.parse import urlparse
 
 from src.core.inference.effective_route import (
@@ -192,12 +192,15 @@ def needs_first_run_setup(prefs_path: Optional[str | Path] = None) -> bool:
 
 
 def dismiss_first_run_setup(prefs_path: Optional[str | Path] = None) -> None:
-    """Record that the user opted to skip guided first-run setup."""
-    prefs = UserPrefs.load(
-        str(prefs_path) if prefs_path is not None else None, strict=True
+    """Record that the user opted to skip guided first-run setup.  S8 review,
+    point 2: through the one locked read-modify-write."""
+    from src.core.user_prefs import update_prefs
+
+    update_prefs(
+        lambda data: {**data, "setup_dismissed": True},
+        path=str(prefs_path) if prefs_path is not None else None,
+        strict=True,
     )
-    prefs.data["setup_dismissed"] = True
-    prefs.save()
 
 
 def discover_loopback_runtimes(
@@ -462,20 +465,26 @@ def commit_setup_selection(
     """Persist a verified setup route atomically in one private UserPrefs write.
 
     Never called until verification succeeds, so failed setup attempts always
-    leave the prior working route intact.
+    leave the prior working route intact.  S8 review, point 2: through the
+    one locked read-modify-write — the choice is applied to the file's fresh
+    content, never over a concurrent save.
     """
+    from src.core.user_prefs import update_prefs
+
     pkey = canonical_provider_name(provider) or provider
-    prefs = UserPrefs.load(
-        str(prefs_path) if prefs_path is not None else None, strict=True
-    )
-    providers = prefs.data.setdefault("providers", {})
-    entry = providers.setdefault(pkey, {})
-    if endpoint and endpoint.strip():
-        entry["base_url"] = endpoint.strip()
-    prefs.selected_model_provider = pkey
-    prefs.selected_model_name = model.strip()
-    prefs.data.pop("setup_dismissed", None)
-    prefs.save()
+    ppath = str(prefs_path) if prefs_path is not None else None
+
+    def _apply(data: Dict[str, Any]) -> Dict[str, Any]:
+        providers = data.setdefault("providers", {})
+        entry = providers.setdefault(pkey, {})
+        if endpoint and endpoint.strip():
+            entry["base_url"] = endpoint.strip()
+        data["selected_model_provider"] = pkey
+        data["selected_model_name"] = model.strip()
+        data.pop("setup_dismissed", None)
+        return data
+
+    update_prefs(_apply, path=ppath, strict=True)
     return build_effective_route()
 
 

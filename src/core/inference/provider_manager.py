@@ -130,17 +130,6 @@ def _resolve_config_path_dynamic(path: Optional[str] = None) -> Path:
 resolve_config_path = _resolve_config_path_dynamic
 
 
-def _load_user_prefs_dynamic() -> Any:
-    """Delegate through llm_manager.UserPrefs.load when loaded so monkeypatches apply."""
-    lm = sys.modules.get("src.core.inference.llm_manager")
-    up_cls = getattr(lm, "UserPrefs", None) if lm is not None else None
-    if up_cls is not None and hasattr(up_cls, "load"):
-        return up_cls.load()
-    from src.core.user_prefs import UserPrefs
-
-    return UserPrefs.load()
-
-
 class ProviderManager(ProviderManagerProtocol):
     def __init__(self, providers_config_path: Optional[str] = None):
         self._providers: Dict[str, Any] = {}
@@ -273,11 +262,17 @@ class ProviderManager(ProviderManagerProtocol):
                 try:
                     cfg_path = _resolve_config_path_dynamic(self.providers_config_path)
                     if _is_bundled_providers_config(cfg_path):
-                        prefs = _load_user_prefs_dynamic()
-                        prefs.selected_model_name = selected_model
-                        if target_pkey:
-                            prefs.selected_model_provider = target_pkey
-                        prefs.save()
+                        # S8 review, point 2: the one locked read-modify-write
+                        # — the choice is applied to the file's fresh content.
+                        from src.core.user_prefs import update_prefs
+
+                        def _apply(data: dict) -> dict:
+                            data["selected_model_name"] = selected_model
+                            if target_pkey:
+                                data["selected_model_provider"] = target_pkey
+                            return data
+
+                        update_prefs(_apply)
                 except Exception:
                     pass
 
@@ -314,9 +309,15 @@ class ProviderManager(ProviderManagerProtocol):
             cfg_path = _resolve_config_path_dynamic(self.providers_config_path)
             if _is_bundled_providers_config(cfg_path):
                 with _providers_json_lock:
-                    prefs = _load_user_prefs_dynamic()
-                    prefs.selected_model_provider = target_key
-                    prefs.save()
+                    # S8 review, point 2: the one locked read-modify-write —
+                    # the choice is applied to the file's fresh content.
+                    from src.core.user_prefs import update_prefs
+
+                    def _apply(data: dict) -> dict:
+                        data["selected_model_provider"] = target_key
+                        return data
+
+                    update_prefs(_apply)
                 return True
             with _providers_json_lock:
                 raw = json.loads(cfg_path.read_text(encoding="utf-8"))

@@ -421,7 +421,11 @@ The `security` section of the user preferences (S7: the security review's
 profile, required points and off switch) is stored in prefs.json and is one
 of those untrusted-privileged keys: workspace files cannot set or clear it.
 User data paths honor `CODINGAGENT_DATA_DIR`; preference paths also honor
-`CODINGAGENT_PREFS`.
+`CODINGAGENT_PREFS`. Every write to prefs.json goes through one locked
+read-modify-write (`user_prefs.update_prefs`): an in-process thread lock
+plus a file lock against other open windows, the file is loaded fresh, the
+change applied and the whole file saved — a concurrent save is never
+written back over by a stale copy (S8 owner review, point 2).
 
 Bundled provider defaults are read-only. User preferences and one-run CLI
 overrides select routes; explicitly supplied legacy provider catalogs may have

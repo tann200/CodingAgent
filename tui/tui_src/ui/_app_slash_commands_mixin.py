@@ -37,7 +37,7 @@ Task
   /status          what is running, with which model and settings
 
 Project
-  /project [folder]   open another project
+  /project [folder]   the setup of this project, or open another project
 
 Changes
   /diff            what was changed in the project

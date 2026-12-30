@@ -110,23 +110,29 @@ class BridgeProviderServicesMixin(AgentBridgeProtocol):
     def save_provider_edits(
         edits: list[tuple[str, str, Optional[str]]], *, route: tuple[str, str] | None = None,
     ) -> None:
-        """Publish all provider edits from one Settings submission in one write."""
+        """Publish all provider edits from one Settings submission in one write.
+        S8 review, point 2: through the one locked read-modify-write — the
+        edits and the route are applied to the file's fresh content, so a
+        concurrent save of another part of the file is not overwritten."""
         user_prefs = _services_mod()._load_backend_module(
             "src.core.user_prefs", "src/core/user_prefs.py"
         )
-        prefs = user_prefs.UserPrefs.load(strict=True)
-        if route:
-            prefs.selected_model_provider, prefs.selected_model_name = route
-        providers = prefs.data.setdefault("providers", {})
-        for provider_id, api_key, base_url in edits:
-            entry = providers.setdefault(provider_id.lower(), {})
-            if api_key:
-                entry["api_key"] = api_key
-            elif not base_url:
-                entry.pop("api_key", None)
-            if base_url:
-                entry["base_url"] = base_url
-        prefs.save()
+
+        def _apply(data: dict) -> dict:
+            if route:
+                data["selected_model_provider"], data["selected_model_name"] = route
+            providers = data.setdefault("providers", {})
+            for provider_id, api_key, base_url in edits:
+                entry = providers.setdefault(provider_id.lower(), {})
+                if api_key:
+                    entry["api_key"] = api_key
+                elif not base_url:
+                    entry.pop("api_key", None)
+                if base_url:
+                    entry["base_url"] = base_url
+            return data
+
+        user_prefs.update_prefs(_apply, strict=True)
 
     @staticmethod
     def format_active_route_summary(working_dir: Any = None) -> str:

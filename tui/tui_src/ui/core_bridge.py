@@ -29,6 +29,7 @@ from ._bridge_context import BridgeContextMixin
 from ._bridge_session import BridgeSessionMixin
 from ._bridge_agent import BridgeAgentMixin
 from ._bridge_ui_services import BridgeUiServicesMixin
+from ._bridge_security import BridgeSecurityMixin
 from ._bridge_mcp import BridgeMcpMixin
 
 if TYPE_CHECKING:
@@ -148,6 +149,7 @@ class AgentBridge(
     BridgeSessionMixin,
     BridgeAgentMixin,
     BridgeUiServicesMixin,
+    BridgeSecurityMixin,
     BridgeMcpMixin,
 ):
     """

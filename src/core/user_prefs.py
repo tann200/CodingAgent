@@ -1,7 +1,8 @@
 import json
 import logging
+import threading
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 import os
 from src.core.io_utils import atomic_write_json
 from src.core.paths import get_prefs_path
@@ -21,6 +22,65 @@ def _default_prefs_path() -> Path:
     if DEFAULT_FILENAME != _INITIAL_DEFAULT_FILENAME:
         return Path(DEFAULT_FILENAME)
     return get_prefs_path()
+
+
+# ── The one locked read-modify-write on the preferences file ────────────────
+#
+# set_project_security loads the whole file, changes one part and saves the
+# whole file; with no lock, a save made by a window between that load and
+# that save is written back over (the owner reproduced it on f8ff6b9: the
+# user chose "basalt", and afterwards the file said "old").  update_prefs
+# takes the lock — a thread lock in this process and a file lock against
+# other processes, so two open windows serialize — loads fresh, applies the
+# change and saves.  Every writer of the file goes through it.
+
+_PREFS_LOCK_TIMEOUT_SECONDS = 5.0
+_prefs_thread_locks: Dict[str, threading.Lock] = {}
+_prefs_thread_locks_guard = threading.Lock()
+
+
+def _prefs_thread_lock(path: Path) -> threading.Lock:
+    """The in-process lock for one prefs path.  The file lock alone does not
+    serialize two threads of one process on Windows (the O_EXCL fallback
+    refuses to reclaim a lock held by its own process), so both are taken."""
+    key = str(path)
+    with _prefs_thread_locks_guard:
+        lock = _prefs_thread_locks.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _prefs_thread_locks[key] = lock
+        return lock
+
+
+def update_prefs(
+    change: Callable[[Dict[str, Any]], Dict[str, Any]],
+    *,
+    path: Optional[str] = None,
+    strict: bool = False,
+) -> Dict[str, Any]:
+    """The one locked read-modify-write on the preferences file.
+
+    Takes the lock, loads the file fresh, applies *change* — which receives
+    the freshly loaded data and returns the data to save — saves the whole
+    file, and returns the saved data.  A save another writer made between
+    this load and this save is in the fresh data *change* sees: a stale copy
+    cannot be written back over it.  Secrets keep their reveal/protect round
+    trip, as every other write does.
+
+    *strict* raises when the file cannot be read, as ``UserPrefs.load`` does;
+    without it an unreadable file counts as empty.
+    """
+    p = Path(path) if path else _default_prefs_path()
+    from src.tools.file_lock import FileLock
+
+    with _prefs_thread_lock(p):
+        with FileLock(Path(str(p) + ".lock"), timeout=_PREFS_LOCK_TIMEOUT_SECONDS):
+            prefs = UserPrefs.load(str(p), strict=strict)
+            new = change(prefs.data)
+            if isinstance(new, dict):
+                prefs.data = new
+            prefs.save()
+            return prefs.data
 
 
 class UserPrefs:
@@ -168,7 +228,17 @@ class UserPrefs:
         p[key] = value
         # also update attributes
         if key == "api_key":
-            self.save()
+            # Save through the one locked read-modify-write (S8 review, point 2):
+            # the change is applied to the file's fresh content, so a
+            # concurrent save is not written back over.
+            p_key = provider_name.lower()
+
+            def _apply(data: Dict[str, Any]) -> Dict[str, Any]:
+                entry = data.setdefault("providers", {}).setdefault(p_key, {})
+                entry[key] = value
+                return data
+
+            update_prefs(_apply, path=str(self.path))
 
     def has_any_api_keys(self) -> bool:
         providers = self.data.get("providers", {})
@@ -196,11 +266,16 @@ class UserPrefs:
         if ca_file:
             settings["ca_file"] = ca_file
         self.data["jenkins"] = settings
-        self.save()
+        # S8 review, point 2: the locked read-modify-write — the change is
+        # applied to the file's fresh content, never over a concurrent save.
+        update_prefs(lambda data: {**data, "jenkins": settings}, path=str(self.path))
 
     def clear_jenkins_settings(self) -> None:
         self.data.pop("jenkins", None)
-        self.save()
+        update_prefs(
+            lambda data: {k: v for k, v in data.items() if k != "jenkins"},
+            path=str(self.path),
+        )
 
     def get_mode_model(self, mode: str) -> Optional[str]:
         modes = self.data.get("modes", {})
@@ -209,14 +284,24 @@ class UserPrefs:
     def set_mode_model(self, mode: str, model: str) -> None:
         modes = self.data.setdefault("modes", {})
         modes[mode] = model
-        self.save()
+        update_prefs(
+            lambda data: {**data, "modes": {**(data.get("modes") or {}), mode: model}},
+            path=str(self.path),
+        )
 
     def update_provider_config(self, provider_key: str, **kwargs) -> None:
         providers = self.data.setdefault("providers", {})
         p = providers.setdefault(provider_key, {})
         for k, v in kwargs.items():
             p[k] = v
-        self.save()
+
+        def _apply(data: Dict[str, Any]) -> Dict[str, Any]:
+            entry = data.setdefault("providers", {}).setdefault(provider_key, {})
+            for k, v in kwargs.items():
+                entry[k] = v
+            return data
+
+        update_prefs(_apply, path=str(self.path))
 
     # legacy compatibility
     @property

@@ -114,6 +114,10 @@ BINDING_COVERAGE: dict[str, Coverage] = {
         test=f"{_MENUS}::test_session_arrows_move_one_row_and_search_resets",
         error=f"{_MENUS}::test_modal_escape_restores_draft_and_cursor",
     ),
+    "open_profile_settings": Coverage(
+        test="tests/e2e/test_tui_projects.py::test_f6_opens_the_settings_at_the_security_section",
+        error_na="The except branch only notifies; the settings screen itself is covered by the ctrl+s row.",
+    ),
 }
 
 
@@ -206,7 +210,9 @@ SLASH_COVERAGE: dict[str, Coverage] = {
         error=f"{_STREAM}::test_stream_and_recovery",
     ),
     "project": Coverage(
-        test="tests/e2e/test_tui_projects.py::test_another_project_is_opened",
+        # S8 item 4: a bare /project shows where the points come from;
+        # /project <folder> opens another project (test_another_project_is_opened).
+        test="tests/e2e/test_tui_projects.py::test_project_shows_where_each_point_comes_from",
         error="tests/e2e/test_tui_projects.py::test_a_wrong_folder_is_explained",
     ),
     "unfinished": Coverage(
