@@ -389,3 +389,12 @@ def _approvals_of_projects_stay_in_the_test(tmp_path_factory, monkeypatch):
 
         real = project_approval._store
         monkeypatch.setattr(project_approval, "_store", lambda: real() if os.environ.get("CODINGAGENT_DATA_DIR") else store)
+
+
+@pytest.fixture(autouse=True)
+def _nothing_is_allowed_for_the_session():
+    from src.tools import session_approvals
+
+    session_approvals.forget()
+    yield
+    session_approvals.forget()

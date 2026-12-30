@@ -11,6 +11,7 @@ announcement, the wait for the answer, and the outcome reconciliation
 from __future__ import annotations
 
 import logging
+import shlex
 import sys
 from typing import Any, Dict, Optional
 
@@ -54,6 +55,41 @@ def _whole(value: str) -> str:
     """The text a person decides about. It is never cut without saying so: the end of a command matters most."""
     text = str(value)
     return text if len(text) <= _SHOWN else f"{text[:_SHOWN]}\n[NOT SHOWN: {len(text) - _SHOWN} more characters]"
+
+
+def _record_approved(orch: Any, args: dict) -> None:
+    """The command and each part of a chain: the checks further on see the parts."""
+    from src.tools.bash_security import split_shell_segments
+    from src.tools.command_approval import compute_bash_action_digest
+
+    command = str(args.get("command", ""))
+    workdir = args.get("workdir") or get_effective_workdir(orch)
+    record_approved_bash_digest(compute_bash_action_digest(command, workdir=workdir))
+    try:
+        parts = split_shell_segments(command)[0]
+    except ValueError:
+        return
+    for words in parts:
+        record_approved_bash_digest(compute_bash_action_digest(shlex.join(words), workdir=workdir))
+
+
+def without_asking(orch: Any, name: str, args: dict, *, asked_by_rule: bool) -> bool:
+    """What the user allowed for the session, and looks into the project, need no question (TUI-26).
+
+    Only the question falls away: the checks of the tools and the sandbox still decide.
+    """
+    from src.core.orchestration.pipeline.permissions import _has_external_workdir
+    from src.tools import session_approvals
+
+    command = str(args.get("command", "")) if name == "bash" else ""
+    if _has_external_workdir(orch, args) and not session_approvals.turbo():
+        return False
+    if session_approvals.allowed(name, command):
+        if name == "bash":
+            _record_approved(orch, args)
+        return True
+    workdir = args.get("workdir") or get_effective_workdir(orch)
+    return name == "bash" and not asked_by_rule and session_approvals.only_reads(command, workdir)
 
 
 def _run_interactive_gate(
@@ -154,5 +190,5 @@ def _run_interactive_gate(
     # Interactive Allow for this exact bash command: record the digest so the
     # tool dispatch honors it (Gate 3 `-c` relaxation). Only this path writes.
     if name == "bash":
-        record_approved_bash_digest(_gate_digest)
+        _record_approved(orch, args)
     return None

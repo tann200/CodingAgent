@@ -54,6 +54,7 @@ from src.tools.command_approval import (  # noqa: F401
     autonomous_command_allowed as _autonomous_command_allowed,
     compute_bash_action_digest as _compute_bash_action_digest,
 )
+from src.tools.session_approvals import user_said_yes as _user_said_yes
 from src.tools.tools_config import is_autonomous as _is_autonomous
 
 _logger = logging.getLogger(__name__)
@@ -680,6 +681,7 @@ def _validate_bash_segment(
 
     first_cmd = cmd_parts[0].lower()
     cmd_lower = _re.sub(r"\s+", " ", seg_str).lower()
+    said_yes = _user_said_yes(seg_str, workdir)  # the approval that the lists below ask for
 
     # C-2: hard-block execution-capable inspection forms before the
     # restricted-command gate. An explicit approval may authorize `sed` or
@@ -693,9 +695,9 @@ def _validate_bash_segment(
     # so mutating git subcommands like `git push` return specific git-subcommand errors).
     if first_cmd == "git":
         is_safe, msg = _check_git_command_safety(cmd_parts)
-        if not is_safe:
-            if "Dangerous git flag" in msg:
-                return {"status": "error", "error": msg}
+        if not is_safe and "Dangerous git flag" in msg:
+            return {"status": "error", "error": msg}
+        if not is_safe and not said_yes:
             return {
                 "status": "error",
                 "error": (
@@ -707,7 +709,7 @@ def _validate_bash_segment(
             }
 
     # Gate 2b: Restricted-command check
-    if _matches_restricted_command(cmd_parts, seg_str):
+    if _matches_restricted_command(cmd_parts, seg_str) and not said_yes:
         allowed = any(cmd_lower.startswith(ok) for ok in RESTRICTED_ALLOWED_SUBCOMMANDS)
         if not allowed:
             return {
@@ -752,9 +754,9 @@ def _validate_bash_segment(
         for _mi, _mtok in enumerate(cmd_parts[1:-1], 1):
             if _mtok == "-m" and cmd_parts[_mi + 1].lower() in ("timeit", "pdb", "pip", "code", "http.server"):
                 return {"status": "error", "error": f"Command '{first_cmd} -m {cmd_parts[_mi + 1]}' is not allowed without sandbox."}
-    if first_cmd == "npx":
+    if first_cmd == "npx" and not said_yes:
         return {"status": "error", "error": "npx requires user approval (downloads/executes packages).", "requires_approval": True}
-    if first_cmd == "uv":
+    if first_cmd == "uv" and not said_yes:
         _uv_pos = [t.lower() for t in cmd_parts[1:] if not t.startswith("-")]
         if _uv_pos and _uv_pos[0] == "pip":
             return {"status": "error", "error": "uv pip requires user approval.", "requires_approval": True}
@@ -791,7 +793,7 @@ def _validate_bash_segment(
         # not blanket auto-allowed by SAFE_COMMANDS.
         pass
     elif first_cmd in TEST_COMPILE_COMMANDS:
-        if first_cmd == "npm":
+        if first_cmd == "npm" and not said_yes:
             _npm_sub = next((t.lower() for t in cmd_parts[1:] if not t.startswith("-")), "")
             if _npm_sub not in ("test", "run", "start", "build", "lint"):
                 return {
@@ -799,10 +801,8 @@ def _validate_bash_segment(
                     "error": "npm: Only 'npm test', 'npm run', 'npm start', 'npm build', 'npm lint' are allowed. 'npm install' requires user approval.",
                     "requires_approval": True,
                 }
-    elif is_workspace_venv_python(cmd_parts[0], workdir):
-        # Workspace venv interpreter (prompt-guided test runs): the same
-        # capability class as bare `python` (Tier 2) -- confined to workdir.
-        pass
+    elif said_yes or is_workspace_venv_python(cmd_parts[0], workdir):
+        pass  # a workspace venv interpreter is in the same class as bare `python` (Tier 2)
     else:
         return {
             "status": "error",
@@ -847,6 +847,9 @@ def _check_tier3_approval(
         )(command, workdir=workdir)
     except Exception:
         _command_auto_approved = False
+
+    if _user_said_yes(command, workdir):
+        return None  # the user said yes to this command a moment ago, or for the session
 
     is_autonomous_fn = _bx_attr("_is_autonomous", _is_autonomous)
     if _is_tier3(command) and not (is_autonomous_fn() and _command_auto_approved):

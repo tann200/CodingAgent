@@ -27,6 +27,7 @@ from src.tools._approval import (
     is_network_capable as _is_network_capable,  # noqa: F401
     is_tier3 as _is_tier3,  # noqa: F401
 )
+from src.tools.session_approvals import user_said_yes
 from src.tools.tools_config import is_autonomous as _is_autonomous  # noqa: F401
 from src.tools._bash_safety import (
     _BASH_STDERR_MAX,  # noqa: F401
@@ -214,7 +215,7 @@ def bash(
                 "status": "error",
                 "error": f"Command blocked by security analysis: {'; '.join(_risk_reasons)}",
             }
-        if _risk_level == BashRiskLevel.DANGEROUS:
+        if _risk_level == BashRiskLevel.DANGEROUS and not user_said_yes(command, workdir, _risk_reasons):
             return {
                 "status": "error",
                 "error": (
