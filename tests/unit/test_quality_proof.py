@@ -16,8 +16,9 @@ facts change.
 R1 adds the corrections of the review: the tests run with the change first
 and a test that fails with the change itself is not checked; the project's
 own environment runs its own tests; a proof that was not checked is said in
-the run log and the test notes, not asked of the model; and Maven, Gradle,
-Go and Cargo have runners, each with an invented runner in the tests.
+the run log and the test notes, not asked of the model; Maven, Gradle, Go
+and Cargo have runners, each with an invented runner in the tests; and the
+C# tests no longer depend on the computer.
 """
 
 from __future__ import annotations
@@ -368,9 +369,9 @@ def _invented(monkeypatch, tool: str, outcomes: List[Tuple[int, str]]) -> List[L
     return seen
 
 
-@pytest.mark.skipif(shutil.which("dotnet") is None, reason="no dotnet")
-def test_a_csharp_test_that_proves_nothing_is_named(tmp_path):
-    """The empty case in C#: the new test passes with the old class too."""
+def test_a_csharp_test_that_proves_nothing_is_named(tmp_path, monkeypatch):
+    """R1: the empty case in C#, with an invented runner — the machine's
+    ``dotnet`` and its package restore are not part of the test."""
     old_calc = "public static class Calc\n{\n    public static int Total(int a, int b) => a + b;\n}\n"
     (tmp_path / "Calc.csproj").write_text(_CSPROJ)
     (tmp_path / "Calc.cs").write_text(
@@ -380,6 +381,8 @@ def test_a_csharp_test_that_proves_nothing_is_named(tmp_path):
         "using Xunit;\n\npublic class CalcTests\n{\n    [Fact]\n"
         "    public void TotalAdds() => Assert.Equal(3, Calc.Total(1, 2));\n}\n"
     )
+    passed = (0, "Passed!  - Failed: 0, Passed: 1, Skipped: 0")
+    seen = _invented(monkeypatch, "dotnet", [passed])
     orch = _orch(tmp_path, _snap("Calc.cs", old_calc), _snap("CalcTests.cs", None, False))
     history = _green_run(source="Calc.cs", test="CalcTests.cs", command="dotnet test")
     before = _fingerprints(tmp_path)
@@ -388,22 +391,29 @@ def test_a_csharp_test_that_proves_nothing_is_named(tmp_path):
     assert "CalcTests.cs" in request
     assert "passes with the change put back" in request
     assert _fingerprints(tmp_path) == before
+    # The test ran twice: once with the change, once with the old source.
+    assert len(seen) == 2
+    assert seen[0][0] == "dotnet"
 
 
-@pytest.mark.skipif(shutil.which("dotnet") is None, reason="no dotnet")
-def test_a_csharp_change_is_proved_by_dotnet_test(tmp_path):
-    """The compiled way: ``dotnet test`` with a filter over the changed test class."""
+def test_a_csharp_change_is_proved_by_dotnet_test(tmp_path, monkeypatch):
+    """The compiled way, with an invented runner: the test passes with the
+    change and fails on the old class — the proof is real."""
+    new_calc = "public static class Calc\n{\n    public static int Total(int a, int b) => a + b;\n}\n"
+    old_calc = "public static class Calc\n{\n    public static int Total(int a, int b) => a - b;\n}\n"
     (tmp_path / "Calc.csproj").write_text(_CSPROJ)
-    (tmp_path / "Calc.cs").write_text("public static class Calc\n{\n    public static int Total(int a, int b) => a - b;\n}\n")
+    (tmp_path / "Calc.cs").write_text(new_calc)
     (tmp_path / "CalcTests.cs").write_text(
         "using Xunit;\n\npublic class CalcTests\n{\n    [Fact]\n"
         "    public void TotalAdds() => Assert.Equal(3, Calc.Total(1, 2));\n}\n"
     )
-    orch = _orch(
-        tmp_path,
-        _snap("Calc.cs", "public static class Calc\n{\n    public static int Total(int a, int b) => a - b;\n}\n"),
-        _snap("CalcTests.cs", None, False),
+    _invented(
+        monkeypatch,
+        "dotnet",
+        [(0, "Passed!  - Failed: 0, Passed: 1, Skipped: 0"),
+         (1, "Failed!  - Failed: 1, Passed: 0, Skipped: 0")],
     )
+    orch = _orch(tmp_path, _snap("Calc.cs", old_calc), _snap("CalcTests.cs", None, False))
     history = _green_run(source="Calc.cs", test="CalcTests.cs", command="dotnet test")
     assert quality_steps.missing_steps(orch, history, 1, 100, "fix total") is None
 
