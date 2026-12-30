@@ -63,7 +63,15 @@ def _served_window() -> int:
     """What the server reported, so that a new session does not start with the size of a small model."""
     from src.core.inference.provider_context import get_live_context_window
 
-    return get_live_context_window()
+    if size := get_live_context_window():
+        return size
+    try:
+        from src.core.inference.effective_route import build_effective_route
+
+        return int(build_effective_route().context.value or 0)
+    except Exception as exc:  # noqa: BLE001 -- a broken settings file must not stop the counting
+        logger.debug("token_budget: no size from the route: %s", type(exc).__name__)
+        return 0
 
 
 class TokenBudgetMonitor:

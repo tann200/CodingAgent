@@ -4,10 +4,10 @@ name: TUI on every system
 on:
   push:
     branches: [ main, 'review/**' ]
-    paths: [ 'tui/**', 'src/**', 'tests/e2e/test_tui*', 'tests/unit/test_startup_scripts.py', 'pyproject.toml', '.github/workflows/tui-platforms.yml' ]
+    paths: [ 'tui/**', 'src/**', 'scripts/start_*', 'start-codingagent.cmd', 'tests/e2e/test_tui*', 'tests/unit/test_startup_scripts.py', 'pyproject.toml', '.github/workflows/tui-platforms.yml' ]
   pull_request:
     branches: [ main ]
-    paths: [ 'tui/**', 'src/**', 'tests/e2e/test_tui*', 'pyproject.toml', '.github/workflows/tui-platforms.yml' ]
+    paths: [ 'tui/**', 'src/**', 'scripts/start_*', 'start-codingagent.cmd', 'tests/e2e/test_tui*', 'pyproject.toml', '.github/workflows/tui-platforms.yml' ]
   workflow_dispatch:
 
 permissions:

@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional
 from src.core.logger import logger as guilogger
 from src.core.memory.session_ids import resolve_session_id
 from src.core.orchestration.durable_step_state import persist_step_open, persist_step_settlement
+from src.core.orchestration.stopped_runs import note_step
 from src.core.utils.strings import valid_str as _valid_str, extract_str as _extract_str
 
 logger = logging.getLogger(__name__)
@@ -351,6 +352,7 @@ def begin_step_transaction_impl(orch: Any) -> str:
     step_id = "step_" + datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     orch._step_snapshot_id = step_id
     persist_step_open(orch, step_id)
+    note_step(orch, step_id)
     guilogger.debug(f"begin_step_transaction: started {step_id}")
     # Record timing of begin_step_transaction (bounded ring buffer)
     if not getattr(orch, "private", False):

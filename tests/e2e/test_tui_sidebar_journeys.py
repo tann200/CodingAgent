@@ -2,7 +2,6 @@
 import pytest
 
 from src.core.inference.adapters.openai_compat_adapter import OpenAICompatibleAdapter
-from src.core.inference.model_capability_profile import get_model_profile
 from src.core.messaging.event_types import TaskQueueUpdated
 from tests.e2e.test_tui_user_journeys import (
     _wait_until, chat_endpoint, screen_text, workspace,  # noqa: F401
@@ -74,7 +73,8 @@ async def test_sidebar_provider_usage_and_new_session(workspace, chat_endpoint):
         assert models[0] in str(app.query_one("#sb_model_info").render())
         assert "openai_compat" in str(app.query_one("#sb_provider").render())
         assert str(workspace) == str(app.query_one("#sb_workdir").render())
-        assert f"/ {get_model_profile(models[0]).max_context:,}" in screen_text(app)
+        size, source = app._bridge.context_in_use("openai_compat", models[0])  # TUI-23: not the table of models
+        assert f"/ {size:,}" in screen_text(app) and source in screen_text(app)
         await pilot.press(*"/queue", "space", *"later", "enter")
         await pilot.press(*"second", "enter")
         assert await _wait_until(pilot, lambda: len(app.query(".task_receipt_card")) == 3, timeout=8)

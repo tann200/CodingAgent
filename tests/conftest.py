@@ -396,3 +396,14 @@ def _protect_providers_json():
                 p.write_text(original, encoding="utf-8")
         except Exception:
             pass
+
+
+@pytest.fixture(autouse=True)
+def _approvals_of_projects_stay_in_the_test(tmp_path_factory, monkeypatch):
+    """FE30-1: the note of what a trusted project may start lies in the home folder of the user."""
+    if not os.environ.get("CODINGAGENT_DATA_DIR"):
+        store = tmp_path_factory.getbasetemp() / "approved_project_settings.json"
+        from src.core.security import project_approval
+
+        real = project_approval._store
+        monkeypatch.setattr(project_approval, "_store", lambda: real() if os.environ.get("CODINGAGENT_DATA_DIR") else store)

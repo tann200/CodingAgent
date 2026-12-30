@@ -52,6 +52,7 @@ from src.tools.guardrails import (
     mark_file_read as _mark_file_read,
 )
 from src.tools.project_formatter import format_after_edit
+from src.tools.text_encoding import check_letters, encoding_for, encoding_of, text_of
 from src.tools.verification_tools import run_formatter as _run_formatter
 from src.core.security.redaction import (
     is_secret_path as _is_secret_path,
@@ -131,7 +132,7 @@ def _is_binary_file(p: Path) -> bool:
         if not p.is_file():
             return False
         with p.open("rb") as fh:
-            return b"\x00" in fh.read(8192)
+            return b"\x00" in (head := fh.read(8192)) and encoding_of(head, cut=True) is None
     except OSError:
         return False
 
@@ -258,16 +259,7 @@ def write_file(
             orig_mode = stat.S_IMODE(p.stat().st_mode)
         except OSError:
             orig_mode = None
-        try:
-            original_content = p.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            try:
-                original_content = p.read_text(encoding="utf-8", errors="replace")
-            except Exception:
-                original_content = ""
-        except Exception:
-            original_content = ""
-
+        original_content = text_of(p)
         content = with_endings_of(p, content)
 
     # D-04: Idempotency guard — skip write ONLY when an existing file already
@@ -327,6 +319,11 @@ def write_file(
     # This avoids exposing partially-written files to readers.
     _fd = None
     _tmp_path = None
+    encoding = encoding_for(p)
+    try:
+        check_letters(content, encoding, p.name)
+    except ValueError as exc:
+        return {"path": str(p), "status": "error", "error": str(exc)}
     try:
         _fd, _tmp_path = tempfile.mkstemp(dir=str(p.parent), suffix=".tmp")
         try:
@@ -339,7 +336,7 @@ def write_file(
             # would not show it.  Content fidelity is the contract for a
             # raw-write tool: disk == receipt == model input, independent of the
             # preview gate (``reviewed``) and of the host platform.
-            with os.fdopen(_fd, "w", encoding="utf-8", newline="") as _f:
+            with os.fdopen(_fd, "w", encoding=encoding, newline="") as _f:
                 _fd = None
                 _f.write(content)
                 try:
@@ -545,7 +542,7 @@ def read_file(
 
     if (shown := picture_result(p, _header)) is not None:
         return shown
-    if b"\x00" in _header:
+    if b"\x00" in _header and encoding_of(_header, cut=True) is None:
         return {
             "path": str(p),
             "status": "error",
@@ -565,14 +562,10 @@ def read_file(
     except Exception as _e:
         return {"path": str(p), "status": "error", "error": f"Failed to read: {_e}"}
 
-    try:
-        content = codecs.getincrementaldecoder("utf-8")().decode(raw_bytes[:cap], final=not partial)
-    except UnicodeDecodeError:
-        return {
-            "path": str(p),
-            "status": "error",
-            "error": "File is not valid UTF-8. Cannot read as text.",
-        }
+    encoding = encoding_of(raw_bytes[:cap], cut=partial)
+    if encoding is None:
+        return {"path": str(p), "status": "error", "error": "This is not a text file. Use a binary-aware tool."}
+    content = codecs.getincrementaldecoder(encoding)().decode(raw_bytes[:cap], final=not partial)
 
     content = _redact_secrets(content)
     all_lines = content.splitlines(keepends=True)

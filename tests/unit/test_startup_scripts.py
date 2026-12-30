@@ -106,3 +106,53 @@ def test_windows_startup_scripts_enforce_utf8_python311_and_arg_forwarding():
     assert "start_windows.ps1" in bat
     assert "-ExecutionPolicy Bypass" in bat
     assert "%*" in bat
+
+
+def test_the_start_file_stands_in_the_main_folder_and_in_the_readme():
+    assert (_REPO_ROOT / "start-codingagent.cmd").is_file()
+    readme = (_REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    assert "start-codingagent.cmd" in readme and "scripts/start_linux.sh" in readme
+
+
+_ON_GITHUB_WINDOWS = pytest.mark.skipif(
+    os.name != "nt" or not os.environ.get("GITHUB_ACTIONS"),
+    reason="installs into the .venv of the repo: only on the throw-away Windows computer of GitHub",
+)
+
+
+def _start(command: list[str], cwd: Path, **env: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        command, cwd=str(cwd), env={**os.environ, "CODINGAGENT_NO_PAUSE": "1", **env}, stdin=subprocess.DEVNULL,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, check=False,
+    )
+
+
+@_ON_GITHUB_WINDOWS
+@pytest.mark.timeout(1300)
+def test_windows_scripts_really_start_it(tmp_path: Path):
+    """From nothing: the old PowerShell installs, then every way to start works and gives the exit code back."""
+    folder = tmp_path / "my project"
+    folder.mkdir()
+    fresh = _start(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(_WIN_PS1)], folder,
+                   CODINGAGENT_REINSTALL="1", CODINGAGENT_BOOTSTRAP_ONLY="1")
+    assert fresh.returncode == 0 and "Bootstrap complete" in fresh.stdout, fresh.stdout[-1500:] + fresh.stderr[-1500:]
+    for script in (_WIN_BAT, _REPO_ROOT / "start-codingagent.cmd"):
+        good = _start(["cmd", "/c", str(script), "status"], folder)
+        assert good.returncode == 0 and "my project" in good.stdout, good.stdout + good.stderr
+        wrong = _start(["cmd", "/c", str(script), "--no-such-option"], folder)
+        assert wrong.returncode != 0, f"{script.name} hides that the start failed"
+
+
+@_ON_GITHUB_WINDOWS
+@pytest.mark.timeout(700)
+def test_a_double_click_that_fails_says_so(tmp_path: Path):
+    copy = tmp_path / "copy"
+    (copy / "scripts").mkdir(parents=True)
+    start = copy / "start-codingagent.cmd"
+    start.write_bytes((_REPO_ROOT / "start-codingagent.cmd").read_bytes())
+    (copy / "scripts" / "start_windows.bat").write_text("@echo off\r\necho got %*\r\nexit /b 3\r\n")
+    clicked = _start(["cmd", "/c", str(start)], copy)
+    assert "got --last-project" in clicked.stdout and "stopped with an error" in clicked.stdout
+    assert clicked.returncode == 1
+    elsewhere = _start(["cmd", "/c", str(start)], tmp_path)
+    assert "got --last-project" not in elsewhere.stdout, "in a project folder that project opens"

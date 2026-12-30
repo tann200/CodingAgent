@@ -35,7 +35,8 @@ from .bus import (
     TokenUsageEvent,
 )
 from .components import SideBySideDiff
-from .calm_view import end_words, refresh, show_mcp_servers
+from .calm_view import end_words, learn_from_the_run, refresh, show_mcp_servers
+from .components.approval_bar import ApprovalBar
 from .components.task_receipt import TaskReceiptCard, settlement_words, went_quietly
 from .logging import get_logger
 
@@ -288,7 +289,8 @@ class AppStatusHandlersMixin(AgentAppProtocol):
             waiting = "the model thinks"
             if self._tool_call_count == calls and seconds >= 5:
                 waiting = "the model reads your message; the first answer takes the longest"
-            doing = self._now_doing or getattr(self, "_status_words", "") or waiting
+            asked = any(bar.pending_count for bar in self.query("#approval_bar").results(ApprovalBar))
+            doing = "waits for your Allow or Deny" if asked else self._now_doing or getattr(self, "_status_words", "") or waiting
             for line in self.query("#working_line"):
                 cast("Static", line).update(f"{'●' if seconds % 2 == 0 else '○'} Working {seconds} s: {doing}   (Esc twice stops)")
             self.query_one("#sb_task_status", Static).update(escape(f"Phase: working {seconds} s | {doing} | Esc to cancel"))
@@ -366,6 +368,7 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         if receipt.get("outcome") in {"blocked", "cancelled", "recovery-required"}:
             self._finalize_stream(detach=True)
         self._latest_receipt = receipt
+        learn_from_the_run(self, receipt)
         if receipt.get("settlement"):
             self.query_one("#sb_status", Static).update(f"Settlement: {escape(settlement_words(receipt['settlement']))}")
 

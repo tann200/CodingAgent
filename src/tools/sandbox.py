@@ -42,8 +42,10 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
+from src.tools import git_folder
 
 _ORIG_SUBPROCESS_RUN = subprocess.run
+_CHECK_SCRIPTS = Path(__file__).resolve().parents[1] / "config" / "packs"  # beside Python in a package, elsewhere in a source folder
 
 _SANDBOX_SECRET_ENV_TOKENS = (
     "API_KEY", "SECRET", "TOKEN", "PASSWORD", "PASSWD", "PRIVATE_KEY", "CREDENTIAL", "AUTH",
@@ -383,7 +385,7 @@ def _build_bwrap_args(
             args += ["--ro-bind", d, d]
 
     # Mount the active Python environment and base prefix if they exist and are outside standard paths
-    for pfx in (sys.prefix, getattr(sys, "base_prefix", None)):
+    for pfx in (sys.prefix, getattr(sys, "base_prefix", None), str(_CHECK_SCRIPTS)):
         if pfx:
             p_res = str(Path(pfx).resolve())
             if Path(p_res).exists() and not any(
@@ -406,7 +408,7 @@ def _build_bwrap_args(
     if cwd_str != "/tmp":  # noqa: S108 -- sandbox cwd comparison, not file creation
         if cwd_str.startswith("/tmp/"):  # noqa: S108 -- sandbox cwd comparison, not file creation
             args += ["--dir", cwd_str]
-        args += ["--bind", cwd_str, cwd_str]
+        args += ["--bind", cwd_str, cwd_str, *git_folder.bwrap_args(cwd)]
 
     # Extra writable dirs (caller-provided)
     for d in extra_writable_dirs or []:
@@ -547,6 +549,7 @@ def _run_subprocess_proc_group(
                 pass
 
 
+@git_folder.keeps_git
 def run_sandboxed(
     cmd: List[str],
     cwd: Path,
@@ -581,7 +584,6 @@ def run_sandboxed(
         Identical return type to ``subprocess.run``.
     """
     level = sandbox_level or _DEFAULT_LEVEL
-
     # 1. Off — no sandboxing (rejected when enforcement is strictly required)
     if level == "off":
         if _REQUIRE_ENFORCEMENT or _autonomous_mode():
@@ -704,10 +706,7 @@ def run_sandboxed(
             except (RuntimeError, subprocess.TimeoutExpired, subprocess.CalledProcessError):
                 raise
             except Exception as exc:
-                logger.warning(
-                    "sandbox: sandbox-exec failed (%s) — falling back to unsandboxed",
-                    exc,
-                )
+                logger.warning("sandbox: sandbox-exec failed (%s) — falling back to unsandboxed", exc)
                 if _enforcement_required():
                     raise RuntimeError(f"sandbox: sandbox-exec failed: {exc}") from exc
             finally:

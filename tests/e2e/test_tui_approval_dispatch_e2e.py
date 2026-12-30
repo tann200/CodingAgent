@@ -47,7 +47,7 @@ async def test_bash_approval_preserves_identity_and_digest(
         if interaction == "keyboard":
             await pilot.press("alt+y" if decision == "allow" else "alt+n")
         else:
-            await pilot.click(f"#btn_bash_{decision}_{safe_id}")
+            await pilot.click(f"#approval_bar_{decision}")
         callback = approved if decision == "allow" else denied
         assert await _wait_until(pilot, lambda: callback.called, timeout=5)
         callback.assert_called_once_with(

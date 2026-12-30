@@ -16,6 +16,8 @@ import tempfile
 from pathlib import Path
 from typing import Callable, List, Optional, Sequence, Tuple
 
+from src.tools import git_folder
+
 logger = logging.getLogger(__name__)
 
 
@@ -223,6 +225,7 @@ def build_sandbox_exc_profile(
             sys.base_prefix,
             sys.exec_prefix,
             str(Path(sys.executable).resolve().parent.parent),
+            str(Path(__file__).resolve().parents[1] / "config" / "packs"),
         ):
             try:
                 pr = Path(py_root).resolve()
@@ -286,6 +289,9 @@ def build_sandbox_exc_profile(
             ";; ---- full mode extras ----",
             "(deny process-fork)",
         ]
+    git = git_folder.protected(cwd)
+    if git is not None:  # the last rule wins
+        lines += ["", ";; ---- the Git folder is read-only ----", f'(deny file-write* (subpath "{sbpl_escape(str(git))}"))']
     return "\n".join(lines)
 
 

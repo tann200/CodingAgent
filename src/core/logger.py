@@ -3,6 +3,7 @@ Thread-safe logging for the Textual TUI.
 """
 
 import json
+import os
 import sys
 import traceback
 from datetime import datetime
@@ -104,9 +105,10 @@ class GUILogger:
         entry = {"timestamp": timestamp, "level": level.upper(), "message": safe_msg}
 
         # Print to stderr so stdout stays reserved for structured CLI output
-        # (--output-format json|raw|stream) cleanly.
+        # (--output-format json|raw|stream) cleanly.  What goes well is for the log; --debug shows it.
         try:
-            print(f"[{timestamp}] [{level.upper()}] {safe_msg}", file=sys.stderr)
+            if entry["level"] not in ("DEBUG", "INFO") or os.environ.get("CODINGAGENT_DEBUG"):
+                print(f"[{timestamp}] [{level.upper()}] {safe_msg}", file=sys.stderr)
         except OSError:
             try:
                 sys.stderr.write(f"[{timestamp}] [{level.upper()}] {safe_msg}\n")

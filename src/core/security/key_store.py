@@ -57,11 +57,6 @@ def _local_free() -> Any:
     return func
 
 
-def _blob(raw: bytes) -> "_DataBlob":
-    buffer = ctypes.create_string_buffer(raw, max(len(raw), 1))
-    return _DataBlob(len(raw), ctypes.cast(buffer, ctypes.c_void_p))
-
-
 def _protect_dpapi(text: str) -> bytes:
     # The real slot order (measured on this machine, 2026-12-29): the
     # prompt-struct pointer is slot 5 and dwFlags is slot 6; passing the

@@ -451,7 +451,7 @@ def _apply_rename_targets(edit: Any, new_name: str, workdir_path: Path) -> Dict[
                     if rel_p not in norm_aff:
                         raise RuntimeError(f"{rel_p} outside _affected_files scope")
 
-            content = file_path.read_text(encoding="utf-8")
+            content = file_path.read_bytes().decode("utf-8")  # with its own line endings
             lines = content.splitlines(keepends=True)
             # Apply edits in reverse order to preserve line numbers
             for te in sorted(

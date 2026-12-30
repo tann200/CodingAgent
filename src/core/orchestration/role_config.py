@@ -180,12 +180,3 @@ def is_tool_allowed_for_role(tool_name: str, role: str) -> bool:
         return False
     allowed = get_allowed_tools(role)
     return not allowed or tool_name in allowed
-
-
-def map_role_strict(role: str) -> Optional[str]:
-    if not role:
-        return None
-    r = role.strip().lower()
-    if r in CANONICAL_ROLES:
-        return r
-    return ROLE_ALIASES.get(r)

@@ -129,3 +129,38 @@ stop, go on, plan and build, open an old conversation, change the model, close. 
 now and then get a real cause or are replaced. Tests that prove the same as a journey are removed, with a list for review.
 
 **Test:** `tests/e2e/test_tui_first_day.py`
+
+## TUI-21 — One place for an approval
+
+Done 2026-12-30.
+
+Size S. **Files:** `_app_message_handlers_mixin.py`, `components/approval_bar.py`, `approval_ui.py`
+
+**Do:** the question and its buttons only above the message box. In the conversation one line after the answer: what was asked, and allowed or denied.
+
+**Traps:** the buttons in the conversation have tests (`test_tui_approval_ui.py`, `test_tui_contracts.py`, `test_tui_system_e2e.py`): they pin what the owner
+replaces here, so change them and say so in the report. Several questions at once, "Allow Always", an answer by mouse, and the end of a run while a question is open.
+
+**Test:** a journey at 80x24 and 155x60: each question is on the screen exactly once.
+
+## TUI-22 — `/` shows the commands
+
+Done 2026-12-30.
+
+Size M. **Files:** `components/chat_input.py`, `components/chat_mixin.py`, `components/file_picker` (the list for `@` files is the model)
+
+**Do:** `/` opens a list above the message box with name and explanation (`chat_input.py` has both). Letters filter, up and down choose, `Enter` or `Tab` takes it, `Esc` closes.
+
+**Traps:** a path such as `/home/me/file` or a message that starts with `/` is still sent. An `Enter` after a complete command runs it at once, not after a second one. At
+most eight lines on 80x24. An invisible list once caught the keys: when nothing shows, nothing catches.
+
+**Test:** a journey with keys only, at both sizes.
+
+## TUI-23 — One number for the context
+
+Done 2026-12-30.
+
+Size S. **Do:** sidebar, line under the message box, settings and `codingagent status` take the size from one function: the limit of the user for this model, else what the
+server says, else the default; and show which of the three it is.
+
+**Test:** all places agree after the start, after a change of model and after a change of the limit.

@@ -497,19 +497,3 @@ def analyze_powershell_command(cmd: str) -> Tuple[BashRiskLevel, List[str]]:
     """
     level, reasons_tuple = _analyze_powershell_command_cached(cmd)
     return level, list(reasons_tuple)
-
-
-def analyze_command(cmd: str, shell: str = "bash") -> Tuple[BashRiskLevel, List[str]]:
-    """Dispatcher: route to the appropriate analyser based on *shell*.
-
-    Args:
-        cmd:   The command string to analyse.
-        shell: One of ``"bash"`` (default, covers sh/zsh/fish), ``"powershell"``
-               or ``"pwsh"``.
-
-    Returns:
-        ``(BashRiskLevel, [reason, …])`` — same contract as the per-shell functions.
-    """
-    if shell.lower() in ("powershell", "pwsh"):
-        return analyze_powershell_command(cmd)
-    return analyze_bash_command(cmd)

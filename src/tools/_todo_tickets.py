@@ -346,11 +346,6 @@ def render_todo_markdown(steps: List[Dict[str, Any]], goal: Optional[str] = None
     return lines
 
 
-def render_markdown_text(steps: List[Dict[str, Any]], goal: Optional[str] = None) -> str:
-    """Join rendered lines into the full TODO.md file content."""
-    return "\n".join(render_todo_markdown(steps, goal)) + "\n"
-
-
 def to_jira_payload(
     step: Dict[str, Any],
     index: int,

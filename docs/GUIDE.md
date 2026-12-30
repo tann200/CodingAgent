@@ -13,7 +13,9 @@ codingagent --task "Fix the parser" --workdir /path/to/repository \
 
 OS launchers bootstrap a project `.venv` and forward CLI arguments:
 `scripts/start_macos.sh`, `scripts/start_linux.sh`,
-`scripts/start_windows.ps1` / `scripts/start_windows.bat`.
+`start-codingagent.cmd` in the main folder on Windows (it calls `scripts/start_windows.bat` and `.ps1`).
+A double-click on it opens the project of the last time, or a list to choose from; run from another folder, it opens
+that folder. If the start fails, the window stays open with the reason.
 
 Configure a provider through Settings, `codingagent setup`, user preferences,
 or supported environment variables. Provider adapters serve local inference
@@ -170,8 +172,9 @@ the server at the start of each task and uses all of it, for every model size; r
 the answer stays free. Before the context is full, the history is summarized with its
 facts and notes. To use less for one model, choose a number under *Context* in the settings, or add `"modelContextLimits":
 {"qwen4-35b-a3b": 128000}` to the provider's `options`. `codingagent doctor` shows the
-size in use and the server's. If the server does not report a size, defaults per model
-size apply.
+size in use and the server's. If the server does not report a size, the number you choose applies,
+else a default per model size. The sidebar, the settings, `/status` and `codingagent status`
+show the same size and where it comes from: your limit, the server, the settings, or an assumption.
 
 On Basalt, a 35B model also gets its own earlier thinking back with each request.
 `"keepThinking": false` in the provider entry turns that off.
@@ -246,7 +249,11 @@ and any files that still need recovery.
 `/project` opens another one. The TUI needs no special terminal, font or program: consoles with a small font, such as the
 classic Windows console and the text console of Linux, get plain characters (`CODINGAGENT_PLAIN_CHARS`, 1 or 0, decides otherwise).
 
-In chat, press `Tab` repeatedly to cycle through matching slash commands.
+A question for permission stands above the message box with the whole command; `Tab`, then the arrow keys, reads on
+in a long one. Your answer stays as one line in the conversation.
+
+`/` shows the commands and what each one does. Type on to filter, choose with the arrow keys, take one with
+`Tab` or `Enter`; `Enter` after a whole command runs it. `Tab` again goes to the next one, `Esc` closes the list.
 `Esc` closes an open dropdown before closing its dialog. Closing a menu
 returns you to your draft. `/timeline` lets you filter the conversation and
 press `Enter` to show a preview of the selected turn in chat.
@@ -595,6 +602,13 @@ sandbox and path rules. An untrusted project cannot change the `skills` settings
   `a && b`, `a ; b`, `2>&1` and `| head/tail/grep/wc -l`. No shell is started;
   each command passes the same checks as a separate call, all before the first
   one runs. Redirection to files, `||`, `&` and other pipes stay refused.
+- In a project started with `--trusted`, MCP servers, plugins and settings that start something or
+  widen a right are used only as they were at the first trusted start. New or changed ones stay off, because a
+  run could have written them. `codingagent mcp approve` or `/mcp approve` shows them and asks. What you add with
+  `mcp add` or in the window needs no second yes.
+- Commands of a run cannot write to `.git`. On native Windows, where no sandbox can hold them, hooks and the
+  settings of Git are put back after each command, and a deleted history is reported. The commit tool of
+  CodingAgent still works.
 - Shell sandboxing fails closed by default. Linux bwrap and enforcing macOS
   sandbox-exec provide OS containment. Windows Job Objects limit processes/UI/
   temp resources, **not kernel filesystem/network access**. Opt-in WSL2 bwrap

@@ -110,6 +110,7 @@ class AgentAppProtocol:
     _palette_active: bool
     _palette_matches: Any  # list[str]
     _palette_index: int
+    def _palette_show(self, matches: list[str], index: int) -> None: ...
     _worktree_mgr: Any
     _perm_raw_ids: dict[str, str]
     _at_file_scanning: bool

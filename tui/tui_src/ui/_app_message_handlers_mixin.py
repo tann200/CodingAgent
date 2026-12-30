@@ -8,8 +8,7 @@ from __future__ import annotations
 
 from rich.markup import escape
 from textual import on
-from textual.containers import Horizontal, VerticalScroll
-from textual.widgets import Button, Label, Static
+from textual.widgets import Label, Static
 
 from .bus import (
     AgentFinalResponse,
@@ -88,8 +87,6 @@ class AppMessageHandlersMixin(AgentAppProtocol):
                 bar = self.query_one("#approval_bar", ApprovalBar)
                 while bar.active_item is not None:
                     item = bar.active_item
-                    prefix = "bash_approval" if item.kind == "bash" else "tool_perm"
-                    self.query(f"#{prefix}_{item.safe_tid}").remove()
                     bar.remove_by_tid(item.safe_tid, kind=item.kind)
                 self._update_perm_badge(-self._pending_perm_count)
             if self._queued_messages:
@@ -122,17 +119,11 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         except Exception:
             pass
 
-        # SPEC-P3.3: Dynamically scale token budget limit in sidebar based on routed model profile
+        # SPEC-P3.3: Dynamically scale token budget limit in sidebar for the model in use
         ctx = getattr(event, "context_window", None)
         if not ctx and getattr(event, "model", None) and event.model != getattr(self, "_sized_model", None):
             try:
-                from ._bridge_ui_services import BridgeUiServicesMixin
-
-                profile_ctx = BridgeUiServicesMixin.get_model_context_window(
-                    str(event.model)
-                )
-                if profile_ctx:
-                    ctx = profile_ctx
+                ctx, self._context_source = self._bridge.context_in_use(str(event.provider or ""), str(event.model))
             except Exception:
                 pass
         if ctx and ctx > 0:
@@ -197,7 +188,8 @@ class AppMessageHandlersMixin(AgentAppProtocol):
     @on(ToolPermissionEvent)
     async def handle_tool_permission(self: AgentAppProtocol, event) -> None:
         logger.warning(f"Tool permission required: {event.tool}  id={event.tool_id}")
-        from ._app_tool_handlers_mixin import AppToolHandlersMixin, _fmt_args
+        from ._app_tool_handlers_mixin import AppToolHandlersMixin
+        from .tool_formatting import whole_args
 
         raw_tid = str(event.tool_id)
         safe_tid = AppToolHandlersMixin._safe_dom_id(raw_tid)
@@ -223,29 +215,10 @@ class AppMessageHandlersMixin(AgentAppProtocol):
             return
         self._update_perm_badge(+1)
 
-        args_fmt = _fmt_args(event.args)
-        chat_log = self.query_one("#chat_log", VerticalScroll)
-        warn = Static(
-            f"[bold #facc15]⚠ Permission required:[/] [bold]{escape(str(event.tool))}[/]  {escape(args_fmt)}",
-            classes="retry_msg",
-            markup=True,
-        )
-        await chat_log.mount(warn)
-        row = Horizontal(id=f"tool_perm_{safe_tid}", classes="approval_row")
-        await chat_log.mount(row)
-        await row.mount(
-            Button("Allow", id=f"btn_tool_perm_allow_{safe_tid}", variant="success")
-        )
-        await row.mount(Button("Deny", id=f"btn_tool_perm_deny_{safe_tid}", variant="error"))
-        if allow_always:
-            await row.mount(
-                Button("Allow Always", id=f"btn_tool_perm_always_{safe_tid}", variant="warning")
-            )
-        chat_log.scroll_end(animate=False)
-        self._prune_chat_log()
+        # The question stands in one place, above the message box; the answer becomes a line of the conversation.
         bar.enqueue(PendingApproval(
             kind="tool", safe_tid=safe_tid, raw_tid=raw_tid, tool_name=str(event.tool),
-            summary=args_fmt, allow_always=allow_always, session_id=session_id, action_digest=digest,
+            summary=whole_args(event.args), allow_always=allow_always, session_id=session_id, action_digest=digest,
         ))
 
     # ── Per-turn usage summary / doom loop ────────────────────────────────

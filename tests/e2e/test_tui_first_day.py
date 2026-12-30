@@ -74,6 +74,7 @@ class _FirstDayServer:
     def __init__(self) -> None:
         self.turns: list[list[str]] = []
         self.models: list[str] = []
+        self.sizes: dict[str, int] = {}  # what the server says about the context of a model
         self._script: list[dict] = []
         self._lock = threading.Lock()
         self.release = threading.Event()
@@ -118,9 +119,8 @@ def first_day_server(monkeypatch):
                     {
                         "object": "list",
                         "data": [
-                            {"id": "local-chat", "object": "model"},
-                            {"id": "qwen4-35b-a3b", "object": "model"},
-                            {"id": "qwen3.5-9b", "object": "model"},
+                            {"id": name, "object": "model", **({"context_length": server.sizes[name]} if name in server.sizes else {})}
+                            for name in ("local-chat", "qwen4-35b-a3b", "qwen3.5-9b")
                         ],
                     }
                 ).encode()

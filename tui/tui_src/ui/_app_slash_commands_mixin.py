@@ -68,7 +68,7 @@ Setup
   /setup           connect a model server on this computer
   /doctor          find problems with the setup
   /theme [name]    colors
-  /mcp             open the MCP server screen; or: list | add <name> <cmd…> | status
+  /mcp             open the MCP server screen; or: list | add <name> <cmd…> | status | approve
   /skills [name]   list the skills; run one with /<skill-name> <task> (also /skill)
   /security [all|diff|secrets|sast|deps] [path]   look for security problems
 
@@ -199,7 +199,7 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
                 dest = r.get("destination") or {}
                 cred = r.get("credential") or {}
                 perm = r.get("permission_mode") or {}
-                req_ctx = r.get("requested_context") or {}
+                size = r.get("context") or {}
                 if ep.get("value"):
                     route_str += (
                         f"  Endpoint:    {escape(str(ep['value']))} "
@@ -207,13 +207,8 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
                     )
                 else:
                     route_str += f"  Destination: {escape(str(dest.get('value', 'unknown')))}\n"
-                if req_ctx.get("value") or r.get("served_context"):
-                    c_parts = []
-                    if req_ctx.get("value"):
-                        c_parts.append(f"requested {req_ctx['value']} ({req_ctx.get('source', 'unknown')})")
-                    if r.get("served_context"):
-                        c_parts.append(f"served {r['served_context']}")
-                    route_str += f"  Context:     {escape(', '.join(c_parts))} tokens\n"
+                if str(size.get("value") or "").isdigit():
+                    route_str += f"  Context:     {int(size['value']):,} tokens ({escape(str(size.get('detail')))})\n"
                 route_str += (
                     f"  Credential:  {escape(str(cred.get('value', 'unknown')))} "
                     f"({escape(str(cred.get('source', 'none')))})\n"

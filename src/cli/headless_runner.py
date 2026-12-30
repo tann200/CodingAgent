@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 import sys
 from typing import Any, Callable, Optional
 
@@ -10,9 +11,8 @@ from typing import Any, Callable, Optional
 def load_last_user_task(workdir: Optional[str], *, dbg_fn: Optional[Callable[[str], None]] = None) -> str:
     """Return the most recent user task for --continue.
 
-    Checks the persisted ``last_plan.json`` ``task`` field first (written by
-    planning_node during real agent runs), then falls back to scanning the
-    newest saved sessions for a user message.
+    Checks the persisted ``last_plan.json`` ``task`` field first, then the newest
+    saved conversation of this project; a task of another project is never run here.
     """
     import json as _json
 
@@ -36,7 +36,10 @@ def load_last_user_task(workdir: Optional[str], *, dbg_fn: Optional[Callable[[st
     try:
         from src.core.session_snapshot import list_sessions, load_session
 
-        for s in list_sessions(limit=10):
+        here = str(Path(_wd).resolve())
+        for s in list_sessions(limit=200):
+            if s.working_dir and str(Path(s.working_dir).resolve()) != here:
+                continue
             loaded = load_session(s.session_id)
             if loaded is None:
                 continue
@@ -304,6 +307,12 @@ def run_headless(
     # the stop indicator: ``Orchestrator.close`` sets the event during every
     # normal shutdown, so ``is_set()`` cannot tell a stop from a finish.
     _stop_state = {"fired": False}
+
+    from src.core.orchestration.stopped_runs import take_up_stopped_runs
+
+    _left = take_up_stopped_runs(Path(workdir or os.getcwd()))
+    if _left:
+        print(_left, file=_sys.stderr)
 
     def _finish(rc: int) -> int:
         """Return *rc*, or hard-exit with it when a stop signal was received.
@@ -657,7 +666,11 @@ def run_headless(
             "per_call_cache": list(_result_usage.get("per_call_cache") or []),
         }
 
+        from src.cli.headless_session import save_run
         from src.core.security.redaction import redact_data, redact_secrets
+
+        if not dry_run:
+            save_run(workdir, _run_messages, result, _usage_summary, _stored_session_id or "")
 
         if _headless_status != "complete" and not _usage_summary["llm_calls"] and not _output_tokens:
             # No answer at all: say so when the server is simply not running,

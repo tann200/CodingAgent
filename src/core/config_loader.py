@@ -26,6 +26,7 @@ import threading
 from typing import Any, Dict, List, Optional
 
 from src.core.paths import get_user_config_path
+from src.core.security.project_approval import approve, settings_allowed
 
 _get_config_reloader: Any = None
 # Lazy import to avoid circular dependency with hot reload
@@ -325,7 +326,7 @@ def load_merged_config(
         if path.exists():
             data = _load_config_file(path)
             is_workspace_layer = path in workspace_path_set
-            if is_workspace_layer and not effective_trusted:
+            if is_workspace_layer and not (effective_trusted and settings_allowed(path, working_dir)):
                 if isinstance(data, dict):
                     data = {
                         k: v
@@ -586,7 +587,10 @@ def upsert_mcp_server(
     servers.append(normalized)
     section["servers"] = servers
     cfg["mcp"] = section
-    return write_workspace_config(path, cfg)
+    write_workspace_config(path, cfg)
+    if scope == "workspace":
+        approve(workdir, f"server {clean_name}")
+    return path
 
 
 def set_mcp_server_enabled(

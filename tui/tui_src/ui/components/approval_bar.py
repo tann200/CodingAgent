@@ -13,7 +13,7 @@ from typing import Optional
 
 from rich.markup import escape
 from textual.app import ComposeResult
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.events import Key
 from textual.message import Message
 from textual.widgets import Button, Static
@@ -52,6 +52,10 @@ class ApprovalBar(Vertical):
         height: auto;
         color: $text;
     }
+    #approval_bar_asked {
+        height: auto;
+        max-height: 7;
+    }
     #approval_bar_actions {
         height: auto;
         margin-top: 0;
@@ -84,7 +88,8 @@ class ApprovalBar(Vertical):
         self._queue: deque[PendingApproval] = deque()
 
     def compose(self) -> ComposeResult:
-        yield Static("", id="approval_bar_title", markup=True)
+        with VerticalScroll(id="approval_bar_asked", can_focus=False):
+            yield Static("", id="approval_bar_title", markup=True)
         with Horizontal(id="approval_bar_actions"):
             yield Button("Allow (Alt+Y)", id="approval_bar_allow", variant="success")
             yield Button("Always (Alt+A)", id="approval_bar_always", variant="warning")
@@ -148,12 +153,14 @@ class ApprovalBar(Vertical):
         self.add_class("visible")
         total = len(self._queue)
         queue_tag = f" [dim](1 of {total})[/]" if total > 1 else ""
-        summary_short = item.summary.replace("\n", " ")[:120]
+        # Nobody may allow what he cannot read: the whole text is here, and long ones can be scrolled.
+        lines = item.summary.count("\n") + 1
         try:
             self.query_one("#approval_bar_title", Static).update(
                 f"[bold #facc15]⚠ Approval required{queue_tag}:[/] "
-                f"[bold]{escape(item.tool_name)}[/]  {escape(summary_short)}"
+                f"[bold]{escape(item.tool_name)}[/]  {escape(item.summary)}"
             )
+            self.query_one("#approval_bar_asked").scroll_home(animate=False)
             always_btn = self.query_one("#approval_bar_always", Button)
             always_btn.display = item.allow_always
             hint = (
@@ -161,6 +168,8 @@ class ApprovalBar(Vertical):
                 if item.allow_always
                 else "[dim]or Tab, then Y or N[/]"
             )
+            if lines > 7 or len(item.summary) > 400:
+                hint += "[dim], ↑↓ reads on[/]"
             self.query_one("#approval_bar_hint", Static).update(hint)
         except Exception:
             pass
@@ -181,7 +190,11 @@ class ApprovalBar(Vertical):
         if self.active_item is None:
             return
         key = event.key.lower()
-        if key == "y":
+        if key in ("up", "down"):
+            event.stop()
+            asked = self.query_one("#approval_bar_asked")
+            asked.scroll_relative(y=-1 if key == "up" else 1, animate=False)
+        elif key == "y":
             event.stop()
             self.decide_active("allow")
         elif key == "a" and self.active_item.allow_always:

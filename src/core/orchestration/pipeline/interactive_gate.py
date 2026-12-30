@@ -47,6 +47,15 @@ except Exception:
         pass
 
 
+_SHOWN = 8000
+
+
+def _whole(value: str) -> str:
+    """The text a person decides about. It is never cut without saying so: the end of a command matters most."""
+    text = str(value)
+    return text if len(text) <= _SHOWN else f"{text[:_SHOWN]}\n[NOT SHOWN: {len(text) - _SHOWN} more characters]"
+
+
 def _run_interactive_gate(
     orch: Any,
     name: str,
@@ -75,7 +84,9 @@ def _run_interactive_gate(
         from src.core.orchestration.graph.policy import compute_action_digest
         from src.core.security.redaction import redact_data as _redact_gate
 
-        _display_args = _redact_gate({k: str(v)[:200] for k, v in args.items() if k != "content"})
+        _display_args = {
+            key: _whole(value) for key, value in _redact_gate({k: str(v) for k, v in args.items() if k != "content"}).items()
+        }
         if name == "bash":
             from src.tools.command_approval import compute_bash_action_digest
 

@@ -71,10 +71,18 @@ class _Run:
 
 def test_the_same_call_with_the_same_result_ends_the_run() -> None:
     run = _Run()
-    stops = [run.call("read_file", {"path": "a.py"}, {"ok": True, "text": "x", "duration_ms": n}) for n in range(16)]
-    assert run.hints == [7], "a hint first"
-    assert stops[:15] == [None] * 15 and "No progress" in str(stops[15])
+    stops = [run.call("read_file", {"path": "a.py"}, {"ok": True, "text": "x", "duration_ms": n}) for n in range(7)]
+    assert run.hints == [4], "a hint first"
+    assert stops[:6] == [None] * 6 and "No progress" in str(stops[6])
     assert run.call("read_file", {"path": "a.py"}, {"ok": True, "text": "x"}) is None, "the new attempt starts at zero"
+
+
+def test_calls_that_change_but_bring_nothing_new_get_more_room() -> None:
+    """FE30-5: only the very same call again and again is stopped early."""
+    run = _Run()
+    known = [{"path": "a.py"}, {"path": "b.py"}]
+    stops = [run.call("read_file", known[n % 2], {"ok": True, "text": known[n % 2]["path"]}) for n in range(17)]
+    assert run.hints == [8] and stops[:16] == [None] * 16 and stops[16]
 
 
 def test_failing_in_the_same_way_with_other_arguments_is_no_progress() -> None:

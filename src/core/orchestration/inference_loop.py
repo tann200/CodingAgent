@@ -25,6 +25,7 @@ from src.core.orchestration.graph.routing_constants import MAX_GRAPH_ROUNDS
 
 __all__ = ["run_agent_once_impl", "MAX_GRAPH_ROUNDS"]
 
+from src.core.orchestration.this_run import remember_files
 from src.core.orchestration.inference_loop_responses import (
     _build_graph_failure_response,
     _build_success_response,
@@ -252,6 +253,7 @@ def _run_agent_once_with_runtime(
             "assistant_message": "Task was canceled before starting.",
         }
 
+    remember_files(orch)
     prompt = ""
     prior_messages: List[Dict[str, Any]] = []
     if messages and isinstance(messages, list):

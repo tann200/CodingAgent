@@ -94,7 +94,7 @@ def _build_loop_exit_response(
         return {
             "ok": False,
             "status": "cancelled",
-            "assistant_message": "[yellow]⚠ Task canceled by user.[/yellow]",
+            "assistant_message": "⚠ Task canceled by user.",
             "canceled": True,
             "cancelled": True,
         }

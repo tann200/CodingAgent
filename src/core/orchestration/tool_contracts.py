@@ -82,14 +82,6 @@ class GeneratePatchOutputContract(BaseModel):
     error: Optional[str] = None
 
 
-class GeneratePatchContract(BaseModel):
-    input_model: ClassVar[Type[BaseModel]] = GeneratePatchInputContract
-    output_model: ClassVar[Type[BaseModel]] = GeneratePatchOutputContract
-    path: Optional[str] = None
-    new_content: Optional[str] = None
-    patch: Optional[str] = None
-
-
 class ApplyPatchInputContract(BaseModel):
     path: str
     patch: str
@@ -118,13 +110,6 @@ class RunTestsOutputContract(BaseModel):
     ok: Optional[bool] = None
     returncode: int = 0
     error: Optional[str] = None
-
-
-class RunTestsContract(BaseModel):
-    input_model: ClassVar[Type[BaseModel]] = RunTestsInputContract
-    output_model: ClassVar[Type[BaseModel]] = RunTestsOutputContract
-    status: str = ""
-    returncode: int = 0
 
 
 class BashInputContract(BaseModel):

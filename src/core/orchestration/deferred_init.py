@@ -24,8 +24,11 @@ import anyio
 import logging
 import os
 import stat as _stat
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
+
+from src.core.security.project_approval import HOW, note_first_start, plugin_allowed
 
 if TYPE_CHECKING:
     pass  # avoid circular imports
@@ -95,6 +98,8 @@ async def run_deferred_init(
         return result
 
     logger.info("deferred_init: trusted workspace — starting optional subsystems")
+    if getattr(orchestrator, "working_dir", None):
+        note_first_start(orchestrator.working_dir)
 
     # ── 1. MCP server(s) ─────────────────────────────────────────────────────
     try:
@@ -144,8 +149,6 @@ async def run_deferred_init(
         if plugin_dir is None and orchestrator is not None:
             wd = getattr(orchestrator, "working_dir", None)
             if wd:
-                from pathlib import Path
-
                 for candidate in (
                     Path(wd) / ".codingagent" / "plugins",
                     Path(wd) / ".codingAgent" / "plugins",
@@ -203,6 +206,9 @@ async def run_deferred_init(
                 count = 0
                 for plugin_path in sorted([p async for p in _dir.glob("*.py")]):
                     if plugin_path.stem.startswith("_"):
+                        continue
+                    if not plugin_allowed(Path(plugin_path), getattr(orchestrator, "working_dir", None)):
+                        result.errors.append(f"Plugin {plugin_path.name} is new or was changed. {HOW}")
                         continue
                     try:
                         spec = importlib.util.spec_from_file_location(

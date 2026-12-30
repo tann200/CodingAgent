@@ -95,10 +95,20 @@ class BridgeUiServicesMixin(BridgeProviderServicesMixin, AgentBridgeProtocol):
 
     # ── Canonical paths ────────────────────────────────────────────────────
 
+    def stopped_work(self) -> str:
+        """What a run left that was killed in this project; it becomes unfinished work."""
+        from src.core.orchestration.stopped_runs import take_up_stopped_runs
+
+        try:
+            return take_up_stopped_runs(Path(str(getattr(self, "working_dir", None) or ".")))
+        except Exception:  # noqa: BLE001 -- the start of the window comes first
+            return ""
+
     def unfinished_work(self, words: str) -> tuple[Optional[str], str]:
         """The follow-up task that *words* ask for, or ``None`` and a text to show."""
         from src.core.orchestration.unfinished import answer
 
+        self.stopped_work()
         return answer(Path(str(getattr(self, "working_dir", None) or ".")), words)
 
     @staticmethod
@@ -251,19 +261,6 @@ class BridgeUiServicesMixin(BridgeProviderServicesMixin, AgentBridgeProtocol):
         return str(BridgeUiServicesMixin._agent_brain_loading().read_skill_content(meta))
 
     # ── Model/security/permission lookups ──────────────────────────────────
-
-    @staticmethod
-    def get_model_context_window(model: str) -> int | None:
-        try:
-            mod = _load_backend_module(
-                "src.core.inference.model_capability_profile",
-                "src/core/inference/model_capability_profile.py",
-            )
-            profile = mod.get_model_profile(str(model))
-            value = getattr(profile, "max_context", None) if profile else None
-            return int(value) if value else None
-        except Exception:
-            return None
 
     @staticmethod
     def is_secret_path(path: Any) -> bool:
@@ -475,6 +472,22 @@ class BridgeUiServicesMixin(BridgeProviderServicesMixin, AgentBridgeProtocol):
             return list(_config_loader().get_mcp_servers(working_dir=workdir))
         except Exception:
             return []
+
+    @staticmethod
+    def approve_project(workdir: Any, yes: bool) -> str:
+        """What is new or changed in the project, or, after a yes, that it is allowed."""
+        from src.core.security.project_approval import approve, waiting_in_words
+
+        try:
+            lines = waiting_in_words(workdir)
+            if yes and lines:
+                approve(workdir)
+                return "Allowed. It is used from the next start on:\n  " + "\n  ".join(lines)
+        except (OSError, ValueError) as exc:
+            return f"Could not read the approvals: {exc}"
+        if not lines:
+            return "Nothing in this project waits for an approval."
+        return "New or changed in this project, and off:\n  " + "\n  ".join(lines) + "\n\nType /mcp approve yes to allow it."
 
     @staticmethod
     def add_mcp_server(name: str, command: list[str], workdir: Any = None) -> Path:

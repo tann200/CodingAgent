@@ -26,17 +26,19 @@ DEFAULT_WORKDIR = Path(".")
 def _run_git(args: list[str], workdir: Path, timeout: int = 30) -> Dict[str, Any]:
     """Run a git command and return a normalised result dict."""
     try:
+        from src.tools.git_folder import git_may_write
         from src.tools.sandbox import run_sandboxed
 
-        proc = run_sandboxed(
-            ["git"] + args,
-            cwd=Path(workdir),
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=timeout,
-            network=False,
-        )
+        with git_may_write():
+            proc = run_sandboxed(
+                ["git"] + args,
+                cwd=Path(workdir),
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=timeout,
+                network=False,
+            )
         from src.core.security.redaction import redact_secrets
 
         if proc.returncode == 0:

@@ -41,6 +41,8 @@ def run_mcp(args: Any) -> int:
         return _doctor(workdir, as_json)
     if sub in ("enable", "disable"):
         return _set_enabled(workdir, args.name, sub == "enable", args)
+    if sub == "approve":
+        return _approve(workdir, args)
     if sub == "remove":
         return _remove_server(workdir, args.name, args)
 
@@ -535,6 +537,28 @@ def _set_enabled(workdir: str, name: str, enabled: bool, args: Any) -> int:
         print_json({"name": name, "enabled": enabled})
     else:
         print(f"MCP server '{name}' {'enabled' if enabled else 'disabled'}")
+    return 0
+
+
+def _approve(workdir: str, args: Any) -> int:
+    """Show what is new in the project, and allow it after a yes."""
+    from src.core.security.project_approval import approve, waiting_in_words
+
+    as_json = bool(getattr(args, "json", False))
+    try:
+        lines = waiting_in_words(workdir)
+        if not as_json:
+            print("\n".join(["New or changed in this project:", *(f"  {line}" for line in lines)]) if lines else "Nothing waits for an approval.")
+        if lines and not _confirm(args):
+            return 2
+        done = approve(workdir) if lines else []
+    except (OSError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    if as_json:
+        print_json({"approved": done})
+    elif done:
+        print("Allowed. It is used from the next start on.")
     return 0
 
 

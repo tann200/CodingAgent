@@ -24,6 +24,7 @@ from src.core.config_loader import (
     UNTRUSTED_WORKSPACE_KEYS,
     resolve_project_config_paths,
 )
+from src.core.security.project_approval import settings_allowed
 from src.core.inference import provider_config as _provider_config
 from src.core.inference.provider_config import (
     apply_user_prefs_to_providers,
@@ -117,6 +118,8 @@ class EffectiveRoute:
     trusted: bool
     credential: RouteField
     served_context: Optional[int] = None
+    context: RouteField = RouteField("", "unknown")
+    context_limits: dict[str, int] = field(default_factory=dict)
     ignored: tuple[IgnoredOverride, ...] = ()
     applies: dict[str, str] = field(default_factory=dict)
     error: str = ""
@@ -132,6 +135,7 @@ class EffectiveRoute:
             "destination": _field(self.destination),
             "requested_context": _field(self.requested_context),
             "served_context": self.served_context,
+            "context": _field(self.context),
             "policy": dict(self.policy),
             "permission_mode": _field(self.permission_mode),
             "trusted": self.trusted,
@@ -387,8 +391,9 @@ def _inspect_workspace_files(
                 workspace_error = "workspace_config_read_failed"
             continue
 
+        allowed = trusted and settings_allowed(path, workdir)
         for key, val in data.items():
-            if not trusted and key in UNTRUSTED_WORKSPACE_KEYS | _ROUTE_WORKSPACE_KEYS:
+            if not allowed and key in UNTRUSTED_WORKSPACE_KEYS | _ROUTE_WORKSPACE_KEYS:
                 ignored.append(
                     IgnoredOverride(
                         key=key,
@@ -614,6 +619,9 @@ def build_effective_route(
         "permission_mode": "this run" if (permission_mode and permission_mode.strip()) else "next run",
     }
 
+    from src.core.inference.context_in_use import context_field
+
+    served, limits = _live_served_context(key), dict((entry or {}).get("model_context_limits") or {})
     return EffectiveRoute(
         provider=RouteField(provider_value, provider_source, provider_detail),
         model=RouteField(model_value, model_source),
@@ -626,7 +634,9 @@ def build_effective_route(
         ),
         trusted=bool(trusted),
         credential=credential,
-        served_context=_live_served_context(key),
+        served_context=served,
+        context=context_field(served, limits, model_value, requested_context),
+        context_limits=limits,
         ignored=tuple(ignored),
         applies=applies,
         error=error,

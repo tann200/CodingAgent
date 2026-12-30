@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -61,13 +60,6 @@ def _is_safe_snapshot_target(path: Path, workdir: Path) -> bool:
     if check_file_safety(path, workdir=workdir, for_write=False) is not None:
         return False
     return True
-
-
-def _chmod_private(path: Path) -> None:
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
 
 
 def _read_snapshot_payload(path: Path) -> tuple[str, str, bytes]:

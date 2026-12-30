@@ -179,7 +179,7 @@ class AgentApp(
                 yield QuestionPromptBar(id="question_bar")
                 yield ChatTextArea(
                     id="user_input",
-                    placeholder="Type a message or /help … (Esc twice to interrupt)",
+                    placeholder="Type a message, / for commands … (Esc twice to interrupt)",
                 )
             with VerticalScroll(id="right_sidebar"):
                 yield Label("New conversation", id="sb_topic", markup=False)
@@ -191,7 +191,7 @@ class AgentApp(
                 yield Static("", id="sb_tasks")
                 yield Label("CHANGED FILES", id="sb_files_title", classes="sb_title")
                 yield Static("None", id="sb_files")
-                yield Label("CONTEXT", classes="sb_title")
+                yield Label("CONTEXT", id="sb_context_title", classes="sb_title")
                 yield Static("disconnected", id="sb_provider", markup=False)
                 yield Static("—", id="sb_model_info", markup=False)
                 yield Static(f"0 / {self.context_window or 32000:,}  (0.0%)", id="sb_tokens")
@@ -490,6 +490,7 @@ class AgentApp(
         logger.info(f"Settings updated: {list(event.updates.keys())}")
         if isinstance(size := event.updates.get("context_window"), int):
             self.context_window = size
+            self._context_source = event.updates.get("context_source", "")
             self._sized_model = event.updates.get("told_for")  # the server told it: no guess replaces it
         if "theme" in event.updates:
             try:

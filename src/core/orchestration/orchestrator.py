@@ -560,7 +560,9 @@ class Orchestrator:
             if cancel_event is None:
                 cancel_event = threading.Event()
             self.cancel_event = cancel_event
-        with gate_scope(self):
+        from src.core.orchestration.stopped_runs import noted_while_running
+
+        with gate_scope(self), noted_while_running(self, messages):
             return run_agent_once_impl(
                 self, system_prompt_name, messages, tools, cancel_event
             )

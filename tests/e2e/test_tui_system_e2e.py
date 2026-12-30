@@ -286,21 +286,20 @@ async def test_tui_e2e_interactive_bash_approval_deny_and_allow_buttons(
         await pilot.pause(0.1)
         _submit_chat(app, "Run a shell command to create should_not_exist.txt")
 
-        def _find_button(prefixes: tuple[str, ...]) -> Button | None:
-            for btn in app.query(Button):
-                bid = btn.id or ""
-                if any(bid.startswith(p) for p in prefixes):
-                    return btn
-            return None
+        def _find_button(name: str) -> Button | None:
+            """TUI-21: the buttons stand above the message box, and only there."""
+            bar = app.query_one("#approval_bar")
+            assert not app.query("#chat_log .approval_row Button.-success")
+            return app.query_one(f"#{name}", Button) if bar.has_class("visible") else None
 
         appeared = await _wait_until(
             pilot,
-            lambda: _find_button(("btn_tool_perm_deny_", "btn_bash_deny_")) is not None,
+            lambda: _find_button("approval_bar_deny") is not None,
             timeout=20.0,
         )
         assert appeared, "Interactive TUI approval Deny button never mounted for gated bash tool"
 
-        deny_btn = _find_button(("btn_tool_perm_deny_", "btn_bash_deny_"))
+        deny_btn = _find_button("approval_bar_deny")
         assert deny_btn is not None and deny_btn.id
         deny_btn.scroll_visible(animate=False)
         await pilot.pause(0.05)
@@ -336,12 +335,12 @@ async def test_tui_e2e_interactive_bash_approval_deny_and_allow_buttons(
         _submit_chat(app, "Now create approved_output.txt via bash")
         allow_appeared = await _wait_until(
             pilot,
-            lambda: _find_button(("btn_tool_perm_allow_", "btn_bash_allow_")) is not None,
+            lambda: _find_button("approval_bar_allow") is not None,
             timeout=20.0,
         )
         assert allow_appeared, "Interactive TUI approval Allow button never mounted for second bash tool"
 
-        allow_btn = _find_button(("btn_tool_perm_allow_", "btn_bash_allow_"))
+        allow_btn = _find_button("approval_bar_allow")
         assert allow_btn is not None and allow_btn.id
         allow_btn.scroll_visible(animate=False)
         await pilot.pause(0.05)

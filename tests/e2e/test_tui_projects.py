@@ -165,6 +165,7 @@ def test_the_end_of_a_task_in_few_words():
 
 def test_a_new_session_knows_the_size_of_the_server():
     from src.core.inference import provider_context
+    from src.core.inference.effective_route import build_effective_route
     from src.core.orchestration.token_budget import TokenBudgetMonitor
 
     before = provider_context._live_context_length, provider_context._live_context_provider
@@ -172,7 +173,8 @@ def test_a_new_session_knows_the_size_of_the_server():
         provider_context.set_active_context_length(100_000, "basalt")
         assert TokenBudgetMonitor().get_budget("new").max_tokens == 100_000
         provider_context.set_active_context_length(0)
-        assert TokenBudgetMonitor().get_budget("new").max_tokens == 32_768
+        # TUI-23: without a word from the server, the size that a run uses and the window shows.
+        assert TokenBudgetMonitor().get_budget("new").max_tokens == int(build_effective_route().context.value)
     finally:
         provider_context.set_active_context_length(*before)
 

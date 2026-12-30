@@ -58,6 +58,9 @@ def run_status(args: Any) -> int:
         endpoint=getattr(args, "endpoint", None),
         permission_mode=getattr(args, "permission_mode", None),
     )
+    from src.core.inference.context_in_use import ask_the_server, in_words
+
+    route = ask_the_server(route)
     if _active_provider is _DEFAULT_ACTIVE_PROVIDER:
         provider_val = route.provider.value
         model_val = route.model.value
@@ -117,15 +120,8 @@ def run_status(args: Any) -> int:
         )
     else:
         print(f"  Destination: {route.destination.value} ({route.destination.source})")
-    if route.requested_context.value or route.served_context:
-        ctx_parts: list[str] = []
-        if route.requested_context.value:
-            ctx_parts.append(
-                f"requested {route.requested_context.value} ({route.requested_context.source})"
-            )
-        if route.served_context:
-            ctx_parts.append(f"served {route.served_context}")
-        print(f"  Context:     {', '.join(ctx_parts)} tokens")
+    if context := in_words(route.to_dict()["context"]):
+        print(f"  Context:     {context}")
     cred_meta = (
         f"{route.credential.value} ({route.credential.source}"
         + (f": {route.credential.detail}" if route.credential.detail else "")

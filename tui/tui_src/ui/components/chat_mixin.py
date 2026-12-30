@@ -60,6 +60,7 @@ from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Button, Static
 
 from ..logging import get_logger
+from .chat_input import SLASH_COMMAND_DESCRIPTIONS, ChatTextArea, commands_for
 from .status_bar import ROLE_LABELS
 
 from .._app_protocol import AgentAppProtocol
@@ -307,7 +308,6 @@ class ChatDisplayMixin(AgentAppProtocol):
 
     def _at_picker_complete(self: AgentAppProtocol) -> None:
         """Replace the @token in ChatTextArea with the selected file path."""
-        from tui.tui_src.ui.components.chat_input import ChatTextArea  # type: ignore[import]
 
         if not self._at_picker_matches or not (
             0 <= self._at_picker_index < len(self._at_picker_matches)
@@ -346,6 +346,20 @@ class ChatDisplayMixin(AgentAppProtocol):
             self._palette_index = min(
                 len(self._palette_matches) - 1, self._palette_index + 1
             )
+        self._palette_show(self._palette_matches, self._palette_index)
+
+    @property
+    def _palette_chosen(self: AgentAppProtocol) -> str:
+        """The command under the marker, or nothing."""
+        return self._palette_matches[self._palette_index] if self._palette_matches else ""
+
+    def _palette_show(self: AgentAppProtocol, matches: list[str], index: int) -> None:
+        """Draw the list and let it take the keys; an empty list draws nothing and takes none."""
+        self._palette_matches = matches
+        self._palette_index = index
+        self._palette_active = bool(matches) and self._at_picker_widget is not None
+        if self._at_picker_widget is not None:
+            self._at_picker_widget.update_picker(matches, index, SLASH_COMMAND_DESCRIPTIONS)
 
     def _palette_complete(self: AgentAppProtocol) -> str:
         """Return the currently-selected command and hide the inline palette."""
@@ -355,9 +369,7 @@ class ChatDisplayMixin(AgentAppProtocol):
             cmd = self._palette_matches[self._palette_index]
         else:
             cmd = ""
-        self._palette_active = False
-        self._palette_index = 0
-        self._palette_matches: list[str] = []
+        self._palette_show([], 0)
         return cmd
 
     # ==================================================================
@@ -687,11 +699,9 @@ class ChatDisplayMixin(AgentAppProtocol):
         await self._mount_chat_widget(w)
 
     def _chat_handle_text_changed(self: AgentAppProtocol, event) -> None:
-        """Drive @file picker from text changes without invisible slash-key trapping."""
+        """Show the list for `/` or `@`. What is not on the screen catches no keys."""
         text = event.text
-        if self._palette_active:
-            self._palette_active = False
-            self._palette_matches = []
+        self._palette_active, self._palette_matches, self._palette_index = False, [], 0
         at_match = re.search(r"@(\S*)$", text)
         if at_match:
             query = at_match.group(1)
@@ -705,3 +715,8 @@ class ChatDisplayMixin(AgentAppProtocol):
                     self._at_picker_widget.update_picker(matches_files, 0)
                 return
         self._at_picker_hide()
+        commands = commands_for(text)
+        if commands and not (area := self.query_one("#user_input", ChatTextArea)).is_from_history():
+            going_through, at = area.tab_list()
+            whole = commands.index(text.lower()) if text.lower() in commands else 0
+            self._palette_show(*((list(going_through), at) if going_through else (commands, whole)))

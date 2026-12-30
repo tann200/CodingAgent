@@ -32,11 +32,13 @@ class FilePickerOverlay(Static):
         height: auto;
         max-height: 10;
         display: none;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
     }
     """
 
-    def update_picker(self, matches: list[str], selected: int) -> None:
-        """Re-render the picker with the current match list and selection.
+    def update_picker(self, matches: list[str], selected: int, notes: dict[str, str] | None = None) -> None:
+        """Re-render the picker with the current match list and selection; *notes* explain an entry.
 
         Hides the widget automatically when *matches* is empty.
         """
@@ -45,11 +47,16 @@ class FilePickerOverlay(Static):
             return
         lines: list[str] = []
         first = max(0, min(selected, len(matches) - 1) - _ROWS + 1)  # the selected one stays in view
-        for i, path in enumerate(matches[first:first + _ROWS], first):
+        shown = matches[first:first + _ROWS]
+        width = max(len(entry) for entry in shown)
+        for i, path in enumerate(shown, first):
             safe_path = escape(path)
+            if notes is not None:
+                safe_path = f"{escape(path.ljust(width))}  [#b0b0b0]{escape(notes.get(path, ''))}[/]"
             if i == selected:
                 lines.append(f"[bold white on #003f6f] {safe_path} [/bold white on #003f6f]")
             else:
                 lines.append(f"[cyan] {safe_path}[/cyan]")
+        self.border_subtitle = f"{selected + 1} of {len(matches)}" if len(matches) > _ROWS else ""
         self.update("\n".join(lines))
         self.display = True

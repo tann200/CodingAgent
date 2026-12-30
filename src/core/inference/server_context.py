@@ -55,14 +55,12 @@ def size_from_row(row: Mapping[str, Any]) -> int:
 
 
 def working_size(model: str, served: int, limits: Any = None) -> int:
-    """The part of *served* that a run uses; 0 when the server did not say."""
-    if served <= 0:
-        return 0
+    """The part of *served* that a run uses. A limit of the user also holds when the server did not say; else 0."""
     chosen = 0
     if isinstance(limits, dict):
         wanted = model.strip().lower()
         chosen = next((_positive(v) for k, v in limits.items() if str(k).strip().lower() == wanted), 0)
-    return min(chosen or served, served)
+    return min(chosen, served) if chosen and served > 0 else chosen or max(served, 0)
 
 
 def served_size(url: Optional[str], model: str, headers: Optional[Mapping[str, str]] = None) -> int:
