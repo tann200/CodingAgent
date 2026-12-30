@@ -71,7 +71,10 @@ async def test_add_use_change_and_remove_a_server(workspace, server):  # noqa: F
     app = AgentApp(working_dir=workspace, trusted=True)
     async with app.run_test(size=(120, 40)) as pilot:
         await _open(app, pilot)
-        await pilot.press("up", "enter")  # the last row
+        # The last row from wherever the mark stands: it starts on the row of
+        # the provider in use, and that row moved when the second Basalt conf
+        # joined the list.
+        await pilot.press("pagedown", "pagedown", "enter")
         assert await _wait_until(pilot, lambda: isinstance(app.screen, ServerScreen), timeout=3)
         _type(app, "address", address)
         _type(app, "name", "My Box")
@@ -144,7 +147,8 @@ async def test_the_list_can_be_searched_and_says_what_is_missing(workspace, monk
         assert not any("gpt-" in line for line in lines)
         await pilot.press(*"qwen4")
         await pilot.pause()
-        assert [line.split()[0] for line in _lines(app)] == ["qwen4-35b", "+"]
+        # The abliterated row matches the search too: its name carries Qwen4.
+        assert [line.split()[0] for line in _lines(app)] == ["qwen4-35b", "Basalt", "+"]
         await pilot.press("enter")
         assert await _wait_until(pilot, lambda: app._model_in_use()[1] == "qwen4-35b", timeout=5)
         await _open(app, pilot, *"/model nowhere", "enter")
