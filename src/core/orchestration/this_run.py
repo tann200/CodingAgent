@@ -10,6 +10,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, Mapping, Optional, Tuple
 
+from src.core.orchestration._rollback_helpers import JOURNAL_CORRUPT_KEY, _read_snapshot_payload
+
 _ATTR = "_files_before_this_run"
 _NO_ANSWER = "There is no answer: the model server failed ({why}). Check that it is running, then send your message again."
 
@@ -27,6 +29,37 @@ def remember_files(orch: Any) -> None:
     paths = getattr(orch, "_session_modified_files", None)
     known = {str(path): _state_of(str(path)) for path in paths} if isinstance(paths, (set, list, tuple)) else {}
     setattr(orch, _ATTR, known)
+
+
+def left_everything_as_it_was(orch: Any, state: Mapping[str, Any], snapshot_id: str) -> bool:
+    """A run that ended well and changed no file, such as a question answered with ``git status``.
+
+    It has nothing to check and nothing to undo.  The open snapshot of its command alone made it "failed".
+    Each file of the snapshot is compared; a snapshot that cannot be read counts as a change.
+    """
+    run = state.get("run")
+    if not isinstance(run, Mapping) or run.get("status") != "completed" or state.get("verification_passed") is False:
+        return False
+    if state.get("modified_files") or state.get("errors") or not hasattr(orch, "commit_step_transaction"):
+        return False
+    manager = getattr(orch, "rollback_manager", None)
+    root = getattr(manager, "workdir", None)
+    if manager is None or root is None:
+        return False
+    try:
+        files, about = manager._load_snapshot_data(snapshot_id)
+        if about.get(JOURNAL_CORRUPT_KEY):
+            return False
+        for item in files or []:  # none: no tool that changes a file was called
+            path = Path(root) / str(item.path)
+            if not item.exists:
+                if path.exists():
+                    return False
+            elif path.is_dir() or _read_snapshot_payload(path)[0] != (item.content or ""):
+                return False
+    except (OSError, TypeError, ValueError, AttributeError):
+        return False
+    return True
 
 
 def without_earlier_work(orch: Any, final_state: Any, receipt: Dict[str, Any]) -> Dict[str, Any]:
@@ -61,4 +94,4 @@ def answer_of_a_failed_call(final_state: Any) -> str:
     return _NO_ANSWER.format(why=redact_secrets(why)[:200].rstrip(". ") or "no reason given")
 
 
-__all__ = ["answer_of_a_failed_call", "remember_files", "without_earlier_work"]
+__all__ = ["answer_of_a_failed_call", "left_everything_as_it_was", "remember_files", "without_earlier_work"]

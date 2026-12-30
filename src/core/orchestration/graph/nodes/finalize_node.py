@@ -20,6 +20,7 @@ from src.core.orchestration.graph.nodes.node_utils import _resolve_orchestrator
 from src.core.orchestration.graph.state import RunnerConfig, StateLike, replace_state_list
 from src.core.orchestration.orchestrator_helpers import list_step_transaction_files_impl
 from src.core.orchestration.graph.quality_report import build_quality_report
+from src.core.orchestration.this_run import left_everything_as_it_was
 from src.core.security.redaction import redact_secrets
 
 try:
@@ -289,6 +290,7 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
     _clock = getattr(orchestrator, "_lifecycle_clock", None) if orchestrator else None
     if _clock is not None:
         _clock.mark_settlement_start()
+    untouched = False
     snap_id = getattr(orchestrator, "_step_snapshot_id", None) if orchestrator else None
     settlement = (state.get("verification") or {}).get("settlement", "no_open_snapshot")
     residual_files: List[str] = []
@@ -303,9 +305,12 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
                 and cancel_event.is_set() is True
             )
         )
+        # The status of a question is decided above in run_state, not yet in the state.
+        untouched = (not is_cancelled_or_failed) and left_everything_as_it_was(orchestrator, {**state, "run": run_state}, snap_id)
         can_commit = (not is_cancelled_or_failed) and (
             state.get("verification_passed") is True
             or state.get("use_verification") is False
+            or untouched
         )
         if can_commit and getattr(orchestrator, "_closed", False) is True:
             run_state.update(status="cancelled", outcome="cancelled")
@@ -350,6 +355,9 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
             if settlement == "rollback_failed" or run_state.get("status") != "cancelled":
                 run_state["status"] = "failed"
                 run_state["outcome"] = "failed"
+
+    if settlement == "commit_requested" and untouched:
+        settlement = "no_open_snapshot"  # nothing was there to keep
 
     if settlement == "rollback_failed" and not snap_id:
         residual_files = _redacted_residual_manifest(
