@@ -103,12 +103,24 @@ def _quarantine_violations(entries, today):
     return violations
 
 
+#: R1: the live server tests are off by default.  They were never meant to
+#: run here: without a server they fail, and with one they disturb it.  The
+#: CI command excludes them by marker anyway; a bare local suite skips them
+#: instead of failing.  ``CODINGAGENT_LIVE_TESTS=1`` opens the gate.
+_LIVE_MARKERS = ("strata", "basalt")
+_LIVE_ENV = "CODINGAGENT_LIVE_TESTS"
+_LIVE_ON = ("1", "true", "yes", "on")
+
+
 def pytest_collection_modifyitems(config, items):
     """DP-14 item 7: enforce quarantine marker hygiene and expiry.
 
     Runs on every pytest invocation (collection always reaches
     ``modifyitems``), so an expired or malformed quarantine marker fails
     the whole run — CI and local alike — instead of silently rotting.
+
+    R1: the same hook keeps the live server tests off unless
+    ``CODINGAGENT_LIVE_TESTS`` says otherwise.
     """
     entries = []
     for item in items:
@@ -121,6 +133,12 @@ def pytest_collection_modifyitems(config, items):
             + "\n".join(f"  - {v}" for v in violations),
             returncode=1,
         )
+    if os.getenv(_LIVE_ENV, "").strip().lower() not in _LIVE_ON:
+        for item in items:
+            if any(item.get_closest_marker(name) is not None for name in _LIVE_MARKERS):
+                item.add_marker(
+                    pytest.mark.skip(reason=f"live server test: set {_LIVE_ENV}=1 to run it")
+                )
 
 
 # Minimal synchronous Thread and ThreadPoolExecutor replacements used by
