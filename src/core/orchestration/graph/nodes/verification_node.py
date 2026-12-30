@@ -8,6 +8,7 @@ from src.core.orchestration.graph.nodes.deletion_verification import verify_dele
 from src.core.orchestration.graph.nodes.standalone_js import standalone_checks
 from src.core.orchestration.graph.nodes.preexisting_failures import run_targeted_tests
 from src.core.orchestration.graph.nodes.node_utils import _resolve_orchestrator, cancellation_requested
+from src.core.orchestration.graph.nodes.new_findings import lint_of_the_project, only_new_findings
 from src.core.orchestration.graph.nodes.verification_helpers import (
     build_deferred_rollback_feedback,
     check_targeted_python_syntax,
@@ -230,6 +231,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                 "jsconfig.json", "cargo.toml", "verify.yaml",
             }
             all_mod_paths = [str(p) for p in session_modified if p]
+            task_words = str(state.get("task") or "")
             verification_mode, _narrow_to = verification_scope(verification_mode, orch, all_mod_paths)
             is_purely_non_code = bool(
                 all_mod_paths
@@ -268,7 +270,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                 results["status"] = "skipped_non_code"
                 results["non_code_assets"] = True
             elif (checks := standalone_checks(
-                wd, all_mod_paths, _ws_trusted, _is_cancelled, debt.unpaid_debt(), str(state.get("task") or "")
+                wd, all_mod_paths, _ws_trusted, _is_cancelled, debt.unpaid_debt(), task_words
             )) is not None:
                 results.update(checks)
             elif _has_js_project(wd):
@@ -291,7 +293,8 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                         if Path(p).suffix.lower() in js_code_exts
                     ]
                     if js_paths:
-                        results["eslint"] = verification_tools.run_eslint(str(wd), paths=js_paths)
+                        results["eslint"] = only_new_findings(
+                            verification_tools.run_eslint(str(wd), paths=js_paths), js_paths, wd, preimage_texts(orch, js_paths), task_words)
                     if run_full_suite and not _is_cancelled() and has_js_code_modified:
                         results["ts_check"] = verification_tools.run_ts_check(str(wd))
                 else:
@@ -315,7 +318,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                 )
                 lint_targets = all_mod_paths or unverified_paths
                 if lint_targets and not _is_cancelled():
-                    results["linter"] = run_targeted_ruff(lint_targets, wd)
+                    results["linter"] = only_new_findings(run_targeted_ruff(lint_targets, wd), lint_targets, wd, preimage_texts(orch, lint_targets), task_words)
                 if run_full_suite and not _is_cancelled():
                     targeted_tests = discover_targeted_pytest_files(session_modified, wd)
                     last_failed_exists = (wd / ".pytest_cache" / "v" / "cache" / "lastfailed").exists()
@@ -324,7 +327,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                         results["tests"] = {"status": "ok", "reused_in_loop_receipt": True, "revision": _debt.revision}
                     elif targeted_tests or last_failed_exists:
                         results["tests"] = run_targeted_tests(
-                            orch, wd, targeted_tests, session_modified=session_modified, task=str(state.get("task") or ""),
+                            orch, wd, targeted_tests, session_modified=session_modified, task=task_words,
                             recoveries=int((state.get("run") or {}).get("recoveries") or 0), cancelled=_is_cancelled,
                         )
                     else:
@@ -343,7 +346,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                         )
                     if _is_cancelled():
                         return _cancelled_result(results)
-                    results["linter"] = verification_tools.run_linter(str(wd))
+                    results["linter"] = lint_of_the_project(verification_tools.run_linter(str(wd)), all_mod_paths, wd, preimage_texts(orch, all_mod_paths), task_words)
                     if _is_cancelled():
                         return _cancelled_result(results)
                     if session_modified and not unverified_paths and skipped_cached > 0:
