@@ -408,10 +408,23 @@ class OrchestratorReadyEvent(Message):
 
 
 class AgentRunningEvent(Message):
-    """Internal — agent started or stopped; used to gate the input field."""
+    """Internal — agent started or stopped; used to gate the input field.
 
-    def __init__(self, running: bool) -> None:
+    *left*: what the user sent during the run and the model never got.
+    *stopped*: the user ended the run, so nothing starts by itself."""
+
+    def __init__(self, running: bool, left: tuple[str, ...] = (), stopped: bool = False) -> None:
         self.running = running
+        self.left = left
+        self.stopped = stopped
+        super().__init__()
+
+
+class MessagesTakenEvent(Message):
+    """Internal — the model now has these messages, sent during the run."""
+
+    def __init__(self, texts: tuple[str, ...]) -> None:
+        self.texts = texts
         super().__init__()
 
 

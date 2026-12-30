@@ -210,7 +210,8 @@ project with its Git branch; parts without content are left out, and waiting pro
 appear only while there are any. It is hidden before the first message and below 110
 columns until you toggle it. After a change, the chat says what was changed and checked;
 "Details" holds the full receipt. A dash means that no usage was reported yet; the estimated
-cost appears only for servers that cost money. `/queue` adds follow-ups to run after the
+cost appears only for servers that cost money. A message sent while the agent works says "waits" until the model
+has it; if the run ends first it is the next prompt, and after `Esc` twice it is back in the box. `/queue` adds follow-ups to run after the
 current task. Starting a new
 session or switching sessions clears queued prompts and sidebar totals.
 

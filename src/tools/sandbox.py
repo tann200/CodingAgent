@@ -42,7 +42,7 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
-from src.tools import git_folder
+from src.tools import git_folder, hidden_program
 
 _ORIG_SUBPROCESS_RUN = subprocess.run
 _CHECK_SCRIPTS = Path(__file__).resolve().parents[1] / "config" / "packs"  # beside Python in a package, elsewhere in a source folder
@@ -71,6 +71,7 @@ _DANGEROUS_LOADER_ENV_VARS = frozenset({
     "PYTHONPATH", "PYTHONSTARTUP", "BASH_ENV", "ENV", "NODE_OPTIONS",
     "RUBYOPT", "PERL5OPT", "GIT_SSH_COMMAND", "GIT_EXEC_PATH",
     "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG_GLOBAL",
+    "NODEFAULTCURRENTDIRECTORYINEXEPATH",  # only for CodingAgent itself: a shell may start build.bat
 })
 
 
@@ -606,7 +607,7 @@ def run_sandboxed(
                     pass
             full_cmd = prefix + ["--"] + cmd
             result = _run_subprocess_proc_group(full_cmd, cwd=cwd, timeout=timeout, **kwargs)
-            # CompletedProcess has no declared isolation fields; stamp the receipt.
+            hidden_program.say_not_visible(result, cmd[0])
             setattr(result, "sandbox_enforced", True)  # noqa: B010 -- dynamic receipt stamp on stdlib CompletedProcess
             return result
         except FileNotFoundError:

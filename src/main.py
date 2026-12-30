@@ -27,6 +27,7 @@ from src.cli.headless_runner import (  # noqa: E402
 )
 from src.cli.project_loop import first_project, open_projects, project_of, start_env, switch  # noqa: E402
 from src.cli.terminal_output import prepare_output  # noqa: E402
+from src.tools.windows_programs import never_from_the_current_folder  # noqa: E402
 from src.cli.init_cmd import (  # noqa: E402
     run_init as _run_init_impl,
     run_system_prompt as _run_system_prompt,
@@ -166,6 +167,7 @@ def _choose_project() -> Optional[str]:
 
 def main(argv: Optional[list] = None) -> int:
     argv = argv or sys.argv[1:]
+    never_from_the_current_folder()
     prepare_output()
     _dbg(f"[src.main] main() starting; argv={argv}")
 

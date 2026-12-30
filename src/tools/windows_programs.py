@@ -141,4 +141,16 @@ def trusted_program(name: str) -> str:
     return found or name
 
 
-__all__ = ["trusted_program", "windows_program"]
+#: Windows then starts a program that is given by its name only from ``PATH``.
+ONLY_FROM_PATH = "NoDefaultCurrentDirectoryInExePath"
+
+
+def never_from_the_current_folder() -> None:
+    """Windows looks in the current folder first, and that is the project: its
+    ``git.exe`` would run whenever CodingAgent asks git something.  The commands
+    of the user's shell keep the rule of Windows (``_scrub_sandbox_env``)."""
+    if os.name == "nt":
+        os.environ[ONLY_FROM_PATH] = "1"
+
+
+__all__ = ["ONLY_FROM_PATH", "never_from_the_current_folder", "trusted_program", "windows_program"]
