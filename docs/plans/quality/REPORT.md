@@ -1034,14 +1034,136 @@ are added (7550 + 2 collected).
 
 **Commits.** The merge: `935bc08f`. The fix: `5fa3494c`.
 
+## The two TUI-7 provider tests after the conf — done
+
+**What S7's suite found.** The five-suite gate scope (`scripts/gates.py`:
+unit, integration, integration_real, acceptance, e2e) was run for the first
+time since the abliterated conf — every recorded suite run in this report
+used the CI unit-job scope (`tests/unit` plus `tests/integration`; the
+counts match exactly: 7622 collected + 25 deselected = the recorded 7647) —
+and two e2e tests in `tests/e2e/test_tui_providers.py` failed. Both fail at
+`eee02d2e` in a worktree, so this is the conf's gap, not S7's: the conf
+joined a bundled provider to the model list, but the two TUI-7 tests were
+written before it. The e2e job (tui-platforms) does run the file — on
+runner machines without a local model server, where both Basalt servers
+stay unreachable, the list keeps its pre-conf shape and the tests pass; on
+a machine where the abliterated server is live, like this one, the list
+changes shape.
+
+On this machine the abliterated server on 8081 is live, so the list holds a
+live model row at the top: the mark of the provider in use starts one row
+lower, and the add test's one up-press lands on the model row (Enter
+selects a model) instead of wrapping to the add row. The fix is in the
+tests, not the app: the add test jumps to the last row with two pagedowns,
+from wherever the mark stands (probed: the highlight reaches the last row
+from either start, and Enter opens the add form); the search test counts the
+abliterated row too — its name carries Qwen4, so a search for qwen4 matches
+it. The third failure in the same run
+(`test_display_settings_failure_keeps_dialog_open`) is the documented
+CPU-contention flake of the conf section — it passes in isolation.
+
+**Commit.** `6261ea50`. The file is green: 3 passed.
+
+## S7 — Profiles, required points, and the skill at the right moment — done
+
+**The ticket (owner, 2026-12-29).** A skill explains how; a rule makes sure
+that it happens. Profiles as data; required everywhere without a profile
+(rights on an address with an id, sign-in, payment); a required point still
+open when the run wants to end makes the result Not finished, asked twice,
+then the run ends that way; the choice stored in the user's preferences and
+in the settings screen — profile, required points, off — never read from the
+project; the request carries the part of the skill that fits, at most 30
+lines; `codingagent review --security` and `/security-review` do S1 to S3
+for a folder, read-only.
+
+**The points and the profiles are data.** `src/config/quality/profiles.json`
+follows `scenarios.json`: 11 points — a short name for the places a change
+touches, the OWASP category of the S1 row and, when it names one, its reason
+— and 7 profiles (web-api, web-page, payment, command-line, desktop, game,
+library), each naming the areas that always count and those that are
+required. `default_required` is rights-on-id, sign-in, payment: required
+everywhere, without a profile. `src/core/security/change_review/profiles.py`
+is the only reader.
+
+**The choice is the user's.** The `security` section lives in the user
+preferences (`prefs.json`, `UserPrefs`) and was added to
+`_UNTRUSTED_WORKSPACE_PRIVILEGED_KEYS` in `src/config/config_loader.py`: a
+file in the project cannot switch the review off, and the model cannot write
+the preferences. Windows paths are one project however they are spelled
+(`project_key`: resolved, one case, forward slashes) and a folder below a
+project is the same project — the nearest stored folder at or above the
+working directory wins. The Settings screen has the section
+(`tui/tui_src/ui/features/settings/security.py`): the profile, the required
+points (comma separated; leave them empty and the profile decides — an
+explicit list is stored only when it differs from what stood) and the off
+switch. The receipt says when the review is off (`security_state_note`,
+`task_receipt.py`).
+
+**The gate.** `src/core/orchestration/graph/quality_steps.py`: a required
+point that is still open when the run wants to end is checked once more —
+the areas are read again and a fresh reviewer answers — and after the second
+ask the run ends Not finished. The settlement keeps the work:
+`verification_node.py` skips `commit_step_transaction()` while a required
+point is open; `finalize_node.py`'s `can_commit` includes
+`and not open_required` and `keep_unfinished` names the open points; the
+follow-up task is the S4 unfinished-work task. A cancelled run still rolls
+back. A required point that does not apply (no area of its kind) costs
+nothing.
+
+**The skill at the right moment.** `src/core/security/change_review/skill.py`
+reads the agent-brain `security_review.md` and picks the numbered steps that
+fit the open questions' categories (`_STEP_OF`), at most 30 lines, appended
+to the request under "The part of the security-review skill that fits:". A
+skill that cannot be read sends no excerpt. Q9 replaces the skill; Q9
+updates the section table together with it — recorded, not hidden.
+
+**The read-only review.** `codingagent review --security [folder]` and the
+TUI `/security-review [folder]` do S1 to S3 — the areas, the questions they
+raise, the scenarios no test covers, the required points that apply — and
+write nothing; `--json` prints the report as data. Interpretation recorded:
+outside a run there is no journal of what a run changed, so "the current
+change" is read as the working tree as it is — every source file of the
+folder is read as the change. The profile suggestion is wired for real:
+`src.core.packs.detect.packs_for` suggests a profile from the packs and the
+files of the project; the section shows it as advice, the user chooses.
+
+**The TUI division is unchanged.** The owner takes TUI-21/22/23, TUI-19
+after, TUI-9/TUI-17 later. The branch's S7 TUI touches are additive: the
+Settings → Security section and the `/security-review` slash command. The
+inventory guard resolves the three new settings controls and the command.
+
+**The tests.** `tests/unit/test_security_profiles.py` — 23 tests, the way
+the user gets them (`Orchestrator.execute_tool`, the quality gate, the
+settings section, the CLI): the done-whens (an address with an id and no
+check of rights ends Not finished — the ask chain runs through the real
+gate; a test for a foreign user ends done; a project file that says off
+changes nothing — the switch lives in the preferences; a style change in a
+payment project gets no question), the break-its (Windows spellings of a
+project path, the ancestor walk, the unknown-profile fallback, the always
+bypass, the advice-only suggestion, the retry room, the too-late flag, the
+gate names only required points), the settlement routing (the
+verification commit-skip, the finalize keep-and-note), the skill excerpt,
+the receipt, the CLI, and the three named TUI tests. The e2e journey
+`test_the_security_profile_and_the_required_points_reach_the_user` saves
+through the real settings screen and reads the stored entry back after a
+restart.
+
+**Suite.** The five-suite run on `3fd9e51d` (the ARCHITECTURE record
+`b49b2a75` is docs-only): `8024 passed, 87 skipped, 43 deselected in
+2182.68s (0:36:22)` — 0 failed. The two provider tests of the section above
+pass in it, and the settings-failure flake passed without a rerun.
+
+**Commits.** S7: `3fd9e51d`. The architecture record: `b49b2a75`. The
+provider tests: `6261ea50`.
+
 ## Open items and the queue after R1 — 2026-12-30
 
-- **Next: S7** (profiles, required points, the skill at the right moment):
-  the profile data in `src/config/quality/profiles.json`, the `security`
-  key in the user preferences (`src/core/config_loader.py`), the gating
-  hooks in `src/core/orchestration/unfinished.py`, and the Windows path
-  identity of a project folder. Q9's forward reference — the part of the
-  skill a request holds, at most 30 lines — stays open until S7 builds it.
+- **Next: S8** (a project is set up by itself): the profile found in the
+  background at the first opening, the empty-folder questions, the points
+  that are added when a stricter profile appears, `/project`. The Q9
+  forward reference is built (S7 item 4: the skill excerpt, at most 30
+  lines); Q9 still owns replacing the skill content and updating the
+  `_STEP_OF` section table with it.
 - **TUI tickets (owner, 2026-12-30).** Division: qwen4 finishes R1 first;
   the owner takes TUI-21 (approval shown twice, fills half of a small
   window), TUI-22 (typing `/` shows no list of commands) and TUI-23 (the
@@ -1049,8 +1171,10 @@ are added (7550 + 2 collected).
   and update, like OpenCode) after those, TUI-9 (plan mode can write plan
   documents) and TUI-17 (browser view) later. The owner's TUI-20 to TUI-24
   work landed on `origin/review/night` and is merged into this branch
-  (`935bc08f`); the branch's own commits touch no TUI files. Sign-off
-  needs TUI-21, 22, 23; TUI-19 is needed before other people use it.
+  (`935bc08f`); the branch's own TUI touches are the S7 additions (the
+  Settings → Security section, the `/security-review` command) — the
+  division above is unchanged. Sign-off needs TUI-21, 22, 23; TUI-19 is
+  needed before other people use it.
 - **S2 reviewer quiz.** The done-when of S2 needs the quiz numbers:
   `python scripts/eval_review.py --repeats 5` (cases in
   `benchmarks/review/cases.json`, graded against the local model server at
