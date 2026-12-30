@@ -101,10 +101,11 @@ def test_turbo_leaves_out_the_question_but_not_the_checks(tmp_path):
 
 
 @pytest.mark.parametrize("command, runs", [
-    ("rm -r old", False), ("rmdir old", True), ("find . -name old", True),
+    ("rm -r old", False), ("rmdir old", True), ("find old", True),
     ("sudo ls", False), ("mv old ../elsewhere", False), ("dd if=a of=b", False), ("nc -l 1", False), ("git -c a=b status", False),
 ])
-def test_an_allow_means_allow(tmp_path, command, runs):
+@pytest.mark.parametrize("sandbox", [True, False])
+def test_an_allow_means_allow(tmp_path, monkeypatch, command, runs, sandbox):
     """`find` or `npm install` were refused with "needs approval", right after the user had approved.
 
     ``rm -r`` still points to the delete tool, which can be undone.
@@ -112,6 +113,9 @@ def test_an_allow_means_allow(tmp_path, command, runs):
     from src.core.orchestration.approval_gate import clear_approved_bash_digests
     from src.tools._bash_exec import bash
 
+    if not sandbox:  # as on Windows, where another list comes first
+        monkeypatch.setattr("src.tools._bash_exec._is_os_sandbox_enforced", lambda: False)
+        monkeypatch.setenv("CODINGAGENT_SANDBOX_ALLOW_UNENFORCED", "1")
     (tmp_path / "old").mkdir()
     clear_approved_bash_digests()
     assert bash(command, workdir=tmp_path)["status"] == "error", "not without a yes"

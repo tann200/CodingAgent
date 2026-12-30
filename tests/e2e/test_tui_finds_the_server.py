@@ -106,6 +106,8 @@ async def test_the_only_server_is_used_and_answers(chosen, servers, monkeypatch)
     async with app.run_test(size=(317, 115), notifications=True) as pilot:
         assert await _wait_until(pilot, lambda: app._model_in_use() == ("basalt", MODEL), timeout=20), screen_text(app)
         assert await _wait_until(pilot, lambda: app.context_window == 300_000, timeout=10)
+        await pilot.pause(0.5)
+        assert "model ready" in str(app.query_one("#sb_provider").render()), "a late note that it is asked does not hide the answer"
         assert "Found basalt" in visible_text(app) and "does not answer" in visible_text(app), "the user is told"
         assert "basalt" in str(app.query_one("#mode_line").render()) and "not connected" not in str(app.query_one("#mode_line").render())
         await pilot.press(*"hello", "enter")
@@ -127,7 +129,7 @@ async def test_a_server_that_moves_is_found_after_the_failed_message(chosen, ser
         basalt = servers("basalt", MODEL)
         ports(monkeypatch, basalt.port)
         await pilot.press(*"hello", "enter")
-        assert await _wait_until(pilot, lambda: "the server does not answer; trying again" in visible_text(app), timeout=10)
+        assert await _wait_until(pilot, lambda: "the server does not answer; trying again" in visible_text(app), timeout=10), screen_text(app)
         assert await _wait_until(pilot, lambda: "Not finished" in visible_text(app), timeout=60)
         assert await _wait_until(pilot, lambda: app._model_in_use() == ("basalt", MODEL), timeout=20)
 

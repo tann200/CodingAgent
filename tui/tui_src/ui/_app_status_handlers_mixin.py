@@ -35,7 +35,7 @@ from .bus import (
     TokenUsageEvent,
 )
 from .components import SideBySideDiff
-from .calm_view import end_words, is_in_use, learn_from_the_run, refresh, show_mcp_servers
+from .calm_view import answer_is_known, end_words, is_in_use, learn_from_the_run, refresh, show_mcp_servers
 from .components.approval_bar import ApprovalBar
 from .components.task_receipt import TaskReceiptCard, settlement_words, went_quietly
 from .logging import get_logger
@@ -214,6 +214,8 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         )
         if not is_in_use(self, str(event.provider)):
             return  # every known server is asked in the background; the line shows the one in use
+        if event.new_status in ("checking", "initializing") and answer_is_known(self, str(event.provider)):
+            return  # the note that a question starts can come after its answer
         self._update_provider_status_widgets(event.provider, event.new_status)
         try:
             banner = self.query_one("#provider_banner", Static)

@@ -31,6 +31,7 @@ def look_for_a_server(bridge: Any) -> None:
         return  # it answers; a missing key or model is another matter
     wanted = str(getattr(adapter, "default_model", "") or "")
     found = [server for server in find_servers() if not same_server(server.base_url, address)]
+    bridge._schedule_callback(_silent, bridge, provider)
     where = f"{provider} does not answer at {address}."
     if not found:
         return bridge._schedule_callback(_tell, bridge, f"{where} No other model server runs on this computer. Start it, or press F2.")
@@ -43,6 +44,13 @@ def look_for_a_server(bridge: Any) -> None:
         there = ", ".join(f"{one.base_url} ({', '.join(one.models[:3])})" for one in found)
         return bridge._schedule_callback(_tell, bridge, f"{where} Found on this computer: {there}. Press F2 to choose or add one.")
     bridge._schedule_callback(_use, bridge, key, model, server.base_url, address, provider)
+
+
+def _silent(bridge: Any, provider: str) -> None:
+    from .calm_view import is_in_use
+
+    if is_in_use(bridge.app, provider):
+        bridge.app._update_provider_status_widgets(provider, "disconnected")
 
 
 def _tell(bridge: Any, words: str) -> None:
