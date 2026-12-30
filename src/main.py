@@ -490,7 +490,10 @@ def main(argv: Optional[list] = None) -> int:
     if getattr(args, "unfinished", None) is not None:
         from pathlib import Path
 
+        from src.core.orchestration.stopped_runs import take_up_stopped_runs
         from src.core.orchestration.unfinished import answer
+
+        take_up_stopped_runs(Path(args.workdir or ".").resolve())
 
         args.task, _text = answer(Path(args.workdir or ".").resolve(), args.unfinished)
         if not args.task:

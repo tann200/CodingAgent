@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 HOW = "To allow it: codingagent mcp approve, or /mcp approve"
 
+_PLUGINS = (".codingagent/plugins", ".codingAgent/plugins")
 _LOCK = threading.RLock()
 _BESIDE_THE_POINT = frozenset({"source", "enabled", "config_error"})
 _told: set[tuple[str, str]] = set()
@@ -82,8 +83,8 @@ def _found(root: Path) -> Dict[str, str]:
     for path in resolve_project_config_paths(root, include_bundled=False, include_user=False, include_legacy=True):
         if path.is_file() and (digest := _settings_digest(path)):
             now[f"settings {_name(root, path)}"] = digest
-    for folder in (".codingagent", ".codingAgent"):
-        for path in sorted((root / folder / "plugins").glob("*.py")):
+    for folder in _PLUGINS:
+        for path in sorted((root / folder).glob("*.py")):
             now[f"plugin {_name(root, path)}"] = _plugin_digest(path)
     for server in get_mcp_servers(root):
         if server.get("source") == "workspace":
@@ -144,9 +145,9 @@ def settings_allowed(path: Path, workdir: Any) -> bool:
 
 
 def plugin_allowed(path: Path, workdir: Any) -> bool:
-    """A plugin outside the project was named by the user."""
+    """A plugin of the two folders that are found alone; another folder was named by the user at this start."""
     root = _root(workdir)
-    if not Path(path).resolve().is_relative_to(root):
+    if not any(Path(path).resolve().is_relative_to(root / folder) for folder in _PLUGINS):
         return True
     return _allowed(root, f"plugin {_name(root, Path(path))}", _plugin_digest(Path(path)))
 

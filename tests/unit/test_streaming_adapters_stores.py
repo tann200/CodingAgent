@@ -229,7 +229,8 @@ def test_session_store_revert_and_jsonl_roundtrip(tmp_path: Path):
         store.close()
 
 
-def test_gui_logger_logs_to_stderr(capsys):
+def test_gui_logger_logs_to_stderr(capsys, monkeypatch):
+    monkeypatch.setenv("CODINGAGENT_DEBUG", "1")  # FE30-11: without it only warnings are shown
     from src.core.logger import GUILogger
 
     logger = GUILogger()
@@ -237,3 +238,14 @@ def test_gui_logger_logs_to_stderr(capsys):
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "hello stderr test" in captured.err
+
+
+def test_gui_logger_is_quiet_about_what_goes_well(capsys, monkeypatch):
+    """FE30-11: a run in a script prints its answer and its problems, not its log."""
+    from src.core.logger import logger as gui_logger
+
+    monkeypatch.delenv("CODINGAGENT_DEBUG", raising=False)
+    gui_logger.log("all is well", "INFO")
+    gui_logger.log("look here", "WARNING")
+    err = capsys.readouterr().err
+    assert "look here" in err and "all is well" not in err

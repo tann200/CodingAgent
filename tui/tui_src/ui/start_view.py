@@ -53,8 +53,10 @@ def show_start_view(app: Any, shown: bool) -> None:
 def refresh_start_view(app: Any) -> None:
     folder = str(Path(app._bridge.working_dir or ".").resolve())
     branch = branch_of(folder)
+    left = app._bridge.stopped_work() or getattr(app, "_left_by_a_stop", "")
+    app._left_by_a_stop = left  # it is told once; this view may be drawn again
     for info in app.query("#start_info"):
-        info.update(f"{folder}{f'   ({branch})' if branch else ''}\n\n{_HINTS}")
+        info.update(f"{folder}{f'   ({branch})' if branch else ''}\n\n{f'{left}{chr(10)}{chr(10)}' if left else ''}{_HINTS}")
 
 
 def show_branch(app: Any) -> None:

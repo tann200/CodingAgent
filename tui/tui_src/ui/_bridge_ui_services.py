@@ -95,10 +95,20 @@ class BridgeUiServicesMixin(BridgeProviderServicesMixin, AgentBridgeProtocol):
 
     # ── Canonical paths ────────────────────────────────────────────────────
 
+    def stopped_work(self) -> str:
+        """What a run left that was killed in this project; it becomes unfinished work."""
+        from src.core.orchestration.stopped_runs import take_up_stopped_runs
+
+        try:
+            return take_up_stopped_runs(Path(str(getattr(self, "working_dir", None) or ".")))
+        except Exception:  # noqa: BLE001 -- the start of the window comes first
+            return ""
+
     def unfinished_work(self, words: str) -> tuple[Optional[str], str]:
         """The follow-up task that *words* ask for, or ``None`` and a text to show."""
         from src.core.orchestration.unfinished import answer
 
+        self.stopped_work()
         return answer(Path(str(getattr(self, "working_dir", None) or ".")), words)
 
     @staticmethod
