@@ -1552,6 +1552,15 @@ the retry / `_read_failed` / unchanged-skip / deferred-save mechanisms and
 the review's queue / patience / notice improvements sit side by side without
 clash.
 
+**Night moved again, and the second merge came before the run** (owner,
+2026-12-31). `origin/review/night` advanced to `f11616c7` with TUI-29 (a
+message sent during the work is never lost), TUI-31 (a check whose program
+the sandbox does not show is not run, not failed) and **SEC-4** (no program
+of the project instead of git or node). The S9 work was committed first
+(`2d213b1e`) because the merge refuses to run over the staged edits to
+`docs/TASKLIST.md` and `docs/GUIDE.md`, which night also touched; the merge
+`5d2dc4c9` is clean, and the full run below runs on the merged tree.
+
 **SEC-3 and the new rule.** SEC-3 (TASKLIST.md, the P0 row) was found by the
 owner's review before the merge and is fixed in `8a8576dd`: the proof starts
 the Python of the project through the sandbox path only
@@ -1561,15 +1570,29 @@ lead out of it, and the bytecode of the new source does not count after a
 change within the same second. The new rule — **a program from the project
 starts only through the sandbox path** — was checked against the current
 code, not assumed: the project's programs (its interpreter, its test runner,
-its build tools) start through `run_sandboxed` only; the two remaining raw
-`subprocess` calls in `proof.py` are `cmd /c mklink /J` (the harness-side
-junction of the copy, fixed argv) and `node --version` (a version probe of a
-system tool, fixed argv) — neither is a program of the project touching the
-project. The review test pins the rule
-(`test_the_python_of_the_project_starts_in_the_sandbox_only`: the project's
-venv Python starts sandboxed; a raw `subprocess.run` in the proof raises).
-The rule is now also an entry in `AGENTS.md` (Architecture Rules), so it
+its build tools) start through `run_sandboxed` only. The review test pins
+the rule (`test_the_python_of_the_project_starts_in_the_sandbox_only`: the
+project's venv Python starts sandboxed; a raw `subprocess.run` in the proof
+raises). The rule is an entry in `AGENTS.md` (Architecture Rules), so it
 survives this ticket.
+
+**The two raw calls in `proof.py` were NOT safe — SEC-4** (owner,
+2026-12-31; fixed in `ec4269fa`, merged `5d2dc4c9`). The earlier claim in
+this section that they were harmless ("fixed argv, not programs of the
+project") missed the Windows rule: a program given by its name is looked
+for in the current folder first, and the proof runs in the project — so
+`cmd /c mklink /J` could run a `cmd.exe` of the project, and `node
+--version` a `node.exe` of the project, each outside the sandbox. The fix:
+the junction is made with `_winapi.CreateJunction` (no name at all, and no
+`cmd` to swallow a `&` in a folder name), the node probe asks
+`trusted_program("node")` (PATH only, never the current folder), and
+CodingAgent sets `NoDefaultCurrentDirectoryInExePath` for its own
+name-based calls (`never_from_the_current_folder`, called from `main()`);
+the sandboxed shell commands are scrubbed of it and keep the rule of
+Windows. `tests/unit/test_programs_of_the_project.py` pins all four (a
+project `git.exe` runs only with the rule; a folder named with a shell sign
+is only a folder; the user's shell keeps the rule; node is asked by whole
+path). `AGENTS.md` now carries the SEC-4 rule beside the SEC-3 one.
 
 **The 24 were the leak — the report is corrected** (owner, 2026-12-30). The
 `monkeypatch.delenv("CODINGAGENT_PRIVATE", raising=False)` in the leaking
@@ -1648,9 +1671,12 @@ tests, all pass; test-first — written before the modules):
    (`rules_receipt_note`), and it closes the open-rule check too.
 
 **Gates.** ruff E,F,W / F821 / B,ASYNC,S: green, locally and through
-pre-commit (all hooks pass). mypy island (messaging, pipeline, redaction —
-strict): green. Repo-wide mypy over `src` and `tui/tui_src`: **Success, no
-issues in 483 source files**. Module sizes: `rules.py` 409,
+pre-commit (all hooks pass), and re-run on the merged tree
+(`scripts/gates.py lint`: all gates pass). mypy island (messaging, pipeline,
+redaction — strict): green on both trees. Repo-wide mypy over `src` and
+`tui/tui_src`, re-run on the merged tree (`scripts/gates.py types`: all
+gates pass): **Success, no issues in 484 source files** — 483 before the
+merge, night's `src/tools/hidden_program.py` is the 484th. Module sizes: `rules.py` 409,
 `rule_enforcement.py` 573 (both ≤ 800), `quality_steps.py` 430 (≤ 600),
 `tool_execution_pipeline.py` 371 (≤ 400), `task_receipt.py` 717 (≤ 800);
 `test_module_sizes.py` scans the tree, the new files are covered.
@@ -1741,6 +1767,41 @@ above, `--tb=line`, one line per failure; the tail capture kept both):
 observations, not a cause; the full-run order that makes them fail is not
 reproduced yet. A failure in the TUI e2e files does not hold up the push
 (owner, 2026-12-31).
+
+**Full run, third** (the merged tree `5d2dc4c9` plus the SEC-4 corrections
+to `AGENTS.md` and this report; the mypy gates had already run green on the
+merged tree so the machine stayed quiet for the timing-sensitive tests):
+**2 failed, 8200 passed, 90 skipped, 43 deselected in 2948.17s (49:08)**.
+The 24 `CODINGAGENT_PRIVATE` leak failures stayed cleared, and the two TUI
+dialog tests of the first run passed in this run.
+
+- `tests/unit/test_project_setup.py::test_the_profile_flag_sets_the_project_profile`
+  — first error line `...\tests\unit\test_project_setup.py:273:
+  AssertionError: assert {'id': 'payment', 'since': '2026-12-30',
+  'source': 'chosen'} in [{'id': 'payment', 'since': '2026-12-31',
+  'source': 'chosen'}]`. Cause: the test pins `DAY = date(2026, 12, 30)`
+  and expects `since` to equal it, but `choose_profile` recorded
+  `date.today()`; the run crossed midnight, so the real day was
+  `2026-12-31`. Fixed after the run (owner: a non-TUI failure is fixed
+  first): `choose_profile` now takes the same `now: Optional[date] = None`
+  its sibling `detect_and_store` already takes, and the test passes
+  `now=DAY`. The production `--profile` caller (`src/main.py`) passes no
+  `now`, so its behaviour is unchanged. Focused re-run green:
+  `test_project_setup.py` 24 passed, `test_project_rules.py` +
+  `test_documentation_and_ci_contracts.py` 49 passed, the three ruff gates
+  and mypy on the changed file clean. This fix post-dates the full run.
+- `tests/e2e/test_tui_settlement_journeys.py::test_failed_edit_receipt_matches_disk[True]`
+  — first error line `...\tests\e2e\test_tui_settlement_journeys.py:38:
+  assert False`: line 38 is the bounded wait (`_wait_until(..., timeout=25)`)
+  for the receipt card to appear and the agent to stop. The stderr beside
+  the block shows the backend did finish with the expected
+  `recovery-required` outcome (a "Task canceled with rollback_failed" line
+  at 01:33:07 against a 01:32:41 start — about 26 s for a 25 s wait) plus a
+  "Provider unavailable: No adapter selected" warning; the test passes
+  alone (2 passed in 31.95 s). **Cause open** — which timing test fails
+  varies from run to run (the first run's two dialog tests are not the ones
+  failing here) and the single cause is not reproduced yet. A failure in
+  the TUI e2e files does not hold up the push (owner, 2026-12-31).
 
 ## Open items and the queue after R1 — 2026-12-30
 
