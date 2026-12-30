@@ -535,6 +535,14 @@ def parse_args(argv: list) -> argparse.Namespace:
         metavar="TASK",
         help="Run a single task non-interactively and exit.",
     )
+    parser.add_argument(
+        "--profile",
+        metavar="NAME",
+        help=(
+            "Set the security review profile of this project's folder instead of letting the "
+            "harness find it; an unknown name is refused and the known ones are listed."
+        ),
+    )
     parser.add_argument("--image", metavar="FILE", action="append", help="Show a png, jpeg or webp to the model with --task (repeatable).")
     parser.add_argument(
         "--workdir",

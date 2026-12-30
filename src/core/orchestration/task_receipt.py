@@ -579,6 +579,19 @@ def build_task_receipt(
         except Exception:
             security_note = ""
 
+    # S8: the receipt says what the harness assumed about the project's
+    # security — which profile counts and where it comes from, or that the
+    # project is unclear and the defaults apply.  A headless run asks
+    # nothing, so this is its record of the safe setting.
+    security_setup = ""
+    if orchestrator is not None:
+        try:
+            from src.core.security.change_review.profiles import profile_assumption_note
+
+            security_setup = profile_assumption_note(str(getattr(orchestrator, "working_dir", "") or "."))
+        except Exception:
+            security_setup = ""
+
     receipt: Dict[str, Any] = {
         "task_id": resolved_task_id,
         "run_seq": int(resolved_run_seq),
@@ -598,6 +611,8 @@ def build_task_receipt(
         receipt["test_notes"] = notes_part
     if security_note:
         receipt["security"] = security_note
+    if security_setup:
+        receipt["security_setup"] = security_setup
     return receipt
 
 

@@ -526,6 +526,19 @@ def main(argv: Optional[list] = None) -> int:
             _err(f"--parallel failed: {_par_err}")
             return 1
 
+    # S8: --profile sets the security profile of the project folder instead
+    # of letting the harness find it.  Fail closed on an unknown name; the
+    # known ones are listed.  The receipt later says what was assumed.
+    _profile_arg = str(getattr(args, "profile", "") or "").strip()
+    if _profile_arg:
+        from src.core.security.change_review import profiles as _security_profiles
+
+        _known_profiles = [str(one.get("id", "")) for one in _security_profiles.profiles()]
+        if _profile_arg not in _known_profiles:
+            _err(f"--profile: unknown profile {_profile_arg!r}; known profiles: {', '.join(_known_profiles)}.")
+            return _finalize_parallel_session(_parallel_session) or 2
+        _security_profiles.choose_profile(_effective_workdir or ".", _profile_arg)
+
     try:
         # Non-interactive (headless) mode when --task is supplied, --continue
         # requests a re-run of the last task, or output format is not pretty
