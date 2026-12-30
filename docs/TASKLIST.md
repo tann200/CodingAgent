@@ -830,12 +830,21 @@ OpenCode downloaded the upstream fix in all four cells and CodingAgent did in on
 | TUI-29 / P0 / done | A message sent while the agent works is never lost; it was dropped when the run ends before the next call of the model, and the screen still said `INJECTING` ([plan](plans/tui/PLAN.md)). | `tui/tui_src/ui/_bridge_agent.py` | — |
 | TUI-30 / P1 / open | One final answer: a try that a check sent back is not shown as the answer, one line says why the work goes on, and the end is short ([plan](plans/tui/PLAN.md)). | `tui/tui_src/ui/` | — |
 | TUI-31 / P1 / done | On Linux a check whose program exists but is not visible in the sandbox is "not run", not "failed"; it cost 3 to 4 more calls of the model ([plan](plans/tui/PLAN.md)). | `src/tools/sandbox.py` | — |
-| TUI-32 / P1 / open | `Ctrl+P` shows our commands in groups with their keys, and only models that are set up; `/` shows no second names ([plan](plans/tui/PLAN.md)). | `tui/tui_src/ui/palette_provider.py` | — |
+| TUI-32 / P1 / done | `Ctrl+P` shows our commands in groups with their keys, and only models that are set up; `/` shows no second names ([plan](plans/tui/PLAN.md)). | `tui/tui_src/ui/palette_provider.py` | — |
 | TUI-33 / P1 / open | Everything on the screen once: the question as `$ command`, thoughts in one line, failed calls in red, the change with line numbers, a quiet sidebar ([plan](plans/tui/PLAN.md)). | `tui/tui_src/ui/` | — |
 | TUI-34 / P1 / open | `/undo` takes back the message and the files of that turn, `/redo` returns them ([plan](plans/tui/PLAN.md)). | `tui/tui_src/ui/` | — |
 | TUI-35 / P2 / open | Message box: `@` works at once and leaves out caches, `!command` runs a command, long pasted text is one line ([plan](plans/tui/PLAN.md)). | `tui/tui_src/ui/components/` | — |
 | TUI-36 / P2 / open | `/diff` opens a view with files and changes ([plan](plans/tui/PLAN.md)). | `tui/tui_src/ui/screens/` | — |
 | TUI-37 / P2 / open | Keys can be changed, first and last message, own editor, a message of the system when the work is finished or a question waits ([plan](plans/tui/PLAN.md)). | `tui/tui_src/ui/` | TUI-32 |
+| APP-1 / P2 / open | CodingAgent speaks the open standard ACP, so that apps and editors that exist can be its window: `codingagent acp`, handshake, answers, stop, a question about trust ([plan](plans/app/PLAN.md)). | `src/acp/` | — |
+| APP-2 / P2 / open | ACP: tools, changes and approvals; no answer is a no ([plan](plans/app/PLAN.md)). | `src/acp/`, `src/core/orchestration/approval_gate.py` | APP-1 |
+| APP-3 / P2 / open | ACP: sessions shared with the terminal, models, context; one process for each project ([plan](plans/app/PLAN.md)). | `src/acp/` | APP-2 |
+| APP-4 / P2 / open | ACP: questions of the agent, receipt, unfinished work ([plan](plans/app/PLAN.md)). | `src/acp/` | APP-2 |
+| APP-5 / P2 / open | ACP: contract tests, guide for Panda, Zed and JetBrains, one task by hand; then the owner decides about an own app ([plan](plans/app/PLAN.md)). | `docs/GUIDE.md` | APP-4 |
+| APP-6 / P3 / waits for the decision | `codingagent web`: the app in the browser of this computer, with a secret and a check of the origin ([plan](plans/app/PLAN.md)). | `src/acp/` | decision after APP-5 |
+| APP-7 / P3 / waits for the decision | Our own app as a small copy of Panda (Apache-2.0) ([plan](plans/app/PLAN.md)). | own repository | APP-6 |
+| APP-8 / P3 / waits for the decision | Desktop app with installers ([plan](plans/app/PLAN.md)). | own repository | APP-7, TUI-19 |
+| APP-9 / P3 / open | CodingAgent in the ACP registry ([plan](plans/app/PLAN.md)). | — | APP-5, TUI-19 |
 | FE30-3 / P0 / done | A multi-line edit keeps the line endings of the file; today the changed lines get `\n` in a file with `\r\n`. | `tests/unit/test_edits_keep_line_endings.py` | — |
 | FE30-2 / P0 / done | Lint counts only what is new against the text before the run; an old warning no longer makes correct work "Not finished". | `tests/unit/test_only_new_findings_count.py` | — |
 | FE30-1 / P0 / done | `.mcp.json` and the settings in `.codingAgent` are changed only after a question, and a new or changed server of a project starts only after a yes to exactly this command. | `tests/unit/test_project_approval.py` | — |
