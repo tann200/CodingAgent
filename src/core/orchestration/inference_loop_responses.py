@@ -12,6 +12,7 @@ from src.core.logger import logger as guilogger
 from src.core.orchestration.tool_result_formatter import (
     format_tool_result as _format_tool_result,
 )
+from src.core.orchestration.this_run import answer_of_a_failed_call, without_earlier_work
 from src.core.orchestration.work_summary import _generate_work_summary
 
 
@@ -427,7 +428,7 @@ def _build_success_response(orch: Any, final_state: Dict[str, Any]) -> Dict[str,
 
     history = final_state.get("history", []) if final_state else []
     work_summary = _generate_work_summary(final_state, history)
-    assistant_message = _final_message(
+    assistant_message = answer_of_a_failed_call(final_state) or _final_message(
         final_state, _build_assistant_message(assistant_msgs, tool_results, last_tool_name)
     )
     if assistant_msgs and not str(assistant_msgs[-1] or "").strip() and not _limit_reason(final_state):
@@ -493,12 +494,12 @@ def _build_success_response(orch: Any, final_state: Dict[str, Any]) -> Dict[str,
     if _clock is not None:
         envelope["timings"] = _clock.to_timings_dict()
     raw_tid = getattr(orch, "_current_task_id", "")
-    envelope["receipt"] = build_task_receipt(
+    envelope["receipt"] = without_earlier_work(orch, final_state, build_task_receipt(
         result=envelope,
         final_state=final_state,
         clock=_clock,
         task_id=raw_tid if isinstance(raw_tid, str) else "",
-    )
+    ))
     from src.core.orchestration.durable_step_state import persist_terminal_receipt
 
     persist_terminal_receipt(orch, final_state, envelope["receipt"])

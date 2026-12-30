@@ -36,6 +36,10 @@ _OUTCOMES = {
 }
 
 
+#: Codes of the engine, as words for a user.
+_REASONS = {"llm_call_failed": "the model server did not answer", "context_overflow": "the conversation is too long for the model"}
+
+
 def short_receipt(receipt: Mapping[str, Any], end: str = "") -> str:
     """What a user wants to know at the end: outcome, files, checks, and what needs attention. The rest is in the details."""
     outcome = str(receipt.get("outcome") or "blocked")
@@ -46,7 +50,7 @@ def short_receipt(receipt: Mapping[str, Any], end: str = "") -> str:
         ("Changed", receipt.get("files")), ("Checked", receipt.get("checks_passed")), ("Failed", receipt.get("checks_failed")),
         ("Not run", [name for name in receipt.get("tests_not_run") or [] if "test" in str(name).lower()]), ("Left behind", receipt.get("residual_files")),
         ("Files", [_SETTLEMENTS.get(settlement, settlement)] if settlement not in kept else None),
-        ("Reason", [receipt["reason"]] if receipt.get("reason") else None),
+        ("Reason", [_REASONS.get(str(receipt["reason"]), receipt["reason"])] if receipt.get("reason") else None),
     )
     lines += [f"  {name:<12}{', '.join(str(item) for item in items)}" for name, items in rows if items]
     return "\n".join(lines)

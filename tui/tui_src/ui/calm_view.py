@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, Mapping
 
 from rich.markup import escape
 from textual.widgets import Label, Static
@@ -11,6 +11,7 @@ from textual.widgets import Label, Static
 from ._bridge_ui_services import BridgeUiServicesMixin
 
 _FINE = {"connected", "reachable", "model ready", "configured"}
+_ASKING = {"checking…", "initializing…"}
 
 
 def short_number(value: int) -> str:
@@ -37,6 +38,8 @@ def show_mode_line(app: Any) -> None:
     from .components.status_bar import ROLE_COLORS
 
     provider, _, state = str(app.query_one("#sb_provider", Static).render()).partition(": ")
+    if state in _ASKING:  # nobody knows yet: no alarm
+        provider, state = f"{provider} ({state})", "configured"
     server = escape(provider) if state in _FINE else f"[bold #ff5555]{escape(provider)}{f' ({escape(state)})' if state else ''}[/]"
     color = ROLE_COLORS.get(app.active_role, "#3b82f6")
     mode = f"[bold {color}]{mode_words(app)}[/]" + (" [dim](reads only)[/]" if app.active_role == "strategic" else "")
@@ -48,6 +51,14 @@ def show_mode_line(app: Any) -> None:
     if autonomous:
         parts.append("[bold #ff8800]\\[auto][/]" + (" [bold #ff5555]\\[permissive][/]" if permissive else ""))
     app.query_one("#mode_line", Static).update("  ·  ".join(part for part in parts if part))
+
+
+def learn_from_the_run(app: Any, receipt: Mapping[str, Any]) -> None:
+    """A message that was answered, or not, says more about the server than the check at the start."""
+    provider = str(app.query_one("#sb_provider", Static).render()).partition(": ")[0]
+    failed = "llm_call_failed" in str(receipt.get("reason") or "")
+    if provider and (failed or receipt.get("outcome") == "success"):
+        app._update_provider_status_widgets(provider, "disconnected" if failed else "model_ready")
 
 
 def show_sidebar(app: Any) -> None:
