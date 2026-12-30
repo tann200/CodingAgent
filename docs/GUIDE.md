@@ -448,6 +448,49 @@ runs the test project that refers to it: a project whose `.csproj` carries a tes
 referring project's own project file, and only when the changed project's own checks did
 not fail.
 
+### Security profiles and required points
+
+Some places a change touches are **required**: a required point that is still open
+when a run wants to end makes the result **Not finished**, with the work kept and a
+follow-up task that names the open points — the settlement does not undo it.
+Required everywhere, without a profile: rights on an address with an id in it,
+sign-in, payment. A required point that does not apply — no area of its kind —
+costs nothing.
+
+The points and the seven profiles are data, in `src/config/quality/profiles.json`:
+a point is a short name for the places a change touches (the OWASP category of the
+row and, when it names one, its reason), and a profile names the areas that always
+count and those that are required. The choice is the user's, in the `security`
+section of the user's preferences (`prefs.json`) and never in the project: a file
+there cannot switch the review off, and the model cannot write the preferences.
+Paths on Windows are one project however they are spelled, and a folder below a
+project is the same project — the nearest stored folder at or above the working
+directory wins.
+
+The Settings screen has a Security section: the profile of this project, its
+required points (comma separated; leave them empty and the profile decides
+them) and the off switch. When the files of the project suggest a profile — a
+payment library, a web framework — the section says so; the suggestion is
+advice, you choose. With no profile stored, the default required points apply.
+
+A required point that is still open when the run wants to end is checked once
+more: the areas are read again and a fresh reviewer answers — the model may have
+repaired it since. After the second ask — the request of the change review and
+this one — the run ends that way. The requests about the change carry the part of
+the security-review skill that fits the open questions, at most thirty lines.
+
+To look at a folder without a run — the areas, the questions they raise, the
+scenarios no test covers, and the required points that apply — read-only:
+
+```
+codingagent review --security [folder]
+```
+
+Outside a run there is no journal of what a run changed, so the reading is
+whole-file: every source file of the folder is read as the change. The command
+writes nothing; `--json` prints the report as data. Only `--security` is
+supported so far. The TUI `/security-review [folder]` shows the same report.
+
 ### Effort
 
 `"effort"` in the user `config.json` says how much time a run may spend on quality:

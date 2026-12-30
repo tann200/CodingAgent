@@ -229,6 +229,10 @@ SLASH_COVERAGE: dict[str, Coverage] = {
         test=f"{_PILOT}::test_tui_pilot_slash_security_renders_redacted_report",
         deferred="DP-10",
     ),
+    "security-review": Coverage(
+        test="tests/unit/test_security_profiles.py::test_the_tui_security_review_command_shows_the_report",
+        error="tests/unit/test_security_profiles.py::test_the_tui_security_review_command_says_when_a_folder_is_missing",
+    ),
     "skills": Coverage(
         test=f"{_PILOT}::test_tui_pilot_slash_interrupt_reasoning_mcp_and_skill_commands",
         error_na="Listing skills is read-only; a missing skill is reported, not destructive.",
@@ -358,6 +362,9 @@ SCREEN_CONTROLS: tuple[tuple[str, str], ...] = (
     ("settings", "field_strategic_provider"),
     ("settings", "field_strategic_model"),
     ("settings", "field_context_limit"),
+    ("settings", "field_security_profile"),
+    ("settings", "field_security_off"),
+    ("settings", "field_security_required"),
     ("settings", "settings_models"),
     ("settings", "save_btn"),
     ("settings", "cancel_btn"),
@@ -455,6 +462,13 @@ SCREEN_COVERAGE: dict[tuple[str, str], Coverage] = {
             ("field_context_limit", "test_the_context_limit_reaches_the_agent_and_the_window"),
             ("settings_models", "test_the_settings_lead_to_the_list_of_models"),
         )
+    },
+    **{
+        ("settings", control): Coverage(
+            test="tests/unit/test_security_profiles.py::test_the_settings_security_section_saves_the_profile_and_the_switch",
+            error_na="A failed write keeps the form open, as for the other fields.",
+        )
+        for control in ("field_security_profile", "field_security_off", "field_security_required")
     },
     ("settings", "field_scroll_speed"): Coverage(
         test=f"{_JOURNEYS}::test_settings_save_cancel_restart",

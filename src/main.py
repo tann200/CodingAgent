@@ -265,6 +265,12 @@ def main(argv: Optional[list] = None) -> int:
 
         return run_notes(args)
 
+    # S7: Dispatch `review` subcommand
+    if getattr(args, "subcommand", None) == "review":
+        from src.cli.review_cmd import run_review
+
+        return run_review(args)
+
     # Phase 3.8: Dispatch `doctor` subcommand
     if getattr(args, "subcommand", None) == "doctor":
         from src.cli.doctor_cmd import run_doctor

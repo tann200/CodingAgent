@@ -9,7 +9,8 @@ Provides:
 - :func:`build_task_receipt`: bounded, secret-redacted terminal receipt with
   files, exact checks on final revision, tests not run, settlement, expandable
   evidence, monotonic timings, a ``run_seq`` guard against stale late events,
-  and (S4) the test notes of a run with changed source.
+  (S4) the test notes of a run with changed source, and (S7) a line when the
+  user turned the security review off for the project.
 - :func:`format_lifecycle_status_line`: single status line (phase, elapsed,
   last progress, action) usable without color.
 - :func:`await_with_cancel`: races an in-flight LLM coroutine against
@@ -567,6 +568,17 @@ def build_task_receipt(
         except Exception:
             notes_part = None
 
+    # S7: when the user turned the security review off, the receipt says so —
+    # a file in the project cannot turn it off (the preferences hold it).
+    security_note = ""
+    if orchestrator is not None:
+        try:
+            from src.core.security.change_review.profiles import security_state_note
+
+            security_note = security_state_note(str(getattr(orchestrator, "working_dir", "") or "."))
+        except Exception:
+            security_note = ""
+
     receipt: Dict[str, Any] = {
         "task_id": resolved_task_id,
         "run_seq": int(resolved_run_seq),
@@ -584,6 +596,8 @@ def build_task_receipt(
     }
     if notes_part is not None:
         receipt["test_notes"] = notes_part
+    if security_note:
+        receipt["security"] = security_note
     return receipt
 
 

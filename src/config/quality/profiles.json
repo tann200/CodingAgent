@@ -1,0 +1,94 @@
+{
+  "_about": "S7: profiles and required points, as data, not code. A point is a short name for the places a change touches: the areas of S1, by their OWASP Top 10:2025 category and, when it names one, the reason of the row. A profile names the areas of S1 that always count — their questions are asked even when an ordinary error handler or stored data would not ask by itself — and those that are required: a required point that is still OPEN when the run wants to end makes the result Not finished, with the work kept and a follow-up task. Required everywhere, without a profile: rights on an address with an id, sign-in, payment. A required point that does not apply (no area) costs nothing.",
+  "points": {
+    "access": {
+      "about": "Rights: who is allowed to reach a place, and where that is checked.",
+      "when": { "categories": ["A01"] }
+    },
+    "misconfiguration": {
+      "about": "A server setting the outside can see or turn.",
+      "when": { "categories": ["A02"] }
+    },
+    "supply-chain": {
+      "about": "A new package or build step.",
+      "when": { "categories": ["A03"] }
+    },
+    "secrets": {
+      "about": "A password, key or credential.",
+      "when": { "categories": ["A04"] }
+    },
+    "injection": {
+      "about": "Text that becomes a command, SQL, HTML, a path or a prompt.",
+      "when": { "categories": ["A05"] }
+    },
+    "sign-in": {
+      "about": "Sign-in, session or token code.",
+      "when": { "categories": ["A07"] }
+    },
+    "integrity": {
+      "about": "Foreign data that becomes an object; a webhook or a signature check.",
+      "when": { "categories": ["A08"] }
+    },
+    "logging": {
+      "about": "A log line about sign-in, payment or rights.",
+      "when": { "categories": ["A09"] }
+    },
+    "errors": {
+      "about": "A new error handler, a default that allows, a call with no limit.",
+      "when": { "categories": ["A10"] }
+    },
+    "rights-on-id": {
+      "about": "Rights on an address with an id in it: the thing of someone else must be refused.",
+      "when": { "categories": ["A01"], "reason": "a route with an id in the address" }
+    },
+    "payment": {
+      "about": "Payment: the row that names it — a log line about sign-in, payment or rights.",
+      "when": { "categories": ["A09"] }
+    }
+  },
+  "default_required": ["rights-on-id", "sign-in", "payment"],
+  "profiles": [
+    {
+      "id": "web-api",
+      "about": "An address that serves data over HTTP.",
+      "always": ["misconfiguration", "errors"],
+      "required": ["rights-on-id", "access", "sign-in", "injection", "secrets"]
+    },
+    {
+      "id": "web-page",
+      "about": "A page shown in a browser.",
+      "always": ["errors"],
+      "required": ["rights-on-id", "access", "injection"]
+    },
+    {
+      "id": "payment",
+      "about": "Money: amounts, cards and the webhooks of a payment.",
+      "always": ["logging"],
+      "required": ["rights-on-id", "access", "sign-in", "secrets", "integrity", "payment"]
+    },
+    {
+      "id": "command-line",
+      "about": "A tool run from a terminal.",
+      "always": ["errors"],
+      "required": ["injection", "supply-chain"]
+    },
+    {
+      "id": "desktop",
+      "about": "A window on a computer.",
+      "always": ["errors"],
+      "required": ["secrets", "integrity"]
+    },
+    {
+      "id": "game",
+      "about": "A game: assets, saves and a loop.",
+      "always": [],
+      "required": ["integrity"]
+    },
+    {
+      "id": "library",
+      "about": "Code other projects use.",
+      "always": ["errors"],
+      "required": ["injection", "integrity", "supply-chain"]
+    }
+  ]
+}

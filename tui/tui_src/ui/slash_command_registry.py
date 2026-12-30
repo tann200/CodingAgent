@@ -15,6 +15,7 @@ class SlashHandler:
 _SIMPLE_COMMANDS: dict[str, tuple[str, bool]] = {
     "doctor": ("_slash_doctor", False),
     "security": ("_slash_security", True),
+    "security-review": ("_slash_security_review", True),
     "skills": ("_slash_skills", True),
     "skill": ("_slash_skills", True),
     "theme": ("_slash_theme", True),

@@ -174,6 +174,18 @@ def parse_args(argv: list) -> argparse.Namespace:
     notes_parser.add_argument("--jira", action="store_true",
                               help="Print the notes in the format of Jira.")
 
+    # S7: `review` subcommand — S1 to S3 for a folder, read-only (headless /security-review)
+    review_parser = subparsers.add_parser(
+        "review",
+        help="Review a folder with the security checks (S1 to S3), read-only.",
+    )
+    review_parser.add_argument("--security", action="store_true",
+                               help="Run the security review (S1 to S3) of the folder.")
+    review_parser.add_argument("folder", metavar="FOLDER", nargs="?", default=None,
+                               help="The folder to review; the working directory by default.")
+    review_parser.add_argument("--workdir", metavar="DIR", default=None)
+    review_parser.add_argument("--json", action="store_true")
+
     # Phase 3.8: `doctor` subcommand — diagnose local model providers & validate tool schemas
     doctor_parser = subparsers.add_parser(
         "doctor",

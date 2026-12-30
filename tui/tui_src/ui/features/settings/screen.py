@@ -35,6 +35,7 @@ from ..._bridge_ui_services import BridgeUiServicesMixin
 from ...config_writer import save_user_config_updates
 from .autonomy import apply_autonomy_runtime, build_autonomy_section
 from .context_size import build_context_section, save_context_limit
+from .security import build_security_section, save_security
 
 logger = get_logger("settings")
 
@@ -197,6 +198,9 @@ class SettingsScreen(ModalScreen):
 
                 # TG-8: autonomy switches (unattended runs)
                 yield from build_autonomy_section(self.settings)
+
+                # S7: the security review profile of this project
+                yield from build_security_section(self._working_dir)
 
                 # ── Agent role configuration ───────────────────────────────
                 for agent in AGENTS:
@@ -618,6 +622,11 @@ class SettingsScreen(ModalScreen):
 
         if not save_context_limit(self):
             self._show_save_error("Could not save the context size. Check the user preferences file and retry.")
+            return
+
+        # S7: the security profile and the off switch live in the preferences.
+        if not save_security(self):
+            self._show_save_error("Could not save the security settings. Check the user preferences file and retry.")
             return
 
         if not self.settings.save(updates, save_providers=save_providers if edits or selection else None):

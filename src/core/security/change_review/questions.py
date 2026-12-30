@@ -35,6 +35,8 @@ from src.core.orchestration.graph.untried_conditions import files_of_the_run
 from src.core.orchestration.run_log import log_event
 from src.core.security.change_review.areas import Area, _docstring_lines, areas_of_the_run
 from src.core.security.change_review.patterns import strip_comment
+from src.core.security.change_review.profiles import always_categories, required_point_of
+from src.core.security.change_review.skill import excerpt_for
 
 logger = logging.getLogger(__name__)
 
@@ -181,7 +183,9 @@ def _asks(area: Area, areas: Sequence[Area], texts: Optional[Mapping[str, str]])
     return True
 
 
-def questions_of(areas: Sequence[Area], texts: Optional[Mapping[str, str]] = None) -> List[Question]:
+def questions_of(
+    areas: Sequence[Area], texts: Optional[Mapping[str, str]] = None, always: Sequence[str] = ()
+) -> List[Question]:
     """At most four questions, those with the most damage first (R1): rights
     and sign-in, then commands, secrets, foreign data, then the rest in
     category order; within a rank, file and line.  The same line in the same
@@ -192,8 +196,13 @@ def questions_of(areas: Sequence[Area], texts: Optional[Mapping[str, str]] = Non
     rights; reading or saving stored data asks only when the change also
     brings data from outside.  *texts* maps a path to the text of the file
     after the run, for the judgement of a swallowing handler.
+
+    S7: *always* names the OWASP categories (``A01``) whose areas always
+    count — the profile's areas — even when an ordinary error handler or
+    stored data would not ask by itself.
     """
     ordered = sorted(areas, key=lambda area: (_damage(area.category), area.path, area.line, area.reason))
+    always_set = {str(category) for category in always}
     found: List[Question] = []
     seen: Set[tuple] = set()
     for area in ordered:
@@ -201,7 +210,7 @@ def questions_of(areas: Sequence[Area], texts: Optional[Mapping[str, str]] = Non
         if key in seen:
             continue
         seen.add(key)
-        if not _asks(area, areas, texts):
+        if not _asks(area, areas, texts) and area.category.split(" ", 1)[0] not in always_set:
             continue
         template = _QUESTION.get(area.category.split(" ", 1)[0], _QUESTION["A10"])
         found.append(Question(area, template.format(where=f"{area.path}:{area.line}", reason=area.reason)))
@@ -320,7 +329,7 @@ def request_text(answers: Sequence[Answer]) -> Optional[str]:
     )
 
 
-async def ask_about_the_change(orchestrator: Any) -> Optional[str]:
+async def ask_about_the_change(orchestrator: Any, *, required_retry: bool = False) -> Optional[str]:
     """S2's second, small call: the areas of the run become at most four
     questions, the reviewer answers them, the harness checks every quotation,
     and the open questions go to the model as one request.
@@ -330,12 +339,17 @@ async def ask_about_the_change(orchestrator: Any) -> Optional[str]:
     error handler and stored data without a route from outside.  The normal
     review keeps its room: this is called after it, and its failure never
     stops a finished run.
+
+    S7: *required_retry* — the gate of a required point asks once more: the
+    once-per-step room is opened, the areas are read again, and the request
+    names only the required points that are still open.  The request also
+    carries the part of the skill that fits (S7 item 4, at most 30 lines).
     """
     from src.core.orchestration.graph.reviewer import _announce, ask_reviewer, describe_change, reviewer_settings
 
     step = getattr(orchestrator, "_step_snapshot_id", None)
     known = getattr(orchestrator, _ATTR, None)
-    if isinstance(known, tuple) and known[0] == step:
+    if isinstance(known, tuple) and known[0] == step and not required_retry:
         return None  # asked once per step
     areas = areas_of_the_run(orchestrator)
     if not areas:
@@ -348,7 +362,7 @@ async def ask_about_the_change(orchestrator: Any) -> Optional[str]:
                 texts[area.path] = (root / area.path).read_text(encoding="utf-8", errors="replace")
             except OSError:
                 texts[area.path] = ""
-    questions = questions_of(areas, texts)
+    questions = questions_of(areas, texts, always=sorted(always_categories(root)))
     if not questions:
         return None  # R1: no questionable area costs no call and no token
     setattr(orchestrator, _ATTR, (step, len(questions)))
@@ -381,7 +395,18 @@ async def ask_about_the_change(orchestrator: Any) -> Optional[str]:
         unproved=sum(1 for answer in proved if answer.doubt),
         seconds=seconds,
     )
-    return request_text(proved)
+    opened = [answer for answer in proved if not answer.safe]
+    if required_retry:
+        # S7: the gate of a required point names only the required points.
+        request = request_text([answer for answer in opened if required_point_of(answer.question.area, root)])
+    else:
+        request = request_text(opened)
+    if request:
+        # S7 item 4: the part of the skill that fits, at most 30 lines.
+        excerpt = excerpt_for([answer.question.area.category for answer in opened])
+        if excerpt:
+            request = f"{request}\n\nThe part of the security-review skill that fits:\n\n{excerpt}"
+    return request
 
 
 __all__ = ["Answer", "Question", "ask_about_the_change", "build_questions_prompt", "parse_answers", "prove", "questions_of", "request_text"]

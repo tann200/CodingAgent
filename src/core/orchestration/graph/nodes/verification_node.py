@@ -20,7 +20,7 @@ from src.core.orchestration.graph.nodes.verification_helpers import (
 from src.core.orchestration.graph.quality_steps import verification_scope
 from src.core.packs.run_checks import run_pack_checks
 from src.core.orchestration.graph.state import RunnerConfig, StateLike, replace_state_list
-from src.core.orchestration.unfinished import SETTLEMENT as KEPT, keep_unfinished, set_aside_unchecked
+from src.core.orchestration.unfinished import SETTLEMENT as KEPT, keep_unfinished, required_open, set_aside_unchecked
 from src.core.security.finding_baseline import preimage_texts
 from src.core.security.redaction import redact_secrets
 from src.core.security.static_scanner import scan_files_for_verification
@@ -531,10 +531,13 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                 if getattr(orchestrator, "_step_snapshot_id", None):
                     if _is_cancelled() or getattr(orchestrator, "_closed", False) is True:
                         return _cancelled_result(results)
-                    committed = orchestrator.commit_step_transaction()
-                    if committed is False and _is_cancelled():
-                        return _cancelled_result(results)
-                    settlement = "commit_requested" if committed is not False else "commit_unconfirmed"
+                    # S7: a required point still open keeps the snapshot open;
+                    # the settlement then keeps the work as unfinished.
+                    if not required_open(orchestrator):
+                        committed = orchestrator.commit_step_transaction()
+                        if committed is False and _is_cancelled():
+                            return _cancelled_result(results)
+                        settlement = "commit_requested" if committed is not False else "commit_unconfirmed"
         except Exception:
             settlement = "commit_unconfirmed"
             logger.debug("verification_node: step commit (non-fatal, redacted)")

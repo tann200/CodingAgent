@@ -42,6 +42,7 @@ Project
 Changes
   /diff            what was changed in the project
   /notes           the test notes of the last run
+  /security-review [folder]   the S1 to S3 review of the current change or a folder, read-only
   /revert [id]     list saved states of the project, or go back to one
   /undo            remove your last message from the conversation
   /worktree [list|create|remove <id>]   work in a separate copy of the project
@@ -421,6 +422,31 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
             if len(findings) > 15:
                 lines.append(f"  [dim]… and {len(findings) - 15} more finding(s)[/]")
         w = Static("\n".join(lines), classes="system_msg", markup=True)
+        await self._mount_chat_widget(w)
+
+    async def _slash_security_review(self: AgentAppProtocol, args: str) -> None:
+        """S7: the S1 to S3 read-only review of the current change or a folder."""
+        from ._bridge_ui_services import BridgeUiServicesMixin as _Services
+
+        wdir = (
+            getattr(getattr(self._bridge, "_orchestrator", None), "working_dir", None)
+            or getattr(self._bridge, "working_dir", None)
+            or "."
+        )
+        folder = args.strip() or None
+        try:
+            text = await asyncio.wait_for(
+                asyncio.to_thread(_Services.security_project, wdir, folder, review=True),
+                timeout=60.0,
+            )
+        except Exception:
+            self.notify("The security review is not available for this workspace.", severity="error")
+            return
+        w = Static(
+            f"[bold]Security review (S1 to S3, read-only)[/]\n{escape(text)}",
+            classes="system_msg",
+            markup=True,
+        )
         await self._mount_chat_widget(w)
 
     async def _slash_revert(self: AgentAppProtocol, args: str) -> None:

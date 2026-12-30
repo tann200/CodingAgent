@@ -307,11 +307,14 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
         )
         # The status of a question is decided above in run_state, not yet in the state.
         untouched = (not is_cancelled_or_failed) and left_everything_as_it_was(orchestrator, {**state, "run": run_state}, snap_id)
+        from src.core.orchestration.unfinished import required_open  # S7
+
+        open_required = required_open(orchestrator) if orchestrator else []
         can_commit = (not is_cancelled_or_failed) and (
             state.get("verification_passed") is True
             or state.get("use_verification") is False
             or untouched
-        )
+        ) and not open_required
         if can_commit and getattr(orchestrator, "_closed", False) is True:
             run_state.update(status="cancelled", outcome="cancelled")
             can_commit = False
@@ -345,8 +348,15 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
             from src.core.orchestration.unfinished import SETTLEMENT as KEPT, keep_unfinished
 
             stopped = str(run_state.get("stopped_at") or "")
+            # S7: the note names the required points that are still open.
+            if stopped:
+                reason = f"Stopped: {stopped}"
+            elif open_required:
+                reason = "Required security points still open: " + "; ".join(open_required)
+            else:
+                reason = ""
             if run_state.get("status") != "cancelled" and keep_unfinished(
-                orchestrator, state, state.get("verification_result") or {}, f"Stopped: {stopped}" if stopped else "",
+                orchestrator, state, state.get("verification_result") or {}, reason,
                 cancelled=lambda: bool(cancel_event is not None and cancel_event.is_set() is True),
             ):
                 settlement = KEPT
