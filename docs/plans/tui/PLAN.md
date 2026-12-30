@@ -164,3 +164,97 @@ Size S. **Do:** sidebar, line under the message box, settings and `codingagent s
 server says, else the default; and show which of the three it is.
 
 **Test:** all places agree after the start, after a change of model and after a change of the limit.
+
+# After the comparison with OpenCode (2026-12-30)
+
+Evidence and screens in words: [comparison](../../analysis/2026-12-30-tui-map-and-comparison.md). Each ticket starts with its failing test.
+
+## TUI-29 — A message during the work is never lost
+
+Size S. **Files:** `_bridge_agent.py` (`send_prompt`, `pop_pending_injections`, the end of the run), `_app_message_handlers_mixin.py`
+
+**Cause:** the text waits in `_pending_injections` and is read only before a call of the model. If the run ends first it stays there, and the next `send_prompt` clears the list.
+
+**Do:** what is left when the run ends becomes the next prompt by itself, several texts together in their order. The label says "waits" and goes away when the model has the text.
+
+**Traps:** after `Esc` twice nothing starts by itself: the text goes back into the message box. The list also carries refusals of the approval gate
+(`orchestrator_event_subscriptions.py`): those are not prompts and still end with the run. No start after the program closes. Use the queue that exists (`_queued_messages`), not a second one.
+
+**Test:** a scripted model that answers with one call; a message during this call is in the next request, once. The same with stop: it is in the box and in no request.
+
+## TUI-30 — One final answer
+
+Size M. **Do:** a try that a check sent back is folded to one line, with the reason in plain words: "Goes on: the linter found 1 problem in src/hello.py". Only the last answer is
+shown in full. The end is one line (done or not, time) and one with what changed and what was not checked; the rest is under Details. No internal words ("status=failed", "deferred").
+
+**Traps:** what the checks decide does not change. The last answer after the limit of tries is shown, together with "Not finished".
+
+**Test:** a scripted model that is sent back twice: one full answer on the screen, two lines with reasons.
+
+## TUI-31 — A program that the sandbox cannot see
+
+Size S. **Files:** `src/tools/sandbox.py`, `src/core/orchestration/graph/nodes/verification_helpers.py`, `src/tools/verification_tools.py`
+
+**Do:** `bwrap: execvp <program>: No such file or directory` becomes return code 127, as macOS has it. A check that ends with 127 because of this is "not run", with the name of the program.
+
+**Traps:** never run the program outside the sandbox instead. A script of the project that itself returns 127 stays a failure. "Not run" must not count as passed.
+
+**Test:** `ruff` in a folder outside the sandbox: not failed, not passed, the model is not sent back.
+
+## TUI-32 — `Ctrl+P` and `/`
+
+Size S. **Files:** `palette_provider.py`, `components/chat_input.py`
+
+**Do:** without a search: Session, Work, Model, View, Setup, each with its key. The commands of Textual (Screenshot, Maximize, Keys) only when searched for. Themes and models as one
+entry each that opens its list; models only of providers that are set up. `/` shows no second names, but they still work when typed.
+
+**Test:** the first ten entries; the search for "model" with one provider shows no other provider.
+
+## TUI-33 — Everything once
+
+Size M. **Do**
+
+1. Question: `$ command`, the description under it in grey. After a yes no line of its own: the command is shown by its result. After a no one line, with an optional sentence for the model.
+2. Thoughts: one line with the time, a click opens it, no empty lines around it.
+3. Tool lines: number of matches for a search; a failed call in red, a click shows the error.
+4. Change: line numbers, no `DIFF`/`OLD`/`NEW` header, one column under 120 columns.
+5. Sidebar by itself only from 120 columns: title, context, to-do, files with + and −. Counts of zero, open approvals and tokens in and out are not shown there; `/status` has them.
+6. The context is shown under the box when the sidebar is closed, else in the sidebar.
+
+**Traps:** changes what TUI-21 and TUI-23 pinned: adapt those tests and say so in the report. Color is never the only sign: a failed call also has a word or a mark.
+
+**Test:** the task of the comparison at 80x24 and 120x40: each command and the context are on the screen once.
+
+## TUI-34 — `/undo` with files, and `/redo`
+
+Size M. **Do:** `/undo` takes back the last prompt, puts its text into the message box and returns the files of that turn from the snapshots that exist (`/revert`). It names the files. `/redo` until the next prompt.
+
+**Traps:** a file that was changed by someone else since then is not overwritten: name it and leave it. What commands changed outside the snapshots is said plainly. Not while the agent works.
+
+**Test:** change, undo, redo: the file is equal byte for byte; a change by hand in between stays.
+
+## TUI-35 — The message box
+
+Size M. **Files:** `components/chat_mixin.py`, `components/chat_input.py`
+
+**Do:** `@` reads the files at the start in the background and updates the open list when they arrive; it leaves out what git ignores and shows the best match on the name first, folders too.
+`!command` runs in the project and shows the output; the model gets it with the next prompt. Pasted text over 5 lines is shown as `[Pasted 30 lines]` and sent in full.
+
+**Traps:** `!` goes through `Orchestrator.execute_tool()` with the sandbox and the redaction; the user typed it, so there is no question, but deny rules hold. Not while the agent works.
+
+**Test:** `@he` right after the start finds `src/hello.py`; `.ruff_cache` is never in the list; the model gets all 30 lines.
+
+## TUI-36 — `/diff` as a view
+
+Size M. **Do:** a screen: files with + and − on the left, the change on the right; `n`/`p` next and previous file, `Esc` closes. Source: this session, or everything since the last commit. Under 120 columns the list is above.
+
+**Test:** two files, keys only, 80x24 and 155x60; a file with 5,000 changed lines opens within a second.
+
+## TUI-37 — Keys, editor, a sign when it is finished
+
+Size M. **Do:** `keys` in the settings changes a key (name of the action: key); two actions on one key are named at the start. `Home` and `End` in an empty box go to the first and last message.
+`/editor` opens the editor from `VISUAL` or `EDITOR`. When a run of more than 20 seconds ends or a question waits and the window is not in front: the bell of the terminal, can be switched off.
+
+**Traps:** a project cannot set keys or an editor, only the user can. `Ctrl+C` and `Ctrl+Q` always work.
+
+**Test:** a changed key works and is shown in the line at the bottom and in `Ctrl+P`.
