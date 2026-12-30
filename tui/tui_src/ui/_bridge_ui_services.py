@@ -623,6 +623,15 @@ class BridgeUiServicesMixin(BridgeProviderServicesMixin, AgentBridgeProtocol):
         return dict(result) if isinstance(result, dict) else {}
 
     @staticmethod
+    def test_notes_text(workdir: Any) -> str:
+        """The test notes of the last run in a project (S4); "" when there are none."""
+        mod = _load_backend_module(
+            "src.core.security.change_review.test_notes",
+            "src/core/security/change_review/test_notes.py",
+        )
+        return mod.read_latest(Path(str(workdir))) or ""
+
+    @staticmethod
     def create_worktree_manager(workdir: Any) -> Any:
         mod = _load_backend_module(
             "src.core.orchestration.git_worktree_manager",
@@ -770,3 +779,22 @@ class BridgeUiServicesMixin(BridgeProviderServicesMixin, AgentBridgeProtocol):
             available_models=available_models,
         )
         self.publish_typed(event)
+
+    @staticmethod
+    def security_project(workdir: Any, entry: dict[str, Any] | str | None = None, *, review: bool = False) -> Any:
+        """S7: the project's security entry — or, with *review*, the review text of *entry* as folder."""
+        if review:
+            mod = _load_backend_module("src.cli.review_cmd", "src/cli/review_cmd.py")
+            return str(mod.security_review_text(entry if isinstance(entry, str) else None, workdir))
+        mod = _load_backend_module(
+            "src.core.security.change_review.profiles", "src/core/security/change_review/profiles.py"
+        )
+        if entry is not None and not isinstance(entry, str):
+            mod.set_project_security(workdir, entry)
+        stored = mod.project_entry(workdir)
+        return {
+            "saved": True,
+            "entry": stored if isinstance(stored, dict) else {},
+            "suggestion": str(mod.suggest_profile(workdir) or ""),
+            "profiles": [str(one.get("id", "")) for one in mod.profiles()],
+        }

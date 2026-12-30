@@ -459,8 +459,11 @@ def sends_thinking_back(provider: object, kwargs: dict) -> bool:
     Basalt puts ``reasoning_content`` back into the prompt; without it, the Qwen
     template shows the model an empty thought for each earlier step.  Internet APIs
     may refuse the field.  Off with ``keepThinking: false`` in the provider entry.
+    Any Basalt server counts — the abliterated one included (R1).
     """
-    if not isinstance(provider, dict) or not str(provider.get("name") or "").strip().lower().startswith("basalt"):
+    if not isinstance(provider, dict):
+        return False
+    if not str(provider.get("name") or "").strip().lower().startswith("basalt"):
         return False
     if kwargs.get("policy_tier") in ("nano", "compact"):
         return False
@@ -480,7 +483,7 @@ def wire_adapter_reasoning(
     disable_thinking = bool(kwargs.get("disable_thinking", False))
     provider_kind = provider_kind_override
     if isinstance(prov_cfg, dict):
-        if str(prov_cfg.get("name") or "").strip().lower() == "basalt":
+        if str(prov_cfg.get("name") or "").strip().lower().startswith("basalt"):
             limit_basalt_thinking(prov_cfg, payload, model_name, kwargs)
             return payload
         if not provider_kind:

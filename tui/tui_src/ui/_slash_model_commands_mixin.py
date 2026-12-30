@@ -181,28 +181,66 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
         text = "\n".join(f"  [{words.get(state, 'open'):>7}] {task}" for state, task in self._tasks)
         await self._mount_chat_widget(Static(text or "The agent has no to-do list.", classes="system_msg", markup=False))
 
-    def _slash_project(self: AgentAppProtocol, args: str) -> None:
-        """Open another project. The program starts anew in it, so nothing of this project goes along."""
+    async def _slash_project(self: AgentAppProtocol, args: str) -> None:
+        """S8 item 4: ``/project`` shows where the profiles and required
+        points of this project come from; ``/project <folder>`` opens another
+        project. The program starts anew in it, so nothing goes along."""
+        folder = (args or "").strip()
+        if not folder:
+            await self._show_project_setup()
+            return
         if self.agent_running:
             self.notify("Wait for the running task, or stop it with Esc twice", severity="warning")
             return
         from .screens.projects import ProjectScreen, typed_folder
 
-        def leave(folder: str | None) -> None:
-            if not folder or self._shutdown_completion is not None:
+        def leave(chosen: str | None) -> None:
+            if not chosen or self._shutdown_completion is not None:
                 return
-            if folder == str(Path(self._bridge.working_dir or ".").resolve()):
+            if chosen == str(Path(self._bridge.working_dir or ".").resolve()):
                 self.notify("This project is open already")
                 return
             self._save_session_snapshot()
             self._begin_shutdown()
-            self.exit(folder)
+            self.exit(chosen)
 
-        path = typed_folder(args)
+        path = typed_folder(folder)
         if path is not None and BridgeUiServicesMixin.is_project(path):
             leave(str(path.resolve()))
         else:
-            self.push_screen(ProjectScreen(str(Path(self._bridge.working_dir or ".").resolve()), args), leave)
+            self.push_screen(ProjectScreen(str(Path(self._bridge.working_dir or ".").resolve()), folder), leave)
+
+    async def _show_project_setup(self: AgentAppProtocol) -> None:
+        """S8 item 4: the profiles of this project and its required points —
+        where each comes from (found, chosen, always) and since when."""
+        from ._bridge_security import BridgeSecurityMixin
+
+        wdir = str(getattr(self._bridge, "working_dir", None) or ".")
+        try:
+            prov = BridgeSecurityMixin.project_provenance(wdir)
+        except Exception:
+            self.notify("The project setup is not available for this workspace.", severity="error")
+            return
+        lines = ["[bold]Project[/]"]
+        if prov.get("off"):
+            lines.append("  Security review is off for this project (the user turned it off).")
+        else:
+            stored = prov.get("profiles") or []
+            if stored:
+                for one in stored:
+                    since = f", since {one.get('since')}" if one.get("since") else ""
+                    lines.append(
+                        f"  Profile: {escape(str(one.get('id')))} — {escape(str(one.get('from')))}{since}"
+                    )
+            else:
+                lines.append("  Profile: none found — the defaults apply.")
+            for one in prov.get("points") or []:
+                since = f", since {one.get('since')}" if one.get("since") else ""
+                lines.append(
+                    f"  Required: {escape(str(one.get('point')))} — {escape(str(one.get('from')))}{since}"
+                )
+        w = Static("\n".join(lines), classes="system_msg", markup=True)
+        await self._mount_chat_widget(w)
 
     async def _slash_reasoning(self: AgentAppProtocol, args: str) -> None:
         """TASK-29: /reasoning [off|low|medium|high|unset|reset|status] (aliases: /effort, /thinking)."""

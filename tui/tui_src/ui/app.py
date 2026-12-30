@@ -37,7 +37,7 @@ from ._app_session_mixin import AppSessionMixin
 from ._app_tool_handlers_mixin import AppToolHandlersMixin
 from ._app_message_handlers_mixin import AppMessageHandlersMixin
 from ._app_slash_commands_mixin import AppSlashCommandsMixin
-from ._app_status_handlers_mixin import AppStatusHandlersMixin
+from ._app_status_handlers_mixin import AppStatusHandlersMixin, ProjectSetupBindingsMixin
 from .events import (
     ConnectProvider,
     PaletteCommand,
@@ -88,6 +88,7 @@ class AgentApp(
         Binding("alt+c", "copy_answer", "copy", priority=True),
         ("ctrl+q", "quit_app", "quit"),
         ("ctrl+r", "open_sessions", "sessions"),
+        *ProjectSetupBindingsMixin.BINDINGS,  # S8 item 1: F6 joins from its own module.
     ]
     CSS_PATH = "styles/app.tcss"
 

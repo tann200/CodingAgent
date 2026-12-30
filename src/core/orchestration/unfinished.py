@@ -273,6 +273,17 @@ def keep_unfinished(
     return True
 
 
+def required_open(orchestrator: Any) -> List[str]:
+    """S7: the required points that were still open when the run wanted to
+    end, as texts for the note.  Empty while the run may end as done: the
+    gate in ``quality_steps`` sets the flag after the second ask, and the
+    settlement keeps the work as unfinished when it is set."""
+    stored = getattr(orchestrator, "_security_required_open", None)
+    if not (isinstance(stored, tuple) and stored[0] == getattr(orchestrator, "_step_snapshot_id", None)):
+        return []
+    return [str(text) for text in stored[1] or ()]
+
+
 def closing_words(orchestrator: Any, final_state: Optional[Mapping[str, Any]], finished: bool) -> str:
     """What the user has to know below the answer, or ``""``.  Closes a follow-up that is done."""
     state = final_state or {}
@@ -359,4 +370,4 @@ def task_of(root: Path, number: str) -> Optional[str]:
     return follow_up_task(item) if item else None
 
 
-__all__ = ["SETTLEMENT", "answer", "close", "closing_words", "follow_up_task", "keep_unfinished", "keeps_work", "overview", "set_aside_unchecked", "task_of"]
+__all__ = ["SETTLEMENT", "answer", "close", "closing_words", "follow_up_task", "keep_unfinished", "keeps_work", "overview", "required_open", "set_aside_unchecked", "task_of"]

@@ -385,6 +385,11 @@ class AppToolHandlersMixin(AgentAppProtocol):
     async def handle_question_answered(
         self: AgentAppProtocol, event: QuestionPromptBar.Answered
     ) -> None:
+        if event.request_id.startswith("setup:"):
+            # S8 item 2: an empty-folder setup question — the answer shapes
+            # the project, and the held first task goes on after it.
+            await self._handle_setup_answered(event)
+            return
         if event.request_id.startswith("reply:"):
             # The model asked in plain text: the pick is the next message.
             if not event.cancelled:

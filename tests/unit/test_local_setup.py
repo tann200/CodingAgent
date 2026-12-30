@@ -249,6 +249,20 @@ def test_setup_cli_subcommand_json_and_skip(
     assert needs_first_run_setup(prefs_path) is False
 
 
+def _prefs_without_security(path: Path) -> dict:
+    """The prefs without the S8 security section the background project
+    detection adds on the first open of a project (the journey tests use
+    the same pattern): the setup screen's own keys must be untouched."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if isinstance(data, dict):
+        data.pop("security", None)
+        return data
+    return {}
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("size", [(80, 24), (120, 40)])
 async def test_tui_setup_screen_keyboard_retry_and_start_sample(
@@ -377,7 +391,9 @@ async def test_tui_setup_screen_keyboard_retry_and_start_sample(
         assert "discover" in status_text
         assert "llama-server" in status_text
         assert modal.query_one("#setup_save_btn", Button).disabled is True
-        assert prefs_path.read_bytes() == prior_bytes
+        # S8: detection added the project's security section; the route keys
+        # the setup screen owns are untouched by it.
+        assert _prefs_without_security(prefs_path) == json.loads(prior_bytes)
 
         # 2. Too-small context fails clearly at capacity and keeps prior route intact
         modal.query_one("#setup_endpoint_input", Input).value = "http://127.0.0.1:8081"
@@ -390,7 +406,9 @@ async def test_tui_setup_screen_keyboard_retry_and_start_sample(
         assert "capacity" in status_text
         assert "8,192" in status_text
         assert modal.query_one("#setup_save_btn", Button).disabled is True
-        assert prefs_path.read_bytes() == prior_bytes
+        # S8: detection added the project's security section; the route keys
+        # the setup screen owns are untouched by it.
+        assert _prefs_without_security(prefs_path) == json.loads(prior_bytes)
 
         # 3. Retry with healthy loopback llama-server -> verify -> Save & Start Sample
         modal.query_one("#setup_endpoint_input", Input).value = ""

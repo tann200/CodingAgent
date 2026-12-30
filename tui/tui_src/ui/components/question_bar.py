@@ -107,17 +107,23 @@ class QuestionPromptBar(Vertical):
     """
 
     class Answered(Message):
-        """Posted when the user answers or cancels the active question."""
+        """Posted when the user answers or cancels the active question.  The
+        question text and its choices travel with it, so the app can put a
+        question back (S8: a command typed on the bar is not an answer)."""
 
         def __init__(
             self,
             request_id: str,
             answer: str,
             cancelled: bool = False,
+            question: str = "",
+            choices: Optional[List[str]] = None,
         ) -> None:
             self.request_id = request_id
             self.answer = answer
             self.cancelled = cancelled
+            self.question = question
+            self.choices = list(choices or [])
             super().__init__()
 
     def __init__(self, **kwargs) -> None:
@@ -170,9 +176,18 @@ class QuestionPromptBar(Vertical):
                 request_id=item.request_id,
                 answer=answer,
                 cancelled=cancelled,
+                question=item.question,
+                choices=item.choices,
             )
         )
         return True
+
+    def push_front(self, item: PendingQuestion) -> None:
+        """Put an answered question back in front (S8 item 2): a command
+        typed on the bar runs as a command, and the question stands."""
+        self._queue.appendleft(item)
+        self._selected_index = 0
+        self._refresh_view()
 
     def discard(self, prefix: str) -> None:
         """Remove questions whose id starts with *prefix*; nobody is told."""

@@ -29,6 +29,9 @@ TESTED = {
     "field_operational_model": "test_tui_user_journeys.py::test_settings_route_used_by_next_request",
     "field_strategic_provider": "test_tui_shows_the_work.py",
     "field_strategic_model": "test_tui_shows_the_work.py",
+    "field_security_profile": "tests/unit/test_security_profiles.py::test_the_settings_security_section_saves_the_profile_and_the_switch",
+    "field_security_off": "tests/unit/test_security_profiles.py::test_the_settings_security_section_saves_the_profile_and_the_switch",
+    "field_security_required": "here",
 }
 
 
@@ -105,6 +108,31 @@ async def test_the_context_limit_reaches_the_agent_and_the_window(chosen, monkey
     async with again.run_test(size=(140, 50)) as pilot:
         await _settings(again, pilot)
         assert again.screen.query_one("#field_context_limit", Select).value == "16000"
+
+
+async def test_the_security_profile_and_the_required_points_reach_the_user(workspace):  # noqa: F811
+    from src.core.security.change_review import profiles
+
+    app = AgentApp(working_dir=workspace, trusted=True)
+    async with app.run_test(size=(140, 50)) as pilot:
+        await _settings(app, pilot)
+        # Nothing stored: the profile stands at the default and the
+        # required-points field is empty — the profile decides them.
+        assert app.screen.query_one("#field_security_profile", Select).value == "none"
+        assert app.screen.query_one("#field_security_required", Input).value == ""
+        app.screen.query_one("#field_security_profile", Select).value = "payment"
+        app.screen.query_one("#field_security_required", Input).value = "access, secrets"
+        await _save(app, pilot)
+        assert await _wait_until(
+            pilot,
+            lambda: profiles.project_entry(workspace).get("required") == ["access", "secrets"],
+            timeout=5,
+        )
+    again = AgentApp(working_dir=workspace, trusted=True)
+    async with again.run_test(size=(140, 50)) as pilot:
+        await _settings(again, pilot)
+        assert again.screen.query_one("#field_security_profile", Select).value == "payment"
+        assert again.screen.query_one("#field_security_required", Input).value == "access, secrets"
 
 
 async def test_working_alone_is_switched_on_and_off(workspace):  # noqa: F811

@@ -36,6 +36,7 @@ BINDING_KEY_CASES: tuple[tuple[str, str], ...] = (
     ("ctrl+o", "show_commands"),
     ("ctrl+s", "open_settings"),
     ("f2", "open_model_picker"),
+    ("f6", "open_profile_settings"),
     ("alt+c", "copy_answer"),
     ("ctrl+r", "open_sessions"),
     ("ctrl+q", "quit_app"),

@@ -165,6 +165,27 @@ def parse_args(argv: list) -> argparse.Namespace:
     diff_parser.add_argument("--path", metavar="PATH", default=None,
                              help="Restrict the diff to a specific path.")
 
+    # S4: `notes` subcommand — the test notes of the last run (headless /notes)
+    notes_parser = subparsers.add_parser(
+        "notes",
+        help="Show the test notes of the last run in this project.",
+    )
+    notes_parser.add_argument("--workdir", metavar="DIR", default=None)
+    notes_parser.add_argument("--jira", action="store_true",
+                              help="Print the notes in the format of Jira.")
+
+    # S7: `review` subcommand — S1 to S3 for a folder, read-only (headless /security-review)
+    review_parser = subparsers.add_parser(
+        "review",
+        help="Review a folder with the security checks (S1 to S3), read-only.",
+    )
+    review_parser.add_argument("--security", action="store_true",
+                               help="Run the security review (S1 to S3) of the folder.")
+    review_parser.add_argument("folder", metavar="FOLDER", nargs="?", default=None,
+                               help="The folder to review; the working directory by default.")
+    review_parser.add_argument("--workdir", metavar="DIR", default=None)
+    review_parser.add_argument("--json", action="store_true")
+
     # Phase 3.8: `doctor` subcommand — diagnose local model providers & validate tool schemas
     doctor_parser = subparsers.add_parser(
         "doctor",
@@ -513,6 +534,14 @@ def parse_args(argv: list) -> argparse.Namespace:
         "--task",
         metavar="TASK",
         help="Run a single task non-interactively and exit.",
+    )
+    parser.add_argument(
+        "--profile",
+        metavar="NAME",
+        help=(
+            "Set the security review profile of this project's folder instead of letting the "
+            "harness find it; an unknown name is refused and the known ones are listed."
+        ),
     )
     parser.add_argument("--image", metavar="FILE", action="append", help="Show a png, jpeg or webp to the model with --task (repeatable).")
     parser.add_argument(

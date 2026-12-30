@@ -25,8 +25,10 @@ from src.core.orchestration.graph.untried_conditions import (
     is_source,
     is_test,
 )
-
 from src.core.orchestration.run_log import log_event
+from src.core.quality.proof import proof_step
+from src.core.security.change_review.questions import _ANSWERS_ATTR, _ATTR as _REVIEW_AREAS, ask_about_the_change
+from src.core.security.change_review.scenarios import request_text as scenarios_request, scenarios_of_the_run
 
 logger = logging.getLogger(__name__)
 
@@ -34,9 +36,9 @@ ERROR_CODE = "quality_steps_missing"
 _ATTR = "_quality_steps_asked"
 _REVIEWED = "_quality_steps_reviewed"
 #: How often one run is asked for a step.  An unchecked edit may happen again.
-_MOST_REQUESTS = {"check": 2, "weaker": 1, "conditions": 1, "tests": 1, "code": 1, "scratch": 1}
+_MOST_REQUESTS = {"check": 2, "weaker": 1, "conditions": 1, "tests": 1, "scenarios": 1, "proof": 1, "code": 1, "scratch": 1}
 #: Facts that need no model.  "conditions" is only asked when the reviewer cannot answer.
-_FACTS = ("check", "weaker", "tests", "code", "scratch")
+_FACTS = ("check", "weaker", "tests", "scenarios", "code", "scratch", "proof")
 _TINY_LINES = 3
 _NO_NEW_TESTS = re.compile(
     r"\b(?:do not|don't|never|no need to|without)\b[^.\n]{0,40}\btests?\b|\bnot the (?:unit |existing )?tests?\b"
@@ -224,6 +226,12 @@ def _missing(orchestrator: Any, history: Sequence[Mapping[str, Any]], task: str)
             "in their style: one for each behavior that you added or fixed, and one for a case at its edge. "
             "Check that they would fail without your change, then run them."
         )
+    scenarios = [] if _NO_NEW_TESTS.search(task) else scenarios_of_the_run(orchestrator)
+    if scenarios:
+        missing["scenarios"] = scenarios_request(scenarios)
+    proof = proof_step(orchestrator, history)  # never raises; cached once per run and per set of facts
+    if proof is not None:
+        missing["proof"] = proof
     problems = code_problems(orchestrator)
     if problems:
         missing["code"] = "Improve these places in your change, then run the related tests again:\n" + "\n".join(problems)
@@ -283,6 +291,74 @@ def _not_finished(request: str) -> str:
     return f"Not finished yet. {request}\nThen give your complete final answer."
 
 
+async def _areas_check(orchestrator: Any, *, required_retry: bool = False) -> Optional[str]:
+    """S2's second, small call; its failure never takes a review request with it."""
+    try:
+        return await ask_about_the_change(orchestrator, required_retry=required_retry)
+    except Exception as exc:  # the change review never stops a finished run
+        logger.warning("quality_steps: no areas check: %s", type(exc).__name__)
+        return None
+
+
+#: S7: the gate of the required points — how often it asked, and what stayed
+#: open when the run wanted to end (the settlement keeps the work then).
+_S7_GATE = "_security_required_gate"
+_S7_OPEN = "_security_required_open"
+
+
+def _asked_this_step(orchestrator: Any, attribute: str, step: Any) -> bool:
+    known = getattr(orchestrator, attribute, None)
+    return isinstance(known, tuple) and known[0] == step
+
+
+def _required_still_open(orchestrator: Any, answers: Sequence[Any]) -> List[Any]:
+    """S7: the open answers whose place is a required point of this project."""
+    from src.core.security.change_review.profiles import required_point_of
+
+    root = str(getattr(orchestrator, "working_dir", "") or ".")
+    return [answer for answer in answers if not answer.safe and required_point_of(answer.question.area, root)]
+
+
+async def _required_gate(orchestrator: Any, turns_taken: int, turn_limit: int) -> Optional[str]:
+    """S7: the required points of this project — asked twice, then the run ends.
+
+    A required point still open when the run wants to end is checked once
+    more: the model may have repaired it since the last check, so the areas
+    are read again and the reviewer answers again.  After the second ask —
+    the request of S2 and this one — the run ends that way: the flag tells
+    the settlement to keep the work as unfinished, with a follow-up task.
+    Nothing is asked when the turns run out; the run ends that way anyway.
+    """
+    step = getattr(orchestrator, "_step_snapshot_id", None)
+    stored = getattr(orchestrator, _ANSWERS_ATTR, None)
+    if not (isinstance(stored, tuple) and stored[0] == step and isinstance(stored[1], (list, tuple))):
+        return None
+    opened = _required_still_open(orchestrator, stored[1])
+    if not opened:
+        setattr(orchestrator, _S7_OPEN, (step, []))
+        return None
+    if _too_late(turns_taken, turn_limit):
+        setattr(orchestrator, _S7_OPEN, (step, [answer.question.text for answer in opened]))
+        return None
+    # The stored answers are from the last check; the model may have repaired
+    # since.  Read the areas again and ask the reviewer again.
+    request = await _areas_check(orchestrator, required_retry=True)
+    fresh = getattr(orchestrator, _ANSWERS_ATTR, None)
+    if isinstance(fresh, tuple) and fresh[0] == step and isinstance(fresh[1], (list, tuple)):
+        opened = _required_still_open(orchestrator, fresh[1])
+    if not opened:
+        setattr(orchestrator, _S7_OPEN, (step, []))
+        return None  # repaired — the run may end as done
+    known = getattr(orchestrator, _S7_GATE, None)
+    gate_asks = known[1] if isinstance(known, tuple) and known[0] == step else 0
+    s2_asked = 1 if _asked_this_step(orchestrator, _REVIEW_AREAS, step) else 0
+    if s2_asked + gate_asks >= 2:
+        setattr(orchestrator, _S7_OPEN, (step, [answer.question.text for answer in opened]))
+        return None  # asked twice — the run ends Not finished
+    setattr(orchestrator, _S7_GATE, (step, gate_asks + 1))
+    return request  # the ask for the required points that are still open
+
+
 async def _review(orchestrator: Any, task: str) -> Optional[str]:
     """The request that follows from a review; ``None`` when there is nothing to do.
 
@@ -302,9 +378,12 @@ async def _review(orchestrator: Any, task: str) -> Optional[str]:
     if review is None:
         return missing_steps(orchestrator, [], 0, 1, task, steps=("conditions",)) if rounds == 0 else None
     if not review.problems:
-        return None
+        areas_request = await _areas_check(orchestrator)
+        return _not_finished(areas_request) if areas_request else None
     remember_version(orchestrator)
-    return _not_finished(request_for(review))
+    request = _not_finished(request_for(review))
+    areas_request = await _areas_check(orchestrator)
+    return f"{request}\n\n{areas_request}" if areas_request else request
 
 
 async def accept_or_ask(
@@ -331,6 +410,14 @@ async def accept_or_ask(
         except Exception as exc:  # never stop a finished run over this
             logger.warning("quality_steps: no review: %s", type(exc).__name__)
     request = request or missing_steps(orchestrator, history, turns_taken, turn_limit, task)
+    if request is None:
+        # S7: a required point still open is asked twice, then the run ends.
+        try:
+            gate = await _required_gate(orchestrator, turns_taken, turn_limit)
+        except Exception as exc:  # never stop a finished run over this
+            logger.warning("quality_steps: no required gate: %s", type(exc).__name__)
+            gate = None
+        request = _not_finished(gate) if gate else None
     if request is None:
         return verdict
     return {"ok": False, "error": request, "error_code": ERROR_CODE, "_completion_detected": False}

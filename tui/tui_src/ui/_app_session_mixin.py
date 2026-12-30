@@ -165,6 +165,9 @@ class AppSessionMixin(AgentAppProtocol):
             return
         self._clear_chat_panel()
         self._session_id = event.session_id
+        # S8 review point 2: a resumed session is not a new conversation —
+        # the setup questions do not ask into it.
+        self._conversation_started = True
         from tui.tui_src.ui.components.artifact import AgentArtifact
 
         for msg in event.messages:

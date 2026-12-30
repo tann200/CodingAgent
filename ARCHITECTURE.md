@@ -257,6 +257,88 @@ the session changed or the task names, and open validation debt still block.
 Code findings of the security scan use the same journal: a finding already
 present before the edit is reported without blocking. Secrets always block.
 
+`src/core/quality/proof.py` proves a change the same way: the project is
+copied, the pre-run source is put back from the journal, and only the new or
+changed tests run in the copy; when none fails, the `proof` quality step
+names them and asks for one that fails on the old code. Over 2,000 files or
+200 MB is not checked and is reported as such. The package is called from
+`quality_steps.py`; the graph file holds no proof logic.
+
+`src/core/quality/weak_tests.py` reads the tests a run added for the six ways
+a test can pass and still prove little — no check, a mock of the code under
+test, an expected value the function under test computes, a dependence on the
+clock/random/network that reaches a check line, only loose checks, a fixed
+wait — Python through ast and the other supported languages line-based,
+reusing the `test_weakening.py` check patterns. Only tests the run added
+(`before is None`) are read; changed tests belong to the weakening step. The
+readings are heuristic: order-dependence is not read, before/after captures
+are treated as before/after comparisons, and a test named for the
+not-raising contract is taken at its name. Called from `code_findings.py`
+through the `code` step; the graph files hold no reading logic.
+
+`src/core/security/change_review/` is the new home of the S tickets. S1
+reads what a change touches: `areas.py` maps the added lines of the run's
+files — from the same step journal the proof steps use, through
+`files_of_the_run` — to the ten rows of the OWASP Top 10:2025 table, each
+area carrying the file, the line, the reason and the category;
+`patterns.py` holds the row matchers. Comments, docstrings and lines that
+hold nothing but a string are prose and carry no area; tests, documents,
+examples, generated files, scratch files and hidden directories are not
+read; A06 Insecure Design is no row because it cannot be seen in lines.
+An area is not a finding — it says where to look. S2 turns the areas into
+at most four questions — those with the most damage first, in the order of
+the OWASP categories — and `questions.py` holds the questions, the prompt,
+the answer reading and the proof rule: a `SAFE` is believed only when the
+quoted code is in one of the files the run changed, on the quoted line, and
+code rather than a comment or a docstring; a `SAFE` without real code
+counts as `OPEN`, and the open questions go to the model as one request —
+show each with a test, then repair it. `ask_about_the_change` is called
+from `quality_steps._review` after the normal review, once per step; a
+change without areas costs no call and no token, and its failure never
+takes a review request with it. S3 adds the fixed scenarios:
+`scenarios.py` reads the cases of `src/config/quality/scenarios.json` —
+data, not code — matches them to the areas (an address with an id, text
+that becomes a command, an upload, an amount with a limit) and asks for
+the ones no test of the project covers, at most four, as the `scenarios`
+step of `missing_steps`, after the `tests` step. Coverage is read without
+a model: a case is covered when a test file holds an identifier of the
+area — the words of a route address, else the file name — and one of the
+case's markers in the same file; a crude reading, bounded to 200 test
+files behind a pruning walk, and recorded as such. A task that rules
+tests out is never asked. S4 adds the test notes: `test_notes.py` is
+called from `build_task_receipt` when an orchestrator is passed — the
+success, graph-failure, loop-exit and headless-fallback terminal paths
+all pass it — and reads only what really happened: the run's journal for
+the changed source, the history for the test runs, the last step's review
+for its `CHECK:` lines (kept in `Review.checks`), the stashed S2 answers
+for what stayed open, and the S3 scenarios for the uncovered cases. It
+writes `.codingAgent/test-notes/<task>.md` and adds a short `test_notes`
+part to the receipt. `codingagent notes` (`src/cli/notes_cmd.py`) and the
+TUI `/notes` read the last note with `read_latest`, through
+`BridgeUiServicesMixin.test_notes_text` as the TUI boundary requires;
+`jira_text` converts headers and lists. The check-to-test matching is a crude word overlap and
+is recorded as such. The graph files hold no reading logic.
+
+S7 adds profiles and required points. `profiles.py` reads
+`src/config/quality/profiles.json` — data, not code: a point is the short
+name of the places a change touches (the OWASP category of the S1 row and,
+when it names one, its reason), and a profile names the areas that always
+count and those that are required. The choice is the `security` section of
+the user preferences (`prefs.json`) and is a workspace-privileged key: a
+file in the project cannot set it and the model cannot write the
+preferences; the nearest stored folder at or above the working directory is
+the project, and Windows paths are one project however they are spelled. A
+required point that is still open when the run wants to end is asked once
+more through `quality_steps`, and the settlement keeps the work:
+`verification_node` skips the step commit while a required point is open,
+`finalize_node`'s `can_commit` excludes it and `keep_unfinished` names the
+open points. When an area is found, the request carries the part of the
+security-review skill that fits: `skill.py` reads the agent-brain skill and
+picks the numbered steps of the open questions' categories, at most 30
+lines. `codingagent review --security` and the TUI `/security-review` read
+a folder through the same path, read-only — outside a run every source file
+of the folder is read as the change.
+
 The fast security scanner distinguishes checked files, intentional exclusions
 and unverified coverage; it is bounded heuristic scanning, not SAST/dependency
 certification. Quality cards from the installed lifecycle skill are advisory,
@@ -335,8 +417,15 @@ Revision-aware conflict preview refuses changed targets unless `--force` is give
 `resolve_project_config_paths()` defines bundled defaults, user config, then
 workspace config/config.local/settings/settings.local layers. Consumers select
 the layers relevant to them; untrusted security/provider overrides are filtered.
+The `security` section of the user preferences (S7: the security review's
+profile, required points and off switch) is stored in prefs.json and is one
+of those untrusted-privileged keys: workspace files cannot set or clear it.
 User data paths honor `CODINGAGENT_DATA_DIR`; preference paths also honor
-`CODINGAGENT_PREFS`.
+`CODINGAGENT_PREFS`. Every write to prefs.json goes through one locked
+read-modify-write (`user_prefs.update_prefs`): an in-process thread lock
+plus a file lock against other open windows, the file is loaded fresh, the
+change applied and the whole file saved — a concurrent save is never
+written back over by a stale copy (S8 owner review, point 2).
 
 Bundled provider defaults are read-only. User preferences and one-run CLI
 overrides select routes; explicitly supplied legacy provider catalogs may have

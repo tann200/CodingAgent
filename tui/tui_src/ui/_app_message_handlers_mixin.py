@@ -265,6 +265,7 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         self._palette_matches: list[str] = []
         self._at_picker_hide()
         self._drop_reply_options()
+        self._dismiss_project_notice()  # S8 item 1: the first message ends the line
 
         if raw_val.startswith("/"):
             parts = raw_val[1:].split(" ", 1)
@@ -313,9 +314,16 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         await self._mount_chat_widget(widget)
         self._topic, self._end_line = self._topic or topic_of(raw_val), None
         refresh(self)
+
+        # S8 item 2: an empty folder asks what the project is before the
+        # first task; the task is held until the questions are resolved.
+        if self._maybe_ask_project_setup(raw_val, val):
+            return
+
         self._run_clock(True)
 
         self._last_task_text = val
+        self._conversation_started = True  # S8 review point 2: the conversation begins
         sent = self._bridge.send_prompt(val)
         if not sent:
             self._run_clock(False)

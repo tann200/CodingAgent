@@ -331,6 +331,33 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
         except Exception:
             self.notify("Git diff unavailable for this workspace.", severity="error")
 
+    async def _slash_notes(self: AgentAppProtocol) -> None:
+        """Show the test notes of the last run (S4), written under .codingAgent/test-notes/."""
+        try:
+            import asyncio as _asyncio
+            from pathlib import Path as _Path
+
+            orch = self._bridge._orchestrator
+            workdir = _Path(getattr(orch, "working_dir", ".") if orch else ".")
+
+            def _read_notes():
+                from ._bridge_ui_services import BridgeUiServicesMixin
+
+                return BridgeUiServicesMixin.test_notes_text(workdir)
+
+            text = await _asyncio.wait_for(_asyncio.to_thread(_read_notes), timeout=5.0)
+            if not text or not text.strip():
+                self.notify("No test notes yet — run a task that changes source first.", severity="warning")
+                return
+            w = Static(
+                f"[bold]Test notes of the last run[/]\n{escape(text)}",
+                classes="system_msg",
+                markup=True,
+            )
+            await self._mount_chat_widget(w)
+        except Exception:
+            self.notify("Test notes are not available for this workspace.", severity="error")
+
     async def _slash_fork(self: AgentAppProtocol) -> None:
         """Fork the current session to a new independent copy."""
         try:

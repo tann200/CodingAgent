@@ -261,7 +261,7 @@ _UNTRUSTED_WORKSPACE_PRIVILEGED_KEYS: frozenset[str] = frozenset(
         "effort",
         "quality_steps",
         "sandbox",
-        "on_failure",
+        "on_failure", "security",  # S7: the security profile is the user's, not the project's.
         "reviewer",
         "run_log",
         "custom_tools",

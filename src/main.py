@@ -262,6 +262,18 @@ def main(argv: Optional[list] = None) -> int:
 
         return run_diff(args)
 
+    # S4: Dispatch `notes` subcommand
+    if getattr(args, "subcommand", None) == "notes":
+        from src.cli.notes_cmd import run_notes
+
+        return run_notes(args)
+
+    # S7: Dispatch `review` subcommand
+    if getattr(args, "subcommand", None) == "review":
+        from src.cli.review_cmd import run_review
+
+        return run_review(args)
+
     # Phase 3.8: Dispatch `doctor` subcommand
     if getattr(args, "subcommand", None) == "doctor":
         from src.cli.doctor_cmd import run_doctor
@@ -478,10 +490,12 @@ def main(argv: Optional[list] = None) -> int:
     except Exception as _pctx_err:
         _dbg(f"[src.main] Could not apply permission context: {_pctx_err}")
 
-    # TASK-36: Apply --private ephemeral mode and --output mapping
+    # TASK-36: Apply --private ephemeral mode.  The environment assignment
+    # lives inside the try below and the finally restores the previous value:
+    # the product keeps the variable only while this main() call runs, never
+    # after the app closes — the full-run e2e failures were this leak.
     _is_private = bool(getattr(args, "private", False))
-    if _is_private:
-        os.environ["CODINGAGENT_PRIVATE"] = "1"
+    _private_env_prev: Optional[str] = None
 
     _output_override = getattr(args, "output", None)
     _effective_output_format = args.output_format
@@ -517,7 +531,24 @@ def main(argv: Optional[list] = None) -> int:
             _err(f"--parallel failed: {_par_err}")
             return 1
 
+    # S8: --profile sets the security profile of the project folder instead
+    # of letting the harness find it.  Fail closed on an unknown name; the
+    # known ones are listed.  The receipt later says what was assumed.
+    _profile_arg = str(getattr(args, "profile", "") or "").strip()
+    if _profile_arg:
+        from src.core.security.change_review import profiles as _security_profiles
+
+        _known_profiles = [str(one.get("id", "")) for one in _security_profiles.profiles()]
+        if _profile_arg not in _known_profiles:
+            _err(f"--profile: unknown profile {_profile_arg!r}; known profiles: {', '.join(_known_profiles)}.")
+            return _finalize_parallel_session(_parallel_session) or 2
+        _security_profiles.choose_profile(_effective_workdir or ".", _profile_arg)
+
     try:
+        if _is_private:
+            _private_env_prev = os.environ.get("CODINGAGENT_PRIVATE")
+            os.environ["CODINGAGENT_PRIVATE"] = "1"
+
         # Non-interactive (headless) mode when --task is supplied, --continue
         # requests a re-run of the last task, or output format is not pretty
         if (
@@ -646,6 +677,13 @@ def main(argv: Optional[list] = None) -> int:
             return _finalize_parallel_session(_parallel_session) or 2
     finally:
         _finalize_parallel_session(_parallel_session)
+        # S8 second review, point 3: restore the environment when main()
+        # ends — the variable belonged to this call, not to the process.
+        if _is_private:
+            if _private_env_prev is None:
+                os.environ.pop("CODINGAGENT_PRIVATE", None)
+            else:
+                os.environ["CODINGAGENT_PRIVATE"] = _private_env_prev
 
 
 if __name__ == "__main__":

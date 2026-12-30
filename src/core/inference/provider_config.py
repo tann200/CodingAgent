@@ -6,7 +6,7 @@ import shutil
 import tempfile
 import traceback
 from pathlib import Path
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, Dict, Mapping, Optional
 
 from src.core.inference._protocols import LockProtocol, LoggerProtocol
 from src.core.inference.provider_schema import (
@@ -124,16 +124,22 @@ def set_provider_active_flag(
     if is_bundled_providers_config(cfg_path):
         # TASK-21: Keep tracked src/config/providers.json read-only; persist
         # runtime active-provider state in UserPrefs instead.
+        # S8 review, point 2: one locked read-modify-write — the active flag
+        # and the selection are applied to the file's fresh content in one
+        # save, never over a concurrent save.
         with lock:
-            from src.core.user_prefs import UserPrefs
+            from src.core.user_prefs import update_prefs
 
-            prefs = UserPrefs.load()
-            prefs.update_provider_config(target_key, active=bool(active))
-            if active:
-                prefs.selected_model_provider = target_key
-            elif canonical_provider(prefs.selected_model_provider) == target_key:
-                prefs.selected_model_provider = None
-            prefs.save()
+            def _apply(data: Dict[str, Any]) -> Dict[str, Any]:
+                entry = data.setdefault("providers", {}).setdefault(target_key, {})
+                entry["active"] = bool(active)
+                if active:
+                    data["selected_model_provider"] = target_key
+                elif canonical_provider(data.get("selected_model_provider")) == target_key:
+                    data["selected_model_provider"] = None
+                return data
+
+            update_prefs(_apply)
         return
     with lock:
         raw = json.loads(cfg_path.read_text(encoding="utf-8"))

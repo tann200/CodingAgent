@@ -51,28 +51,33 @@ def known_providers() -> set[str]:
 
 
 def save_own(name: str, base_url: str, api_key: str, models: list[str], *, replaces: str = "") -> str:
-    """Store a server and answer with its key. ``api_key`` empty keeps the one of *replaces*. Raises ValueError with words for the user."""
-    from src.core.user_prefs import UserPrefs
+    """Store a server and answer with its key. ``api_key`` empty keeps the one of *replaces*. Raises ValueError with words for the user.
+    S8 review, point 2: through the one locked read-modify-write — the
+    server, key and address are applied to the file's fresh content."""
+    from src.core.user_prefs import update_prefs
 
     key = key_for(name)
     if not key:
         raise ValueError("Choose a name with letters, digits, - or _ (at most 40).")
     if key in known_providers():
         raise ValueError(f"{key} is a known server already. Change its address in the settings, or choose another name.")
-    prefs = UserPrefs.load(strict=True)
-    providers = prefs.data.setdefault("providers", {})
-    if key != replaces and isinstance(providers.get(key), dict) and providers[key].get("own"):
-        raise ValueError(f"You have a server called {key} already.")
-    entry = dict(providers.pop(replaces, None) or {}) if replaces else {}
-    if not same_server(base_url, str(entry.get("base_url") or base_url)):
-        entry.pop("api_key", None)  # a key belongs to its server and is not sent to another one
-    entry.update(own=True, base_url=base_url, models=models[:_MOST_MODELS])
-    if api_key:
-        entry["api_key"] = api_key
-    providers[key] = entry
-    if replaces and prefs.selected_model_provider == replaces:
-        prefs.selected_model_provider = key
-    prefs.save()
+
+    def _apply(data: dict) -> dict:
+        providers = data.setdefault("providers", {})
+        if key != replaces and isinstance(providers.get(key), dict) and providers[key].get("own"):
+            raise ValueError(f"You have a server called {key} already.")
+        entry = dict(providers.pop(replaces, None) or {}) if replaces else {}
+        if not same_server(base_url, str(entry.get("base_url") or base_url)):
+            entry.pop("api_key", None)  # a key belongs to its server and is not sent to another one
+        entry.update(own=True, base_url=base_url, models=models[:_MOST_MODELS])
+        if api_key:
+            entry["api_key"] = api_key
+        providers[key] = entry
+        if replaces and data.get("selected_model_provider") == replaces:
+            data["selected_model_provider"] = key
+        return data
+
+    update_prefs(_apply, strict=True)
     return key
 
 
@@ -87,17 +92,19 @@ def own_server(key: str) -> dict[str, Any]:
 
 
 def remove_own(key: str) -> None:
-    from src.core.user_prefs import UserPrefs
+    from src.core.user_prefs import update_prefs
 
-    prefs = UserPrefs.load(strict=True)
-    entry = prefs.data.get("providers", {}).get(key)
-    if not isinstance(entry, dict) or entry.get("own") is not True:
-        raise ValueError(f"{key} comes with CodingAgent and cannot be removed.")
-    del prefs.data["providers"][key]
-    if prefs.selected_model_provider == key:
-        prefs.selected_model_provider = None
-        prefs.selected_model_name = None
-    prefs.save()
+    def _apply(data: dict) -> dict:
+        entry = (data.get("providers") or {}).get(key)
+        if not isinstance(entry, dict) or entry.get("own") is not True:
+            raise ValueError(f"{key} comes with CodingAgent and cannot be removed.")
+        del data["providers"][key]
+        if data.get("selected_model_provider") == key:
+            data["selected_model_provider"] = None
+            data["selected_model_name"] = None
+        return data
+
+    update_prefs(_apply, strict=True)
 
 
 def context_limits(provider: str) -> dict[str, int]:
@@ -109,16 +116,23 @@ def context_limits(provider: str) -> dict[str, int]:
 
 
 def save_context_limit(provider: str, model: str, limit: int) -> None:
-    """Use at most *limit* tokens of the context of *model*; 0 means all that the server has."""
-    from src.core.user_prefs import UserPrefs
+    """Use at most *limit* tokens of the context of *model*; 0 means all that the server has.
+    S8 review, point 2: through the one locked read-modify-write."""
+    from src.core.user_prefs import update_prefs
 
-    prefs = UserPrefs.load(strict=True)
-    entry = prefs.data.setdefault("providers", {}).setdefault(provider, {})
-    limits = {name: size for name, size in (entry.get("model_context_limits") or {}).items() if name != model}
-    if limit > 0:
-        limits[model] = limit
-    entry["model_context_limits"] = limits
-    prefs.save()
+    def _apply(data: dict) -> dict:
+        entry = data.setdefault("providers", {}).setdefault(provider, {})
+        limits = {
+            name: size
+            for name, size in (entry.get("model_context_limits") or {}).items()
+            if name != model
+        }
+        if limit > 0:
+            limits[model] = limit
+        entry["model_context_limits"] = limits
+        return data
+
+    update_prefs(_apply, strict=True)
 
 
 @dataclass(frozen=True)

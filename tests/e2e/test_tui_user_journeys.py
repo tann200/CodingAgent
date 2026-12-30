@@ -59,6 +59,20 @@ def visible_text(app):
     return " ".join(screen_text(app).split())
 
 
+def saved_prefs(path):
+    """The prefs a journey test cares about: everything except the S8
+    ``security`` section the background project detection adds on the first
+    open of a project.  Empty when the file is missing or unreadable."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if isinstance(data, dict):
+        data.pop("security", None)
+        return data
+    return {}
+
+
 async def type_text(pilot, text: str) -> None:
     """Type *text* through real key events (Pilot maps single symbols)."""
     await pilot.press(*text)
@@ -385,7 +399,9 @@ async def test_role_models_survive_mount_and_unrelated_save(workspace, tmp_path)
         assert await pilot.click("#save_btn")
         await pilot.pause()
         assert original.items() <= json.loads(settings.read_text()).items()
-        assert prefs.read_bytes() == before
+        # S8: the background detection added the project's security section;
+        # the unrelated save must leave the rest of the prefs untouched.
+        assert saved_prefs(prefs) == json.loads(before)
         await pilot.press("ctrl+s")
         await pick_select(pilot, "#field_strategic_provider", provider_option_index(app, "llama_server"))
         assert app.screen.query_one("#field_strategic_model").value == "none"
@@ -393,7 +409,7 @@ async def test_role_models_survive_mount_and_unrelated_save(workspace, tmp_path)
         saved = json.loads(settings.read_text())
         assert saved["strategic_model"] == "none"
         assert saved["strategic_provider"] == "llama_server"
-        assert prefs.read_bytes() == before
+        assert saved_prefs(prefs) == json.loads(before)
 
 
 async def test_settings_route_used_by_next_request(workspace, tmp_path, chat_endpoint, monkeypatch):
@@ -539,16 +555,20 @@ async def test_invalid_endpoint_and_failed_route_save_keep_active_adapter(worksp
         # FA26-24: the save-failure notices arrive asynchronously; under load
         # 3 s was not enough patience — the predicates stay the same.
         assert await _wait_until(pilot, lambda: "HTTP or HTTPS" in visible_text(app), timeout=5)
-        assert not prefs.exists()
+        # S8: detection added the project's security section; the failed save
+        # persisted no provider/route content of its own.
+        assert saved_prefs(prefs) == {}
         await focus_input(app, pilot, "baseurl_strata")
         await pilot.press("end", "ctrl+u", *"http://127.0.0.1:12345")
         settings = data / "settings.json"
         settings.mkdir()
         await retry_click(pilot, "#save_btn")
         assert await _wait_until(pilot, lambda: "Could not save display" in visible_text(app), timeout=5)
-        assert not prefs.exists()
+        assert saved_prefs(prefs) == {}
         assert app._bridge._orchestrator.adapter is original
         settings.rmdir()
+        if prefs.is_file():  # S8: detection wrote prefs.json; make room for the directory
+            prefs.unlink()
         prefs.mkdir()
         await retry_click(pilot, "#save_btn")
         assert await _wait_until(pilot, lambda: "Could not save provider" in visible_text(app), timeout=5)
@@ -561,7 +581,7 @@ async def test_invalid_endpoint_and_failed_route_save_keep_active_adapter(worksp
         await pilot.press("ctrl+s")
         assert app.screen.query_one("#field_strategic_model").value == "none"
         assert app.screen.query_one("#baseurl_strata").value == "http://127.0.0.1:8080/v1"
-        assert not prefs.exists()
+        assert saved_prefs(prefs) == {}
 
 
 async def test_settings_rejects_invalid_input_and_recovers_provider_write_failure(
@@ -617,6 +637,8 @@ async def test_settings_rejects_invalid_input_and_recovers_provider_write_failur
         assert key_input.value == secret
 
         # A directory at the destination produces a real write failure.
+        if prefs_path.is_file():  # S8: detection wrote prefs.json; make room
+            prefs_path.unlink()
         prefs_path.mkdir()
         assert await pilot.click("#test_openai")
         assert await _wait_until(
@@ -709,7 +731,8 @@ async def test_setup_route_failure_preserves_previous_and_save_reopens(workspace
             timeout=3,
         )
         assert app.screen.query_one("#setup_save_btn").disabled
-        assert prefs_path.read_bytes() == prior
+        # S8: detection added the security section; the route keys are unchanged.
+        assert saved_prefs(prefs_path) == json.loads(prior)
 
         online["value"] = True
         await retry_click(pilot, "#setup_discover_btn")
@@ -722,12 +745,12 @@ async def test_setup_route_failure_preserves_previous_and_save_reopens(workspace
         assert await _wait_until(
             pilot, lambda: not app.screen.query_one("#setup_save_btn").disabled, timeout=3
         )
-        assert prefs_path.read_bytes() == prior, "verification alone must not change the route"
+        assert saved_prefs(prefs_path) == json.loads(prior), "verification alone must not change the route"
         await focus_input(app, pilot, "setup_endpoint_input")
         await pilot.press(*"http://127.0.0.1:8080")
         assert app.screen.query_one("#setup_save_btn").disabled
         assert app.screen.query_one("#setup_verify_btn").disabled
-        assert prefs_path.read_bytes() == prior
+        assert saved_prefs(prefs_path) == json.loads(prior)
         await focus_input(app, pilot, "setup_discover_btn")
         await focus_input(app, pilot, "setup_verify_btn")
         assert not app.screen.query_one("#setup_save_btn").disabled
@@ -844,7 +867,9 @@ async def test_provider_config_cloud_key_validation_save_and_cancel(workspace, t
             timeout=3,
         )
         assert app.screen is modal
-        assert not prefs_path.exists()
+        # S8: detection may have added the security section; the failed
+        # empty-key save persisted no provider content of its own.
+        assert saved_prefs(prefs_path) == {}
 
         await pilot.click("#api_key_input")
         await type_text(pilot, secret)
@@ -860,7 +885,7 @@ async def test_provider_config_cloud_key_validation_save_and_cancel(workspace, t
         assert reveal(stored["providers"]["openai"]["api_key"]) == secret
         assert secret not in screen_text(app)
 
-        before = prefs_path.read_bytes()
+        before = saved_prefs(prefs_path)
         second = ProviderConfigScreen("anthropic", "Anthropic")
         await app.push_screen(second)
         await pilot.pause()
@@ -868,7 +893,7 @@ async def test_provider_config_cloud_key_validation_save_and_cancel(workspace, t
         await type_text(pilot, secret)
         assert await pilot.click("#cancel_btn")
         assert await _wait_until(pilot, lambda: app.screen is not second, timeout=3)
-        assert prefs_path.read_bytes() == before
+        assert saved_prefs(prefs_path) == before
         assert secret not in screen_text(app)
 
 
@@ -884,7 +909,9 @@ async def test_provider_config_local_endpoint_validation(workspace, tmp_path):
         await pilot.press("end", "ctrl+u", *"http://localhost:bad")
         assert await pilot.click("#save_btn")
         assert "valid HTTP" in visible_text(app)
-        assert not prefs.exists()
+        # S8: detection may have added the security section; the failed
+        # invalid-endpoint save persisted no provider content of its own.
+        assert saved_prefs(prefs) == {}
         await focus_input(app, pilot, "base_url_input")
         endpoint = "http://127.0.0.1:12345"
         await pilot.press("end", "ctrl+u", *endpoint)

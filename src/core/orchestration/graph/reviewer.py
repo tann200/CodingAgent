@@ -93,10 +93,12 @@ class ReviewerSettings:
 
 @dataclass(frozen=True)
 class Review:
-    """``problems`` is empty when the reviewer found none; ``change`` is what it saw."""
+    """``problems`` is empty when the reviewer found none; ``change`` is what it saw.
+    ``checks`` are the ``CHECK:`` lines of the answer, for the notes of S4."""
 
     problems: Tuple[str, ...] = ()
     change: str = ""
+    checks: Tuple[str, ...] = ()
 
 
 def reviewer_settings() -> ReviewerSettings:
@@ -197,14 +199,15 @@ def build_review_prompt(task: str, change: str, places: List[str], before: Seque
 
 def parse_review(text: str) -> Optional[Review]:
     """Read the answer; ``None`` when it has no usable form."""
+    checks = tuple(line.strip() for line in re.findall(r"(?im)^\W*CHECK\W*:(.+)$", text))
     problems = []
     for block in re.split(r"(?im)^\W*PROBLEM\W*:\s*", text)[1:]:
         block = re.sub(r"[ \t]+", " ", re.sub(r"\*\*|`{3}\w*", "", block)).strip()
         if re.search(r"(?im)^\W*WHEN\W*:\s*\S", block) and re.search(r"(?im)^\W*(EXPECTED|ACTUAL)\W*:\s*\S", block):
             problems.append(block[:_MOST_PROBLEM_CHARS])
     if problems:
-        return Review(tuple(problems[:_MOST_PROBLEMS]))
-    return Review() if re.search(r"(?i)\bNO PROBLEMS\b", text) else None
+        return Review(tuple(problems[:_MOST_PROBLEMS]), checks=checks)
+    return Review(checks=checks) if re.search(r"(?i)\bNO PROBLEMS\b", text) else None
 
 
 def read_checks(text: str) -> Optional[Review]:
@@ -212,7 +215,9 @@ def read_checks(text: str) -> Optional[Review]:
     checks = re.findall(r"(?im)^\W*CHECK\W*:(.+)$", text)
     if len(checks) < 2 or re.search(r"(?i)\bbreaks it\b|\bPROBLEM\W*:", text):
         return None
-    return Review() if sum("does it" in check.lower() for check in checks) >= len(checks) - 1 else None
+    if sum("does it" in check.lower() for check in checks) < len(checks) - 1:
+        return None
+    return Review(checks=tuple(line.strip() for line in checks))
 
 
 def is_quoted(quote: str, task: str) -> bool:

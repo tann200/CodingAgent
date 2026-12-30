@@ -136,7 +136,11 @@ def test_cli_headless_private_stream_json_offline(tmp_path: Path, capsys):
             )
 
         assert rc == 0
-        assert os.environ.get("CODINGAGENT_PRIVATE") == "1"
+        # S8 second review: main() restores the environment when it returns —
+        # the variable is the app's, not the process's.  The prompt check
+        # below builds after the app closed, so it sets the variable itself.
+        assert os.environ.get("CODINGAGENT_PRIVATE") is None
+        os.environ["CODINGAGENT_PRIVATE"] = "1"
 
         # Verify private prompt line is emitted when CODINGAGENT_PRIVATE=1
         from src.core.context.tool_prompt_sections import PRIVATE_PROMPT_LINE

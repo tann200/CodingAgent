@@ -8,7 +8,9 @@ Provides:
   CLI and Textual runs returning ``"success" | "blocked" | "cancelled" | "recovery-required"``.
 - :func:`build_task_receipt`: bounded, secret-redacted terminal receipt with
   files, exact checks on final revision, tests not run, settlement, expandable
-  evidence, monotonic timings, and ``run_seq`` guard against stale late events.
+  evidence, monotonic timings, a ``run_seq`` guard against stale late events,
+  (S4) the test notes of a run with changed source, and (S7) a line when the
+  user turned the security review off for the project.
 - :func:`format_lifecycle_status_line`: single status line (phase, elapsed,
   last progress, action) usable without color.
 - :func:`await_with_cancel`: races an in-flight LLM coroutine against
@@ -435,8 +437,14 @@ def build_task_receipt(
     clock: Optional[TaskLifecycleClock] = None,
     task_id: str = "",
     run_seq: int = 0,
+    orchestrator: Optional[Any] = None,
 ) -> Dict[str, Any]:
-    """Assemble the single authoritative terminal receipt for CLI and TUI."""
+    """Assemble the single authoritative terminal receipt for CLI and TUI.
+
+    With an *orchestrator*, a run with changed source also gets its test notes
+    (S4): the file is written under ``.codingAgent/test-notes/`` and a short
+    part of it rides in the receipt under ``test_notes``.
+    """
     state: Mapping[str, Any] = final_state if isinstance(final_state, Mapping) else {}
     raw_qr = result.get("quality_report") if isinstance(result.get("quality_report"), Mapping) else state.get("quality_report")
     qr: Mapping[str, Any] = raw_qr if isinstance(raw_qr, Mapping) else {}
@@ -543,7 +551,48 @@ def build_task_receipt(
         parts.append(f"Total: {float(total_ms) / 1000.0:.2f}s")
     summary_line = " | ".join(parts)
 
-    return {
+    # S4: the test notes of a run with changed source, and their short part.
+    notes_part: Optional[Dict[str, Any]] = None
+    if orchestrator is not None:
+        try:
+            from src.core.security.change_review.test_notes import write_test_notes
+
+            _notes_state: Mapping[str, Any] = final_state if isinstance(final_state, Mapping) else {}
+            _notes_task = str(_notes_state.get("task") or _notes_state.get("original_task") or "")
+            _notes = write_test_notes(
+                orchestrator,
+                task=_notes_task,
+                history=_notes_state.get("history") or [],
+            )
+            notes_part = _notes.part if _notes is not None else None
+        except Exception:
+            notes_part = None
+
+    # S7: when the user turned the security review off, the receipt says so —
+    # a file in the project cannot turn it off (the preferences hold it).
+    security_note = ""
+    if orchestrator is not None:
+        try:
+            from src.core.security.change_review.profiles import security_state_note
+
+            security_note = security_state_note(str(getattr(orchestrator, "working_dir", "") or "."))
+        except Exception:
+            security_note = ""
+
+    # S8: the receipt says what the harness assumed about the project's
+    # security — which profile counts and where it comes from, or that the
+    # project is unclear and the defaults apply.  A headless run asks
+    # nothing, so this is its record of the safe setting.
+    security_setup = ""
+    if orchestrator is not None:
+        try:
+            from src.core.security.change_review.profiles import profile_assumption_note
+
+            security_setup = profile_assumption_note(str(getattr(orchestrator, "working_dir", "") or "."))
+        except Exception:
+            security_setup = ""
+
+    receipt: Dict[str, Any] = {
         "task_id": resolved_task_id,
         "run_seq": int(resolved_run_seq),
         "outcome": outcome,
@@ -558,6 +607,13 @@ def build_task_receipt(
         "evidence": evidence,
         "summary_line": summary_line,
     }
+    if notes_part is not None:
+        receipt["test_notes"] = notes_part
+    if security_note:
+        receipt["security"] = security_note
+    if security_setup:
+        receipt["security_setup"] = security_setup
+    return receipt
 
 
 def can_fast_exit_after_verified_pass(

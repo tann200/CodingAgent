@@ -34,9 +34,10 @@ Never commit keys into workspace config, prompts, tests or result artifacts.
 
 Model calls carry a per-attempt read window scaled to the provider class:
 bundled local engines and presets (`llama_server`, `mlx`, `strata`, `basalt`,
-`litellm`, `ollama`, or an unset provider) allow `CODINGAGENT_LOCAL_TIMEOUT`
-seconds (default 600) for silent prefill and slow decode; hosted providers
-default to 120 seconds. The project setting `max_llm_wait_seconds` overrides
+`basalt_qwen_abliterated`, `litellm`, `ollama`, or an unset provider) allow
+`CODINGAGENT_LOCAL_TIMEOUT` seconds (default 600) for silent prefill and slow
+decode; hosted providers default to 120 seconds. The project setting
+`max_llm_wait_seconds` overrides
 both (`0` removes the turn deadline). Transient network failures — including
 read timeouts during slow generation — retry with bounded backoff before the
 turn fails, and the turn-level deadline covers that retry chain.
@@ -183,6 +184,14 @@ show the same size and where it comes from: your limit, the server, the settings
 On Basalt, a 35B model also gets its own earlier thinking back with each request.
 `"keepThinking": false` in the provider entry turns that off.
 
+The bundled `basalt_qwen_abliterated` provider is the second local Basalt
+server, on port 8081, and serves the abliterated Qwen4 35B A3B. Its conf is a
+copy of the OpenCode provider of the same name: context 300000
+(`"modelContextLimits"`), pictures in (`"imageModels"` — known without asking),
+reasoning on, and the Basalt thinking behaviour above. It is not the active
+provider until you choose it in Settings or `codingagent setup`; streaming and
+the local read window class include it, because it is on this computer.
+
 `--version` prints the version. Output sent to a file or a pipe is UTF-8 without
 color codes; `NO_COLOR=1` turns colors off in a terminal too.
 
@@ -226,6 +235,7 @@ saved sessions, persisted prompt recall and transcript exports.
 | --- | --- |
 | `Ctrl+P` / `Ctrl+O` | Command palette |
 | `F2` | Models and servers |
+| `F6` | This project's security profile |
 | `Alt+C` | Copy the last answer (also `/copy`) |
 | `Shift+Enter` / `Ctrl+J` | New line; a backslash before Enter does the same. Many terminals send `Shift+Enter` as Enter |
 | `Ctrl+S` | Settings |
@@ -249,7 +259,7 @@ and any files that still need recovery.
 
 `codingagent --last-project` opens the project of the last time, or a list of projects on the first start.
 A start inside of a Git project opens the whole project, also from a folder in it.
-`/project` opens another one. The TUI needs no special terminal, font or program: consoles with a small font, such as the
+`/project` shows where the points of this project come from; `/project <folder>` opens another one. The TUI needs no special terminal, font or program: consoles with a small font, such as the
 classic Windows console and the text console of Linux, get plain characters (`CODINGAGENT_PLAIN_CHARS`, 1 or 0, decides otherwise).
 
 A question for permission stands above the message box with the whole command; `Tab`, then the arrow keys, reads on
@@ -355,8 +365,10 @@ back, one missing step at a time:
 2. a reviewer looked at the change, and the problems that it reported were tried
 3. tests that were there before do not check less now
 4. the change has tests, when the project has tests and the task does not forbid it
-5. no hidden errors, debug code, open TODOs or functions over 80 lines in the change
-6. scratch files are gone
+5. the new or changed tests fail without the change
+6. no hidden errors, debug code, open TODOs or functions over 80 lines in the change,
+   and no added test that proves little
+7. scratch files are gone
 
 Each step is asked for once, the first one twice at most, and never in the last quarter
 of the turns. A step that is already done is not mentioned. `"quality_steps": false` in
@@ -366,6 +378,61 @@ For step 3 the tests are compared with how they were before the run, without a m
 Python, C# and Go: a check was removed or says less, a fixed or longer wait, a skip, more retries, or an error that is caught and
 forgotten. The model undoes it or says why the test needs it. When the product is wrong, the test stays red and the answer is a
 bug report. Another expected value is not reported: whether it is right follows from the task.
+
+For step 5 the harness checks the change is real. When a run changed source files and added or changed tests, and those
+tests pass, the project is copied to a temporary folder, the source files are put back the way they were before the run,
+the new tests are kept, and only those tests run there. At least one has to fail on the old code; when all pass, the
+model is asked for a test or an assertion that fails on the old code, naming the tests that passed without it. The real
+project is not touched and the copy is removed afterwards, however the check ends. A project over 2,000 files or 200 MB
+is not checked, and the step says so; a task that only adds tests, renames or changes text has nothing to prove. The
+commands run through the same permission and sandbox path as the checks after a run, with the time limit of the related
+tests; a test that does not compile counts as failed.
+
+For step 6 a test the run **added** is read without a model — in Java, Kotlin, TypeScript, JavaScript, Python, C# and Go —
+for the ways a test can pass and still prove little: a test that checks nothing; one with only loose checks; one whose
+expected value is computed by the function under test, so the function agrees with itself; a fixed wait; a dependence on
+the clock, a random number or the network; and one that replaces the very code it is about with a mock. At most three are
+reported, the worst first. A test whose contract is "the code does not raise" is not reported as checking nothing — the
+harness is its check — and a test that was there before the run belongs to step 3, not here.
+
+Alongside the steps the harness reads what a change touches, without a model: the added lines of the run are mapped to
+the OWASP Top 10:2025 categories — a new route, a request to an address that comes from outside, a server setting, a
+new package or build step, a password or key, text that becomes a command, sign-in code, foreign data that becomes an
+object, a log line about sign-in or payment, and error handling. Each area names the file, the line and the reason.
+Comments, docstrings and lines that hold nothing but a string are prose and carry no area; tests, documents, examples,
+generated files and a change of style or text have none either. The areas are not findings: they say where to look.
+
+After the review, a change with areas costs one more small call. The areas become at most four questions, the ones
+with the most damage first — who is allowed to reach a new route, whether a setting is safe by default, whether text
+that becomes a command can carry a second command — and the reviewer answers each with real code at a real line or
+with what is missing. The harness checks every quotation: code that is not in the file the run changed, code that is
+on another line, or a comment such as "security was checked" is not proof and counts as open. The open questions go to
+the model as one request: show each with a small test, then repair it; a test that passes before the repair too means
+nothing was missing. A change without areas costs no call and no token, the call happens once per step, and its
+failure never stops a finished run.
+
+A fixed list of cases sits beside each kind of area — in a data file, not in code: an address with an id (the thing of
+its own owner works; the thing of someone else is refused; without sign-in it is refused; an id that does not exist
+and one that is broken give a clean error without inner details); text that becomes a command (quotes, a second
+command, `../`, very long, empty, other alphabets); uploads (too large, wrong kind, a name with `../`); amounts and
+dates (zero, negative, the limit, one above it). The `scenarios` step asks for the situations that no test of the
+project covers — at most four — in the style of the project's tests and at the lowest level that shows the behavior:
+a unit test before an API test, an API test before a browser test. The tests are against the project itself on this
+computer — its test client or a started copy — never a request to a deployed server, and the values are harmless
+examples that show a behavior, no working attack on a named product.
+
+After a run with changed source the harness writes test notes: `.codingAgent/test-notes/<task>.md`, and leaves a
+short part in the receipt. The notes are written for a tester who does not know the code, and everything in them
+comes from what really happened. **What was asked** — the task, and for each `CHECK:` line of the reviewer which
+test of the run proves it; a test proves a point only when its command shares a word with the point, a crude match
+and said so. **Tested** — each test run, with its own result. **Not tested**, with the reason — the scenarios no
+test covers, the tests that were skipped (a test that did not run is not "tested"), and the changed files that no
+test run named. **Try by hand** — at most five steps, from the situations of the reviewer's problems and the
+uncovered scenarios, each with what one should see. Then the open questions of the design (A06): the questions the
+reviewer left open, and the one question no line answers — whether the design is the right one belongs to the
+owner, and the harness never says "passed" for it. `codingagent notes` and the TUI `/notes` show the last note;
+`codingagent notes --jira` prints it in the format of Jira. The notes of the same task are written over: the last
+note is the last one.
 
 The reviewer is one separate model call that sees only the task and the change, and has
 no tools. It reports at most three problems, and the model that made the change must
@@ -393,6 +460,73 @@ runs the test project that refers to it: a project whose `.csproj` carries a tes
 `<ProjectReference>` points at the changed project file. Those tests run through the
 referring project's own project file, and only when the changed project's own checks did
 not fail.
+
+### Security profiles and required points
+
+Some places a change touches are **required**: a required point that is still open
+when a run wants to end makes the result **Not finished**, with the work kept and a
+follow-up task that names the open points — the settlement does not undo it.
+Required everywhere, without a profile: rights on an address with an id in it,
+sign-in, payment. A required point that does not apply — no area of its kind —
+costs nothing.
+
+The points and the seven profiles are data, in `src/config/quality/profiles.json`:
+a point is a short name for the places a change touches (the OWASP category of the
+row and, when it names one, its reason), and a profile names the areas that always
+count and those that are required. The choice is the user's, in the `security`
+section of the user's preferences (`prefs.json`) and never in the project: a file
+there cannot switch the review off, and the model cannot write the preferences.
+Paths on Windows are one project however they are spelled, and a folder below a
+project is the same project — the nearest stored folder at or above the working
+directory wins.
+
+The Settings screen has a Security section: the profile of this project, its
+required points (comma separated; leave them empty and the profile decides
+them) and the off switch. When the files of the project suggest a profile — a
+payment library, a web framework — the section says so; the suggestion is
+advice, you choose. With no profile stored, the default required points apply.
+
+A project opened for the first time is looked at on its own: the harness checks
+the bundled packs, the package manifests and the areas the code touches, and one
+line above the input says what the project looks like and what is required of it
+now. A project that cannot be made out gets no profile — the points required
+everywhere apply, which is the safe setting, and the line says so. `Enter` on the
+empty input keeps the line; the first message ends it for good, and `F6` opens the
+Security section to change it. When a project later grows a part of a stricter
+profile — a payment library appears — its points are added by themselves, with one
+line. The harness and the model never remove a point.
+
+The first task that creates a project is preceded by three short questions:
+what kind of project it is, whether it handles personal data, and who it is for.
+The answers choose the profile and the required points and are stored with the
+project. A greeting, a plain question or a single word is chat — no project is
+created for it, and nothing is asked. The questions stand above the message box:
+`Esc` once skips them and the held task runs; `Esc` twice stops the task and
+stores nothing, and the task text is back in the input. A command typed on the
+question bar runs as a command and the question stays. A headless run (`--task`)
+is asked nothing: its receipt says what was assumed, and `--profile` sets the
+profile.
+
+A bare `/project` shows where each profile and required point of this project
+comes from — found, chosen or always — and since when; an off project says so.
+
+A required point that is still open when the run wants to end is checked once
+more: the areas are read again and a fresh reviewer answers — the model may have
+repaired it since. After the second ask — the request of the change review and
+this one — the run ends that way. The requests about the change carry the part of
+the security-review skill that fits the open questions, at most thirty lines.
+
+To look at a folder without a run — the areas, the questions they raise, the
+scenarios no test covers, and the required points that apply — read-only:
+
+```
+codingagent review --security [folder]
+```
+
+Outside a run there is no journal of what a run changed, so the reading is
+whole-file: every source file of the folder is read as the change. The command
+writes nothing; `--json` prints the report as data. Only `--security` is
+supported so far. The TUI `/security-review [folder]` shows the same report.
 
 ### Effort
 

@@ -327,7 +327,7 @@ class TestConfigWiring:
         options = basalt.get("options", basalt)
         assert options.get("wireSessionId") is True
 
-    def test_only_basalt_opts_in(self):
+    def test_only_basalt_family_opts_in(self):
         entries = self._load_entries()
         if isinstance(entries, dict):
             items = list(entries.items())
@@ -338,7 +338,9 @@ class TestConfigWiring:
             for key, val in items
             if (val.get("options", val) or {}).get("wireSessionId") is True
         ]
-        assert opted == ["basalt"]
+        # Both Basalt servers are on this computer and wire the session id;
+        # no cloud provider does.
+        assert opted == ["basalt", "basalt_qwen_abliterated"]
 
     def test_schema_roundtrip_wire_session(self):
         from src.core.inference.provider_schema import (

@@ -7,10 +7,11 @@ to a ≤400-line core.
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from rich.markup import escape
-from textual import on
+from textual import on, work
+from textual.binding import Binding, BindingType
 from textual.widgets import Label, Static
 
 from .bus import (
@@ -19,6 +20,7 @@ from .bus import (
     FileModifiedEvent,
     GitBranchEvent,
     NotificationEvent,
+    OrchestratorReadyEvent,
     ProviderModelsListEvent,
     ProviderStatusChangeEvent,
     RetryAttemptEvent,
@@ -56,6 +58,38 @@ def _budget_color(percent: float) -> str:
     if percent >= 61:
         return "#facc15"
     return "#22c55e"
+
+
+class ProjectSetupBindingsMixin:
+    """S8 item 1: the F6 key of the project setup, kept out of ``app.py``.
+
+    ``app.py`` sits at its 800-line ceiling and review/night edits the same
+    bindings list there (Ctrl+T is turbo now), so the new key is declared
+    here and ``app.py`` joins it onto its own list: the inventory reads
+    ``AgentApp.BINDINGS`` and still sees it.  F6 is the setup surface's key;
+    Ctrl+T is left to turbo."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("f6", "open_profile_settings", "profile", priority=True),
+    ]
+
+
+def _project_notice_text(result: Any, note: str) -> str:
+    """S8 items 1 and 3: the one line above the input — what the harness
+    found for this project and what now counts.  Empty when there is
+    nothing to say: the review is off, detection failed, or the entry
+    already stood and nothing new was found."""
+    if not isinstance(result, dict) or not note:
+        return ""
+    if result.get("first_open"):
+        return f"{note}  F6 changes it."
+    new = [str(name) for name in (result.get("new") or [])]
+    if new:
+        # Item 3: a stricter part appeared; the points were added by themselves.
+        required = ", ".join(str(name) for name in (result.get("required") or []))
+        return f"Found a stricter part ({', '.join(new)}) — its points are added: {required}.  F6 changes it."
+    return ""
+
 
 class AppStatusHandlersMixin(AgentAppProtocol):
     """Token budget, git, notification, role, provider, file, task, and retry handlers.
@@ -268,9 +302,271 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         self._topic, self._end_line = "", None
         self.mount(Static("", id="mode_line"), after="#user_input")
         add_start_view(self)
+        # S8 item 1: the one line above the input — what the harness found
+        # for this project and what now counts.  The line is reserved from the
+        # start (an empty row) so the input below it never jumps when the text
+        # arrives; Enter on the empty input keeps it, the first message ends it.
+        notice = Static("", id="project_notice", markup=False)
+        self.mount(notice, before="#user_input")
         show_mcp_servers(self)
         refresh(self)
         show_branch(self)
+
+    @on(OrchestratorReadyEvent)
+    def _handle_orchestrator_ready_for_setup(self: AgentAppProtocol, event: OrchestratorReadyEvent) -> None:
+        """S8 item 1: the workspace is ready — look for the project's
+        profile(s) in the background; the line never delays the first answer."""
+        self._pending_setup = None  # S8 item 2: nothing is held yet
+        self._start_project_detection(str(getattr(event, "working_dir", "") or "."))
+
+    @work(thread=True, group="project_setup", exclusive=True)
+    def _start_project_detection(self: AgentAppProtocol, workdir: str) -> None:
+        """S8 items 1 and 3: find the profile(s) of this project — the
+        backend bounds the walk at two seconds and two hundred files."""
+        from ._bridge_security import BridgeSecurityMixin
+
+        try:
+            payload = BridgeSecurityMixin.project_setup_notice(workdir or ".")
+        except Exception:
+            payload = None
+        result = payload.get("result") if isinstance(payload, dict) else {}
+        note = str(payload.get("note") or "") if isinstance(payload, dict) else ""
+        text = _project_notice_text(result, note)
+        try:
+            self.call_from_thread(self._project_detection_finished, text)
+        except Exception:
+            pass
+
+    def _project_detection_finished(self: AgentAppProtocol, text: str) -> None:
+        """S8 item 2: the walk is done — the entry it stored can be read, so
+        the empty-folder questions may ask; the line shows unless the first
+        message already ended it."""
+        self._project_detection_done = True
+        if text:
+            self._show_project_notice(text)
+
+    def _show_project_notice(self: AgentAppProtocol, text: str) -> None:
+        """Show the one line above the input — unless the first message already ended it."""
+        if getattr(self, "_project_notice_dismissed", False):
+            return
+        try:
+            line = self.query_one("#project_notice", Static)
+        except Exception:
+            return
+        line.update(text)
+        line.display = True
+
+    def _dismiss_project_notice(self: AgentAppProtocol) -> None:
+        """S8 item 1: the first message ended the line; it does not come back."""
+        self._project_notice_dismissed = True
+        try:
+            self.query_one("#project_notice", Static).display = False
+        except Exception:
+            pass
+
+    def action_open_profile_settings(self: AgentAppProtocol) -> None:
+        """S8 item 1: F6 changes the profile — the settings screen opens at
+        the security section of this project."""
+        try:
+            from .features.settings.screen import SettingsScreen
+
+            wdir = getattr(getattr(self, "_bridge", None), "working_dir", None)
+            self.push_screen(SettingsScreen(self._settings, working_dir=wdir, focus_security=True))
+        except Exception as exc:
+            self.notify(f"Could not open settings: {exc}", severity="error")
+
+    # ── S8 item 2: an empty folder asks before its first task ─────────────
+
+    def _maybe_ask_project_setup(self: AgentAppProtocol, raw_val: str, val: str) -> bool:
+        """S8 item 2: an empty folder asks what the project is before its
+        first task — at most three questions with buttons, Esc skips them,
+        and what the task says already is not asked.  True when the task is
+        held and the questions are on the bar."""
+        if not getattr(self, "_project_detection_done", False):
+            return False  # the walk stores the entry the questions read
+        if getattr(self, "_pending_setup", None) is not None:
+            self.notify("Answer the setup questions first", severity="warning")
+            return True
+        # S8 review point 2 (owner): the questions ask only before the first
+        # message of a new conversation — not after an answer of the model,
+        # not for a picked option, not in a resumed session.
+        if getattr(self, "_answer_count", 0) > 0:
+            return False
+        if getattr(self, "_conversation_started", False):
+            return False
+        from ._bridge_security import BridgeSecurityMixin
+
+        wdir = str(getattr(self._bridge, "working_dir", None) or ".")
+        try:
+            questions, pre = BridgeSecurityMixin.project_setup_questions(wdir, raw_val)
+        except Exception:
+            return False
+        if not questions:
+            if pre:
+                # The task says everything: store it, ask nothing.
+                try:
+                    BridgeSecurityMixin.project_setup_apply(wdir, {}, pre)
+                except Exception:
+                    pass
+            return False
+        self._pending_setup = {
+            "task": val,
+            "wdir": wdir,
+            "pre": pre,
+            "answers": {},
+            "total": len(questions),
+            "done": 0,
+        }
+        try:
+            from .components import PendingQuestion, QuestionPromptBar
+
+            bar = self.query_one("#question_bar", QuestionPromptBar)
+            for one in questions:
+                bar.enqueue(
+                    PendingQuestion(
+                        request_id=f"setup:{one['key']}",
+                        question=str(one["question"]),
+                        choices=[str(label) for label in one["choices"]],
+                    )
+                )
+            try:
+                from textual.widgets import Input
+
+                bar.query_one("#question_bar_input", Input).focus()
+            except Exception:
+                bar.focus()
+        except Exception:
+            self._pending_setup = None
+            return False
+        return True
+
+    async def _handle_setup_answered(self: AgentAppProtocol, event: Any) -> None:
+        """S8 item 2: an answer to a setup question; Esc skips the questions
+        and the task goes on with the safe setting.  A second Esc inside the
+        first one's shadow means the user is out: the task stops and nothing
+        is stored.  A slash command typed on the bar runs as a command — the
+        question stands."""
+        pending = getattr(self, "_pending_setup", None)
+        if pending is None:
+            return
+        if event.cancelled:
+            if pending.get("cancelled"):
+                self._abort_project_setup(pending)
+                return
+            pending["cancelled"] = True
+            from .components.chat_input import ESC_DOUBLE_TAP_MS
+
+            pending["esc_timer"] = self.set_interval(
+                ESC_DOUBLE_TAP_MS / 1000.0, self._setup_esc_window_done, repeat=1
+            )
+            return
+        answer = str(event.answer)
+        if answer.strip().startswith("/"):
+            self._requeue_setup_question(event)
+            self._run_slash_line(answer.strip())
+            return
+        key = str(event.request_id).removeprefix("setup:")
+        pending["answers"][key] = answer
+        pending["done"] += 1
+        if pending["done"] >= pending["total"]:
+            self._finish_project_setup(pending, skipped=False)
+
+    def _setup_esc_window_done(self: AgentAppProtocol) -> None:
+        """S8 item 2: the first Esc's shadow passed without a second one —
+        the questions are skipped and the held task goes on, once."""
+        pending = getattr(self, "_pending_setup", None)
+        if pending is None:
+            return  # a second Esc ended the setup; nothing is stored
+        if pending.get("cancelled"):
+            self._finish_project_setup(pending, skipped=True)
+
+    def _abort_project_setup(self: AgentAppProtocol, pending: dict) -> None:
+        """S8 item 2: a second Esc inside the first one's shadow — the task
+        stops, nothing is stored, and the task text is back in the input."""
+        self._pending_setup = None
+        try:
+            timer = pending.get("esc_timer")
+            if timer is not None:
+                timer.stop()
+        except Exception:
+            pass
+        try:
+            from .components import QuestionPromptBar
+
+            self.query_one("#question_bar", QuestionPromptBar).discard("setup:")
+        except Exception:
+            pass
+        try:
+            area = self.query_one("#user_input")
+            area.text = str(pending.get("task") or "")
+            area.focus()
+        except Exception:
+            pass
+        self.notify("Setup skipped — nothing was stored; the task is in the input.")
+
+    def _requeue_setup_question(self: AgentAppProtocol, event: Any) -> None:
+        """The setup question goes back in front: a command typed on the bar
+        is not an answer to it."""
+        try:
+            from .components import PendingQuestion, QuestionPromptBar
+
+            bar = self.query_one("#question_bar", QuestionPromptBar)
+            bar.push_front(
+                PendingQuestion(
+                    request_id=str(event.request_id),
+                    question=str(getattr(event, "question", "") or ""),
+                    choices=[str(one) for one in (getattr(event, "choices", None) or [])],
+                )
+            )
+        except Exception:
+            pass
+
+    def _run_slash_line(self: AgentAppProtocol, typed: str) -> None:
+        """Run a slash command typed on the question bar exactly as one
+        typed in the main input: it is a command, not an answer."""
+        from .events import SlashCommand
+
+        parts = typed[1:].split(" ", 1)
+        cmd = parts[0]
+        args = parts[1] if len(parts) > 1 else ""
+        self.post_message(SlashCommand(command=cmd, args=args))
+
+    def _finish_project_setup(self: AgentAppProtocol, pending: dict, *, skipped: bool) -> None:
+        """S8 item 2: the questions are resolved — store the answers and send
+        the held first task.  When skipped, answers already given are stored
+        too (points are never lost); with nothing answered, the skip marker
+        stands and the safe setting applies."""
+        from ._bridge_security import BridgeSecurityMixin
+
+        answers = pending.get("answers") or {}
+        pre = pending.get("pre") or {}
+        try:
+            if skipped and not (answers or pre):
+                BridgeSecurityMixin.project_setup_skip(pending["wdir"])
+            else:
+                BridgeSecurityMixin.project_setup_apply(pending["wdir"], answers, pre)
+        except Exception:
+            pass
+        try:
+            from .components import QuestionPromptBar
+
+            self.query_one("#question_bar", QuestionPromptBar).discard("setup:")
+        except Exception:
+            pass
+        self._pending_setup = None
+        try:
+            self.query_one("#user_input").focus()
+        except Exception:
+            pass
+        if getattr(self, "_shutdown_completion", None) is not None:
+            return  # the program is closing; the held task does not start again
+        self._run_clock(True)
+        self._last_task_text = pending["task"]
+        self._conversation_started = True  # S8 review point 2: the conversation begins
+        sent = self._bridge.send_prompt(pending["task"])
+        if not sent:
+            self._run_clock(False)
+            self.notify("Agent already running", severity="warning")
 
     def _run_clock(self: AgentAppProtocol, running: bool) -> None:
         """Show at once, and then every second, that the task goes on, and with what."""

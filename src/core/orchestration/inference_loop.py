@@ -542,6 +542,7 @@ def _run_agent_once_with_runtime(
                 result=loop_exit_response,
                 final_state=final_state,
                 clock=_lifecycle_clock,
+                orchestrator=orch,
             ))
             from src.core.orchestration.durable_step_state import persist_terminal_receipt
 

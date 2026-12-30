@@ -48,6 +48,11 @@ _DYNAMIC_IMPORT_ROOTS = {
     "tui.tui_src",
     # Loaded dynamically by tui/tui_src/ui/_bridge_ui_services.py for /worktree.
     "src.core.orchestration.git_worktree_manager",
+    # Loaded dynamically by tui/tui_src/ui/_bridge_security.py through
+    # _load_backend_module: the TUI bridge reaches the backend modules by
+    # name (mock mode bypasses the legacy TUI src shadow), so the static
+    # graph has no import edge to the empty-folder setup questions.
+    "src.core.security.change_review.setup_questions",
 }
 
 # Real entrypoints: the console script, the TUI, the CLI, and the

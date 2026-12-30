@@ -10,7 +10,7 @@ from src.core.inference.server_context import is_local_server
 logger = logging.getLogger(__name__)
 
 # Servers on the user's own computer, reached with the OpenAI protocol.
-_LOCAL = {"basalt", "strata", "llama_server", "mlx", "mlx_lm", "ollama", "litellm"}
+_LOCAL = {"basalt", "basalt_qwen_abliterated", "strata", "llama_server", "mlx", "mlx_lm", "ollama", "litellm"}
 _CANNOT_STREAM = ("terminal marker", "malformed SSE", "'status_code': 400", "'status_code': 404", "'status_code': 422", "'status_code': 501")
 
 

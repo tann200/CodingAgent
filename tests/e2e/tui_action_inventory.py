@@ -118,6 +118,10 @@ BINDING_COVERAGE: dict[str, Coverage] = {
         test=f"{_MENUS}::test_session_arrows_move_one_row_and_search_resets",
         error=f"{_MENUS}::test_modal_escape_restores_draft_and_cursor",
     ),
+    "open_profile_settings": Coverage(
+        test="tests/e2e/test_tui_projects.py::test_f6_opens_the_settings_at_the_security_section",
+        error_na="The except branch only notifies; the settings screen itself is covered by the ctrl+s row.",
+    ),
 }
 
 
@@ -210,7 +214,9 @@ SLASH_COVERAGE: dict[str, Coverage] = {
         error=f"{_STREAM}::test_stream_and_recovery",
     ),
     "project": Coverage(
-        test="tests/e2e/test_tui_projects.py::test_another_project_is_opened",
+        # S8 item 4: a bare /project shows where the points come from;
+        # /project <folder> opens another project (test_another_project_is_opened).
+        test="tests/e2e/test_tui_projects.py::test_project_shows_where_each_point_comes_from",
         error="tests/e2e/test_tui_projects.py::test_a_wrong_folder_is_explained",
     ),
     "unfinished": Coverage(
@@ -232,6 +238,10 @@ SLASH_COVERAGE: dict[str, Coverage] = {
     "security": Coverage(
         test=f"{_PILOT}::test_tui_pilot_slash_security_renders_redacted_report",
         deferred="DP-10",
+    ),
+    "security-review": Coverage(
+        test="tests/unit/test_security_profiles.py::test_the_tui_security_review_command_shows_the_report",
+        error="tests/unit/test_security_profiles.py::test_the_tui_security_review_command_says_when_a_folder_is_missing",
     ),
     "skills": Coverage(
         test=f"{_PILOT}::test_tui_pilot_slash_interrupt_reasoning_mcp_and_skill_commands",
@@ -313,6 +323,10 @@ SLASH_COVERAGE: dict[str, Coverage] = {
         test=f"{_SETTLEMENT}::test_failed_edit_receipt_matches_disk",
         error=f"{_STREAM}::test_diff_outside_repository",
     ),
+    "notes": Coverage(
+        test="tests/unit/test_test_notes.py::test_the_tui_notes_command_shows_the_last_note",
+        error="tests/unit/test_test_notes.py::test_the_tui_notes_command_says_when_there_are_none",
+    ),
     "fork": Coverage(
         test=f"{_SYSTEM}::test_tui_e2e_real_session_screen_timeline_fork_and_git_revert",
         error=f"{_FORK_ISOLATION}::test_fork_session_assigns_new_unique_session_id",
@@ -362,6 +376,9 @@ SCREEN_CONTROLS: tuple[tuple[str, str], ...] = (
     ("settings", "field_strategic_provider"),
     ("settings", "field_strategic_model"),
     ("settings", "field_context_limit"),
+    ("settings", "field_security_profile"),
+    ("settings", "field_security_off"),
+    ("settings", "field_security_required"),
     ("settings", "settings_models"),
     ("settings", "save_btn"),
     ("settings", "cancel_btn"),
@@ -459,6 +476,13 @@ SCREEN_COVERAGE: dict[tuple[str, str], Coverage] = {
             ("field_context_limit", "test_the_context_limit_reaches_the_agent_and_the_window"),
             ("settings_models", "test_the_settings_lead_to_the_list_of_models"),
         )
+    },
+    **{
+        ("settings", control): Coverage(
+            test="tests/unit/test_security_profiles.py::test_the_settings_security_section_saves_the_profile_and_the_switch",
+            error_na="A failed write keeps the form open, as for the other fields.",
+        )
+        for control in ("field_security_profile", "field_security_off", "field_security_required")
     },
     ("settings", "field_scroll_speed"): Coverage(
         test=f"{_JOURNEYS}::test_settings_save_cancel_restart",

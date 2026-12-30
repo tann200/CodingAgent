@@ -40,6 +40,31 @@
         "qwen4-35b-a3b": {}
       }
     },
+    "basalt_qwen_abliterated": {
+      "options": {
+        "name": "Basalt Qwen4 Abliterated (local)",
+        "type": "openai_compat",
+        "baseURL": "http://127.0.0.1:8081/v1",
+        "defaultModel": "qwen4-35b-a3b-abliterated",
+        "supportsNativeTools": true,
+        "skipFunctionsCompat": true,
+        "providerSupportsParallelTools": true,
+        "disableThinking": false,
+        "temperatureStructured": 0.0,
+        "temperatureCreative": 0.4,
+        "wireSessionId": true,
+        "modelContextLimits": {
+          "qwen4-35b-a3b-abliterated": 300000
+        },
+        "imageModels": [
+          "qwen4-35b-a3b-abliterated"
+        ],
+        "active": false
+      },
+      "models": {
+        "qwen4-35b-a3b-abliterated": {}
+      }
+    },
     "github_copilot": {
       "options": {
         "name": "GitHub Copilot",
