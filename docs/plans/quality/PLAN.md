@@ -125,6 +125,42 @@ proves each point (from the `CHECK:` lines of the reviewer and the tests that ra
 
 **Done when** the notes of a run with one test that was skipped, one scenario without a test and one failed check say exactly that.
 
+### R1 — Corrections after the review of Q1 to S3 (before S7)
+
+Found by reading and trying `feat/quality-1`. Do this ticket first: S7 makes points required, and then each of these would stop a run without a reason.
+
+**1. No failure is "normal".** The 23 failures of each run are not a baseline. Twenty are tests against a live model server that were never meant to run
+here; when a server does run, they disturb it. Always run the suite the way CI does:
+
+`python -m pytest tests/unit tests/integration -q -p no:cacheprovider -p no:logging --timeout=180 -m "not real_llm and not strata and not basalt and not quarantine"`
+
+Expected: 0 failed. During a ticket run only the tests of the changed area; the whole suite once, before the commit. If the slow
+`test_notes_call_is_bounded` passes the limit, give only that run a longer limit and say so.
+
+**2. The other three show a real fault.** `WinError 1920` on `...\WindowsApps\python.exe`: probably the Store alias of Python, which the sandbox cannot start.
+A user with that Python would have the same fault in each command. Reproduce it, find the cause first, and repair it: use the real interpreter behind the alias. If there is
+none, the command is refused with a message that says what to install. Never fall back to running outside the sandbox. The three tests then pass unchanged.
+
+**3. `proof` accepts a test that never ran.** Tried: a test with `import a_package_of_the_project` and `assert True` counts as *proved*, because
+CodingAgent's own Python does not have the package. So nearly every Python project with its own environment is "proved" by nothing. Run the same tests with the
+same runner in the copy **with** the change first. They have to pass there; if not, the result is "not checked", with the reason. Only then put the old source back.
+Use the interpreter of the project (`.venv`, `venv`) when it has one, for its own tests only.
+
+**4. `proof` speaks when it has nothing to ask.** `too_big` and `no_runner` are sent to the model as "Not finished yet", so each Java, Go, Rust or large project loses
+a turn over something the model cannot repair. Put it in the run log and in the result for the user, not in a request. Then add runners for Maven, Gradle, Go and
+Cargo, each with an invented runner in the tests.
+
+**5. The C# test depends on the computer.** `test_a_csharp_test_that_proves_nothing_is_named` fails where `dotnet` exists but cannot restore packages. Use an invented runner.
+
+**6. The second call comes too often.** Over the last 150 commits of this repository, 54 of 102 changes of source would cost a second call, and about half of all questions are "a new error
+handler". `json.loads(...)` and `settings.save()` alone raise a question too. An ordinary `except` stays an area, but gives no question by itself; it does when it swallows
+the error or stands beside sign-in, payment or rights. Reading data and saving count only when the data comes from outside. Aim: at most one change in five on this repository,
+with the count before and after in the report, and none of the found examples of S1 lost that are a real risk.
+
+**7. Damage is not the number of the category.** With four places, sign-in (A07) comes after build files (A03). Order: rights and sign-in, commands, secrets, foreign data, then the rest.
+
+**Done when** each point has a test that fails on the code before it, the suite has 0 failures on Windows with the command above, and the report has the new numbers.
+
 ### S7 — Profiles, required points, and the skill at the right moment
 
 Owner, 2026-12-29: how can these checks be used as skills, or be forced for some kinds of applications and functions? A skill explains how; a rule
