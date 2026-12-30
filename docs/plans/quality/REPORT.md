@@ -733,5 +733,5 @@ the test command, so it says "no test of this run names this point".
   with "No test notes yet".
 - Module sizes: `test_notes.py` 335 LOC (ceiling 800); `task_receipt.py`
   673 (ceiling 800); `notes_cmd.py` 37.
-- Commit: COMMIT-HASH-4 — this follow-up names the S4 commit above it, the
+- Commit: `4e29810c` — this follow-up names the S4 commit above it, the
   pattern of D13, D14, D15, Q1, Q2, S1, S2 and S3.
