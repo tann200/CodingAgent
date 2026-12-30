@@ -319,6 +319,26 @@ TUI `/notes` read the last note with `read_latest`, through
 `jira_text` converts headers and lists. The check-to-test matching is a crude word overlap and
 is recorded as such. The graph files hold no reading logic.
 
+S7 adds profiles and required points. `profiles.py` reads
+`src/config/quality/profiles.json` — data, not code: a point is the short
+name of the places a change touches (the OWASP category of the S1 row and,
+when it names one, its reason), and a profile names the areas that always
+count and those that are required. The choice is the `security` section of
+the user preferences (`prefs.json`) and is a workspace-privileged key: a
+file in the project cannot set it and the model cannot write the
+preferences; the nearest stored folder at or above the working directory is
+the project, and Windows paths are one project however they are spelled. A
+required point that is still open when the run wants to end is asked once
+more through `quality_steps`, and the settlement keeps the work:
+`verification_node` skips the step commit while a required point is open,
+`finalize_node`'s `can_commit` excludes it and `keep_unfinished` names the
+open points. When an area is found, the request carries the part of the
+security-review skill that fits: `skill.py` reads the agent-brain skill and
+picks the numbered steps of the open questions' categories, at most 30
+lines. `codingagent review --security` and the TUI `/security-review` read
+a folder through the same path, read-only — outside a run every source file
+of the folder is read as the change.
+
 The fast security scanner distinguishes checked files, intentional exclusions
 and unverified coverage; it is bounded heuristic scanning, not SAST/dependency
 certification. Quality cards from the installed lifecycle skill are advisory,
@@ -397,6 +417,9 @@ Revision-aware conflict preview refuses changed targets unless `--force` is give
 `resolve_project_config_paths()` defines bundled defaults, user config, then
 workspace config/config.local/settings/settings.local layers. Consumers select
 the layers relevant to them; untrusted security/provider overrides are filtered.
+The `security` section of the user preferences (S7: the security review's
+profile, required points and off switch) is stored in prefs.json and is one
+of those untrusted-privileged keys: workspace files cannot set or clear it.
 User data paths honor `CODINGAGENT_DATA_DIR`; preference paths also honor
 `CODINGAGENT_PREFS`.
 
