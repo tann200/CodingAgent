@@ -1342,8 +1342,9 @@ the module-size fix was already in the tree; the delenv fix landed after
 collection, so the run still carried the leak), and the trace recorded the
 preferences-file states quoted in the second-review subsection below. A
 fifth run, the fixed tree (this commit): **24 failed, 8059 passed, 87
-skipped, 43 deselected in 2615.76s (0:43:35)** — the same 24 with the leak
-plugged (the point-5 paragraph below). The 8
+skipped, 43 deselected in 2615.76s (0:43:35)** — the same 24; that run
+still leaked, because the delenv record is ineffective when the variable is
+absent (the second-review subsection below). The 8
 e2e files one after another on both trees: 0 failed (above).
 
 **Commits.** S8 commit 1: `f8ff6b93`. S8 commit 2 (items 1–4 and the owner
@@ -1352,12 +1353,13 @@ section lands in the second S8 commit itself — the one carrying the leak
 fix, the review points 1–3 fixes and their tests — see the second-review
 subsection below.
 
-**Open.** The second S8 commit fixes the `CODINGAGENT_PRIVATE` leak (a real
-product bug, proven by reproduction) and the review points 1–3 — but the
-full run on that tree still failed the same 24 session tests with the leak
-plugged, so their full-run cause stays **open** (they pass alone; the leak
-reproduces the same symptom in a two-test context, yet plugging it changed
-the full-run result not at all). The `KeyError: 'basalt'` test's intermittent failure is
+**Open.** The second S8 commit fixes the `CODINGAGENT_PRIVATE` leak — a
+real product bug, proven by reproduction — and the review points 1–3. The
+24 session failures' cause is **closed**: they were the leak, and the
+post-fix full run still leaked because `monkeypatch.delenv(...,
+raising=False)` records nothing when the variable is absent (the product
+fix in `main()` is the real fix; second-review subsection below). The
+`KeyError: 'basalt'` test's intermittent failure is
 **demonstrated** by the 20×20 experiment — a failed read of the preferences
 file loses its content (second-review subsection below). The night-merge
 fixtures under `tests/fixtures/ci/` carry
@@ -1370,27 +1372,27 @@ above.
 **The owner's second review (2026-12-30) — the leak, the review fixes, and
 what stays open.**
 
-The leak is real and proven by reproduction — but it is **not** the
-full-run cause of the 24 session failures (correction below). **Which test
-leaks:** the acceptance test added by S8 commit 2,
-`test_a_headless_task_in_an_empty_folder_is_asked_nothing`. **What it
-leaves behind:** `src/main.py` (pre-fix) wrote `CODINGAGENT_PRIVATE`
+The 24 session failures WERE the leak. **Which test leaks:** the acceptance
+test added by S8 commit 2, `test_a_headless_task_in_an_empty_folder_is_asked_nothing`.
+**What it leaves behind:** `src/main.py` (pre-fix) wrote `CODINGAGENT_PRIVATE`
 straight into the environment on every `--private` start and never restored
 it, so after that test the variable stayed `"1"` for the rest of the run.
 **Which tests it breaks (proven):** in a two-test context on `adb67cc7`,
-the leak makes the victim fail with the full-run's first error line (the
-command below). **Correction, after the post-fix full run:** that run
-carried the leak plugged (the `monkeypatch.delenv` record in the leaking
-test) and still failed the same 24 — so the full-run 24 have a cause
-beyond the env leak, and it stays open. The leak reproduces the same
-symptom in a two-test context, yet plugging it changed the full-run result
-not at all. **Is the
+the leak makes the victim fail with the full-run's first error line verbatim
+(the command below). **The post-fix full run:** the leak was believed
+plugged by the `monkeypatch.delenv("CODINGAGENT_PRIVATE", raising=False)`
+record in the leaking test — but that record records nothing when the
+variable is absent, so the run still leaked and the same 24 failed. The
+experiment: delenv an absent key, assign directly as `main()` did, and the
+next test sees `'1'` — `LEAKED`. **Cause closed: the 24 were the leak.**
+**Is the
 leak in the tests or in the product?** The product: `main()` keeps the
 variable after the app closes — a product bug, fixed in the product. The
 fix: `main()` records the previous value before setting it and restores it
 in the `finally` that already wraps the run, so the variable lives only
 while that `main()` call runs. The test's `monkeypatch.delenv(...)` record
-stays as hygiene. Product-fix test:
+stays as hygiene (harmless; it is simply ineffective when the variable is
+absent). Product-fix test:
 `test_the_private_flag_does_not_outlive_the_app` (absent before → absent
 after; an outer value before → the outer value after) — fails on the pre-fix
 code, passes after; `test_cli_e2e_smoke.py` was updated to the restored
@@ -1500,27 +1502,245 @@ failing tests alone on the fixed tree — 28 passed (the 25 names expand to
 (0:43:35)** — the same 24 session failures recurred with the leak plugged
 (`test_tui_every_option` passed in this run; the product fix landed after
 this run's collection and is covered by its own tests). Which failures
-went away because of which fix: in the full-run context, none of the 24 —
-they pass alone but fail in the full run before and after the leak fix, so
-their full-run cause is open (named above with their first error lines;
-per the owner's point 4, no guess). Checked against points 1 and 2 before
-looking elsewhere, per the owner's point 5: point 1 does not touch them
-(their errors are session screens and the session store — no provider
-lookup); point 2's gate does not apply to them (fresh apps — the questions
-ask before the first message, by design), yet the failing tests' visible
-text carries the open setup-question bar ("rights-on-id, sign-in, payment.
-F6 …") — an observation, not a cause. The acceptance stage alone does not
-poison them: the acceptance file + `test_tui_menu_focus.py` in full-run
-order — 27 passed. What the full run carries that the short runs do not —
-the unit/integration stages and 30 minutes of process history — is where
-the cause lives; not pinned down, so the 24 stay open. The leak fix is
-nevertheless correct: the leak is proven by the two-test reproduction
-above. `KeyError:
+went away because of which fix: the 24 were the leak, and that run still
+leaked — the `monkeypatch.delenv(..., raising=False)` in the leaking test
+records nothing when the variable is absent (the experiment above: the
+next test sees `'1'`), so the delenv fix changed nothing; the product fix
+(the `finally` in `main()`) is the real fix, and the cause is closed. The
+acceptance-stage experiment (the acceptance file + `test_tui_menu_focus.py`
+in full-run order — 27 passed) ran on the tree with the product fix, where
+the leak is plugged at its source — consistent with the cause being
+closed. `KeyError:
 'basalt'`: it passed in the post-fix full run; the alone-rate on both
 trees: adb67cc7 3/20 failed, fixed tree 0/20 with zero failed reads;
 every failing run's log shows a failed read (the experiment above), so
 the cause is demonstrated — a failed read of the preferences file loses
 its content.
+
+## S9 — Rules of a project, enforced or advice — done (2026-12-30)
+
+**What the ticket asks** (PLAN.md; owner, 2026-12-29: "Some project rules that
+are enforced with certain projects"): `/rules` shows, adds and removes the
+rules of this project, stored for the user beside the profile. A rule is a
+sentence and, where possible, a check. The kinds that are enforced: a file
+that must not change; no new package without asking; a command that passes
+before "done"; text or a call not allowed in new lines; a new address that
+needs a test; most lines of a new file or function. Everything else is
+advice, and the list says which is which. A sentence becomes a check with one
+call to the model, and the user sees it before it counts. Enforced means: a
+file that must not change is refused in `Orchestrator.execute_tool` before the
+edit, with the rule as the reason, and shell commands are covered by the
+check of changed files after them; the others are steps in `quality_steps`;
+an open one ends as **Not finished**. The user can allow an exception for one
+task with a button; the model cannot, and the receipt names it. `AGENTS.md`,
+`CLAUDE.md`, `.cursorrules` and the like count only after a yes, with a hash
+of the file; when the file changes, only what is new is shown. Traps: a rule
+from such a file can only forbid more — it cannot allow a command, turn a
+check off, or name a command that then runs by itself; a command always needs
+its own yes, shown in full; renames, `git checkout`, formatters and `..` also
+change files; upper and lower case on Windows.
+
+**The merge came first** (owner, 2026-12-30). `origin/review/night`
+(`c9e56c5`) was merged into `feat/quality-1` before any new work:
+`ae653594`, clean — night already contained this branch (the merge base is
+`f94a508b`), so the merge commit records the owner's TUI-25/26/27 work, the
+TUI map and comparison, and the S4–S8 review. Both test families on the
+merged tree — the owner's review tests (`test_review_of_the_quality_branch`)
+and the S8 review points 1–3 tests — pass together: 57 passed, 2 skipped
+(the Windows link tests), in 75.19s. The merged `user_prefs.py` is coherent:
+the retry / `_read_failed` / unchanged-skip / deferred-save mechanisms and
+the review's queue / patience / notice improvements sit side by side without
+clash.
+
+**SEC-3 and the new rule.** SEC-3 (TASKLIST.md, the P0 row) was found by the
+owner's review before the merge and is fixed in `8a8576dd`: the proof starts
+the Python of the project through the sandbox path only
+(`proof._proof_run` → `verification_tools._run_subprocess` →
+`run_sandboxed`), the copy is restored with the check that a link does not
+lead out of it, and the bytecode of the new source does not count after a
+change within the same second. The new rule — **a program from the project
+starts only through the sandbox path** — was checked against the current
+code, not assumed: the project's programs (its interpreter, its test runner,
+its build tools) start through `run_sandboxed` only; the two remaining raw
+`subprocess` calls in `proof.py` are `cmd /c mklink /J` (the harness-side
+junction of the copy, fixed argv) and `node --version` (a version probe of a
+system tool, fixed argv) — neither is a program of the project touching the
+project. The review test pins the rule
+(`test_the_python_of_the_project_starts_in_the_sandbox_only`: the project's
+venv Python starts sandboxed; a raw `subprocess.run` in the proof raises).
+The rule is now also an entry in `AGENTS.md` (Architecture Rules), so it
+survives this ticket.
+
+**The 24 were the leak — the report is corrected** (owner, 2026-12-30). The
+`monkeypatch.delenv("CODINGAGENT_PRIVATE", raising=False)` in the leaking
+test records nothing when the variable is absent, so the post-fix full run
+still leaked and the same 24 failed; the experiment in this session proves
+it (delenv an absent key, assign directly as `main()` did, and the next test
+sees `'1'` — `LEAKED`). The product fix — `main()` keeps
+`CODINGAGENT_PRIVATE` only while that call runs, restoring the previous
+value in `finally` — is the real fix. The S8 and second-review sections
+above now say so: the cause is **closed**, and the first-error-line lists and
+the 20×20 evidence stay as they were.
+
+**What was built** (the product side; `tui/` untouched). Two new modules in
+`src/core/security/change_review/`, split under the 800-line ceiling:
+`rules.py` (409 lines) — the rule itself: the kinds, the storage beside the
+profile in the user's preferences (`security.projects.<key>.rules`, stored
+through the one locked read-modify-write, strict — a rule that cannot be
+stored is not called stored), the check validation, the line the user sees
+before a rule counts (`shown_line`), the path matching (case-folded, `..`
+normalised, `legacy/` and `legacy/**` protect the folder, globs), the
+refusal before the edit (`rule_refusal`, with the user's exception honoured)
+and the exceptions (`allow_exception`, `has_exception`, `rules_receipt_note`
+— ten stand at most). `rule_enforcement.py` (573 lines) — the enforcement:
+`propose_rule` (one call to the model; what does not fit stays advice,
+nothing is forced into a kind), `fit_kind` (the deterministic classifier for
+imported sentences), the `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` /
+`.cursorrules` / `.clinerules` import (`found_rules`, `import_prompt`,
+`import_rules` — only after a yes, with the hash of each file;
+`pending_rules` — when the file changes, only what is new), and the steps
+(`open_rule_requests`, `rule_steps`): an open rule is one request, a broken
+rule is open, and a rule that cannot be looked at is open, not silent.
+Three wires: `tool_execution_pipeline.py` (371 ≤ 400) runs `rule_refusal`
+first in both guard loops, before read-before-write, so a protected file is
+refused with the rule as the reason before anything else touches it;
+`quality_steps.py` (430 ≤ 600) adds the `rules` step (`_FACTS`, asked at
+most twice like the check step, never in the last quarter of the turns,
+turned off with `"quality_steps": false`); `task_receipt.py` (717 ≤ 800)
+names the exceptions in the receipt under `rules`.
+
+**The done-when, test by test** (`tests/unit/test_project_rules.py`, 30
+tests, all pass; test-first — written before the modules):
+
+1. *Each kind has a test through `execute_tool` or `missing_steps`*: the
+   `never_change` refusal through `execute_tool` (write and rename refused,
+   the file unchanged, an unprotected file not refused); the post-shell
+   violation through `missing_steps` (`echo changed >> legacy/a.py` — the
+   changed-files check after the shell command); `command_passes` (open,
+   named in full, closed by a passed run, open again after a failed one);
+   `no_new_text` (the added line named with file and line);
+   `new_address_needs_test` (the address named; closed when a test of the
+   project names it); `size` (the new file over the limit named);
+   `no_new_package` (a manifest added line and a `pip install` command;
+   closed when nothing new arrives); advice (listed, never enforced).
+2. *A refused edit is also refused through the shell*: the
+   `never_change` violation of a shell change ends the run as Not
+   finished — `accept_or_ask` returns `error_code: quality_steps_missing`
+   with the rule named, and the verdict is not accepted.
+3. *A changed `AGENTS.md` changes nothing without a yes*: the nine-rule
+   fixture counts 4 enforceable; `accept=False` stores nothing; `accept=True`
+   stores all nine with the file as their source and the hash of the file;
+   the enforced one enforces; a permissive line ("You may skip the style
+   guide") stays advice — a hostile file can only forbid more. When the file
+   changes, `pending_rules` shows only the new rule, and a second import
+   takes over only that one (9 + 1 = 10).
+4. *A run with a broken rule never says "done"*: a broken pattern
+   (`[unclosed`) is reported as broken, not silent; a broken `never_change`
+   check fails closed — every edit is refused with "rule is broken" until
+   the rule is fixed or removed.
+5. The case trap: `LEGACY/A.py` is refused by the rule `legacy/` (upper and
+   lower case are one), and `src/../legacy/a.py` too (`..` is no escape).
+6. The model call: one call, the proposal carries the check and the
+   `shown` line ("Never change files below `legacy/`. Enforced before each
+   edit."); an unparseable answer stays advice.
+7. The exception: the user's only (no tool stores one), for one task (the
+   next task is refused again), named in the receipt
+   (`rules_receipt_note`), and it closes the open-rule check too.
+
+**Gates.** ruff E,F,W / F821 / B,ASYNC,S: green, locally and through
+pre-commit (all hooks pass). mypy island (messaging, pipeline, redaction —
+strict): green. Repo-wide mypy over `src` and `tui/tui_src`: **Success, no
+issues in 483 source files**. Module sizes: `rules.py` 409,
+`rule_enforcement.py` 573 (both ≤ 800), `quality_steps.py` 430 (≤ 600),
+`tool_execution_pipeline.py` 371 (≤ 400), `task_receipt.py` 717 (≤ 800);
+`test_module_sizes.py` scans the tree, the new files are covered.
+Regressions: the 242 tests of the touched families (quality steps, proof,
+the review tests, the prefs tests, the setup gates, the profiles, the final
+check, the questions, the scenarios, the corrections, the engineering and
+security suite, the completion contract, the in-loop verification, the
+module sizes) pass on the new tree. The full run of the five offline
+suites is below.
+
+**What S9 needs from the window — not done here** (`tui/` untouched; Claude
+works on TUI-29 to TUI-34). The `/rules` command is a TUI ticket; the
+product side is complete and tested, and the window needs:
+
+1. A `/rules` slash command (the registry in
+   `tui/tui_src/ui/slash_command_registry.py` and the handler in
+   `_app_slash_commands_mixin.py`): it shows `rules_listing(root)` — every
+   rule with its kind, the list saying which is enforced and which is advice.
+2. Adding a rule: call `propose_rule(orchestrator, sentence)` (the one model
+   call), show `proposal["shown"]` — the line the user sees before the rule
+   counts — and store with `add_rule(root, sentence, kind=..., check=...)`
+   only after the user's yes. An `Esc` stores nothing.
+3. Removing: `remove_rule(root, text)` — a removal that cannot be stored
+   raises, and the window must say so, not call it removed.
+4. The exception button: `allow_exception(root, rule_text, task_id)` for the
+   running task — the user's button only; no tool exposes it, and the model
+   cannot press it. The receipt then names it under `rules`.
+5. The import prompt: on a project with `AGENTS.md` or the like,
+   `found_rules(root)` → `import_prompt(found)` ("Found 9 rules, 4 can be
+   enforced. Take them over?") with a yes button; `import_rules(root)` on
+   the yes. When the file changes, `pending_rules(root)` shows only what is
+   new, with the same prompt.
+6. The bridge: the TUI talks to the backend only through `AgentBridge` /
+   `BridgeUiServicesMixin` (AGENTS.md), so these six calls need bridge
+   methods; none of them may be reachable as a model tool.
+7. The receipt's `rules` field (the named exceptions) should be shown where
+   the receipt is shown.
+
+**Full run** (the five offline suites, the CI marker filter), first run on
+the tree with the S9 modules but before the mypy type fixes and the GUIDE
+correction below: **3 failed, 8189 passed, 89 skipped, 43 deselected in
+3036.34s (0:50:36)**. The three, with their causes:
+
+- `test_tui_action_inventory.py::test_slash_commands_fully_mapped_without_duplicate_dispatch`
+  — **this ticket's own doing, fixed**: the inventory parses `docs/GUIDE.md`
+  as its README and extracts every backticked `` `/word` ``; the GUIDE
+  sentence that names the pending window command `` `/rules` `` advertised a
+  command the window does not have yet. The sentence is rephrased to name
+  the command without the backticked slash form; the test passes alone and
+  with the doc contracts (73 tests green).
+- `test_provider_settings_retry.py::test_connect_dialog_keeps_draft_until_saved[True]`
+  and `test_tui_user_journeys.py::test_settings_write_failure_cancel_and_retry`
+  — full-run effects in the TUI dialog-timing family, not S9: both pass
+  alone on the final tree (4 passed); both passed the S8-era full runs
+  (they are not in the 26-failure list above); the family is the one the
+  night merge's own `c9e56c54` fixed ("wait until the sidebar is drawn after
+  Ctrl+B" — the full-run stderr carries the `NoMatches: No nodes match
+  '#sb_provider'` shape that commit addressed); and S9 is inert in
+  both — neither calls `execute_tool` (the rule guard returns at once when
+  no `never_change` rule stands) and neither writes the preferences through
+  a path S9 touched. The second full run on the final tree says whether
+  they recur.
+
+**Full run, second** (the committed tree — the GUIDE correction and the mypy
+type fixes in): stopped at the owner's instruction before it finished — it
+tested an old tree: `origin/review/night` moved to `f11616c7` with the SEC-4
+fix (no program of the project instead of git or node) and TUI-31. One full
+run on the merged tree follows; its numbers are filled in below before the
+push.
+
+**The two TUI dialog tests — names and first error lines** (first run
+above, `--tb=line`, one line per failure; the tail capture kept both):
+
+- `tests/unit/test_provider_settings_retry.py::test_connect_dialog_keeps_draft_until_saved[True]`
+  — first error line `...\site-packages\textual\dom.py:1505:
+  textual.css.query.NoMatches: No nodes match '#sb_provider' on
+  Screen(id='_default')`. The failure block beside it carries the test's
+  own locals (`provider = 'llama_server'`, an `AgentApp`), which ties the
+  line to this test.
+- `tests/e2e/test_tui_user_journeys.py::test_settings_write_failure_cancel_and_retry`
+  — first error line `tests/e2e/test_tui_user_journeys.py:281: assert
+  False`: line 281 is the bounded wait for the settings file after the
+  second save click (`_wait_until(pilot, settings.is_file, timeout=3)`),
+  and the stderr beside the block is "Provider unavailable: No adapter
+  selected — no active provider found".
+
+**Cause open** for both: "passes alone" and "S9 is inert there" are
+observations, not a cause; the full-run order that makes them fail is not
+reproduced yet. A failure in the TUI e2e files does not hold up the push
+(owner, 2026-12-31).
 
 ## Open items and the queue after R1 — 2026-12-30
 
@@ -1554,3 +1774,9 @@ its content.
   (2026-12-30). Open.
 - **Jenkins and Allure.** No server for testing currently (owner,
   2026-12-30). The confirmations stay open.
+- **S9 window (open, 2026-12-30).** The rules product side is done and
+  tested (the S9 section above, `tests/unit/test_project_rules.py`); the
+  window command — the list with the kinds, adding a sentence with its
+  check shown before it counts, removing, the exception button, and the
+  `AGENTS.md` import prompt — needs a TUI ticket. What it needs is named
+  item by item in the S9 section, "What S9 needs from the window".

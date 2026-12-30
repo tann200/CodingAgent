@@ -592,6 +592,19 @@ def build_task_receipt(
         except Exception:
             security_setup = ""
 
+    # S9: the receipt names the rules the user excepted for this task — the
+    # model cannot except a rule, so what was excepted is said here.
+    rules_note = ""
+    if orchestrator is not None:
+        try:
+            from src.core.security.change_review.rules import rules_receipt_note
+
+            rules_note = rules_receipt_note(
+                str(getattr(orchestrator, "working_dir", "") or "."), str(resolved_task_id)
+            )
+        except Exception:
+            rules_note = ""
+
     receipt: Dict[str, Any] = {
         "task_id": resolved_task_id,
         "run_seq": int(resolved_run_seq),
@@ -613,6 +626,8 @@ def build_task_receipt(
         receipt["security"] = security_note
     if security_setup:
         receipt["security_setup"] = security_setup
+    if rules_note:
+        receipt["rules"] = rules_note
     return receipt
 
 

@@ -56,6 +56,7 @@ Local pre-commit hooks (`.pre-commit-config.yaml`, pinned revisions) mirror the 
 - Model-controlled calls must go through `Orchestrator.execute_tool()` and `tool_execution_pipeline.py`. Do not call registered tool functions or `ToolRegistry.call()` from a new agent integration.
 - New mutating tools require explicit permission metadata, workspace confinement, read-before-write behavior where applicable, input validation, audit/trace events, and rollback behavior or an explicit non-revertible contract.
 - New shell paths must use the shared bash security and sandbox facilities. Do not add raw `subprocess` execution for model-generated input.
+- A program from the project — the project's interpreter, its test runner and its build tools — starts only through the sandbox path (`src.tools.sandbox.run_sandboxed`), never a raw `subprocess`: a program of the project must not reach the real project outside the sandbox (SEC-3, review of 2026-12-30).
 - Preserve cancellation, timeout, token-budget, and loop-limit behavior in graph changes.
 - Module-size limits are one-way ratchets and must stay green: `src/core/orchestration/pipeline/` modules ≤ 400 LOC, graph node files ≤ 600 LOC, all other `src/`/`tui/tui_src/` modules ≤ 800 LOC with per-file legacy ceilings (e.g. `src/tools/_bash_safety.py` at 990). Ceilings may only be lowered by splitting a module — never raised — and new monoliths are forbidden.
 - Use typed event definitions in `src/core/messaging/` for cross-component communication rather than direct UI coupling.
