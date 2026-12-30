@@ -14,6 +14,12 @@ per step.  The normal review keeps its room: this is a second, small call
 made after it.  The damage order is the order of the OWASP Top 10:2025
 categories themselves — A01 first — because the category number is the only
 order that is not a judgement of one particular change.
+
+R1: an ordinary error handler stays an area, but it does not ask a question
+by itself — it asks when it swallows its error, or when it stands beside
+sign-in, payment or rights; reading or saving stored data asks only when the
+change also brings data from outside.  A change whose areas ask nothing costs
+no call and no token either.
 """
 
 from __future__ import annotations
@@ -23,7 +29,7 @@ import re
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Set
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set
 
 from src.core.orchestration.graph.untried_conditions import files_of_the_run
 from src.core.orchestration.run_log import log_event
@@ -97,10 +103,86 @@ def _damage(category: str) -> int:
     return int(match.group(1)) if match else 99
 
 
-def questions_of(areas: Sequence[Area]) -> List[Question]:
+#: R1: an ordinary error handler stays an area, but it does not ask a question
+#: by itself.  It asks when it swallows its error, or when it stands beside
+#: sign-in, payment or rights.
+_ERROR_HANDLER = "a new error handler"
+#: The integrity reasons that are foreign data by definition: a webhook or a
+#: signature check always asks.
+_WEBHOOK = "a webhook or a signature check"
+#: Reading or saving stored data asks only when the data comes from outside —
+#: when the change also opens a route or a request.
+_STORED_READING = ("foreign data that becomes an object", "an update of stored data")
+#: A handler body that does nothing with the error.
+_DOES_NOTHING = re.compile(r"^\s*(?:pass|\.\.\.)\s*$")
+#: An empty block right after the handler: ``}``, ``};`` or ``end``.
+_EMPTY_BLOCK = re.compile(r"^\s*(?:\}+|end)\s*;?\s*$")
+
+
+def _swallows(area: Area, texts: Optional[Mapping[str, str]]) -> bool:
+    """Whether the error handler at *area* swallows its error: its whole body
+    does nothing with it — ``pass``, ``...``, or an empty block.  Without the
+    text of the file, the handler is an ordinary one; the crudeness is
+    recorded in the report, not hidden."""
+    if not texts or area.path not in texts:
+        return False
+    lines = texts[area.path].splitlines()
+    index = area.line - 1
+    if not 0 <= index < len(lines):
+        return False
+    head = lines[index]
+    indent = len(head) - len(head.lstrip())
+    body: List[str] = []
+    for line in lines[index + 1:]:
+        if not line.strip():
+            continue  # a blank line says nothing; keep looking
+        if len(line) - len(line.lstrip()) <= indent:
+            break  # out of the handler
+        body.append(line)
+    if body:
+        return all(_DOES_NOTHING.match(line) for line in body)
+    # An empty block: the next line closes the handler at once.
+    for line in lines[index + 1:]:
+        if line.strip():
+            return bool(_EMPTY_BLOCK.match(line))
+    return False
+
+
+def _asks(area: Area, areas: Sequence[Area], texts: Optional[Mapping[str, str]]) -> bool:
+    """Whether *area* asks a question by itself, beside the rest of the change
+    (R1).  An ordinary error handler asks when it swallows its error or stands
+    beside sign-in, payment or rights; stored data is read and saved only
+    worth a question when the change also brings data from outside."""
+    category = area.category.split(" ", 1)[0]
+    if category == "A10" and area.reason == _ERROR_HANDLER:
+        if _swallows(area, texts):
+            return True
+        return any(
+            other.path == area.path
+            and (
+                # A07 is sign-in, A01 rights, and A09 — "a log line about
+                # sign-in, payment or rights" — is the row that names payment.
+                other.category.split(" ", 1)[0] in ("A07", "A01", "A09")
+                or (other.category.split(" ", 1)[0] == "A08" and other.reason == _WEBHOOK)
+            )
+            for other in areas
+        )
+    if category == "A08" and area.reason in _STORED_READING:
+        return any(other.category.split(" ", 1)[0] == "A01" for other in areas)
+    return True
+
+
+def questions_of(areas: Sequence[Area], texts: Optional[Mapping[str, str]] = None) -> List[Question]:
     """At most four questions, those with the most damage first: the order of
     the OWASP Top 10:2025 categories themselves (A01 first), then file and
-    line.  The same line in the same category is asked once."""
+    line.  The same line in the same category is asked once.
+
+    R1: an ordinary error handler stays an area but asks nothing by itself —
+    it asks when it swallows its error or stands beside sign-in, payment or
+    rights; reading or saving stored data asks only when the change also
+    brings data from outside.  *texts* maps a path to the text of the file
+    after the run, for the judgement of a swallowing handler.
+    """
     ordered = sorted(areas, key=lambda area: (_damage(area.category), area.path, area.line, area.reason))
     found: List[Question] = []
     seen: Set[tuple] = set()
@@ -109,6 +191,8 @@ def questions_of(areas: Sequence[Area]) -> List[Question]:
         if key in seen:
             continue
         seen.add(key)
+        if not _asks(area, areas, texts):
+            continue
         template = _QUESTION.get(area.category.split(" ", 1)[0], _QUESTION["A10"])
         found.append(Question(area, template.format(where=f"{area.path}:{area.line}", reason=area.reason)))
         if len(found) == _MOST_QUESTIONS:
@@ -232,8 +316,10 @@ async def ask_about_the_change(orchestrator: Any) -> Optional[str]:
     and the open questions go to the model as one request.
 
     A change without areas costs no call and no token, and the call happens
-    once per step.  The normal review keeps its room: this is called after
-    it, and its failure never stops a finished run.
+    once per step.  R1: so does a change whose areas ask nothing — an ordinary
+    error handler and stored data without a route from outside.  The normal
+    review keeps its room: this is called after it, and its failure never
+    stops a finished run.
     """
     from src.core.orchestration.graph.reviewer import _announce, ask_reviewer, describe_change, reviewer_settings
 
@@ -244,7 +330,17 @@ async def ask_about_the_change(orchestrator: Any) -> Optional[str]:
     areas = areas_of_the_run(orchestrator)
     if not areas:
         return None  # a change without areas costs no call and no token
-    questions = questions_of(areas)
+    root = Path(str(getattr(orchestrator, "working_dir", "") or "."))
+    texts: Dict[str, str] = {}
+    for area in areas:
+        if area.path not in texts:
+            try:
+                texts[area.path] = (root / area.path).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                texts[area.path] = ""
+    questions = questions_of(areas, texts)
+    if not questions:
+        return None  # R1: no questionable area costs no call and no token
     setattr(orchestrator, _ATTR, (step, len(questions)))
     change, _size, _deleted = describe_change(orchestrator)
     prompt = build_questions_prompt(questions, change)

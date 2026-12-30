@@ -18,7 +18,7 @@ import pytest
 
 from src.core.orchestration.graph import quality_steps
 from src.core.orchestration.graph.reviewer import Review
-from src.core.security.change_review.areas import Area
+from src.core.security.change_review.areas import Area, Change, areas_of
 from src.core.security.change_review.questions import (
     Question,
     ask_about_the_change,
@@ -312,3 +312,96 @@ async def test_accept_or_ask_sends_the_open_questions_to_the_model(
     assert result["error_code"] == quality_steps.ERROR_CODE
     assert "still open" in result["error"]
     assert "show the situation with a small test" in result["error"]
+
+
+# --- R1: an ordinary error handler asks nothing by itself ---
+
+
+def _handler(path: str, line: int) -> Area:
+    return Area(path, line, "a new error handler", "A10 Mishandling of Exceptional Conditions")
+
+
+BEFORE_HANDLER = "import logging\nlogger = logging.getLogger(__name__)\n"
+#: A handler whose body handles the error: it logs it and returns.
+HANDLED = (
+    BEFORE_HANDLER
+    + "\n"
+    "\n"
+    "def load(value):\n"
+    "    try:\n"
+    "        return int(value)\n"
+    "    except ValueError:\n"
+    "        logger.warning('bad value: %s', value)\n"
+    "        return 0\n"
+)
+#: A handler whose body swallows the error: the error is dropped.
+SWALLOWED = (
+    BEFORE_HANDLER
+    + "\n"
+    "\n"
+    "def load(value):\n"
+    "    try:\n"
+    "        return int(value)\n"
+    "    except ValueError:\n"
+    "        pass\n"
+)
+
+
+def test_an_ordinary_error_handler_stays_an_area_and_asks_nothing() -> None:
+    # R1: an ordinary `except` stays an area, but gives no question by itself.
+    areas = areas_of([Change("app.py", BEFORE_HANDLER, HANDLED)])
+    handler = [a for a in areas if a.reason == "a new error handler"]
+    assert len(handler) == 1, areas  # the area stays
+    assert handler[0].line == 8
+    assert questions_of(areas, {"app.py": HANDLED}) == []
+
+
+def test_a_handler_that_swallows_its_error_asks() -> None:
+    # R1: it asks when it swallows the error — the body does nothing with it.
+    found = questions_of([_handler("app.py", 8)], {"app.py": SWALLOWED})
+    assert len(found) == 1
+    assert found[0].text.startswith("app.py:8")
+
+
+@pytest.mark.parametrize(
+    "beside",
+    [
+        Area("app.py", 3, "sign-in, session or token code: `session`", "A07 Authentication Failures"),
+        Area("app.py", 3, "a log line about sign-in, payment or rights", "A09 Security Logging and Alerting Failures"),
+        Area("app.py", 3, "a new place in `app.py`", "A01 Broken Access Control"),
+    ],
+)
+def test_a_handler_beside_sign_in_payment_or_rights_asks(beside: Area) -> None:
+    # R1: it asks when it stands beside sign-in, payment or rights.
+    found = questions_of([_handler("app.py", 8), beside], {"app.py": HANDLED})
+    assert any(q.area.reason == "a new error handler" for q in found)
+
+
+def test_stored_data_without_data_from_outside_asks_nothing() -> None:
+    # R1: reading and saving count only when the data comes from outside.
+    area = Area("repo.py", 12, "foreign data that becomes an object", "A08 Software or Data Integrity Failures")
+    assert questions_of([area], {"repo.py": "data = json.loads(text)\n"}) == []
+
+
+def test_stored_data_with_a_route_from_outside_asks() -> None:
+    area = Area("repo.py", 12, "foreign data that becomes an object", "A08 Software or Data Integrity Failures")
+    route = Area("api.py", 4, "a new place in `api.py`", "A01 Broken Access Control")
+    found = questions_of([area, route], {"repo.py": "data = json.loads(text)\n"})
+    assert any(q.area.reason == "foreign data that becomes an object" for q in found)
+
+
+def test_a_permissive_default_still_asks_by_itself() -> None:
+    # R1 exempts the ordinary handler only, not the other A10 reasons.
+    area = Area("settings.py", 5, "a default that allows", "A10 Mishandling of Exceptional Conditions")
+    assert len(questions_of([area], {"settings.py": "DEBUG = True\n"})) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_change_that_questions_nothing_costs_no_call(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    # R1: no questionable area costs no call and no token.
+    (tmp_path / "app.py").write_text(HANDLED, encoding="utf-8")
+    orch = _orch(tmp_path, _snap("app.py", BEFORE_HANDLER))
+    model = _FakeModel(monkeypatch)  # no answers: if the reviewer is called, it is seen
+    request = await ask_about_the_change(orch)
+    assert request is None
+    assert model.prompts == []
