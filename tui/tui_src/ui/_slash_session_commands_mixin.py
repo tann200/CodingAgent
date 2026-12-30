@@ -120,6 +120,10 @@ class _SlashSessionCommandsMixin(AgentAppProtocol):
                 w = Static(text, classes="system_msg", markup=True)
                 await self._mount_chat_widget(w)
 
+            elif subcmd == "approve":
+                words = _Services.approve_project(_wdir, rest.strip().lower() == "yes")
+                await self._mount_chat_widget(Static(words, classes="system_msg", markup=False))
+
             elif subcmd == "add":
                 tokens = rest.split()
                 if "--yes" in tokens:

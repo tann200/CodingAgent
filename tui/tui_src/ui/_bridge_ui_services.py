@@ -477,6 +477,22 @@ class BridgeUiServicesMixin(BridgeProviderServicesMixin, AgentBridgeProtocol):
             return []
 
     @staticmethod
+    def approve_project(workdir: Any, yes: bool) -> str:
+        """What is new or changed in the project, or, after a yes, that it is allowed."""
+        from src.core.security.project_approval import approve, waiting_in_words
+
+        try:
+            lines = waiting_in_words(workdir)
+            if yes and lines:
+                approve(workdir)
+                return "Allowed. It is used from the next start on:\n  " + "\n  ".join(lines)
+        except (OSError, ValueError) as exc:
+            return f"Could not read the approvals: {exc}"
+        if not lines:
+            return "Nothing in this project waits for an approval."
+        return "New or changed in this project, and off:\n  " + "\n  ".join(lines) + "\n\nType /mcp approve yes to allow it."
+
+    @staticmethod
     def add_mcp_server(name: str, command: list[str], workdir: Any = None) -> Path:
         """Write an MCP server through the canonical config-loader path."""
         return Path(_config_loader().add_workspace_mcp_server(name, list(command), workdir))

@@ -82,6 +82,11 @@ def add_mcp_subcommands(subparsers: Any) -> None:
         parser_action.add_argument("--scope", default=None, choices=("user", "workspace"))
         parser_action.add_argument("--json", action="store_true")
 
+    mcp_approve = mcp_sub.add_parser(
+        "approve", help="Allow servers, plugins and settings of this project that are new or were changed.")
+    mcp_approve.add_argument("--yes", action="store_true")
+    mcp_approve.add_argument("--json", action="store_true")
+
     mcp_remove = mcp_sub.add_parser("remove", help="Remove a configured MCP server.")
     mcp_remove.add_argument("name")
     mcp_remove.add_argument("--scope", default=None, choices=("user", "workspace"))

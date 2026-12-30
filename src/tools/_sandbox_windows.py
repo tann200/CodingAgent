@@ -41,6 +41,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from src.tools import git_folder
 from src.tools.windows_programs import windows_program
 
 logger = logging.getLogger(__name__)
@@ -560,6 +561,7 @@ def build_windows_wsl_bwrap_cmd(
             "--bind",
             wsl_cwd,
             wsl_cwd,
+            *(["--ro-bind", f"{wsl_cwd}/.git", f"{wsl_cwd}/.git"] if git_folder.protected(cwd) else []),
             "--chdir",
             wsl_cwd,
             "--",

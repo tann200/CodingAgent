@@ -529,6 +529,13 @@ sandbox and path rules. An untrusted project cannot change the `skills` settings
   `a && b`, `a ; b`, `2>&1` and `| head/tail/grep/wc -l`. No shell is started;
   each command passes the same checks as a separate call, all before the first
   one runs. Redirection to files, `||`, `&` and other pipes stay refused.
+- In a project started with `--trusted`, MCP servers, plugins and settings that start something or
+  widen a right are used only as they were at the first trusted start. New or changed ones stay off, because a
+  run could have written them. `codingagent mcp approve` or `/mcp approve` shows them and asks. What you add with
+  `mcp add` or in the window needs no second yes.
+- Commands of a run cannot write to `.git`. On native Windows, where no sandbox can hold them, hooks and the
+  settings of Git are put back after each command, and a deleted history is reported. The commit tool of
+  CodingAgent still works.
 - Shell sandboxing fails closed by default. Linux bwrap and enforcing macOS
   sandbox-exec provide OS containment. Windows Job Objects limit processes/UI/
   temp resources, **not kernel filesystem/network access**. Opt-in WSL2 bwrap

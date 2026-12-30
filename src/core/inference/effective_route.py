@@ -24,6 +24,7 @@ from src.core.config_loader import (
     UNTRUSTED_WORKSPACE_KEYS,
     resolve_project_config_paths,
 )
+from src.core.security.project_approval import settings_allowed
 from src.core.inference import provider_config as _provider_config
 from src.core.inference.provider_config import (
     apply_user_prefs_to_providers,
@@ -387,8 +388,9 @@ def _inspect_workspace_files(
                 workspace_error = "workspace_config_read_failed"
             continue
 
+        allowed = trusted and settings_allowed(path, workdir)
         for key, val in data.items():
-            if not trusted and key in UNTRUSTED_WORKSPACE_KEYS | _ROUTE_WORKSPACE_KEYS:
+            if not allowed and key in UNTRUSTED_WORKSPACE_KEYS | _ROUTE_WORKSPACE_KEYS:
                 ignored.append(
                     IgnoredOverride(
                         key=key,

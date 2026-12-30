@@ -29,6 +29,7 @@ from src.core.mcp.mcp_client import McpStdioClient
 from src.core.mcp.mcp_http_client import McpHttpClient
 from src.core.mcp.mcp_sse_client import McpSseClient
 from src.core.mcp.mcp_ws_client import McpWsClient
+from src.core.security.project_approval import HOW, server_allowed
 from src.core.mcp.sign_in import (
     build_sign_in_headers,
     resolve_secret,
@@ -493,6 +494,12 @@ class McpServerManager:
                         st = McpServerState(name=name, transport=transport)
                         self._states[name] = st
                         st.last_error = "Untrusted workspace MCP server (requires approval)"
+                    self._publish_status()
+                    continue
+                if not server_allowed(cfg, self._working_dir):
+                    with self._lock:
+                        self._states[name] = McpServerState(name=name, transport=transport)
+                        self._states[name].last_error = f"New or changed in this project. {HOW}"
                     self._publish_status()
                     continue
 

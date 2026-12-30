@@ -45,6 +45,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from src.core.config_loader import UNTRUSTED_WORKSPACE_KEYS
+from src.core.security.project_approval import settings_allowed
 
 logger = logging.getLogger(__name__)
 
@@ -193,7 +194,7 @@ def load_project_settings(
                     "project_settings: %s is not a JSON object, skipping", path
                 )
                 continue
-            if not effective_trusted:
+            if not (effective_trusted and settings_allowed(path, base)):
                 data = {
                     k: v for k, v in data.items() if k not in _UNTRUSTED_SETTINGS_KEYS
                 }
