@@ -31,6 +31,7 @@ _SIMPLE_COMMANDS: dict[str, tuple[str, bool]] = {
     "model": ("_slash_model", True),
     "models": ("_slash_model", True),
     "diff": ("_slash_diff", False),
+    "notes": ("_slash_notes", False),
     "unfinished": ("_slash_unfinished", True),
     "fork": ("_slash_fork", False),
     "copy": ("_slash_copy", True),

@@ -165,6 +165,15 @@ def parse_args(argv: list) -> argparse.Namespace:
     diff_parser.add_argument("--path", metavar="PATH", default=None,
                              help="Restrict the diff to a specific path.")
 
+    # S4: `notes` subcommand — the test notes of the last run (headless /notes)
+    notes_parser = subparsers.add_parser(
+        "notes",
+        help="Show the test notes of the last run in this project.",
+    )
+    notes_parser.add_argument("--workdir", metavar="DIR", default=None)
+    notes_parser.add_argument("--jira", action="store_true",
+                              help="Print the notes in the format of Jira.")
+
     # Phase 3.8: `doctor` subcommand — diagnose local model providers & validate tool schemas
     doctor_parser = subparsers.add_parser(
         "doctor",

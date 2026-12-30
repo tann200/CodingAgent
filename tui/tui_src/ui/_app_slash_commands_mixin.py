@@ -41,6 +41,7 @@ Project
 
 Changes
   /diff            what was changed in the project
+  /notes           the test notes of the last run
   /revert [id]     list saved states of the project, or go back to one
   /undo            remove your last message from the conversation
   /worktree [list|create|remove <id>]   work in a separate copy of the project

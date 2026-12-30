@@ -305,7 +305,19 @@ a model: a case is covered when a test file holds an identifier of the
 area — the words of a route address, else the file name — and one of the
 case's markers in the same file; a crude reading, bounded to 200 test
 files behind a pruning walk, and recorded as such. A task that rules
-tests out is never asked. The graph files hold no reading logic.
+tests out is never asked. S4 adds the test notes: `test_notes.py` is
+called from `build_task_receipt` when an orchestrator is passed — the
+success, graph-failure, loop-exit and headless-fallback terminal paths
+all pass it — and reads only what really happened: the run's journal for
+the changed source, the history for the test runs, the last step's review
+for its `CHECK:` lines (kept in `Review.checks`), the stashed S2 answers
+for what stayed open, and the S3 scenarios for the uncovered cases. It
+writes `.codingAgent/test-notes/<task>.md` and adds a short `test_notes`
+part to the receipt. `codingagent notes` (`src/cli/notes_cmd.py`) and the
+TUI `/notes` read the last note with `read_latest`, through
+`BridgeUiServicesMixin.test_notes_text` as the TUI boundary requires;
+`jira_text` converts headers and lists. The check-to-test matching is a crude word overlap and
+is recorded as such. The graph files hold no reading logic.
 
 The fast security scanner distinguishes checked files, intentional exclusions
 and unverified coverage; it is bounded heuristic scanning, not SAST/dependency

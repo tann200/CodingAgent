@@ -36,6 +36,8 @@ logger = logging.getLogger(__name__)
 _MOST_QUESTIONS = 4
 _TRIES = 2
 _ATTR = "_change_review_areas"
+#: Where the proved answers stay for the notes of S4.
+_ANSWERS_ATTR = "_change_review_answers"
 
 #: The question each row asks, by its OWASP category.
 _QUESTION: Dict[str, str] = {
@@ -261,6 +263,7 @@ async def ask_about_the_change(orchestrator: Any) -> Optional[str]:
         return None
     changed = [name for name, _before in files_of_the_run(orchestrator)]
     proved = [prove(answer, Path(str(getattr(orchestrator, "working_dir", "") or ".")), changed) for answer in answers]
+    setattr(orchestrator, _ANSWERS_ATTR, (step, proved))  # S4: the notes read what stayed open
     safe = sum(1 for answer in proved if answer.safe)
     seconds = round(time.perf_counter() - started, 1)
     log_event(

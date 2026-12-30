@@ -616,3 +616,122 @@ is never asked; the step is asked once, not twice.
   359 (graph ceiling 600); `scenarios.json` is data.
 - Commit: `fece8949` — this follow-up names the S3 commit above it, the
   pattern of D13, D14, D15, Q1, Q2, S1 and S2.
+
+## S4 — Test notes for each change — done
+
+`origin/review/night` had not moved (`adc2ad48`, already in the branch) and
+`main` is at `860ce294`, already merged before S3 (`f2fefd65`): no merge
+was needed for this ticket.
+
+**What was built.** `src/core/security/change_review/test_notes.py` (335
+LOC) — `build_test_notes` reads only what really happened and writes
+`.codingAgent/test-notes/<task>.md`: **What was asked** (the task, and for
+each `CHECK:` line of the reviewer which test of the run proves it),
+**Tested** (each test run with its own result), **Not tested** with the
+reason (uncovered scenarios, skipped tests, changed files no test named),
+**Try by hand** (at most five steps, each with what one should see), and
+the open questions of the design (A06). `write_test_notes` writes the file;
+`latest_note`/`read_latest` read the last one; `jira_text` converts the
+notes to the format of Jira. The wiring: `Review` keeps the reviewer's
+`CHECK:` lines (`reviewer.py`); `questions.py` stashes its proved answers
+for the notes; `build_task_receipt` takes an optional orchestrator, writes
+the notes and adds a short `test_notes` part to the receipt — the success,
+graph-failure, loop-exit and headless-fallback terminal paths all pass it.
+`codingagent notes [--jira] [--workdir]` (`src/cli/notes_cmd.py`) and the
+TUI `/notes` (registry, session mixin, help, completion) show the last
+note. The notes of the same task are written over.
+
+**Done-when, as tests.** `tests/unit/test_test_notes.py`, fourteen, all
+passing. The done-when itself: a run with one skipped test, one scenario
+without a test and one failed check — the notes say exactly that: the
+skipped test is named and not "tested", the uncovered scenario is named
+with its reason, the check says "breaks it" and "no test of this run names
+this point", and the test that ran is "tested" with its own result. With
+it the traps: a run without changed source gets no notes and no folder; a
+secret in the task is removed from the notes and the file name; at most
+five steps; the same task is written over and the last note is the last
+one; the Jira format keeps no markdown header; a run without a review says
+so; the open questions and the standing A06 question are in the notes; the
+receipt carries the part, and without an orchestrator it carries none; the
+reviewer carries its check lines for the notes. The TUI `/notes` handler
+is tested the way its user gets it: it shows the last note, and says so
+when there are none.
+
+**Findings and repairs (the break-it rule).** The audit found seven, each
+fixed and pinned: (1) the proof line of a check replaced the section
+header instead of appending to it — an index bug found by re-reading
+before the first run; (2) the unnamed-files cap was applied before the
+filter, so a file past the eighth named one could be missed — the filter
+now comes first; (3) the done-when assertion had the summary counts in the
+wrong order — the test caught it, the module was right; (4) the scoped
+ruff gate caught a `setattr` with a constant attribute — the house
+module-constant pattern restored; (5) mypy caught the receipt part
+inferring `Dict[str, object]` — annotated; (6) the e2e action inventory
+caught the advertised `/notes` without a coverage row — the row was added
+beside two real tests of the handler, which is what the inventory exists
+for; (7) the TUI boundary guard caught the `/notes` handler importing the
+backend directly — it now reads through `BridgeUiServicesMixin.
+test_notes_text`, the house pattern beside `_slash_diff`. The crudeness
+of the check-to-test matching is pinned: a requirement shares no word with
+the test command, so it says "no test of this run names this point".
+
+**Interpretations recorded.**
+
+- "Changed source" is the project's own vocabulary: `is_source`/`is_test`,
+  code suffixes only. A documents-only or `.css`-only change gets no notes
+  — the same line S1 and S3 take (no area, no scenario).
+- The check-to-test match is a crude word overlap (words of four or more,
+  the house stop-words out) between the requirement and the test command;
+  the first match is named, or the notes say no test names the point. A
+  matched test that failed says so.
+- "Try by hand" takes the reviewer's problem situations first (WHEN is the
+  step, EXPECTED is what one should see), then the uncovered scenarios:
+  the case question split at its first colon — the tail is the step, the
+  head is what one should see. At most five.
+- A skipped test is named when the output shows `file.py::test SKIPPED`;
+  otherwise its count is reported. A test that did not run is not tested.
+- The A06 question stands whenever the run has areas: whether the design
+  is the right one is a question for the owner, never a "passed" — the
+  promise `areas.py` made for S4, kept.
+- The file name is the first six words of the task, sanitised; the same
+  task is written over; "the last one" is the last by its writing time.
+- The receipt part is short: the file, the counts of tested, not tested
+  and open questions.
+- The headless-fallback path (a receipt that no terminal path built) has
+  no state: its notes lose the task text and the history and say so —
+  "The task of this run was not recorded in the notes."
+- The second opinion has its own `CHECK:` lines about versions; "the
+  reviewer" is `reviewer.py`, whose lines the notes use.
+
+**Proof.**
+
+- `python -m pytest tests/unit/test_test_notes.py` → `14 passed`; with the
+  S1–S3 and reviewer regressions (`test_change_areas.py`,
+  `test_change_questions.py`, `test_change_scenarios.py`,
+  `test_corrections_of_the_day.py`, `test_guards_do_no_harm.py`,
+  `test_reviewer.py`, `test_fewer_wasted_turns.py`, `test_dead_code.py`,
+  `test_quality_steps.py`) → `192 passed`; the e2e action inventory →
+  `173 passed` (its per-row test gained one instance with the new `notes`
+  row).
+- Whole suite after the ticket: `python -m pytest tests/unit -q
+  -p no:logging --timeout=600 -o addopts= --tb=line` →
+  `23 failed, 7301 passed, 64 skipped in 1774.40s (0:29:34)`. All
+  twenty-three are the environment failures of the baseline (10 basalt +
+  10 strata live provider, 3 R5 job-object paths); none is of this branch.
+  The passed count is the 7287 of the S3 run plus the 14 tests of this
+  ticket. The suite ran twice: the first completed run
+  reported the boundary-guard finding (7) above among its failures
+  (`24 failed, 7300 passed`); after the fix, the run above is against the
+  final staged code. The two earlier runs were stopped or superseded when
+  the two TUI handler tests, their inventory row and the guard fix landed
+  mid-run.
+- `python scripts/gates.py lint` → `all gates passed`.
+  `python scripts/gates.py types` → `all gates passed` (462 + 14 source
+  files, no issues).
+- CLI smoke, as a user gets it: `codingagent notes --workdir <dir>` prints
+  the last note; `--jira` prints its Jira format; an empty project exits 1
+  with "No test notes yet".
+- Module sizes: `test_notes.py` 335 LOC (ceiling 800); `task_receipt.py`
+  673 (ceiling 800); `notes_cmd.py` 37.
+- Commit: COMMIT-HASH-4 — this follow-up names the S4 commit above it, the
+  pattern of D13, D14, D15, Q1, Q2, S1, S2 and S3.

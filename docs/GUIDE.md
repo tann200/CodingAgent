@@ -392,6 +392,19 @@ a unit test before an API test, an API test before a browser test. The tests are
 computer — its test client or a started copy — never a request to a deployed server, and the values are harmless
 examples that show a behavior, no working attack on a named product.
 
+After a run with changed source the harness writes test notes: `.codingAgent/test-notes/<task>.md`, and leaves a
+short part in the receipt. The notes are written for a tester who does not know the code, and everything in them
+comes from what really happened. **What was asked** — the task, and for each `CHECK:` line of the reviewer which
+test of the run proves it; a test proves a point only when its command shares a word with the point, a crude match
+and said so. **Tested** — each test run, with its own result. **Not tested**, with the reason — the scenarios no
+test covers, the tests that were skipped (a test that did not run is not "tested"), and the changed files that no
+test run named. **Try by hand** — at most five steps, from the situations of the reviewer's problems and the
+uncovered scenarios, each with what one should see. Then the open questions of the design (A06): the questions the
+reviewer left open, and the one question no line answers — whether the design is the right one belongs to the
+owner, and the harness never says "passed" for it. `codingagent notes` and the TUI `/notes` show the last note;
+`codingagent notes --jira` prints it in the format of Jira. The notes of the same task are written over: the last
+note is the last one.
+
 The reviewer is one separate model call that sees only the task and the change, and has
 no tools. It reports at most three problems, and the model that made the change must
 reproduce a problem before fixing it. The reviewer has to quote the task, and the task

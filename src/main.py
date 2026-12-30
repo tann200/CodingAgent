@@ -259,6 +259,12 @@ def main(argv: Optional[list] = None) -> int:
 
         return run_diff(args)
 
+    # S4: Dispatch `notes` subcommand
+    if getattr(args, "subcommand", None) == "notes":
+        from src.cli.notes_cmd import run_notes
+
+        return run_notes(args)
+
     # Phase 3.8: Dispatch `doctor` subcommand
     if getattr(args, "subcommand", None) == "doctor":
         from src.cli.doctor_cmd import run_doctor

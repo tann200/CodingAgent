@@ -601,6 +601,7 @@ def run_headless(
                     result=result,
                     clock=_clock_end,
                     task_id=tid_str,
+                    orchestrator=orch,
                 )
             elif _clock_end is not None:
                 result["receipt"]["timings"] = _clock_end.to_timings_dict()

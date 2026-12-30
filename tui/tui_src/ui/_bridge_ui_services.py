@@ -610,6 +610,15 @@ class BridgeUiServicesMixin(BridgeProviderServicesMixin, AgentBridgeProtocol):
         return dict(result) if isinstance(result, dict) else {}
 
     @staticmethod
+    def test_notes_text(workdir: Any) -> str:
+        """The test notes of the last run in a project (S4); "" when there are none."""
+        mod = _load_backend_module(
+            "src.core.security.change_review.test_notes",
+            "src/core/security/change_review/test_notes.py",
+        )
+        return mod.read_latest(Path(str(workdir))) or ""
+
+    @staticmethod
     def create_worktree_manager(workdir: Any) -> Any:
         mod = _load_backend_module(
             "src.core.orchestration.git_worktree_manager",

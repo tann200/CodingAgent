@@ -305,6 +305,10 @@ SLASH_COVERAGE: dict[str, Coverage] = {
         test=f"{_SETTLEMENT}::test_failed_edit_receipt_matches_disk",
         error=f"{_STREAM}::test_diff_outside_repository",
     ),
+    "notes": Coverage(
+        test="tests/unit/test_test_notes.py::test_the_tui_notes_command_shows_the_last_note",
+        error="tests/unit/test_test_notes.py::test_the_tui_notes_command_says_when_there_are_none",
+    ),
     "fork": Coverage(
         test=f"{_SYSTEM}::test_tui_e2e_real_session_screen_timeline_fork_and_git_revert",
         error=f"{_FORK_ISOLATION}::test_fork_session_assigns_new_unique_session_id",
