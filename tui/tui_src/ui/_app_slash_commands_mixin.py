@@ -68,6 +68,7 @@ Setup
   /doctor          find problems with the setup
   /theme [name]    colors
   /mcp             open the MCP server screen; or: list | add <name> <cmd…> | status | approve
+  /turbo [on|off]  run commands without asking, until you switch it off
   /skills [name]   list the skills; run one with /<skill-name> <task> (also /skill)
   /security [all|diff|secrets|sast|deps] [path]   look for security problems
 

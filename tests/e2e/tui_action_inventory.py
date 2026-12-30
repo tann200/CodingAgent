@@ -82,6 +82,10 @@ BINDING_COVERAGE: dict[str, Coverage] = {
         test=f"{_SELF}::test_binding_key_dispatches_once",
         error=f"{_SYSTEM}::test_tui_e2e_interactive_bash_approval_deny_and_allow_buttons",
     ),
+    "toggle_turbo": Coverage(
+        test="tests/e2e/test_tui_trust_and_calm.py::test_turbo_asks_nothing_shows_itself_and_ends",
+        error="tests/unit/test_session_approvals.py::test_turbo_leaves_out_the_question_but_not_the_checks",
+    ),
     "toggle_sidebar": Coverage(
         test=f"{_SIDEBAR}::test_sidebar_breakpoint_override_and_queue",
         error=f"{_JOURNEYS}::test_menu_navigation_and_responsive_sidebar",
@@ -252,6 +256,10 @@ SLASH_COVERAGE: dict[str, Coverage] = {
     "thoughts": Coverage(
         test="tests/e2e/test_tui_shows_the_work.py::test_thinking_tools_files_and_tasks_are_shown",
         error_na="Only shows or hides lines; another word is refused with a note.",
+    ),
+    "turbo": Coverage(
+        test="tests/e2e/test_tui_trust_and_calm.py::test_turbo_asks_nothing_shows_itself_and_ends",
+        error="tests/unit/test_session_approvals.py::test_turbo_leaves_out_the_question_but_not_the_checks",
     ),
     "tasks": Coverage(
         test="tests/e2e/test_tui_shows_the_work.py::test_thinking_tools_files_and_tasks_are_shown",

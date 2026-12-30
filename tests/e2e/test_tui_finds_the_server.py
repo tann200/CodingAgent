@@ -123,6 +123,7 @@ async def test_a_server_that_moves_is_found_after_the_failed_message(chosen, ser
     app = AgentApp(working_dir=chosen, trusted=True)
     async with app.run_test(size=(120, 40), notifications=True) as pilot:
         assert await _wait_until(pilot, lambda: "No other model server" in visible_text(app), timeout=20)
+        assert await _wait_until(pilot, lambda: "not connected" in str(app.query_one("#sb_provider").render()), timeout=20)
         basalt = servers("basalt", MODEL)
         ports(monkeypatch, basalt.port)
         await pilot.press(*"hello", "enter")

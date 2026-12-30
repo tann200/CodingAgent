@@ -55,6 +55,7 @@ from src.core.inference.provider_probe import (
     publish_unknown_provider_status as _publish_unknown_provider_status,
     run_provider_probe_cycle as _run_provider_probe_cycle,
     should_probe_provider as _should_probe_provider,
+    to_ask as _to_ask,
     validate_provider_connection as _validate_provider_connection,
 )
 from src.core.messaging.event_types import ModelRoutingComplete, ProviderConfigMissing
@@ -749,7 +750,7 @@ class ProviderManager(ProviderManagerProtocol):
         _disable_probes = os.environ.get("CODINGAGENT_DISABLE_BACKGROUND_PROBES", "").strip().lower()
         if run_probe_cycle is _run_provider_probe_cycle and _disable_probes in ("1", "true", "yes"):
             return
-        asked = self._providers if providers is not None else self._in_use_or_far_away(entries)
+        asked = self._providers if providers is not None else _to_ask(self._providers, entries, self.get_active_provider_name())
         run_probe_cycle(
             providers=entries,
             providers_map=asked,
@@ -787,17 +788,6 @@ class ProviderManager(ProviderManagerProtocol):
             has_credentials_fn=_provider_has_credentials,
             remember_discovered_models_fn=_remember_discovered_models,
         )
-
-    def _in_use_or_far_away(self, entries: List[Dict[str, Any]]) -> Dict[str, Any]:
-        """Servers on this computer that are not chosen are not asked at the start; the list of models asks them (F2)."""
-        from src.core.inference.server_context import is_local_server
-
-        active = self.get_active_provider_name()
-        here = {
-            canonical_provider(entry.get("name") or entry.get("type") or "")
-            for entry in entries if isinstance(entry, dict) and is_local_server(entry.get("base_url"))
-        }
-        return {key: adapter for key, adapter in self._providers.items() if not active or key == active or key not in here}
 
     async def reload(self) -> None:
         """Force reloading providers.json even if already initialized."""

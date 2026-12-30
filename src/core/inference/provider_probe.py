@@ -7,6 +7,18 @@ from src.core.inference._protocols import LockProtocol
 from src.core.messaging.event_types import ProviderContextWindow, ProviderModelsCached, ProviderModelsEmpty, ProviderModelsList, ProviderStatusChanged
 
 
+def to_ask(adapters: dict[str, Any], entries: Sequence[Any], active: Optional[str]) -> dict[str, Any]:
+    """Servers on this computer that are not chosen are not asked at the start; the list of models asks them (F2)."""
+    from src.core.inference.provider_config import canonical_provider_name
+    from src.core.inference.server_context import is_local_server
+
+    here = {
+        canonical_provider_name(str(entry.get("name") or entry.get("type") or ""))
+        for entry in entries if isinstance(entry, dict) and is_local_server(entry.get("base_url"))
+    }
+    return {key: adapter for key, adapter in adapters.items() if not active or key == active or key not in here}
+
+
 def should_probe_provider(
     *,
     provider_config: Optional[dict],
