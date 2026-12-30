@@ -669,7 +669,7 @@ def run_headless(
         from src.core.security.redaction import redact_data, redact_secrets
 
         if not dry_run:
-            save_run(workdir, _run_messages, result, _usage_summary, _stored_session_id if resume_session else "")
+            save_run(workdir, _run_messages, result, _usage_summary, _stored_session_id or "")
 
         if _headless_status != "complete" and not _usage_summary["llm_calls"] and not _output_tokens:
             # No answer at all: say so when the server is simply not running,

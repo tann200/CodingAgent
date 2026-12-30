@@ -20,6 +20,7 @@ import tempfile
 from pathlib import Path
 from typing import Dict, Any, Optional
 
+from src.tools.text_encoding import check_letters, encoding_for, encoding_of
 from src.tools._edit_matcher import (  # noqa: F401
     _EditMatch,
     _LINE_NUM_PREFIX_RE,
@@ -37,7 +38,7 @@ from src.tools._edit_matcher import (  # noqa: F401
 
 
 def _atomic_write(
-    path: Path, content: str, encoding: str = "utf-8",
+    path: Path, content: str,
 ) -> None:
     """Write *content* to *path* atomically using a sibling temp file + os.replace.
 
@@ -54,6 +55,8 @@ def _atomic_write(
     except ImportError:
         pass
 
+    encoding = encoding_for(_target)
+    check_letters(content, encoding, _target.name)
     orig_mode: Optional[int] = None
     try:
         if _target.exists():
@@ -256,20 +259,21 @@ def _read_original_content(p: Path) -> tuple[Optional[str], Optional[Dict[str, A
     try:
         with p.open("rb") as fh:
             header = fh.read(512)
-            if b"\x00" in header:
+            if b"\x00" in header and encoding_of(header, cut=True) is None:
                 return None, {
                     "path": str(p),
                     "status": "error",
                     "error": f"Cannot edit binary file: '{p.name}'. Editing binary files as text is not supported.",
                 }
             raw = header + fh.read()
-        try:
-            return raw.decode("utf-8"), None
-        except UnicodeDecodeError:
+        encoding = encoding_of(raw)
+        if encoding is not None:
+            return raw.decode(encoding), None
+        else:
             return None, {
                 "path": str(p),
                 "status": "error",
-                "error": f"Cannot edit binary or non-UTF-8 file: '{p.name}'. File is not valid UTF-8.",
+                "error": f"Cannot edit '{p.name}': it is not a text file (not valid UTF-8 or another known encoding).",
             }
     except Exception as exc:
         return None, {
