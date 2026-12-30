@@ -180,6 +180,7 @@ class ApprovalBar(Vertical):
             covers = self.query_one("#approval_bar_covers", Static)
             covers.update(f"This session: {', '.join(item.covers)}")
             covers.display = bool(item.covers)
+            hint = "" if item.covers else hint
             if lines > 7 or len(item.summary) > 400:
                 hint += "[dim], ↑↓ reads on[/]"
             self.query_one("#approval_bar_hint", Static).update(hint)

@@ -106,7 +106,7 @@ class BashBlock(Vertical):
         t = Text()
         if self.collapsed and self._tail and len(lines) > self._tail:
             t.append(f"({len(lines) - self._tail} earlier lines, click to show all)\n", style="dim")
-            t.append("\n".join(lines[-self._tail:]))
+            t.append("\n".join(line if len(line) <= 160 else line[:159] + "…" for line in lines[-self._tail:]))
         elif self.collapsed and len(lines) > MAX_VISIBLE_LINES:
             visible = lines[:MAX_VISIBLE_LINES]
             hidden = len(lines) - MAX_VISIBLE_LINES
