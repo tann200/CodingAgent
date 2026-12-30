@@ -450,21 +450,16 @@ def test_the_projects_own_environment_runs_its_own_tests(tmp_path, monkeypatch):
     venv_python.touch()
     probes: List[List[str]] = []
 
-    def fake_subprocess(cmd: Any, **kwargs: Any) -> Any:  # noqa: ANN202
-        probes.append([str(part) for part in cmd])
-        return SimpleNamespace(returncode=0, stdout="", stderr="")
-
-    monkeypatch.setattr(proof.subprocess, "run", fake_subprocess)
     runs: List[List[str]] = []
 
     def fake_run(cmd: List[str], cwd: Path, timeout: int) -> Tuple[int, str]:  # noqa: ANN202
-        runs.append([str(part) for part in cmd])
+        (probes if "-c" in cmd else runs).append([str(part) for part in cmd])
         return 0, "1 passed"
 
     monkeypatch.setattr(proof, "_run", fake_run)
     orch = _orch(tmp_path, _snap("calc.py", OLD_CALC), _snap("tests/test_calc.py", None, False))
     assert proof.prove(orch, 120).status == "proved_nothing"
-    # The probe asked whether the project's environment has pytest …
+    # The probe asked, in the sandbox, whether the project's environment has pytest …
     assert probes and probes[0][0] == str(venv_python)
     assert "-c" in probes[0]
     # … and both test runs — with the change and on the old source — are its.

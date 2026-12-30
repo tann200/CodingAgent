@@ -421,7 +421,7 @@ a unit test before an API test, an API test before a browser test. The tests are
 computer — its test client or a started copy — never a request to a deployed server, and the values are harmless
 examples that show a behavior, no working attack on a named product.
 
-After a run with changed source the harness writes test notes: `.codingAgent/test-notes/<task>.md`, and leaves a
+After a run with changed source (not with `--private`) the harness writes test notes: `.codingAgent/test-notes/<task>.md`, and leaves a
 short part in the receipt. The notes are written for a tester who does not know the code, and everything in them
 comes from what really happened. **What was asked** — the task, and for each `CHECK:` line of the reviewer which
 test of the run proves it; a test proves a point only when its command shares a word with the point, a crude match

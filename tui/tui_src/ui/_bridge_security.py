@@ -18,12 +18,19 @@ from ._bridge_ui_services import _load_backend_module
 
 _PROFILES = "src.core.security.change_review.profiles"
 _PROFILES_PATH = "src/core/security/change_review/profiles.py"
+_PREFS = "src.core.user_prefs"
+_PREFS_PATH = "src/core/user_prefs.py"
 _SETUP = "src.core.security.change_review.setup_questions"
 _SETUP_PATH = "src/core/security/change_review/setup_questions.py"
 
 
 class BridgeSecurityMixin(AgentBridgeProtocol):
     """The project-setup services the TUI needs (S8)."""
+
+    @staticmethod
+    def show_settings_notices(show: Any) -> None:
+        """What goes wrong with the settings file is said in the window, not only in the log."""
+        _load_backend_module(_PREFS, _PREFS_PATH).on_notice = show
 
     @staticmethod
     def project_setup_notice(workdir: Any) -> Any:

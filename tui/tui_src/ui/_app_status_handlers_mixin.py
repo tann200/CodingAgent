@@ -317,6 +317,12 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         """S8 item 1: the workspace is ready — look for the project's
         profile(s) in the background; the line never delays the first answer."""
         self._pending_setup = None  # S8 item 2: nothing is held yet
+        from ._bridge_security import BridgeSecurityMixin
+
+        try:
+            BridgeSecurityMixin.show_settings_notices(lambda words: self.post_message(NotificationEvent("warning", words)))
+        except Exception:
+            pass  # mock mode has no settings file
         self._start_project_detection(str(getattr(event, "working_dir", "") or "."))
 
     @work(thread=True, group="project_setup", exclusive=True)
