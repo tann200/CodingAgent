@@ -14,6 +14,7 @@ try:
 except ImportError:
     _yaml = None  # type: ignore[assignment]
 
+from src.tools.hidden_program import program_not_visible
 from src.tools._verification_formatters import (  # noqa: F401
     _get_cmd,
     _get_config,
@@ -467,6 +468,8 @@ def _run_ruff(workdir: str, fix: bool = False) -> Dict[str, Any]:
     proc = _run_subprocess(
         cmd, cwd=workdir, capture_output=True, text=True, check=False, timeout=60
     )
+    if program_not_visible(proc):
+        return {"status": "skipped", "errors": []}
     errors = _parse_ruff_output(proc.stdout)
     return {
         "status": "ok" if proc.returncode == 0 else "fail",
@@ -490,6 +493,8 @@ def _run_eslint_internal(workdir: str) -> Dict[str, Any]:
     proc = _run_subprocess(
         cmd, cwd=workdir, capture_output=True, text=True, check=False, timeout=60
     )
+    if program_not_visible(proc):
+        return {"status": "skipped", "errors": []}
     errors = _parse_eslint_compact(proc.stdout + proc.stderr)
     return {
         "status": "ok" if proc.returncode == 0 else "fail",
@@ -512,6 +517,8 @@ def _run_tsc_internal(workdir: str) -> Dict[str, Any]:
     proc = _run_subprocess(
         cmd, cwd=workdir, capture_output=True, text=True, check=False, timeout=120
     )
+    if program_not_visible(proc):
+        return {"status": "skipped", "errors": []}
     errors = _parse_tsc_output(proc.stdout + proc.stderr)
     return {
         "status": "ok" if proc.returncode == 0 else "fail",

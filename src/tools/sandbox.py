@@ -42,7 +42,7 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
-from src.tools import git_folder
+from src.tools import git_folder, hidden_program
 
 _ORIG_SUBPROCESS_RUN = subprocess.run
 _CHECK_SCRIPTS = Path(__file__).resolve().parents[1] / "config" / "packs"  # beside Python in a package, elsewhere in a source folder
@@ -607,7 +607,7 @@ def run_sandboxed(
                     pass
             full_cmd = prefix + ["--"] + cmd
             result = _run_subprocess_proc_group(full_cmd, cwd=cwd, timeout=timeout, **kwargs)
-            # CompletedProcess has no declared isolation fields; stamp the receipt.
+            hidden_program.say_not_visible(result, cmd[0])
             setattr(result, "sandbox_enforced", True)  # noqa: B010 -- dynamic receipt stamp on stdlib CompletedProcess
             return result
         except FileNotFoundError:

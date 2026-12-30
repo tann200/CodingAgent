@@ -101,6 +101,8 @@ def run_targeted_ruff(unverified_paths: Iterable[str], workdir: Path) -> Dict[st
         check=False,
         timeout=45,
     )
+    if verification_tools.program_not_visible(proc):
+        return {"status": "skipped", "checked_files": 0, "errors": []}
     return {
         "status": "ok" if proc.returncode == 0 else "fail",
         "command": shlex.join(cmd),
