@@ -192,6 +192,25 @@ _PRIMARY_PROFILES: dict[str, ModelProfile] = {
         native_tool_format="qwen3",
         weights_gb=15.5,
     ),
+    # The abliterated Qwen4 on the second local Basalt server (port 8081).
+    # The conf is the OpenCode provider of the same name: context 300000;
+    # the shape is the base model's, the abliteration changes no sizing.
+    "qwen4-35b-a3b-abliterated": ModelProfile(
+        name="qwen4-35b-a3b-abliterated",
+        architecture=Architecture.MOE,
+        params_total=35.0,
+        params_active=3.0,
+        quantization="q4",
+        reasoning_score=0.92,
+        tool_call_reliability=0.90,
+        max_context=300000,
+        kv_per_token_mb=0.02,
+        tool_limit=14,
+        max_turns=36,
+        thinking_mode=ThinkingMode.AUTO,
+        native_tool_format="qwen3",
+        weights_gb=15.5,
+    ),
     "gemma-4-4b": ModelProfile(
         name="gemma-4-4b",
         architecture=Architecture.DENSE,

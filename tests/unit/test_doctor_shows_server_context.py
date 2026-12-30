@@ -25,8 +25,13 @@ def server_url() -> Iterator[str]:
             pass
 
         def do_GET(self) -> None:
-            row = {"id": "qwen4-35b-a3b", "context_length": 300_000, "meta": {"n_ctx": 300_000}}
-            body = json.dumps({"object": "list", "data": [row]}).encode()
+            # The bundled conf has two Basalt models; the simulated server
+            # serves both, as the two Basalt servers do (ports 8080 and 8081).
+            rows = [
+                {"id": "qwen4-35b-a3b", "context_length": 300_000, "meta": {"n_ctx": 300_000}},
+                {"id": "qwen4-35b-a3b-abliterated", "context_length": 300_000, "meta": {"n_ctx": 300_000}},
+            ]
+            body = json.dumps({"object": "list", "data": rows}).encode()
             self.send_response(200)
             self.send_header("content-length", str(len(body)))
             self.end_headers()
@@ -43,6 +48,9 @@ def test_the_shipped_settings_are_understood() -> None:
     entries = {str(e.get("name")).lower(): e for e in doctor_cmd.load_providers_config()}
     assert entries["basalt"]["type"] == "openai_compat"
     assert "8080" in entries["basalt"]["base_url"]
+    abliterated = entries["basalt qwen4 abliterated (local)"]
+    assert abliterated["type"] == "openai_compat"
+    assert "8081" in abliterated["base_url"]
 
 
 def test_report_shows_working_and_server_size(server_url: str, capsys: pytest.CaptureFixture[str]) -> None:

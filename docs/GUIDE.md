@@ -32,9 +32,10 @@ Never commit keys into workspace config, prompts, tests or result artifacts.
 
 Model calls carry a per-attempt read window scaled to the provider class:
 bundled local engines and presets (`llama_server`, `mlx`, `strata`, `basalt`,
-`litellm`, `ollama`, or an unset provider) allow `CODINGAGENT_LOCAL_TIMEOUT`
-seconds (default 600) for silent prefill and slow decode; hosted providers
-default to 120 seconds. The project setting `max_llm_wait_seconds` overrides
+`basalt_qwen_abliterated`, `litellm`, `ollama`, or an unset provider) allow
+`CODINGAGENT_LOCAL_TIMEOUT` seconds (default 600) for silent prefill and slow
+decode; hosted providers default to 120 seconds. The project setting
+`max_llm_wait_seconds` overrides
 both (`0` removes the turn deadline). Transient network failures — including
 read timeouts during slow generation — retry with bounded backoff before the
 turn fails, and the turn-level deadline covers that retry chain.
@@ -174,6 +175,14 @@ size apply.
 
 On Basalt, a 35B model also gets its own earlier thinking back with each request.
 `"keepThinking": false` in the provider entry turns that off.
+
+The bundled `basalt_qwen_abliterated` provider is the second local Basalt
+server, on port 8081, and serves the abliterated Qwen4 35B A3B. Its conf is a
+copy of the OpenCode provider of the same name: context 300000
+(`"modelContextLimits"`), pictures in (`"imageModels"` — known without asking),
+reasoning on, and the Basalt thinking behaviour above. It is not the active
+provider until you choose it in Settings or `codingagent setup`; streaming and
+the local read window class include it, because it is on this computer.
 
 `--version` prints the version. Output sent to a file or a pipe is UTF-8 without
 color codes; `NO_COLOR=1` turns colors off in a terminal too.
