@@ -110,6 +110,9 @@ class AppAnswerActionsMixin(AgentAppProtocol):
         from .components.chat_input import ChatTextArea
 
         area = self.query_one("#user_input", ChatTextArea)
+        # S8 review point 2: a picked option is the next message — the
+        # conversation has begun; the setup questions never hold it.
+        self._conversation_started = True
         self.post_message(ChatTextArea.Submitted(answer, area))
 
 

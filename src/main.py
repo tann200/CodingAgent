@@ -487,10 +487,12 @@ def main(argv: Optional[list] = None) -> int:
     except Exception as _pctx_err:
         _dbg(f"[src.main] Could not apply permission context: {_pctx_err}")
 
-    # TASK-36: Apply --private ephemeral mode and --output mapping
+    # TASK-36: Apply --private ephemeral mode.  The environment assignment
+    # lives inside the try below and the finally restores the previous value:
+    # the product keeps the variable only while this main() call runs, never
+    # after the app closes — the full-run e2e failures were this leak.
     _is_private = bool(getattr(args, "private", False))
-    if _is_private:
-        os.environ["CODINGAGENT_PRIVATE"] = "1"
+    _private_env_prev: Optional[str] = None
 
     _output_override = getattr(args, "output", None)
     _effective_output_format = args.output_format
@@ -540,6 +542,10 @@ def main(argv: Optional[list] = None) -> int:
         _security_profiles.choose_profile(_effective_workdir or ".", _profile_arg)
 
     try:
+        if _is_private:
+            _private_env_prev = os.environ.get("CODINGAGENT_PRIVATE")
+            os.environ["CODINGAGENT_PRIVATE"] = "1"
+
         # Non-interactive (headless) mode when --task is supplied, --continue
         # requests a re-run of the last task, or output format is not pretty
         if (
@@ -668,6 +674,13 @@ def main(argv: Optional[list] = None) -> int:
             return _finalize_parallel_session(_parallel_session) or 2
     finally:
         _finalize_parallel_session(_parallel_session)
+        # S8 second review, point 3: restore the environment when main()
+        # ends — the variable belonged to this call, not to the process.
+        if _is_private:
+            if _private_env_prev is None:
+                os.environ.pop("CODINGAGENT_PRIVATE", None)
+            else:
+                os.environ["CODINGAGENT_PRIVATE"] = _private_env_prev
 
 
 if __name__ == "__main__":

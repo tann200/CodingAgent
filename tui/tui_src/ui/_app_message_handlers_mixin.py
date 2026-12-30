@@ -320,6 +320,7 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         self._run_clock(True)
 
         self._last_task_text = val
+        self._conversation_started = True  # S8 review point 2: the conversation begins
         sent = self._bridge.send_prompt(val)
         if not sent:
             self._run_clock(False)

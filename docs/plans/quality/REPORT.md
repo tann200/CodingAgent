@@ -1156,6 +1156,372 @@ pass in it, and the settings-failure flake passed without a rerun.
 **Commits.** S7: `3fd9e51d`. The architecture record: `b49b2a75`. The
 provider tests: `6261ea50`.
 
+## S8 — A project is set up by itself — done
+
+**The ticket (owner, 2026-12-29).** The harness looks first, decides, and
+shows one line; it asks only what it cannot see. (1) A project opened for
+the first time: find the profile from the packs, the packages and the areas
+in the code, let it count at once; one line above the input; `Enter` on the
+empty input keeps it, `F6` changes it; the line goes away with the first
+message and does not come back. (2) An empty folder: at most three questions
+with buttons before the work — what it will be; sign-in, payments or personal
+data; who will use it; `Esc` skips them; what the task says already is not
+asked; without a window (`--task`) nothing is asked — the receipt says what
+was assumed and `--profile` sets it. (3) The project changes: a stricter
+profile's points are added by themselves, with one line; points are never
+removed. (4) `/project` shows where each point comes from (found, chosen,
+always) and since when. Done when: eight invented projects get the right
+profile, two unclear ones get none, and a user who never reads the line has
+the safe setting.
+
+**The harness looks first.** `detect_and_store` (profiles.py) walks at most
+200 files and 2.0 seconds, stores the found profiles additively (a `profiles`
+list with `source: found|chosen` and `since`, beside the legacy `profile`
+key), grows an explicit required list at write time, and never removes a
+point. The TUI shows the one line only on a first open or when profiles are
+new; an off project is silent; the first message dismisses it for good.
+A moved or copied folder is a new project (its key is new).
+
+**The empty folder asks.** `setup_questions.py`: at most three questions;
+the task text fills what it already says (whole-word, best-effort); a
+greeting, a plain question or a lone word is chat — no project, no questions.
+`Esc` once skips the questions and the held first task runs exactly once;
+`Esc` twice inside the grace window stops the task, stores nothing and puts
+the task text back in the input. A command typed on the question bar runs as
+a command and the question stays. The window closing mid-questions leaves
+the next start unbroken. `--task` in an empty folder is asked nothing — the
+receipt's new `security_setup` key says what was assumed (the S7 test pins
+`"security" not in on`, so the receipt line lives in its own key).
+
+**The project changes and `/project`.** A stricter part that appears adds
+its points with one line. A bare `/project` shows the provenance — each
+profile and required point, found/chosen/always, and since when; an off
+project says so. `/project <folder>` keeps opening another project.
+
+**The owner's review of the triage — the three fixes, named.**
+
+1. *Dead-code dynamic root.* `src.core.security.change_review.setup_questions`
+   joined `_DYNAMIC_IMPORT_ROOTS` in `tests/unit/test_dead_code.py`: the TUI
+   bridge reaches it through `_load_backend_module` string loads, so the
+   static graph has no import edge; baselining it in `_KNOWN_DEAD` would be
+   a lie. Changed test:
+   `tests/unit/test_dead_code.py::TestNoNewDeadCode::test_unreachable_set_matches_reviewed_baseline`.
+2. *The locked prefs read-modify-write (point 2) — the real bug.*
+   `set_project_security` loaded the whole preferences file, changed one
+   part and saved the whole file with no lock: a window saving server,
+   model, key or address between that load and that save was written back
+   over (the owner reproduced it on `f8ff6b9`: the user chose "basalt" and
+   the file said "old"). `user_prefs.update_prefs` is now the one locked
+   read-modify-write — a thread lock in this process plus a `FileLock`
+   against other processes, so two open windows serialize — it loads fresh,
+   applies the change and saves. `set_project_security`, the setup answers,
+   the skip marker, the detection, every window save of server, model, key
+   or address (`save_provider_edits`, the provider switch, the setup screen's
+   route commit and dismissal, the own-server writers, the provider-manager
+   and provider-config persist paths) and every `UserPrefs` setter go
+   through it. Test first:
+   `tests/unit/test_prefs_locked_update.py` — `test_the_reproduction_the_owner_saw_on_f8ff6b9`,
+   `test_a_user_save_between_the_workers_load_and_save_keeps_both`,
+   `test_two_threads_saving_different_keys_lose_nothing`,
+   `test_two_open_windows_lose_nothing`; with the writer reverted to the
+   unlocked form the interleaving test fails (the window's save does not
+   wait), with the locked form all four pass. `tests/unit/test_local_setup.py`
+   keeps the check that every setting except `security` is unchanged
+   (`_prefs_without_security`).
+3. *Settlement skip marker.* The journey test is about the gate interrupt,
+   so the questions are already skipped before the app starts. Changed test:
+   `tests/e2e/test_tui_settlement_journeys.py::test_pending_gate_interrupt_and_other_session`.
+
+**The e2e failure comparison (owner review, points 3 and 4).** The 24
+failures were not proven load flakes: passing alone also fits a real fault.
+With nothing else running on the PC, the 8 e2e files of the failures in one
+fixed order, one after another: on `f8ff6b9` in a separate worktree
+**262 passed, 0 failed**; on the final S8 tree **264 passed, 0 failed** —
+both failure lists empty. The full suite tells the rest: the pre-point-2
+tree failed **24** (8040 passed), the final tree failed **26** (8042
+passed) — the same 24, plus the unit module-size failure (fixed in the
+commit: `provider_manager.py` 807 → 796 lines) plus
+`test_tui_every_option.py::test_the_context_limit_reaches_the_agent_and_the_window`
+(`KeyError: 'basalt'`, intermittent in the full run: it passed in the traced
+rerun on the same tree and passes in isolation; the trace below attributes
+it to the preferences-file loss). The full-suite run on `f8ff6b9` attributes
+them: **1 failed, 8041 passed, 87 skipped, 43 deselected in 1893.65s
+(0:31:33)** — `tests/e2e/test_tui_first_day.py::test_first_day_break_very_long_task[size0]`
+(`textual.css.query.NoMatches: No nodes match '#sb_task_status'`). The two
+lists are disjoint: all 26 S8-tree failures pass on `f8ff6b9`, and the
+baseline's single failure passes on the S8 tree in both S8-tree full runs.
+Per the owner's rule 3 this is "different tests fail each time" — both
+lists are above — and the S8-side 26 are caused by S8 commit 2
+(`adb67cc7`): they pass on the baseline tree under the same command, order
+and load. The baseline's single failure is older than commit 2 (it fails
+without it) and is not chased further: it passes on the tree under review.
+
+The final run's failure list, first error lines, grouped by cause (the
+pre-point-2 list is the same 24 without the two new ones):
+
+- *The session sidebar is not in the state the test sees* (9):
+  `test_tui_action_inventory.py::test_session_fields_are_reachable`
+  (`AssertionError: ('sessions', 'jump_to_latest_btn')`),
+  `test_tui_layout_journeys.py::test_responsive_controls_and_unicode` ×6
+  (`textual.css.query.NoMatches: No nodes match '#sessions_search'`),
+  `test_tui_user_journeys.py::test_menu_navigation_and_responsive_sidebar`
+  (same `NoMatches '#sessions_search'`).
+- *The menu-focus journey does not reach its screen* (6):
+  `test_tui_menu_focus.py::test_modal_escape_restores_draft_and_cursor[ctrl+r]`
+  (`assert Screen(id='_default') is not Screen(id='_default')`),
+  `::test_session_arrows_move_one_row_and_search_resets` (`assert False`),
+  `::test_session_selection_stays_visible_beyond_first_page`
+  (`assert 'Journey 22' in ...` — the visible text carries the S8 detection
+  line), `::test_empty_session_new_dispatches_once` ×3
+  (`assert 'Start new session' in ...`).
+- *One assertion each:* `test_tui_first_day.py::test_first_day_open_old_conversation[size0/size1]`
+  (`assert False`), `test_tui_session_journeys.py::test_redacted_export_failure_and_retry`
+  (`assert 'Export failed: redaction unavailable' in ...`),
+  `test_tui_sidebar_journeys.py::test_sidebar_provider_usage_and_new_session`
+  (`assert False`), `test_tui_system_e2e.py` ×4
+  (`assert 0 >= 1`; `/share did not write transcript file into data_dir`;
+  the session-id equality; `Expected turn persisted ..., got []`),
+  `test_tui_user_journeys.py::test_settings_route_used_by_next_request`
+  (`assert False`), `::test_typed_prompt_response_receipt_and_history`
+  (`assert '' == 'next'`).
+- *The new one:* `test_tui_every_option.py::test_the_context_limit_reaches_the_agent_and_the_window`
+  (`KeyError: 'basalt'`).
+- *Fixed in the commit:* `tests/unit/test_module_sizes.py::test_no_new_repo_module_bloat`
+  (`provider_manager.py: 807 lines (limit 800)`) — outside the TUI e2e
+  files, fixed first per the owner's exception.
+
+No timeouts were raised, no test skipped or quarantined, and none of these
+tests was changed to pass.
+
+**The interpretations recorded.** `Esc` once is a grace window, not an
+instant skip: the held task runs when the window expires; `Esc` twice inside
+it aborts. "Stores nothing" on the abort means no answers and no marker.
+Personal data is rights on the data — the `access` point. The audience goes
+into the assumption note. The first task is held while the questions stand;
+a second task typed during the questions is swallowed with a notify. The
+signal scan is best-effort: a task that says nothing about a question still
+gets it. The setup-answer routing stays in `handle_question_answered` →
+`_handle_setup_answered` (the `QuestionPromptBar.Answered` event never flows
+through `_dispatch_approval_button_id`, so that dispatcher stays night's) —
+a deviation from the ticket's suggested call site, recorded.
+
+**The tests.** `tests/unit/test_project_setup.py` — 24 tests the way the
+user gets them: the done-whens (the eight invented projects get the right
+profile; the two unclear ones get none; a user who never reads the line has
+the safe setting), the break-its (a greeting or plain question creates no
+project; whole-word signals fill the answer; free text parses like the task
+scan; answers grow points and never remove them; the markers stop the
+asking; a filled folder or an off review asks nothing; a moved folder is a
+new project; an explicit list is grown, not replaced; the first-open line
+does not come back; an unclear first open still ends it; the detection bound
+holds), and the provenance. `tests/e2e/test_tui_projects.py` — 31 tests:
+the line, `F6`, the off silence, and the item-2 break-its (`test_hello_creates_no_project_and_asks_nothing`,
+`test_a_slash_command_while_a_question_is_open_runs_as_a_command`,
+`test_a_command_typed_on_the_question_bar_runs_as_a_command`,
+`test_esc_on_the_first_question_sends_the_task_once`,
+`test_esc_twice_stops_the_task_and_stores_nothing`,
+`test_the_window_closes_midway_and_the_next_start_is_not_broken`).
+`tests/acceptance/test_unattended_exit_codes.py::test_a_headless_task_in_an_empty_folder_is_asked_nothing`
+— `--task` in an empty folder is asked nothing and the receipt says what was
+assumed. `tests/unit/test_prefs_locked_update.py` — 4 tests (above). The
+two `/project` e2e tests were updated to the provenance surface and the
+journeys for the detection line.
+
+**Suite.** Five full five-suite runs, the same command each time: the
+pre-point-2 tree **24 failed, 8040 passed, 87 skipped, 43 deselected in
+2225.27s (0:37:05)**; the final tree (committed as `adb67cc7` minus the
+module-size fix that the run itself prompted) **26 failed, 8042 passed, 87
+skipped, 43 deselected in 2280.64s (0:38:00)**; the `f8ff6b9` baseline
+**1 failed, 8041 passed, 87 skipped, 43 deselected in 1893.65s (0:31:33)**
+— the single failure is `test_first_day_break_very_long_task[size0]`, which
+passes on the S8 tree; the 26 S8-tree failures all pass on it (above). A
+fourth run followed on the pre-fix tree with the read-trace plugin:
+**24 failed, 8044 passed, 87 skipped, 43 deselected in 2302.34s
+(0:38:22)** — the same 24 recur (`test_tui_every_option` passed in that run;
+the module-size fix was already in the tree; the delenv fix landed after
+collection, so the run still carried the leak), and the trace recorded the
+preferences-file states quoted in the second-review subsection below. A
+fifth run, the fixed tree (this commit): **24 failed, 8059 passed, 87
+skipped, 43 deselected in 2615.76s (0:43:35)** — the same 24 with the leak
+plugged (the point-5 paragraph below). The 8
+e2e files one after another on both trees: 0 failed (above).
+
+**Commits.** S8 commit 1: `f8ff6b93`. S8 commit 2 (items 1–4 and the owner
+review's point 2, one commit): `adb67cc7`. The report: the fill-in of this
+section lands in the second S8 commit itself — the one carrying the leak
+fix, the review points 1–3 fixes and their tests — see the second-review
+subsection below.
+
+**Open.** The second S8 commit fixes the `CODINGAGENT_PRIVATE` leak (a real
+product bug, proven by reproduction) and the review points 1–3 — but the
+full run on that tree still failed the same 24 session tests with the leak
+plugged, so their full-run cause stays **open** (they pass alone; the leak
+reproduces the same symptom in a two-test context, yet plugging it changed
+the full-run result not at all). The `KeyError: 'basalt'` test's intermittent failure is
+**demonstrated** by the 20×20 experiment — a failed read of the preferences
+file loses its content (second-review subsection below). The night-merge
+fixtures under `tests/fixtures/ci/` carry
+trailing whitespace and missing final newlines; the pinned pre-commit hooks
+fix them on every run — left out of this commit to keep it to S8, to be
+committed as hygiene or by the merge. S9 (rules of a project) is next; the
+S2 quiz numbers, Jenkins/Allure and the ruleset import stay open as recorded
+above.
+
+**The owner's second review (2026-12-30) — the leak, the review fixes, and
+what stays open.**
+
+The leak is real and proven by reproduction — but it is **not** the
+full-run cause of the 24 session failures (correction below). **Which test
+leaks:** the acceptance test added by S8 commit 2,
+`test_a_headless_task_in_an_empty_folder_is_asked_nothing`. **What it
+leaves behind:** `src/main.py` (pre-fix) wrote `CODINGAGENT_PRIVATE`
+straight into the environment on every `--private` start and never restored
+it, so after that test the variable stayed `"1"` for the rest of the run.
+**Which tests it breaks (proven):** in a two-test context on `adb67cc7`,
+the leak makes the victim fail with the full-run's first error line (the
+command below). **Correction, after the post-fix full run:** that run
+carried the leak plugged (the `monkeypatch.delenv` record in the leaking
+test) and still failed the same 24 — so the full-run 24 have a cause
+beyond the env leak, and it stays open. The leak reproduces the same
+symptom in a two-test context, yet plugging it changed the full-run result
+not at all. **Is the
+leak in the tests or in the product?** The product: `main()` keeps the
+variable after the app closes — a product bug, fixed in the product. The
+fix: `main()` records the previous value before setting it and restores it
+in the `finally` that already wraps the run, so the variable lives only
+while that `main()` call runs. The test's `monkeypatch.delenv(...)` record
+stays as hygiene. Product-fix test:
+`test_the_private_flag_does_not_outlive_the_app` (absent before → absent
+after; an outer value before → the outer value after) — fails on the pre-fix
+code, passes after; `test_cli_e2e_smoke.py` was updated to the restored
+contract (it had asserted the leak).
+
+**The shortest command that shows the leak** (leaking test + one victim, in
+this order), run on `adb67cc7` where neither fix is present:
+
+    python -m pytest "tests/acceptance/test_unattended_exit_codes.py::test_a_headless_task_in_an_empty_folder_is_asked_nothing" "tests/e2e/test_tui_menu_focus.py::test_modal_escape_restores_draft_and_cursor" -q -p no:cacheprovider -p no:logging --timeout=180 -o addopts= --tb=line
+
+→ `1 failed, 4 passed in 35.48s` — the victim fails exactly the `[ctrl+r]`
+instance (the private-gated screen) with the full-run's first error line
+verbatim: `assert Screen(id='_default') is not Screen(id='_default')`. The
+same command on the fixed tree: `5 passed`. The baseline has no such test.
+
+The 25th e2e failure (`test_tui_every_option.py::
+test_the_context_limit_reaches_the_agent_and_the_window`, `KeyError:
+'basalt'`) is intermittent: it failed alone once before, passed alone once
+after the point-1 fix (16.20s, and the log showed no failed read and no
+lock line), passed in the traced pre-fix full-run rerun, and passed in the
+post-fix full run. **Status: demonstrated by the 20×20 experiment below** —
+every failing run's log there shows a failed read of the preferences file.
+
+Mechanism — demonstrated for the alone failures by the experiment below;
+the `KeyError` line itself did not reproduce alone: the trace of a full
+run shows the app's
+provider resolution reading a preferences file that holds neither
+`selected_model_provider` nor `providers` (and in another instance a file
+that is gone — `FileNotFoundError`), so `get_active_provider_name` falls
+back to the bundled scan, which answers "basalt" (the only active provider
+in `src/config/providers.json`), while the test's fixture had chosen
+"desk" — the save wrote desk's limit and `providers["basalt"]` raised.
+One story that fits: a writer's read fails (Windows, `os.replace` blocks a
+read), the non-strict read sees an empty file, and a later save writes
+over the real content. The point-1 fix (retry, never write over, one line)
+closes exactly that story.
+
+The experiment the owner's point 2 ordered — the test alone, 20 times on
+each tree, failed-read logging on both trees (`adb67cc7` has no built-in
+failed-read logging, so both trees are instrumented the same way at the
+read itself): **adb67cc7: 3/20 failed; fixed tree: 0/20 failed, and zero
+failed reads in all 20 runs.** Every failing run's log shows a failed read
+of the test's prefs file, followed by the file gone on the next read
+(PermissionError, then FileNotFoundError, at the same path):
+
+    [prefs-read] FAILED ...\pytest-1551\test_the_context_limit_reaches0\_tui_data\prefs.json (PermissionError)
+    [prefs-read] MISSING ...\pytest-1554\test_the_context_limit_reaches0\_tui_data\prefs.json (FileNotFoundError)
+
+(run 8: pytest-1551; run 11: pytest-1554; run 12: pytest-1555 — the same
+pattern in all three; the passing runs 4 and 13 show a failed read too, so
+a failed read alone is not sufficient — the file's loss is what breaks the
+test). The three failures are `assert '0' == '16000'` — the context limit
+the test saved came back lost: the same prefs-loss mechanism as the
+full-run `KeyError: 'basalt'`, surfacing at the persistence assertion
+instead of the provider lookup. The KeyError line itself did not
+reproduce alone and passed in both full runs; the traced full-run file
+states (`selected=None`, `providers=[]`) match the lost file. The owner's
+"unless" rule is met — the log of the failing runs shows a failed read —
+so the cause of the test's intermittent failure is demonstrated: a failed
+read of the preferences file loses its content. On the fixed tree the
+start no longer writes unchanged data, so no `os.replace` window blocks a
+read: zero failed reads, zero failures.
+
+The owner's three review points, fixed test-first in one commit (the second
+S8 commit):
+
+1. *Settings lost (P0).* `update_prefs` never writes after a failed read —
+   for all writers; only "file does not exist" counts as empty; a blocked
+   read is retried briefly (Windows, `os.replace`); if it still fails the
+   file is kept, one line tells the user, and the start goes on. A write
+   with unchanged data writes nothing — a start without a change no longer
+   touches the file. `UserPrefs.load` retries the same way, so
+   `get_active_provider_name` cannot answer "basalt" off a failed read.
+   Tests: `tests/unit/test_prefs_read_survival.py` — 6 tests (one
+   PermissionError on read is retried and nothing is lost; the read that
+   keeps failing writes nothing and tells one line; a start without a
+   change does not touch the file; the plain read retries too; only a
+   missing file is empty; broken JSON is a failed read, byte for byte).
+2. *Setup questions in the middle of a conversation (P1).*
+   `_maybe_ask_project_setup` asks only before the first message of a new
+   conversation: not after an answer of the model (`_answer_count`), not
+   for a picked option (the pick marks the conversation as begun), not in
+   a resumed session (hydration marks it), not after the first message.
+   `test_question_written_as_text_gets_options` passes unchanged. Tests:
+   `tests/unit/test_setup_question_gates.py` — 5 tests (the four gates;
+   the first message of a new folder still asks).
+3. *The lock (point 3).* A contended lock never raises `TimeoutError`: the
+   writer's wait is bounded and the whole read-modify-write is deferred to
+   a background thread that saves it when the file frees — one line is told
+   at the deferral, and if every attempt fails a final line says the change
+   was not saved. The start goes on; the user's choice is never lost
+   without a word. Tests: `tests/unit/test_prefs_lock_deferral.py` — 4
+   tests (the deferred write lands; the start survives a locked file; no
+   contention still saves synchronously; a lock that cannot be satisfied
+   says a word).
+
+Of the 15 new tests, 12 fail on the pre-fix code and the 3 guard tests (the
+missing file is empty; broken JSON is kept; the first message still asks)
+pass on both trees. The regression set is green: 92 passed (`test_tui_answers_and_choices.py`
+incl. the named test, `test_prefs_locked_update.py`,
+`test_provider_settings_retry.py`, `test_key_store.py`, `test_project_setup.py`,
+`test_effective_route.py`, the acceptance file, `test_module_sizes.py`) and
+`tests/e2e/test_tui_projects.py` 31 passed. The owner's point 5: the 25
+failing tests alone on the fixed tree — 28 passed (the 25 names expand to
+28 parametrised instances), in 173.73s. The full run on the fixed tree:
+**24 failed, 8059 passed, 87 skipped, 43 deselected in 2615.76s
+(0:43:35)** — the same 24 session failures recurred with the leak plugged
+(`test_tui_every_option` passed in this run; the product fix landed after
+this run's collection and is covered by its own tests). Which failures
+went away because of which fix: in the full-run context, none of the 24 —
+they pass alone but fail in the full run before and after the leak fix, so
+their full-run cause is open (named above with their first error lines;
+per the owner's point 4, no guess). Checked against points 1 and 2 before
+looking elsewhere, per the owner's point 5: point 1 does not touch them
+(their errors are session screens and the session store — no provider
+lookup); point 2's gate does not apply to them (fresh apps — the questions
+ask before the first message, by design), yet the failing tests' visible
+text carries the open setup-question bar ("rights-on-id, sign-in, payment.
+F6 …") — an observation, not a cause. The acceptance stage alone does not
+poison them: the acceptance file + `test_tui_menu_focus.py` in full-run
+order — 27 passed. What the full run carries that the short runs do not —
+the unit/integration stages and 30 minutes of process history — is where
+the cause lives; not pinned down, so the 24 stay open. The leak fix is
+nevertheless correct: the leak is proven by the two-test reproduction
+above. `KeyError:
+'basalt'`: it passed in the post-fix full run; the alone-rate on both
+trees: adb67cc7 3/20 failed, fixed tree 0/20 with zero failed reads;
+every failing run's log shows a failed read (the experiment above), so
+the cause is demonstrated — a failed read of the preferences file loses
+its content.
+
 ## Open items and the queue after R1 — 2026-12-30
 
 - **Next: S8** (a project is set up by itself): the profile found in the

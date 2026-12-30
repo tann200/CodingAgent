@@ -383,6 +383,13 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         if getattr(self, "_pending_setup", None) is not None:
             self.notify("Answer the setup questions first", severity="warning")
             return True
+        # S8 review point 2 (owner): the questions ask only before the first
+        # message of a new conversation — not after an answer of the model,
+        # not for a picked option, not in a resumed session.
+        if getattr(self, "_answer_count", 0) > 0:
+            return False
+        if getattr(self, "_conversation_started", False):
+            return False
         from ._bridge_security import BridgeSecurityMixin
 
         wdir = str(getattr(self._bridge, "working_dir", None) or ".")
@@ -551,6 +558,7 @@ class AppStatusHandlersMixin(AgentAppProtocol):
             return  # the program is closing; the held task does not start again
         self._run_clock(True)
         self._last_task_text = pending["task"]
+        self._conversation_started = True  # S8 review point 2: the conversation begins
         sent = self._bridge.send_prompt(pending["task"])
         if not sent:
             self._run_clock(False)

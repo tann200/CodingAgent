@@ -1,6 +1,7 @@
 import json
 import logging
 import threading
+import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 import os
@@ -33,8 +34,20 @@ def _default_prefs_path() -> Path:
 # takes the lock — a thread lock in this process and a file lock against
 # other processes, so two open windows serialize — loads fresh, applies the
 # change and saves.  Every writer of the file goes through it.
+#
+# S8 review points 1 and 3 (owner, 2026-12-30): a file that could not be
+# read is never written over — only a missing file counts as empty — and a
+# contended lock never raises on the caller's thread: the write is deferred
+# to a background thread and told in one line, so a start or a choice is
+# never lost without a word.
 
 _PREFS_LOCK_TIMEOUT_SECONDS = 5.0
+#: S8 review point 3: the deferred write makes at most this many further
+#: attempts before the last line ("the change was not saved") is told.
+_PREFS_LOCK_BACKGROUND_ATTEMPTS = 2
+#: S8 review point 1: a blocked read (Windows, os.replace) is retried
+#: briefly — with these delays — before it counts as a failed read.
+_PREFS_READ_RETRY_DELAYS = (0.05, 0.1, 0.2)
 _prefs_thread_locks: Dict[str, threading.Lock] = {}
 _prefs_thread_locks_guard = threading.Lock()
 
@@ -67,20 +80,141 @@ def update_prefs(
     cannot be written back over it.  Secrets keep their reveal/protect round
     trip, as every other write does.
 
-    *strict* raises when the file cannot be read, as ``UserPrefs.load`` does;
-    without it an unreadable file counts as empty.
+    *strict* raises when the file cannot be read, as ``UserPrefs.load`` does.
+    S8 review point 1: without it, a file that could not be read is kept —
+    never written over; only a missing file counts as empty, one line tells
+    the user, and the change is applied to the empty view instead.  Data
+    that did not change is not written either: a start without a change
+    leaves the file alone.
+
+    S8 review point 3: a contended lock never raises ``TimeoutError``.  The
+    wait is bounded; when it expires the whole read-modify-write is deferred
+    to a background thread that saves it when the file frees — one line is
+    told at the deferral, and if every attempt fails a final line says the
+    change was not saved.  The returned data is then the change applied to
+    a fresh read that is not saved yet.
     """
     p = Path(path) if path else _default_prefs_path()
     from src.tools.file_lock import FileLock
 
-    with _prefs_thread_lock(p):
-        with FileLock(Path(str(p) + ".lock"), timeout=_PREFS_LOCK_TIMEOUT_SECONDS):
-            prefs = UserPrefs.load(str(p), strict=strict)
-            new = change(prefs.data)
-            if isinstance(new, dict):
-                prefs.data = new
-            prefs.save()
-            return prefs.data
+    thread_lock = _prefs_thread_lock(p)
+    if not thread_lock.acquire(timeout=_PREFS_LOCK_TIMEOUT_SECONDS):
+        return _defer_and_return(change, p, strict)
+    try:
+        try:
+            with FileLock(Path(str(p) + ".lock"), timeout=_PREFS_LOCK_TIMEOUT_SECONDS):
+                return _locked_rmw(change, p, strict)
+        except TimeoutError:
+            return _defer_and_return(change, p, strict)
+    finally:
+        thread_lock.release()
+
+
+def _locked_rmw(
+    change: Callable[[Dict[str, Any]], Dict[str, Any]], p: Path, strict: bool
+) -> Dict[str, Any]:
+    """The read-modify-write under both locks; raises ``TimeoutError`` when
+    the file lock cannot be taken in time."""
+    prefs = UserPrefs.load(str(p), strict=strict)
+    if prefs._read_failed:
+        # S8 review point 1: the read failed — the file is kept as it is and
+        # nothing is written over it.  The change is applied to the empty
+        # view so the caller still receives the data it would have produced.
+        new = change(prefs.data)
+        if isinstance(new, dict):
+            prefs.data = new
+        return prefs.data
+    before = _canonical(prefs.data)
+    new = change(prefs.data)
+    if not isinstance(new, dict):
+        prefs.save()
+        return prefs.data
+    prefs.data = new
+    if _canonical(new) == before:
+        # S8 review point 1: the data did not change — the file is not
+        # touched.  A start without a change no longer writes.
+        return prefs.data
+    prefs.save()
+    return prefs.data
+
+
+def _canonical(data: Dict[str, Any]) -> str:
+    """A stable rendering of the data, to compare before and after a change."""
+    return json.dumps(data, sort_keys=True, default=str)
+
+
+def _read_prefs_text_with_retry(p: Path) -> str:
+    """Read the file, retrying a blocked read briefly (Windows, os.replace).
+    A missing file propagates as ``FileNotFoundError`` — the one empty case;
+    other errors propagate when every attempt failed."""
+    for attempt in range(len(_PREFS_READ_RETRY_DELAYS) + 1):
+        try:
+            return p.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            raise
+        except OSError:
+            if attempt == len(_PREFS_READ_RETRY_DELAYS):
+                raise
+            time.sleep(_PREFS_READ_RETRY_DELAYS[attempt])
+    raise OSError("unreachable")  # pragma: no cover
+
+
+def _defer_and_return(
+    change: Callable[[Dict[str, Any]], Dict[str, Any]], p: Path, strict: bool
+) -> Dict[str, Any]:
+    """S8 review point 3: the lock belongs to another writer.  One line is
+    told; the change is not lost — a background thread saves it; the caller
+    gets the change applied to a fresh read that is not saved yet."""
+    logger.warning(
+        "the preferences file is locked by another writer; "
+        "the change will be saved in the background"
+    )
+    best_effort = _deferred_result(change, p, strict)
+    _start_background_save(change, p, strict)
+    return best_effort
+
+
+def _deferred_result(
+    change: Callable[[Dict[str, Any]], Dict[str, Any]], p: Path, strict: bool
+) -> Dict[str, Any]:
+    prefs = UserPrefs.load(str(p), strict=strict)
+    new = change(prefs.data)
+    if isinstance(new, dict):
+        prefs.data = new
+    return prefs.data
+
+
+def _start_background_save(
+    change: Callable[[Dict[str, Any]], Dict[str, Any]], p: Path, strict: bool
+) -> None:
+    """The deferred write runs here — never on the window's thread.  Bounded
+    attempts; the last failure is told, so the choice is never lost without
+    a word."""
+
+    def work() -> None:
+        from src.tools.file_lock import FileLock
+
+        for _ in range(_PREFS_LOCK_BACKGROUND_ATTEMPTS + 1):
+            thread_lock = _prefs_thread_lock(p)
+            if not thread_lock.acquire(timeout=_PREFS_LOCK_TIMEOUT_SECONDS):
+                continue
+            try:
+                with FileLock(Path(str(p) + ".lock"), timeout=_PREFS_LOCK_TIMEOUT_SECONDS):
+                    _locked_rmw(change, p, strict)
+                    return
+            except TimeoutError:
+                pass
+            except Exception as exc:
+                logger.warning(
+                    "the deferred save of the preferences file failed (%s)",
+                    type(exc).__name__,
+                )
+                return
+            finally:
+                thread_lock.release()
+        logger.warning("the preferences file is still locked; the change was not saved")
+
+    threading.Thread(target=work, daemon=True, name="prefs-deferred-save").start()
 
 
 class UserPrefs:
@@ -89,6 +223,9 @@ class UserPrefs:
     ):
         self.path = Path(path) if path else _default_prefs_path()
         self.data = data or {}
+        # S8 review point 1: set by ``load`` when the file could not be read —
+        # the file is kept and nothing is written over it.
+        self._read_failed = False
         # CODE_QUALITY_AUDIT #8 fix: the three lines below previously assigned
         # instance attributes that shadow the @property descriptors defined later
         # in this class.  Since the properties already read from self.data, the
@@ -107,17 +244,27 @@ class UserPrefs:
     @classmethod
     def load(cls, path: Optional[str] = None, *, strict: bool = False) -> "UserPrefs":
         p = Path(path) if path else _default_prefs_path()
+        read_failed = False
         try:
-            d = json.loads(p.read_text(encoding="utf-8"))
+            text = _read_prefs_text_with_retry(p)
+            d = json.loads(text)
             if not isinstance(d, dict):
                 raise ValueError
         except FileNotFoundError:
             d = {}
-        except (OSError, ValueError):
+        except (OSError, ValueError) as exc:
+            read_failed = True
             if strict:
                 raise OSError("preferences_read_failed") from None
+            # S8 review point 1: one line tells the user — the file is kept
+            # as it is and this read sees nothing.
+            logger.warning(
+                "the preferences file could not be read (%s); it is kept as it is",
+                type(exc).__name__,
+            )
             d = {}
         prefs = cls(data=d, path=p)
+        prefs._read_failed = read_failed
         prefs._reveal_stored_api_keys()
         prefs._reveal_stored_jenkins_token()
         return prefs

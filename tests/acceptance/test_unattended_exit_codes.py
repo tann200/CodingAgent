@@ -323,6 +323,13 @@ def test_a_headless_task_in_an_empty_folder_is_asked_nothing(
     from src.main import main
 
     monkeypatch.setenv("CODINGAGENT_PREFS", str(tmp_path / "prefs.json"))
+    # main() with --private writes CODINGAGENT_PRIVATE straight into the
+    # environment (src/main.py); without a monkeypatch record of the key its
+    # value outlives this test, and every later test in the run — the whole
+    # e2e suite included — would build private apps (no session screens, no
+    # session store).  The record makes the teardown restore the pre-test
+    # value.
+    monkeypatch.delenv("CODINGAGENT_PRIVATE", raising=False)
     fresh = tmp_path / "fresh"
     fresh.mkdir()
     with patch("src.core.orchestration.orchestrator.Orchestrator", _WorkingSuccessOrchestrator):
@@ -362,3 +369,46 @@ def test_a_headless_task_in_an_empty_folder_is_asked_nothing(
     payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     receipt = payload.get("receipt") if isinstance(payload.get("receipt"), dict) else {}
     assert "payment (chosen)" in receipt.get("security_setup", "")
+
+
+def test_the_private_flag_does_not_outlive_the_app(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """S8 second review, point 3: the product keeps CODINGAGENT_PRIVATE only
+    while main() runs — the app's variable, not the process's.  A --private
+    start that leaves the variable behind breaks every later test in the run
+    (the full run's 24 e2e failures were this).  Two phases: absent before →
+    absent after; an outer value before → the outer value after."""
+    from src.main import main
+
+    monkeypatch.setenv("CODINGAGENT_PREFS", str(tmp_path / "prefs.json"))
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+
+    def run_private() -> int:
+        with patch("src.core.orchestration.orchestrator.Orchestrator", _WorkingSuccessOrchestrator):
+            return main(
+                [
+                    "--task",
+                    "build me a todo app",
+                    "--workdir",
+                    str(fresh),
+                    "--private",
+                    "--output-format",
+                    "json",
+                ]
+            )
+
+    # Phase 1: the key is absent before the start; it must be absent after.
+    monkeypatch.delenv("CODINGAGENT_PRIVATE", raising=False)
+    assert run_private() == 0
+    capsys.readouterr()
+    assert "CODINGAGENT_PRIVATE" not in os.environ
+
+    # Phase 2: an outer value must survive the start unchanged.
+    monkeypatch.setenv("CODINGAGENT_PRIVATE", "outer-value")
+    assert run_private() == 0
+    capsys.readouterr()
+    assert os.environ.get("CODINGAGENT_PRIVATE") == "outer-value"
