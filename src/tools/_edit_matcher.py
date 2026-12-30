@@ -279,6 +279,19 @@ def _reindent_replacement(
     return "".join(out_lines)
 
 
+def with_line_endings_of(content: str, start: int, end: int, text: str) -> str:
+    """*text* with the line ending that *content* has at ``start:end``, or else just before or after it."""
+    if "\n" not in text or "\n" not in content:
+        return text
+    at = content.find("\n", start, end)
+    if at < 0:
+        at = content.rfind("\n", 0, start)
+    if at < 0:
+        at = content.find("\n", end)
+    plain = text.replace("\r\n", "\n")
+    return plain.replace("\n", "\r\n") if content[at - 1 : at] == "\r" else plain
+
+
 def _apply_edit_match(content: str, match: _EditMatch, new_string: str) -> str:
     """Apply *match* replacement with prefix cleanup and indentation preservation."""
     replacement = new_string
@@ -290,6 +303,7 @@ def _apply_edit_match(content: str, match: _EditMatch, new_string: str) -> str:
         replacement = _reindent_replacement(
             replacement, match.indent_prefix_from, match.indent_prefix_to
         )
+    replacement = with_line_endings_of(content, match.start, match.end, replacement)
     return content[: match.start] + replacement + content[match.end :]
 
 

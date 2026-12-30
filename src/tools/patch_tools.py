@@ -39,7 +39,7 @@ def generate_unified_diff(
             lineterm="\n",
         )
     )
-    return "".join(diff_lines)
+    return "".join(row if row.endswith("\n") else row + "\n\\ No newline at end of file\n" for row in diff_lines)
 
 
 def generate_patch(

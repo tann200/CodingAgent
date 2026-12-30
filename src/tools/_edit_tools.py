@@ -32,16 +32,18 @@ from src.tools._edit_matcher import (  # noqa: F401
     _reindent_replacement,
     _slice_for_line_window,
     _strip_line_number_prefixes,
+    with_line_endings_of,
 )
 
 
 def _atomic_write(
-    path: Path, content: str, encoding: str = "utf-8", *, newline: str | None = None,
+    path: Path, content: str, encoding: str = "utf-8",
 ) -> None:
     """Write *content* to *path* atomically using a sibling temp file + os.replace.
 
     Guarantees that readers either see the old or the new content — never a
     partially-written file — even if the process is interrupted mid-write.
+    The content is written as it is: the editor already chose the line endings of the file.
     """
     _target = path.resolve()
     try:
@@ -59,12 +61,6 @@ def _atomic_write(
     except OSError:
         orig_mode = None
 
-    # newline=None asks Python to translate "\n" to the platform separator.  If
-    # the content already carries CRLF (e.g. it was read from a CRLF file on
-    # Windows), that translation would double the carriage return and corrupt
-    # the file into "\r\r\n".  Write such content verbatim instead.
-    if newline is None and "\r\n" in content:
-        newline = ""
 
     fd, tmp = tempfile.mkstemp(
         dir=str(_target.parent),
@@ -72,7 +68,7 @@ def _atomic_write(
         suffix=_target.suffix or ".tmp",
     )
     try:
-        with os.fdopen(fd, "w", encoding=encoding, newline=newline) as fh:
+        with os.fdopen(fd, "w", encoding=encoding, newline="") as fh:
             fh.write(content)
             try:
                 fh.flush()
@@ -203,7 +199,8 @@ def _apply_unified_diff(content: str, patch: str) -> str:
                 source_index += 1
                 consumed_old += 1
             elif operation == "+":
-                output.append(expected)
+                at = sum(map(len, source_lines[:source_index]))
+                output.append(with_line_endings_of(content, at, at, expected))
                 produced_new += 1
             else:
                 raise UnifiedDiffError(f"Unexpected unified diff operation {operation!r}")
@@ -346,7 +343,7 @@ def edit_file(
     if rejection:
         return {"path": str(p), "status": "rejected", "error": rejection}
 
-    _atomic_write(p, new_content, newline="" if reviewed else None)
+    _atomic_write(p, new_content)
     _invalidate_context_cache(p)
     if not reviewed:
         try:
@@ -451,6 +448,8 @@ def edit_by_line_range(
     replacement = new_content
     if replacement and not replacement.endswith("\n"):
         replacement += "\n"
+    at = sum(map(len, original_lines[: start_line - 1]))
+    replacement = with_line_endings_of(original_content, at, at + len(original_lines[start_line - 1]), replacement)
     replacement_lines = replacement.splitlines(keepends=True) if replacement else []
 
     # Splice: lines before + replacement + lines after
@@ -472,7 +471,7 @@ def edit_by_line_range(
     if rejection:
         return {"path": str(p), "status": "rejected", "error": rejection}
 
-    _atomic_write(p, new_content_str, newline="" if reviewed else None)
+    _atomic_write(p, new_content_str)
     _invalidate_context_cache(p)
     if not reviewed:
         try:
@@ -623,7 +622,7 @@ def edit_file_atomic(
     if rejection:
         return {"path": str(p), "status": "rejected", "error": rejection}
 
-    _atomic_write(p, new_content, newline="" if reviewed else None)
+    _atomic_write(p, new_content)
     _invalidate_context_cache(p)
 
     # P9: Auto-format after write (best-effort; never blocks)
@@ -770,7 +769,7 @@ def multiedit(
     if rejection:
         return {"path": str(p), "status": "rejected", "error": rejection}
 
-    _atomic_write(p, working_content, newline="" if reviewed else None)
+    _atomic_write(p, working_content)
     _invalidate_context_cache(p)
 
     # P9: Auto-format after write only when no human approval was required.
