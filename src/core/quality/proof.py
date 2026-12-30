@@ -2,11 +2,13 @@
 
 A test that passes with the old code proves nothing.  When a run changed
 source files and added or changed tests, and the related tests pass, this
-module copies the project into a temporary folder, puts the source files
-back the way they were before the run, keeps the tests, and runs only the
-new and changed tests there.  At least one has to fail; when all pass, the
-step ``proof`` says which tests passed without the change and asks for one
-that does not.
+module copies the project into a temporary folder and keeps the tests.
+The new and changed tests run there twice (R1): first with the change,
+where they have to pass — a test that fails with the change itself is not
+checked, and the reason says so — and then with the source files put back
+the way they were before the run.  At least one has to fail on the old
+code; when all pass, the step ``proof`` says which tests passed without
+the change and asks for one that does not.
 
 The real project is never touched, also not for a second: the copy lives
 in a temporary folder and is removed when the check ends, however it ends.
@@ -14,16 +16,18 @@ in a temporary folder and is removed when the check ends, however it ends.
 the copy, and ``node_modules`` is linked into it so the tests find their
 packages (a junction on Windows, where a symlink needs rights).  A project
 of more than 2,000 files or 200 MB is not checked, and that is said.  A
-test that cannot be compiled or imported without the change counts as
+project with its own environment (``.venv`` or ``venv``) runs its own
+tests with the interpreter of that environment, when it has pytest (R1).
+A test that cannot be compiled or imported without the change counts as
 failed.  The time limit is the one of the related tests.
 
 Commands run through the same permission and sandbox path as the checks
 after a run (``run_required_check`` and ``run_pack_checks`` do): the
 ``_run_subprocess`` of the verification tools, never a raw shell.
 
-Standalone of any model.  What it cannot tell — a project whose tests need
-the exact interpreter of its own virtual environment, a change that is a
-pure deletion — is recorded in the report, not hidden.
+Standalone of any model.  What it cannot tell — a change that is a pure
+deletion, or a runner the machine does not have — is recorded in the run
+log and the test notes for the user, not hidden.
 """
 
 from __future__ import annotations
@@ -96,8 +100,9 @@ class Result:
 
     ``proved``: at least one test fails without the change — the tests are
     real.  ``proved_nothing``: all pass with the old code.  ``too_big``,
-    ``no_runner``, ``error``: not checked, and the reason says so.
-    ``nothing_to_prove`` and ``not_ready``: the step stays silent.
+    ``no_runner``, ``not_checked``, ``error``: not checked, and the reason
+    says so.  ``nothing_to_prove`` and ``not_ready``: the step stays
+    silent.
     """
 
     status: str
@@ -291,7 +296,43 @@ def _restore(copy: Path, target: Target) -> None:
 # ---------------------------------------------------------------- the runners
 
 
-def _python_runner() -> Optional[List[str]]:
+def _project_python(root: Path) -> Optional[str]:
+    """The interpreter of the project's own environment, when it has one (R1).
+
+    ``.venv`` or ``venv`` with a python file; ``None`` when the project has
+    no environment of its own.  The copy leaves the environment out, so
+    this is the real project's interpreter, used for its own tests only.
+    """
+    for folder in (".venv", "venv"):
+        for relative in (("Scripts", "python.exe"), ("Scripts", "python"), ("bin", "python")):
+            candidate = root.joinpath(folder, *relative)
+            try:
+                if candidate.is_file():
+                    return str(candidate)
+            except OSError:
+                continue
+    return None
+
+
+def _has_pytest(interpreter: str) -> bool:
+    """Whether *interpreter* can import pytest; a broken probe is a no."""
+    try:
+        proc = subprocess.run(  # noqa: S603 -- fixed argv, never a shell
+            [interpreter, "-c", "import pytest"],
+            capture_output=True, timeout=60, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return proc.returncode == 0
+
+
+def _python_runner(root: Path) -> Optional[List[str]]:
+    """``[interpreter, -m, pytest, ...]``: the project's own environment
+    when it has one and it has pytest, else the interpreter of the harness
+    (R1).  ``None`` when neither can import pytest."""
+    own = _project_python(root)
+    if own is not None and _has_pytest(own):
+        return [own, "-m", "pytest", "-p", "no:cacheprovider", "-q", "--tb=line"]
     try:
         if importlib.util.find_spec("pytest") is None:
             return None
@@ -390,7 +431,7 @@ def _run_group(root: Path, copy: Path, files: List[str], timeout: int) -> Dict[s
     suffixes = Path(files[0]).suffix.lower()
     results: Dict[str, str] = {}
     if suffixes in _PY_SUFFIXES:
-        runner = _python_runner()
+        runner = _python_runner(root)
         if runner is None:
             return results
         for name in files:
@@ -456,8 +497,9 @@ def _run_tests(root: Path, copy: Path, tests: List[str], timeout: int) -> Tuple[
 
 
 def prove(orchestrator: Any, timeout: int = _DEFAULT_TIMEOUT_S) -> Result:
-    """The whole proof: target, copy, put back, run, verdict.  The real
-    project is only read; the copy is removed however this ends."""
+    """The whole proof: target, copy, run with the change, put back, run
+    again, verdict (R1).  The real project is only read; the copy is removed
+    however this ends."""
     root = Path(str(getattr(orchestrator, "working_dir", "") or "."))
     target = proof_target(orchestrator)
     if target is None:
@@ -479,13 +521,33 @@ def prove(orchestrator: Any, timeout: int = _DEFAULT_TIMEOUT_S) -> Result:
         packages = root / "node_modules"
         if packages.is_dir():
             _link(packages, copy / "node_modules")
-        _restore(copy, target)
+        # The same tests run with the change first: they have to pass there.
+        # A test that fails with the change itself is not checked — its
+        # failure proves nothing about the old code.
         try:
             results, unsupported = _run_tests(root, copy, target.tests, timeout)
         except subprocess.TimeoutExpired:
             return Result("error", reason=f"the proof run did not finish within {timeout}s")
         except _DidNotRun as exc:
             return Result("no_runner", reason=str(exc))
+        if results:
+            failed_first = sorted(name for name, state in results.items() if state == "failed")
+            if failed_first:
+                more = f" (and {len(failed_first) - _MOST_FILES} more)" if len(failed_first) > _MOST_FILES else ""
+                return Result(
+                    "not_checked",
+                    reason="the tests do not pass with the change itself: "
+                    + ", ".join(failed_first[:_MOST_FILES])
+                    + more,
+                )
+            # Only now the old source goes back, and the tests run again.
+            _restore(copy, target)
+            try:
+                results, unsupported = _run_tests(root, copy, target.tests, timeout)
+            except subprocess.TimeoutExpired:
+                return Result("error", reason=f"the proof run did not finish within {timeout}s")
+            except _DidNotRun as exc:
+                return Result("no_runner", reason=str(exc))
     finally:
         shutil.rmtree(temp, ignore_errors=True)
     passed = tuple(sorted(name for name, state in results.items() if state == "passed"))

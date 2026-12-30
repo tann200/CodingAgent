@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from src.core.orchestration.graph.untried_conditions import files_of_the_run, is_source, is_test
+from src.core.quality.proof import _CACHE as _PROOF_CACHE
 from src.core.security.change_review.areas import areas_of_the_run
 from src.core.security.change_review.scenarios import scenarios_of_the_run
 from src.core.security.redaction import redact_secrets
@@ -244,6 +245,18 @@ def build_test_notes(orchestrator: Any, *, task: str = "", history: Sequence[Map
         unnamed = [name for name in plain if not any(Path(name).stem in run["command"] for run in runs)]
         for name in unnamed[:_MOST_LISTED]:
             not_tested.append(f"- {redact_secrets(name)} — {reason}")
+    # R1: a proof that was not checked is said here, in the result the user
+    # reads — the model cannot repair it, so it is never a request.
+    known = getattr(orchestrator, _PROOF_CACHE, None)
+    if isinstance(known, tuple) and len(known) == 3 and known[0] == getattr(orchestrator, "_step_snapshot_id", None):
+        result = known[2]
+        status = str(getattr(result, "status", "") or "")
+        if status in ("too_big", "no_runner", "not_checked", "error"):
+            why = redact_secrets(str(getattr(result, "reason", "") or ""))[:300]
+            not_tested.append(
+                f"- The proof of this change was not checked ({status}): "
+                f"{why or 'the reason was not recorded'} — the change stands without proof."
+            )
     if not not_tested:
         not_tested.append("- (none)")
 

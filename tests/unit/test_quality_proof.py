@@ -2,9 +2,9 @@
 
 The ``proof`` step of the quality plan: when a run changed source files and
 added or changed tests, and those tests pass, the harness copies the project,
-puts the source back the way it was, and runs only the new tests there.  At
-least one has to fail; when all pass, the step names them and asks for one
-that fails on the old code.
+runs the new tests there with the change, puts the source back the way it was
+and runs them again.  At least one has to fail on the old code; when all
+pass, the step names them and asks for one that fails on the old code.
 
 These tests get it the way a user does — through ``quality_steps.missing_steps``
 — and break it on purpose: a test the old code passes, a run that only adds
@@ -12,6 +12,10 @@ tests, a rename, a text-only change, a project over the limit, a test that
 does not compile, a language with no runner, the time limit of the related
 tests, the project left byte-identical, and the proof recomputed when the
 facts change.
+
+R1 adds the corrections of the review: the tests run with the change first,
+a test that fails with the change itself is not checked and the notes say
+so, and the project's own environment runs its own tests.
 """
 
 from __future__ import annotations
@@ -22,12 +26,13 @@ import shutil
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
 
 from src.core.orchestration.graph import quality_steps
 from src.core.quality import proof
+from src.core.security.change_review import test_notes
 
 OLD_CALC = "def total(a, b):\n    return a - b\n"
 NEW_CALC = "def total(a, b):\n    return a + b\n"
@@ -173,14 +178,17 @@ def test_a_project_over_the_limit_is_said_to_be_unchecked(tmp_path):
     assert "do not claim it is tested" in request
 
 
-def test_a_test_that_does_not_compile_counts_as_failed(tmp_path):
-    """A syntax error in the new test: the run fails, so the test counts as failed."""
+def test_a_test_that_does_not_compile_is_not_checked(tmp_path):
+    """R1: a syntax error fails with the change itself — the test never ran,
+    so its failure proves nothing about the old code: not checked, and the
+    reason names the test."""
     _python_project(tmp_path)
     (tmp_path / "tests" / "test_calc.py").write_text("def test_total(:\n    assert total(1, 2) == 3\n")
     orch = _orch(tmp_path, _snap("calc.py", OLD_CALC), _snap("tests/test_calc.py", None, False))
     result = proof.prove(orch, 120)
-    assert result.status == "proved"
-    assert result.failed == ("tests/test_calc.py",)
+    assert result.status == "not_checked"
+    assert "tests/test_calc.py" in result.reason
+    assert "with the change itself" in result.reason
 
 
 def test_a_language_without_a_runner_is_said_to_be_unchecked(tmp_path):
@@ -369,3 +377,56 @@ def test_a_csharp_change_is_proved_by_dotnet_test(tmp_path):
     )
     history = _green_run(source="Calc.cs", test="CalcTests.cs", command="dotnet test")
     assert quality_steps.missing_steps(orch, history, 1, 100, "fix total") is None
+
+
+# --- R1: the tests run with the change first; the project runs its own tests
+
+
+def test_a_test_that_fails_with_the_change_itself_is_not_checked(tmp_path):
+    """R1: the change makes ``total`` multiply; the new test expects the sum.
+    It fails with the change itself — its failure proves nothing about the
+    old code, so the proof is not checked and the reason names the test."""
+    (tmp_path / "calc.py").write_text("def total(a, b):\n    return a * b\n")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_calc.py").write_text(TEST_CALC)
+    orch = _orch(tmp_path, _snap("calc.py", OLD_CALC), _snap("tests/test_calc.py", None, False))
+    result = proof.prove(orch, 120)
+    assert result.status == "not_checked"
+    assert "tests/test_calc.py" in result.reason
+    assert "with the change itself" in result.reason
+    # Not a request either: the notes for the user carry it.
+    history = _green_run()
+    assert quality_steps.missing_steps(orch, history, 1, 100, "fix total") is None
+    notes = test_notes.build_test_notes(orch, task="fix total", history=history)
+    assert notes is not None
+    assert "was not checked (not_checked)" in notes.markdown
+
+
+def test_the_projects_own_environment_runs_its_own_tests(tmp_path, monkeypatch):
+    """R1: the project has a ``.venv`` with pytest — its interpreter runs the
+    project's tests, not the interpreter of the harness."""
+    _python_project(tmp_path)
+    (tmp_path / ".venv" / "Scripts").mkdir(parents=True)
+    venv_python = tmp_path / ".venv" / "Scripts" / "python.exe"
+    venv_python.touch()
+    probes: List[List[str]] = []
+
+    def fake_subprocess(cmd: Any, **kwargs: Any) -> Any:  # noqa: ANN202
+        probes.append([str(part) for part in cmd])
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(proof.subprocess, "run", fake_subprocess)
+    runs: List[List[str]] = []
+
+    def fake_run(cmd: List[str], cwd: Path, timeout: int) -> Tuple[int, str]:  # noqa: ANN202
+        runs.append([str(part) for part in cmd])
+        return 0, "1 passed"
+
+    monkeypatch.setattr(proof, "_run", fake_run)
+    orch = _orch(tmp_path, _snap("calc.py", OLD_CALC), _snap("tests/test_calc.py", None, False))
+    assert proof.prove(orch, 120).status == "proved_nothing"
+    # The probe asked whether the project's environment has pytest …
+    assert probes and probes[0][0] == str(venv_python)
+    assert "-c" in probes[0]
+    # … and both test runs — with the change and on the old source — are its.
+    assert runs and all(run[0] == str(venv_python) for run in runs)
