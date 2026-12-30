@@ -114,6 +114,12 @@ SLASH_COMMAND_DESCRIPTIONS: dict[str, str] = {
 }
 
 
+def commands_for(text: str) -> list[str]:
+    """The commands that *text* can become. A path, a sentence and an unknown word have none."""
+    typed = text.lower()
+    return [name for name in SLASH_COMMANDS if name.startswith(typed)] if typed.startswith("/") else []
+
+
 class ChatTextArea(TextArea):
     """Multi-line prompt input with history navigation and slash-command autocomplete.
 
@@ -166,11 +172,26 @@ class ChatTextArea(TextArea):
         """Relay built-in TextArea.Changed as our own TextChanged message."""
         self.post_message(self.TextChanged(text=self.text))
 
+    def tab_list(self) -> tuple[list[str], int]:
+        """The commands that Tab is going through, while the text is still one of them."""
+        at = self._tab_index
+        current = 0 <= at < len(self._tab_matches) and self._tab_matches[at] == self.text
+        return (self._tab_matches, at) if current else ([], 0)
+
+    def is_from_history(self) -> bool:
+        """An earlier prompt that Up brought back, not something being typed."""
+        at = self.history_index
+        return 0 <= at < len(self._prompt_history) and self._prompt_history[at] == self.text
+
     # ── Key routing ───────────────────────────────────────────────────────
 
     def on_key(self, event: events.Key) -> None:  # type: ignore[override]
         key = event.key
-        palette_active: bool = bool(getattr(self.app, "_palette_active", False))
+        # The list may still be the one of the letter before: then it does not answer for this text.
+        matches = commands_for(self.text)
+        palette_active: bool = bool(getattr(self.app, "_palette_active", False)) and (
+            not matches or getattr(self.app, "_palette_matches", None) in (None, matches, self._tab_matches)
+        )
         at_picker_active: bool = bool(getattr(self.app, "_at_picker_active", False))
 
         # ── Escape: dismiss file picker first, then palette ───────────────
@@ -222,21 +243,22 @@ class ChatTextArea(TextArea):
                     _nav(key)
                 event.prevent_default()
                 return
-            if key == "tab":
+            taken = getattr(self.app, "_palette_chosen", "")
+            if key == "tab" and isinstance(taken, str) and taken and taken != self.text:
+                # Take the marked one; the list stays, and Tab again goes to the next one (below).
+                self._tab_matches, self._tab_index = list(self.app._palette_matches), self.app._palette_index  # type: ignore[attr-defined]
+                self.load_text(taken)
+                self.move_cursor(self.document.end)
                 event.stop()
-                _complete = getattr(self.app, "_palette_complete", None)
-                completed: str = str(_complete()) if callable(_complete) else ""
-                if completed:
-                    self.load_text(completed)
-                    self.move_cursor(self.document.end)
-                    self.post_message(self.TextChanged(text=completed))
                 event.prevent_default()
                 return
             if key == "enter":
                 # TASK-37: If text is already a complete slash command or has args,
                 # submit immediately instead of trapping Enter in a completion loop.
                 raw_stripped = self.text.strip()
-                if raw_stripped in SLASH_COMMANDS or " " in raw_stripped:
+                chosen = getattr(self.app, "_palette_chosen", None)
+                other = isinstance(chosen, str) and chosen != raw_stripped.lower()
+                if " " in raw_stripped or not matches or (raw_stripped.lower() in SLASH_COMMANDS and not other):
                     _complete = getattr(self.app, "_palette_complete", None)
                     if callable(_complete):
                         _complete()
