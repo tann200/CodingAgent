@@ -87,7 +87,7 @@ $NeedInstall = $false
 
 if (-not (Test-Path $VenvPython)) {
     $Py = Find-Python311
-    if ($null -eq $Py) {
+    if ($null -eq $Py -and -not $HasUv) {
         [Console]::Error.WriteLine("[codingagent] error: Python 3.11 or newer is required on Windows.")
         [Console]::Error.WriteLine("Install via winget or python.org:")
         [Console]::Error.WriteLine("  winget install Python.Python.3.12")
@@ -97,8 +97,12 @@ if (-not (Test-Path $VenvPython)) {
 
     [Console]::Error.WriteLine("[codingagent] Creating virtual environment at $VenvDir ...")
     if ($HasUv) {
-        $resolvedPy = & $Py.Exe @($Py.PrefixArgs + @("-c", "import sys; print(sys.executable)"))
-        & uv venv --python $resolvedPy.Trim() $VenvDir
+        # Without a Python on this computer, uv brings one.
+        $wanted = "3.12"
+        if ($null -ne $Py) {
+            $wanted = (& $Py.Exe @($Py.PrefixArgs + @("-c", "import sys; print(sys.executable)"))).Trim()
+        }
+        & uv venv --python $wanted $VenvDir
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     } else {
         & $Py.Exe @($Py.PrefixArgs + @("-m", "venv", $VenvDir))
@@ -116,7 +120,10 @@ if ($env:CODINGAGENT_REINSTALL -eq "1" -or $NeedInstall -or (-not (Test-Path $Ve
         & uv pip install --python $VenvPython -e $RepoRoot
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     } else {
+        # Windows PowerShell 5.1 makes an error of every line that a program writes to stderr while it is redirected.
+        $ErrorActionPreference = "Continue"
         & $VenvPython -m pip install --upgrade pip *> $null
+        $ErrorActionPreference = "Stop"
         & $VenvPython -m pip install -e $RepoRoot
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }

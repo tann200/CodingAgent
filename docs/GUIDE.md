@@ -13,7 +13,9 @@ codingagent --task "Fix the parser" --workdir /path/to/repository \
 
 OS launchers bootstrap a project `.venv` and forward CLI arguments:
 `scripts/start_macos.sh`, `scripts/start_linux.sh`,
-`scripts/start_windows.ps1` / `scripts/start_windows.bat`.
+`start-codingagent.cmd` in the main folder on Windows (it calls `scripts/start_windows.bat` and `.ps1`).
+A double-click on it opens the project of the last time, or a list to choose from; run from another folder, it opens
+that folder. If the start fails, the window stays open with the reason.
 
 Configure a provider through Settings, `codingagent setup`, user preferences,
 or supported environment variables. Provider adapters serve local inference

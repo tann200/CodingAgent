@@ -25,6 +25,16 @@ cd my-project
 codingagent
 ```
 
+From a copy of this repo it also starts without an installation. The first start prepares everything:
+
+| | |
+|---|---|
+| Windows | Double-click `start-codingagent.cmd`. In a terminal, run it from the folder of your project. |
+| Linux | `scripts/start_linux.sh` |
+| macOS | `scripts/start_macos.sh` |
+
+Then:
+
 1. Press `F2` to choose a model. A server on this computer is found alone; "Add a server" connects any other one with the
    OpenAI protocol (llama.cpp, vLLM, LM Studio, Ollama, LiteLLM ...), and services on the internet ask for a key.
 2. Type what you want done, and press `Enter`.
