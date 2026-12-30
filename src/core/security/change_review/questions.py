@@ -11,9 +11,9 @@ request: show each with a test, then repair it.
 
 A change without areas costs no call and no token, and the call happens once
 per step.  The normal review keeps its room: this is a second, small call
-made after it.  The damage order is the order of the OWASP Top 10:2025
-categories themselves — A01 first — because the category number is the only
-order that is not a judgement of one particular change.
+made after it.  The damage order (R1) is not the number of the category:
+rights and sign-in first, then commands, secrets, foreign data, then the
+rest — a new route beside a sign-in is worth more than a build file.
 
 R1: an ordinary error handler stays an area, but it does not ask a question
 by itself — it asks when it swallows its error, or when it stands beside
@@ -29,7 +29,7 @@ import re
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Set
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from src.core.orchestration.graph.untried_conditions import files_of_the_run
 from src.core.orchestration.run_log import log_event
@@ -97,10 +97,19 @@ class Answer:
     answered: bool = True
 
 
-def _damage(category: str) -> int:
-    """The damage order of a category: its own number, A01 first."""
+#: R1: damage is not the number of the category.  Rights and sign-in ask
+#: first, then commands, secrets, foreign data; the rest follows the
+#: category number, the only order that is not a judgement of one
+#: particular change.
+_PRIORITY: Dict[str, int] = {"A01": 0, "A07": 0, "A05": 1, "A04": 2, "A08": 3}
+
+
+def _damage(category: str) -> Tuple[int, int]:
+    """The damage order of a category (R1): rights and sign-in first, then
+    commands, secrets, foreign data, then the rest in category order."""
     match = re.match(r"A(\d+)", category)
-    return int(match.group(1)) if match else 99
+    number = int(match.group(1)) if match else 99
+    return (_PRIORITY.get(category.split(" ", 1)[0], 4), number)
 
 
 #: R1: an ordinary error handler stays an area, but it does not ask a question
@@ -173,9 +182,10 @@ def _asks(area: Area, areas: Sequence[Area], texts: Optional[Mapping[str, str]])
 
 
 def questions_of(areas: Sequence[Area], texts: Optional[Mapping[str, str]] = None) -> List[Question]:
-    """At most four questions, those with the most damage first: the order of
-    the OWASP Top 10:2025 categories themselves (A01 first), then file and
-    line.  The same line in the same category is asked once.
+    """At most four questions, those with the most damage first (R1): rights
+    and sign-in, then commands, secrets, foreign data, then the rest in
+    category order; within a rank, file and line.  The same line in the same
+    category is asked once.
 
     R1: an ordinary error handler stays an area but asks nothing by itself —
     it asks when it swallows its error or stands beside sign-in, payment or

@@ -107,9 +107,37 @@ def test_questions_are_four_at_most_and_the_most_damage_first() -> None:
     ]
     found = questions_of(areas)
     assert len(found) == 4  # at most four
-    assert [q.area.category[:3] for q in found] == ["A01", "A02", "A03", "A05"]  # the most damage first
+    # R1: rights and sign-in (A01, A07) first, then commands (A05), then the
+    # rest in category order — A02 before A03, not the category number alone.
+    assert [q.area.category[:3] for q in found] == ["A01", "A07", "A05", "A02"]
     assert found[0].text.startswith("app.py:3")
-    assert "repo.py:2" in found[3].text  # the question names its place
+    assert "repo.py:2" in found[2].text  # the question names its place
+
+
+def test_sign_in_comes_before_build_files() -> None:
+    # R1: damage is not the number of the category.  With four places,
+    # sign-in (A07) comes before build files (A03); the category number
+    # alone put A07 (7) after A03 (3).
+    areas = [
+        _area("package.json", 1, "A03 Software Supply Chain Failures"),
+        _area("auth.py", 5, "A07 Authentication Failures"),
+        _area("api.py", 2, "A01 Broken Access Control"),
+        _area("cmd.py", 3, "A05 Injection"),
+    ]
+    found = questions_of(areas)
+    assert [q.area.category[:3] for q in found] == ["A01", "A07", "A05", "A03"]
+
+
+def test_foreign_data_comes_before_the_rest() -> None:
+    # R1: the order is rights and sign-in, commands, secrets, foreign data,
+    # then the rest; foreign data (A08) comes before settings and builds.
+    areas = [
+        _area("config.yaml", 4, "A02 Security Misconfiguration"),
+        _area("repo.py", 12, "A08 Software or Data Integrity Failures"),
+        _area("package.json", 1, "A03 Software Supply Chain Failures"),
+    ]
+    found = questions_of(areas)
+    assert [q.area.category[:3] for q in found] == ["A08", "A02", "A03"]
 
 
 def test_the_same_line_in_the_same_category_is_asked_once() -> None:
