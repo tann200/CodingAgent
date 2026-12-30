@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from rich.markup import escape
 from textual import on
-from textual.containers import Horizontal, VerticalScroll
+from textual.containers import Horizontal
 from textual.widgets import Button, Input, Static
 from textual.widget import Widget
 
@@ -46,7 +46,7 @@ from .tool_formatting import (
     safe_dom_id as _safe_dom_id,
 )
 from .tool_view import base_name, command_lines, command_state, short_path, tasks_of, title_of, view_of
-from .approval_ui import approval_button_id_for_item, is_handled_approval_button_id, parse_approval_button
+from .approval_ui import answered, approval_button_id_for_item, is_handled_approval_button_id, parse_approval_button
 
 class AppToolHandlersMixin(AgentAppProtocol):
     """Tool-call, subagent, diff, plan, and button-handler mixin.
@@ -452,19 +452,6 @@ class AppToolHandlersMixin(AgentAppProtocol):
         session_id = self._bridge.current_session_id()
         logger.warning("Bash tier-3 approval required")
         self._update_perm_badge(+1)
-        chat_log = self.query_one("#chat_log", VerticalScroll)
-        warn = Static(
-            f"[bold #facc15]⚠ This command requires approval:[/]  {escape(event.command)}",
-            classes="retry_msg",
-            markup=True,
-        )
-        await chat_log.mount(warn)
-        row = Horizontal(id=f"bash_approval_{safe_tid}", classes="approval_row")
-        await chat_log.mount(row)
-        await row.mount(Button("Allow", id=f"btn_bash_allow_{safe_tid}", variant="success"))
-        await row.mount(Button("Deny", id=f"btn_bash_deny_{safe_tid}", variant="error"))
-        chat_log.scroll_end(animate=False)
-        self._prune_chat_log()
         bar.enqueue(PendingApproval(
             kind="bash", safe_tid=safe_tid, raw_tid=raw_tid, tool_name="bash",
             summary=str(event.command), allow_always=False, session_id=session_id,
@@ -541,24 +528,13 @@ class AppToolHandlersMixin(AgentAppProtocol):
             self._bridge.bash_approved(
                 tool_id, session_id=session_id, action_digest=digest,
             )
-            try:
-                self.query_one(f"#bash_approval_{safe_tid}").remove()
-            except Exception:
-                pass
-            w = Static(
-                "[bold #22c55e]✓ Command allowed[/]", classes="retry_msg", markup=True
-            )
-            await self._mount_chat_widget(w)
+            await self._mount_chat_widget(answered("✓ Allowed", item))
             self.post_message(BashApproved(tool_id=tool_id))
 
         elif action == "bash_deny":
             self._bridge.bash_denied(
                 tool_id, session_id=session_id, action_digest=digest,
             )
-            try:
-                self.query_one(f"#bash_approval_{safe_tid}").remove()
-            except Exception:
-                pass
             if tool_id in self._tool_widgets:
                 w_pending = self._tool_widgets.pop(tool_id)
                 self.call_later(
@@ -566,10 +542,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
                         "[bold #ff5555 strike]✗ bash — denied[/]"
                     )
                 )
-            w = Static(
-                "[bold #ff5555]✗ Command denied[/]", classes="retry_msg", markup=True
-            )
-            await self._mount_chat_widget(w)
+            await self._mount_chat_widget(answered("✗ Denied", item))
             self.post_message(BashDenied(tool_id=tool_id))
 
         elif action == "tool_allow":
@@ -581,14 +554,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
                     "action_digest": digest,
                 },
             )
-            try:
-                self.query_one(f"#tool_perm_{safe_tid}").remove()
-            except Exception:
-                pass
-            w = Static(
-                "[bold #22c55e]✓ Tool allowed[/]", classes="retry_msg", markup=True
-            )
-            await self._mount_chat_widget(w)
+            await self._mount_chat_widget(answered("✓ Allowed", item))
             self.post_message(ToolPermissionApproved(tool_id=tool_id))
 
         elif action == "tool_deny":
@@ -596,10 +562,6 @@ class AppToolHandlersMixin(AgentAppProtocol):
             self._bridge.publish("tool.permission_denied", {
                 "tool_id": tool_id, "session_id": session_id, "action_digest": digest,
             })
-            try:
-                self.query_one(f"#tool_perm_{safe_tid}").remove()
-            except Exception:
-                pass
             if tool_id in self._tool_widgets:
                 w_pending = self._tool_widgets.pop(tool_id)
                 self.call_later(
@@ -608,16 +570,10 @@ class AppToolHandlersMixin(AgentAppProtocol):
                     )
                 )
             fb_row = Horizontal(id=f"tool_deny_fb_{safe_tid}", classes="approval_row")
-            await self._mount_chat_widget(
-                Static(
-                    "[bold #ff5555]✗ Tool denied[/]  [dim]Reason (optional):[/]",
-                    classes="retry_msg",
-                    markup=True,
-                )
-            )
+            await self._mount_chat_widget(answered("✗ Denied", item))
             await self._mount_chat_widget(fb_row)
             fb_input = Input(
-                placeholder="Why was this denied? (press Enter to send)",
+                placeholder="Why? (optional, Enter sends it)",
                 id=f"inp_deny_fb_{safe_tid}",
             )
             await fb_row.mount(fb_input)
@@ -678,16 +634,7 @@ class AppToolHandlersMixin(AgentAppProtocol):
                         logger.warning("Allow-always rule was not persisted")
                 except Exception as e:
                     logger.warning(f"Failed to persist allow-always rule: {e}")
-            try:
-                self.query_one(f"#tool_perm_{safe_tid}").remove()
-            except Exception:
-                pass
-            w = Static(
-                "[bold #f59e0b]✓ Tool allowed (always)[/]",
-                classes="retry_msg",
-                markup=True,
-            )
-            await self._mount_chat_widget(w)
+            await self._mount_chat_widget(answered("✓ Always allowed", item))
             self.post_message(ToolPermissionApproved(tool_id=tool_id))
 
         elif action == "doom_allow":

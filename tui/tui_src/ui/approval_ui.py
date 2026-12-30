@@ -2,6 +2,22 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+from rich.markup import escape
+from textual.widgets import Static
+
+_LINE = 160
+
+
+def answered(words: str, item: Any) -> Static:
+    """The line that stays in the conversation: what was asked, and the answer."""
+    color = "#ff5555" if words.startswith("✗") else "#22c55e"
+    asked = " ".join(str(item.summary).split())
+    asked = asked if len(asked) <= _LINE else asked[: _LINE - 1] + "…"
+    return Static(f"[bold {color}]{words}:[/] [bold]{escape(item.tool_name)}[/]  [dim]{escape(asked)}[/]", classes="retry_msg", markup=True)
+
+
 def approval_button_id_for_item(kind: str, decision: str, safe_tid: str) -> str:
     if kind == "bash":
         if decision == "always":
