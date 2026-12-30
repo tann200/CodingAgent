@@ -18,7 +18,7 @@ import pytest
 from tests.e2e import tui_action_inventory as inv
 from tests.e2e.test_tui_system_e2e import _isolate_tui_env, _wait_until
 from tui.tui_src.ui.app import AgentApp
-from tui.tui_src.ui.components.chat_input import SLASH_COMMANDS, SLASH_COMMAND_DESCRIPTIONS
+from tui.tui_src.ui.components.chat_input import SLASH_COMMANDS, SLASH_COMMAND_DESCRIPTIONS, commands_for
 from tui.tui_src.ui.events import SlashCommand
 from tui.tui_src.ui.palette_provider import CodingAgentCommands, STATIC_PALETTE_COMMANDS
 from tui.tui_src.ui.slash_command_registry import _SIMPLE_COMMANDS, resolve_simple_slash_handler
@@ -329,7 +329,7 @@ async def test_slash_tab_completes_once(
         assert text_area.text == "/help"
         assert app.focused is text_area
         await pilot.press(*(["backspace"] * 4), "s", "tab")
-        matches = [cmd for cmd in SLASH_COMMANDS if cmd.startswith("/s")]
+        matches = commands_for("/s")  # without the second names (TUI-32)
         assert text_area.text == matches[0]
         for expected in matches[1:] + matches[:1]:
             await pilot.press("tab")

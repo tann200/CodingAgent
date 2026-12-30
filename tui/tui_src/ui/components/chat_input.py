@@ -72,6 +72,9 @@ SLASH_COMMANDS: list[str] = [
     "/exit",
 ]
 
+#: They work, but take a line of the list only when they are typed.
+SECOND_NAMES = frozenset({"/reset", "/skill", "/effort", "/thinking", "/models", "/share", "/exit"})
+
 SLASH_COMMAND_DESCRIPTIONS: dict[str, str] = {
     "/help": "show this list",
     "/copy": "copy the last answer (or: code, all)",
@@ -111,7 +114,7 @@ SLASH_COMMAND_DESCRIPTIONS: dict[str, str] = {
     "/revert": "revert working directory to previous snapshot",
     "/fork": "fork current session to a new independent copy",
     "/rename": "rename the current session",
-    "/export": "export a redacted Markdown transcript (alias for /share)",
+    "/export": "export a redacted Markdown transcript",
     "/share": "export a redacted shareable session transcript",
     "/worktree": "manage isolated git worktrees for tasks",
     "/mcp": "open the MCP server screen (or: list | add <name> <cmd…> | status | approve)",
@@ -123,7 +126,10 @@ SLASH_COMMAND_DESCRIPTIONS: dict[str, str] = {
 def commands_for(text: str) -> list[str]:
     """The commands that *text* can become. A path, a sentence and an unknown word have none."""
     typed = text.lower()
-    return [name for name in SLASH_COMMANDS if name.startswith(typed)] if typed.startswith("/") else []
+    if not typed.startswith("/"):
+        return []
+    fits = [name for name in SLASH_COMMANDS if name.startswith(typed)]
+    return [name for name in fits if name not in SECOND_NAMES or name == typed] or fits
 
 
 class ChatTextArea(TextArea):
@@ -305,7 +311,7 @@ class ChatTextArea(TextArea):
                 # Keep the original prefix's candidates across consecutive Tabs.
                 matches = self._tab_matches
                 if not matches or current != matches[self._tab_index]:
-                    matches = [c for c in SLASH_COMMANDS if c.startswith(current)]
+                    matches = commands_for(current)
                     self._tab_index = -1
                 if matches:
                     self._tab_matches = matches

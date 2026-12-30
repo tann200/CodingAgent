@@ -45,11 +45,11 @@ async def test_choose_with_the_keys(app, size):
         await pilot.press("down", "enter")
         await pilot.pause()
         assert area.text == app._palette_chosen and area.text != "/skills", "Enter takes the marked one"
-        area.load_text("/model")
+        area.load_text("/sett")
         await pilot.pause()
-        await pilot.press("down", "tab")
+        await pilot.press("tab")
         await pilot.pause()
-        assert area.text == "/models"
+        assert area.text == "/settings"
         area.load_text("")
         await pilot.press("slash", "s", "tab", "tab")
         await pilot.pause()
@@ -91,3 +91,51 @@ async def test_going_back_through_earlier_prompts_is_not_stopped_by_the_list(app
         await pilot.press("up")
         await pilot.pause()
         assert area.text == "older prompt"
+
+
+async def test_second_names_take_no_line_but_work():
+    from tui.tui_src.ui.components.chat_input import SECOND_NAMES, SLASH_COMMANDS, commands_for
+
+    assert not SECOND_NAMES & set(commands_for("/")) and len(commands_for("/")) == len(SLASH_COMMANDS) - len(SECOND_NAMES)
+    assert commands_for("/model") == ["/model"] and commands_for("/eff") == ["/effort"]
+    assert commands_for("/skill") == ["/skills", "/skill"], "typed whole it is there"
+
+
+@SIZES
+async def test_ctrl_p_shows_our_commands_with_their_keys(app, size):
+    from textual.widgets import OptionList
+
+    from tui.tui_src.ui.palette_provider import PALETTE_GROUPS, key_of
+
+    async with app.run_test(size=size) as pilot:
+        await pilot.press("ctrl+p")
+        assert await _wait_until(pilot, lambda: "New Session (/new)" in screen_text(app), timeout=5)
+        rows = [str(option.prompt) for option in app.screen.query_one(OptionList).options]
+        assert len(rows) == sum(len(group) for _name, group in PALETTE_GROUPS), "nothing else without a word"
+        assert [row.split()[0] for row in rows if not row.startswith(" ")] == [name for name, _group in PALETTE_GROUPS]
+        assert rows[1].split() == ["Sessions", "Browser", "Ctrl+R"]
+        assert (key_of(app, "slash:model"), key_of(app, "slash:turbo"), key_of(app, "slash:diff")) == ("F2", "Ctrl+T", "")
+        await pilot.press(*"screenshot")
+        assert await _wait_until(pilot, lambda: "Save an SVG" in screen_text(app), timeout=5), "who looks for it finds it"
+
+
+async def test_only_models_that_are_set_up(app, monkeypatch):
+    from types import SimpleNamespace
+
+    from tui.tui_src.ui._bridge_ui_services import BridgeUiServicesMixin
+    from tui.tui_src.ui.palette_provider import CodingAgentCommands
+
+    def row(provider, model="", own=False):
+        return SimpleNamespace(provider=provider, model=model, own=own)
+
+    async with app.run_test(size=(120, 40)):
+        app._settings._available_providers = [
+            {"id": name, "name": name, "models": [f"wise-{name}"]} for name in ("chosen", "added", "known", "copilot", "keyed")
+        ]
+        monkeypatch.setattr(BridgeUiServicesMixin, "active_provider_name", staticmethod(lambda: "chosen"))
+        monkeypatch.setattr(
+            BridgeUiServicesMixin, "model_choices",
+            staticmethod(lambda *_a, **_k: [row("chosen"), row("added", own=True), row("known"), row("copilot"), row("keyed", "wise-keyed")]),
+        )
+        found = [str(hit.match_display) async for hit in CodingAgentCommands(app.screen).search("wise-")]
+        assert sorted(found) == ["Model: wise-added (added)", "Model: wise-chosen (chosen)", "Model: wise-keyed (keyed)"]

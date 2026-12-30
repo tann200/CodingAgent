@@ -50,7 +50,7 @@ from .events import (
 )
 from .calm_view import resized
 from .logging import get_logger
-from .palette_provider import CodingAgentCommands
+from .palette_provider import CodingAgentCommands, SearchedSystemCommands
 from .settings import SettingsStore
 
 logger = get_logger("app")
@@ -74,7 +74,7 @@ class AgentApp(
     AppAnswerActionsMixin,
 ):
     ENABLE_COMMAND_PALETTE = True
-    COMMANDS = App.COMMANDS | {CodingAgentCommands}
+    COMMANDS = {CodingAgentCommands, SearchedSystemCommands}
     BINDINGS = [
         Binding("shift+tab", "toggle_plan_mode", "plan", priority=True),
         Binding("alt+y", "approve_active_permission", "allow", priority=True, show=False),

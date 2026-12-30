@@ -234,7 +234,7 @@ saved sessions, persisted prompt recall and transcript exports.
 
 | Key | Action |
 | --- | --- |
-| `Ctrl+P` / `Ctrl+O` | Command palette |
+| `Ctrl+P` / `Ctrl+O` | All commands in groups, with their keys; type to search, also for themes, skills and models |
 | `F2` | Models and servers |
 | `F6` | This project's security profile |
 | `Alt+C` | Copy the last answer (also `/copy`) |
