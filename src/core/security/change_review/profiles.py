@@ -268,6 +268,21 @@ def set_project_security(root: Any, entry: Dict[str, Any]) -> None:
     update_prefs(_apply)
 
 
+def change_project_security(root: Any, changed: Dict[str, Any]) -> None:
+    """The choice of the user in the settings: only the *changed* fields.  What
+    the harness found and the answers of the setup stay.  A file that cannot be
+    read raises: a choice that was not stored is not called saved."""
+    from src.core.user_prefs import update_prefs
+
+    def _apply(data: Dict[str, Any]) -> Dict[str, Any]:
+        entry = dict(_entry_from_data(data, root))
+        entry.update(changed)
+        _put_entry_in_data(data, root, entry)
+        return data
+
+    update_prefs(_apply, strict=True)
+
+
 def _grow_required(entry: Dict[str, Any], pids: List[str]) -> None:
     """S8: grow the explicit required list with the required points of the
     profiles *pids*, when an explicit list stands.  Points are added and
@@ -333,7 +348,8 @@ def detect_and_store(root: Any, now: Optional[date] = None) -> Dict[str, Any]:
     removed by the harness or the model.  S8 review, point 2: the entry is
     read, merged and stored on the file's fresh content inside the lock, so
     a concurrent save of another part of the file survives."""
-    from src.core.user_prefs import update_prefs
+    from src.core.io_utils import is_private_mode
+    from src.core.user_prefs import UserPrefs, update_prefs
 
     found_ids = found_profiles(root)
     today = (now or date.today()).isoformat()
@@ -365,7 +381,10 @@ def detect_and_store(root: Any, now: Optional[date] = None) -> Dict[str, Any]:
         outcome["required"] = _effective_required_entry(entry)
         return data
 
-    update_prefs(_apply)
+    if is_private_mode():
+        _apply(UserPrefs.load().data)  # what counts now; a private run stores no project
+    else:
+        update_prefs(_apply)
     return outcome
 
 

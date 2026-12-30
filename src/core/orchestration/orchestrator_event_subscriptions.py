@@ -19,6 +19,15 @@ def _subscribe_tracked(orch: Any, event_name: str, handler: Any) -> None:
     subs.append((event_name, handler))
 
 
+def _is_chosen(provider: Any) -> bool:
+    """The background asks every known server; only silence of the chosen one matters to the user."""
+    from src.core.inference.llm_manager import get_provider_manager
+    from src.core.inference.provider_config import canonical_provider_name
+
+    active = str(get_provider_manager().get_active_provider_name() or "")
+    return not active or canonical_provider_name(str(provider or "")) == canonical_provider_name(active)
+
+
 def _register_provider_event_subscriptions(orch: Any) -> None:
     """Register provider-related event subscriptions."""
 
@@ -38,7 +47,7 @@ def _register_provider_event_subscriptions(orch: Any) -> None:
     def _on_provider_status_changed(payload: Any) -> None:
         guilogger.info(f"Orchestrator: provider status changed: {payload}")
         try:
-            if isinstance(payload, dict) and payload.get("status") == "disconnected":
+            if isinstance(payload, dict) and payload.get("status") == "disconnected" and _is_chosen(payload.get("provider")):
                 orch.event_bus.publish(
                     "ui.notification",
                     {

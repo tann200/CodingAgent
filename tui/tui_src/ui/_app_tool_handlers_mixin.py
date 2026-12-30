@@ -13,6 +13,8 @@ from textual.containers import Horizontal
 from textual.widgets import Button, Input, Static
 from textual.widget import Widget
 
+from ._bridge_approvals import allow_for_session, set_turbo, turbo
+from .calm_view import refresh
 from .bus import (
     AskUserEvent,
     BashApprovalEvent,
@@ -195,7 +197,8 @@ class AppToolHandlersMixin(AgentAppProtocol):
             desc = cached_args.get("description", "")
             from .components import BashBlock
 
-            block = BashBlock(command=command, description=desc, state=command_state(data, event.ok), tail=10)
+            state = command_state(data, event.ok)
+            block = BashBlock(command=command, description=desc, state=state, tail=3 if state == "✓" else 10)
             block.set_output(command_lines(data, event.result_text))
             if event.tool_id and event.tool_id in self._tool_widgets:
                 old_w = self._tool_widgets.pop(event.tool_id)
@@ -479,6 +482,24 @@ class AppToolHandlersMixin(AgentAppProtocol):
             approval_button_id_for_item(item.kind, event.decision, item.safe_tid), expected=item
         )
 
+    def action_toggle_turbo(self: AgentAppProtocol) -> None:
+        """Turbo: nothing is asked until it is switched off or the window closes. What is refused stays refused."""
+        set_turbo(not turbo())
+        refresh(self)
+        if turbo():
+            bar = self.query_one("#approval_bar", ApprovalBar)
+            for _ in range(bar.pending_count):
+                bar.decide_active("allow")
+            self.notify("Turbo is on: commands and deletions run without a question. Ctrl+T or /turbo ends it.", severity="warning", timeout=8)
+        else:
+            self.notify("Turbo is off: you are asked again.")
+
+    async def _slash_turbo(self: AgentAppProtocol, args: str) -> None:
+        """/turbo [on|off]"""
+        wanted = {"on": True, "off": False}.get(args.strip().lower(), not turbo())
+        if wanted != turbo():
+            self.action_toggle_turbo()
+
     async def _dispatch_approval_button_id(
         self: AgentAppProtocol, btn_id: str, *, expected: PendingApproval | None = None
     ) -> None:
@@ -628,6 +649,11 @@ class AppToolHandlersMixin(AgentAppProtocol):
                 },
             )
             tool_name = item.tool_name
+            if item.covers:
+                allow_for_session(tool_name, item.args or {})
+                await self._mount_chat_widget(answered(f"✓ Allowed for this session ({', '.join(item.covers)})", item))
+                self.post_message(ToolPermissionApproved(tool_id=tool_id))
+                return
             if tool_name:
                 self._allow_always_tools.add(tool_name)
                 try:

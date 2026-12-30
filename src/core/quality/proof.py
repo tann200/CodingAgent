@@ -285,11 +285,20 @@ def _link(source: Path, link: Path) -> None:
 
 
 def _restore(copy: Path, target: Target) -> None:
-    """Put the source files back the way they were; remove the new ones."""
+    """Put the source files back the way they were; remove the new ones.
+    A link in the copy can lead out of it, back into the real project."""
+    inside = copy.resolve()
+    for name, _before in target.restore:
+        path = copy / name
+        if path.is_symlink() or not path.resolve().is_relative_to(inside):
+            raise _DidNotRun(f"{name} is a link that leads out of the copy")
     for name, before in target.restore:
         path = copy / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(before, encoding="utf-8")
+        # Same size, same second: Python would run the bytecode of the first run again.
+        for stale in (path.parent / "__pycache__").glob(f"{path.stem}.*.pyc"):
+            stale.unlink(missing_ok=True)
     for name in target.removed:
         path = copy / name
         try:
@@ -320,24 +329,22 @@ def _project_python(root: Path) -> Optional[str]:
     return None
 
 
-def _has_pytest(interpreter: str) -> bool:
-    """Whether *interpreter* can import pytest; a broken probe is a no."""
+def _has_pytest(interpreter: str, cwd: Path) -> bool:
+    """Whether *interpreter* can import pytest; a broken probe is a no.
+    The interpreter is a file of the project, so it starts in the sandbox only."""
     try:
-        proc = subprocess.run(  # noqa: S603 -- fixed argv, never a shell
-            [interpreter, "-c", "import pytest"],
-            capture_output=True, timeout=60, check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
+        code, _output = _run([interpreter, "-c", "import pytest"], cwd, 60)
+    except (RuntimeError, subprocess.TimeoutExpired):
         return False
-    return proc.returncode == 0
+    return code == 0
 
 
-def _python_runner(root: Path) -> Optional[List[str]]:
+def _python_runner(root: Path, copy: Path) -> Optional[List[str]]:
     """``[interpreter, -m, pytest, ...]``: the project's own environment
     when it has one and it has pytest, else the interpreter of the harness
     (R1).  ``None`` when neither can import pytest."""
     own = _project_python(root)
-    if own is not None and _has_pytest(own):
+    if own is not None and _has_pytest(own, copy):
         return [own, "-m", "pytest", "-p", "no:cacheprovider", "-q", "--tb=line"]
     try:
         if importlib.util.find_spec("pytest") is None:
@@ -479,7 +486,7 @@ def _run_group(root: Path, copy: Path, files: List[str], timeout: int) -> Dict[s
     suffixes = Path(files[0]).suffix.lower()
     results: Dict[str, str] = {}
     if suffixes in _PY_SUFFIXES:
-        runner = _python_runner(root)
+        runner = _python_runner(root, copy)
         if runner is None:
             return results
         for name in files:
@@ -619,8 +626,8 @@ def prove(orchestrator: Any, timeout: int = _DEFAULT_TIMEOUT_S) -> Result:
                     + more,
                 )
             # Only now the old source goes back, and the tests run again.
-            _restore(copy, target)
             try:
+                _restore(copy, target)
                 results, unsupported = _run_tests(root, copy, target.tests, timeout)
             except subprocess.TimeoutExpired:
                 return Result("error", reason=f"the proof run did not finish within {timeout}s")

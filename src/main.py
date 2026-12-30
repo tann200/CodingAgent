@@ -25,7 +25,7 @@ from src.cli.headless_runner import (  # noqa: E402
     load_last_user_task as _load_last_user_task_impl,
     run_headless as _run_headless_impl,
 )
-from src.cli.project_loop import first_project, open_projects, start_env, switch  # noqa: E402
+from src.cli.project_loop import first_project, open_projects, project_of, start_env, switch  # noqa: E402
 from src.cli.terminal_output import prepare_output  # noqa: E402
 from src.cli.init_cmd import (  # noqa: E402
     run_init as _run_init_impl,
@@ -173,6 +173,9 @@ def main(argv: Optional[list] = None) -> int:
     _env, _next_project_file = start_env()
     if args.last_project and not args.workdir and not args.task:
         return open_projects(first_project(_choose_project), [a for a in argv if a != "--last-project"], _env)
+
+    if not (args.workdir or args.task or args.subcommand or getattr(args, "continue_task", False) or getattr(args, "parallel", False)):
+        os.chdir(project_of(os.getcwd()))
 
     # Phase 4: install a validated, default-off model escalation policy.
     if getattr(args, "escalate_provider", None) or getattr(args, "escalate_model", None):

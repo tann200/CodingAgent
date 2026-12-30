@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Awaitable, Callable
 
+from src.core.inference.server_context import is_local_server
+
 logger = logging.getLogger(__name__)
 
 # Servers on the user's own computer, reached with the OpenAI protocol.
@@ -20,7 +22,7 @@ def wants_stream(orchestrator: Any, provider: str | None, tools: Any) -> bool:
     choice = getattr(orchestrator, "stream_responses", False)
     name = (provider or "").lower()
     entry = getattr(getattr(orchestrator, "adapter", None), "provider", None)
-    if isinstance(entry, dict) and entry.get("own") is True:
+    if isinstance(entry, dict) and name != "openai_compat" and (entry.get("own") is True or is_local_server(entry.get("base_url"))):
         name = "litellm"  # a server that the user added speaks the same protocol
     if choice is True:
         return name == "openai_compat" or (name in _LOCAL and bool(tools))

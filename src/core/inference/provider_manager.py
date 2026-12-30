@@ -12,7 +12,7 @@ import tempfile
 import threading as _threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from src.core.inference._protocols import ProviderManagerProtocol
 from src.core.inference.model_cache import (
@@ -55,6 +55,7 @@ from src.core.inference.provider_probe import (
     publish_unknown_provider_status as _publish_unknown_provider_status,
     run_provider_probe_cycle as _run_provider_probe_cycle,
     should_probe_provider as _should_probe_provider,
+    to_ask as _to_ask,
     validate_provider_connection as _validate_provider_connection,
 )
 from src.core.messaging.event_types import ModelRoutingComplete, ProviderConfigMissing
@@ -736,7 +737,7 @@ class ProviderManager(ProviderManagerProtocol):
                 guilogger.error(f"ProviderManager.initialize error: {safe_err}")
             self._initialized = True
 
-    def probe_providers(self, providers: Optional[List[Dict[str, Any]]] = None) -> None:
+    def probe_providers(self, providers: Optional[List[Dict[str, Any]]] = None, also: Sequence[str] = ()) -> None:
         """Run the HTTP probe cycle for loaded providers (safe to run in a worker thread)."""
         entries = providers if providers is not None else getattr(self, "_last_loaded_providers", None)
         if entries is None:
@@ -750,9 +751,10 @@ class ProviderManager(ProviderManagerProtocol):
         _disable_probes = os.environ.get("CODINGAGENT_DISABLE_BACKGROUND_PROBES", "").strip().lower()
         if run_probe_cycle is _run_provider_probe_cycle and _disable_probes in ("1", "true", "yes"):
             return
+        asked = _to_ask(self._providers, entries, self.get_active_provider_name(), also)
         run_probe_cycle(
             providers=entries,
-            providers_map=self._providers,
+            providers_map=asked,
             provider_models_cache=self._models_cache,
             module_models_cache=_MODEL_CACHE,
             module_models_cache_time=_MODEL_CACHE_TIME,

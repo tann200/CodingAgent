@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from textual.containers import VerticalScroll
+from textual.widget import Widget
 from textual.widgets import Static
 
 _HINTS = "/project other project    /sessions earlier conversation    shift+tab plan    /help"
@@ -17,6 +18,12 @@ class ChatLog(VerticalScroll):
     def mount(self, *widgets: Any, **places: Any) -> Any:
         show_start_view(self.app, False)
         return super().mount(*widgets, **places)
+
+    def set_reactive(self, reactive: Any, value: Any) -> None:
+        """Following new output puts a short conversation at a negative place: at the bottom of a big window."""
+        if reactive in (Widget.scroll_y, Widget.scroll_target_y):
+            value = max(0, value)
+        super().set_reactive(reactive, value)
 
 
 def branch_of(folder: str | Path) -> str:

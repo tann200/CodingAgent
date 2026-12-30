@@ -78,6 +78,9 @@ _AT_SKIP_DIRS: frozenset[str] = frozenset(
     {".git", "__pycache__", ".venv", "node_modules", ".mypy_cache"}
 )
 
+_STOPPED = "Task canceled by user"
+
+
 class ChatDisplayMixin(AgentAppProtocol):
     """Mixin owning chat-log rendering and stream lifecycle helpers.
 
@@ -488,6 +491,10 @@ class ChatDisplayMixin(AgentAppProtocol):
 
     async def _chat_handle_final_response(self: AgentAppProtocol, event) -> None:
         self._active_thinking = None  # type: ignore[attr-defined]
+        if _STOPPED in event.content and len(event.content) < 60:
+            self._finalize_stream()  # what the model wrote so far stays; the card says the rest, and a notice is no answer
+            self._active_stream_view = None
+            return
         from tui.tui_src.ui.components.artifact import AgentArtifact  # type: ignore[import]
 
         # TASK-38: Finalize active MarkdownStream in place (zero tear-down flicker,

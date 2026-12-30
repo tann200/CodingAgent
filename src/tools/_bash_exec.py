@@ -27,6 +27,7 @@ from src.tools._approval import (
     is_network_capable as _is_network_capable,  # noqa: F401
     is_tier3 as _is_tier3,  # noqa: F401
 )
+from src.tools.session_approvals import user_said_yes
 from src.tools.tools_config import is_autonomous as _is_autonomous  # noqa: F401
 from src.tools._bash_safety import (
     _BASH_STDERR_MAX,  # noqa: F401
@@ -184,7 +185,7 @@ def bash(
         _steps = enabled_steps(command)
         if _steps is not None:
             _level, _why = analyze_bash_command(command, working_dir=str(workdir))
-            if _level in (BashRiskLevel.BLOCKED, BashRiskLevel.DANGEROUS):
+            if _level == BashRiskLevel.BLOCKED or (_level == BashRiskLevel.DANGEROUS and not user_said_yes(command, workdir, _why)):
                 return {"status": "error", "error": f"Command blocked by security analysis: {'; '.join(_why)}"}
             return run_steps(
                 command, _steps, workdir, timeout_secs, refuse=_refuse_unsandboxed,
@@ -197,7 +198,7 @@ def bash(
     # Quote-aware: operators inside quoted/escaped arguments are shell-inert
     # and must not false-positive (e.g. ``python3 -c "a; b"`` after approval).
     if not sandbox_enforced:
-        _gate1_hit = _check_gate1_dangerous_patterns(command)
+        _gate1_hit = _check_gate1_dangerous_patterns(command, user_said_yes(command, workdir))
         if _gate1_hit is not None:
             return {
                 "status": "error",
@@ -214,7 +215,7 @@ def bash(
                 "status": "error",
                 "error": f"Command blocked by security analysis: {'; '.join(_risk_reasons)}",
             }
-        if _risk_level == BashRiskLevel.DANGEROUS:
+        if _risk_level == BashRiskLevel.DANGEROUS and not user_said_yes(command, workdir, _risk_reasons):
             return {
                 "status": "error",
                 "error": (

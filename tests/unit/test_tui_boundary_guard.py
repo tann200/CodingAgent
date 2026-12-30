@@ -13,7 +13,9 @@ _BACKEND_PATH_MARKERS = ("src/core/", "src/tools/", "src/inference/", "src/cli/"
 _BRIDGE_IMPLEMENTATION_FILES = {
     "tui_src/ui/core_bridge.py",
     "tui_src/ui/_bridge_agent.py",
+    "tui_src/ui/_bridge_approvals.py",
     "tui_src/ui/_bridge_context.py",
+    "tui_src/ui/_bridge_find_server.py",
     "tui_src/ui/_bridge_mcp.py",
     "tui_src/ui/_bridge_provider.py",
     "tui_src/ui/_bridge_provider_actions.py",

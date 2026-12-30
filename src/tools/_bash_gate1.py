@@ -149,7 +149,11 @@ def _mask_quoted_shell_text(text: str) -> str:
     return "".join(out)
 
 
-def _check_gate1_dangerous_patterns(command: str) -> Optional[str]:
+# Refused only for want of a yes; the rest of the list is refused also after one.
+_A_YES_IS_ENOUGH = frozenset({"rmdir ", "git push"})
+
+
+def _check_gate1_dangerous_patterns(command: str, said_yes: bool = False) -> Optional[str]:
     """Quote-aware Gate 1 scan; return the first matched pattern or None.
 
     Shared by ``bash()`` and ``bash_readonly()``.  Operator patterns are
@@ -163,6 +167,8 @@ def _check_gate1_dangerous_patterns(command: str) -> Optional[str]:
     if inline is not None:  # started without a shell, so the code itself is no shell text
         normalized = stripped = masked = " ".join(inline[:2] + inline[3:]).lower()
     for pattern in _DANGEROUS_PATTERNS:
+        if said_yes and pattern in _A_YES_IS_ENOUGH:
+            continue
         if pattern in _GATE1_OPERATOR_PATTERNS:
             if pattern in masked:
                 return pattern

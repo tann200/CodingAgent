@@ -1,0 +1,4 @@
+{
+  "ports": [8080, 8081, 8082, 8083, 8000, 8001, 1234, 11434, 4000, 5000, 5001, 1337],
+  "owners": {"basalt": "basalt", "llamacpp": "llama_server", "llama.cpp": "llama_server"}
+}

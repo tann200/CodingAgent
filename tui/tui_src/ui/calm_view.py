@@ -8,6 +8,7 @@ from typing import Any, Mapping
 from rich.markup import escape
 from textual.widgets import Label, Static
 
+from ._bridge_approvals import turbo
 from ._bridge_ui_services import BridgeUiServicesMixin
 
 _FINE = {"connected", "reachable", "model ready", "configured"}
@@ -25,7 +26,7 @@ def topic_of(text: str) -> str:
 
 
 def mode_words(app: Any) -> str:
-    return "PLAN" if app.active_role == "strategic" else "BUILD"
+    return "PLAN" if app.active_role == "strategic" else "TURBO" if turbo() else "BUILD"
 
 
 def model_words(app: Any) -> str:
@@ -41,8 +42,9 @@ def show_mode_line(app: Any) -> None:
     if state in _ASKING:  # nobody knows yet: no alarm
         provider, state = f"{provider} ({state})", "configured"
     server = escape(provider) if state in _FINE else f"[bold #ff5555]{escape(provider)}{f' ({escape(state)})' if state else ''}[/]"
-    color = ROLE_COLORS.get(app.active_role, "#3b82f6")
-    mode = f"[bold {color}]{mode_words(app)}[/]" + (" [dim](reads only)[/]" if app.active_role == "strategic" else "")
+    fast = mode_words(app) == "TURBO"
+    color = "#ff8800" if fast else ROLE_COLORS.get(app.active_role, "#3b82f6")
+    mode = f"[bold {color}]{mode_words(app)}[/]" + (" [dim](reads only)[/]" if app.active_role == "strategic" else " [dim](asks nothing)[/]" if fast else "")
     parts = [mode, escape(model_words(app)), f"[dim]{server}[/]" if state in _FINE else server]
     limit = int(app.context_window or 0)
     if app.total_tokens and limit:
@@ -53,12 +55,30 @@ def show_mode_line(app: Any) -> None:
     app.query_one("#mode_line", Static).update("  ·  ".join(part for part in parts if part))
 
 
+def is_in_use(app: Any, provider: str) -> bool:
+    """True for the chosen server, and for the one that the window shows; true for any as long as none is chosen."""
+    try:
+        active = BridgeUiServicesMixin.active_provider_name()
+        shown = str(app.query_one("#sb_provider", Static).render()).partition(": ")[0]
+    except Exception:  # noqa: BLE001 -- while the window opens or closes
+        return True
+    names = {name.strip().lower().replace(" ", "_").replace("-", "_") for name in (active, shown)}
+    return not active or provider.strip().lower().replace(" ", "_").replace("-", "_") in names
+
+
+def answer_is_known(app: Any, provider: str) -> bool:
+    shown, _, state = str(app.query_one("#sb_provider", Static).render()).partition(": ")
+    return shown.lower() == provider.lower() and state in ("not connected", "connected", "reachable", "model ready")
+
+
 def learn_from_the_run(app: Any, receipt: Mapping[str, Any]) -> None:
     """A message that was answered, or not, says more about the server than the check at the start."""
     provider = str(app.query_one("#sb_provider", Static).render()).partition(": ")[0]
     failed = "llm_call_failed" in str(receipt.get("reason") or "")
     if provider and (failed or receipt.get("outcome") == "success"):
         app._update_provider_status_widgets(provider, "disconnected" if failed else "model_ready")
+    if failed:  # it may have been started again at another port
+        app._bridge.schedule_served_model_check()
 
 
 def show_sidebar(app: Any) -> None:
@@ -91,6 +111,17 @@ def refresh(app: Any) -> None:
             show(app)
         except Exception:  # noqa: BLE001, S112 -- the display never stops the work
             continue
+
+
+def resized(app: Any, width: int) -> None:
+    """Fit the sidebar, and draw all again: the Windows console leaves parts of the old size on the screen."""
+    try:
+        app._apply_responsive_sidebar(width)
+        if (driver := getattr(app, "_driver", None)) is not None:
+            driver.write("\x1b[2J\x1b[?25l")
+        app.screen.refresh(layout=True)
+    except Exception:  # noqa: BLE001, S110 -- while the window opens or closes
+        pass
 
 
 def end_words(app: Any, seconds: float) -> str:

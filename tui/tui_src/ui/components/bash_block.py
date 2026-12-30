@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 from rich.text import Text
-from textual import on
 from textual.app import ComposeResult
 from textual.containers import Vertical
 from textual.reactive import reactive
@@ -84,14 +83,8 @@ class BashBlock(Vertical):
         if self.is_mounted:
             self._refresh_output()
 
-    @on(Collapsible.Toggled)
-    def _on_collapsible_toggled(self, event: Collapsible.Toggled) -> None:
-        # Expanding/collapsing updates truncation state cleanly
-        if not event.collapsible.collapsed and self.collapsed and len(self._output_lines) > MAX_VISIBLE_LINES:
-            self.collapsed = False
-
     def on_click(self) -> None:
-        if len(self._output_lines) > (self._tail or MAX_VISIBLE_LINES):
+        if len(self._output_lines) > (self._tail or MAX_VISIBLE_LINES) or len(self._command) > 64:
             self.collapsed = not self.collapsed
 
     def watch_collapsed(self, value: bool) -> None:  # noqa: FBT001
@@ -104,6 +97,8 @@ class BashBlock(Vertical):
         except Exception:
             return
         lines = self._output_lines
+        for command in self.query(".bash-cmd"):  # closed, the title says enough
+            command.display = not self.collapsed or not self._tail
         if not lines:
             output_widget.update("")
             return
@@ -111,7 +106,7 @@ class BashBlock(Vertical):
         t = Text()
         if self.collapsed and self._tail and len(lines) > self._tail:
             t.append(f"({len(lines) - self._tail} earlier lines, click to show all)\n", style="dim")
-            t.append("\n".join(lines[-self._tail:]))
+            t.append("\n".join(line if len(line) <= 160 else line[:159] + "…" for line in lines[-self._tail:]))
         elif self.collapsed and len(lines) > MAX_VISIBLE_LINES:
             visible = lines[:MAX_VISIBLE_LINES]
             hidden = len(lines) - MAX_VISIBLE_LINES

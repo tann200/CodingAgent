@@ -48,6 +48,7 @@ from .events import (
     UpdateRoleModel,
     UpdateSettings,
 )
+from .calm_view import resized
 from .logging import get_logger
 from .palette_provider import CodingAgentCommands
 from .settings import SettingsStore
@@ -58,7 +59,7 @@ ROLE_LABELS = _SB_ROLE_LABELS
 ROLE_COLORS = _SB_ROLE_COLORS
 _SIDEBAR_MIN_COLS = 110
 _FOOTER_NARROW = "ctrl+p [b]commands[/b]  alt+c [b]copy[/b]  esc×2 [b]stop[/b]  ctrl+q [b]quit[/b]"
-_FOOTER_WIDE = f"shift+tab [b]plan[/b]  ctrl+b [b]sidebar[/b]  {_FOOTER_NARROW}"
+_FOOTER_WIDE = f"shift+tab [b]plan[/b]  ctrl+t [b]turbo[/b]  ctrl+b [b]sidebar[/b]  {_FOOTER_NARROW}"
 
 
 class AgentApp(
@@ -79,7 +80,7 @@ class AgentApp(
         Binding("alt+y", "approve_active_permission", "allow", priority=True, show=False),
         Binding("alt+a", "approve_active_permission_always", "always", priority=True, show=False),
         Binding("alt+n", "deny_active_permission", "deny", priority=True, show=False),
-        ("ctrl+b", "toggle_sidebar", "sidebar"),
+        ("ctrl+b", "toggle_sidebar", "sidebar"), ("ctrl+t", "toggle_turbo", "turbo"),
         ("ctrl+l", "toggle_console", "console"),
         ("ctrl+o", "show_commands", "commands"),
         ("ctrl+s", "open_settings", "settings"),
@@ -278,10 +279,7 @@ class AgentApp(
         panel.set_class(hidden, "hidden")
 
     def on_resize(self, event) -> None:
-        try:
-            self._apply_responsive_sidebar(int(event.size.width))
-        except Exception:
-            pass
+        resized(self, int(event.size.width))
 
     @on(Button.Pressed, "#jump_to_latest_btn")
     def _on_jump_to_latest(self) -> None:

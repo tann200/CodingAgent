@@ -790,7 +790,7 @@ class BridgeUiServicesMixin(BridgeProviderServicesMixin, AgentBridgeProtocol):
             "src.core.security.change_review.profiles", "src/core/security/change_review/profiles.py"
         )
         if entry is not None and not isinstance(entry, str):
-            mod.set_project_security(workdir, entry)
+            mod.change_project_security(workdir, entry)
         stored = mod.project_entry(workdir)
         return {
             "saved": True,

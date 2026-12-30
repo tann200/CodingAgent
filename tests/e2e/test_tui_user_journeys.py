@@ -229,7 +229,9 @@ async def test_menu_navigation_and_responsive_sidebar(workspace):
         await pilot.resize_terminal(145, 46)
         assert not app.query_one("#right_sidebar").display
         await pilot.press("ctrl+b")
-        assert app.query_one("#right_sidebar").display and "CONTEXT" in screen_text(app)
+        assert await _wait_until(
+            pilot, lambda: app.query_one("#right_sidebar").display and "CONTEXT" in screen_text(app), timeout=3
+        )
         await pilot.press("ctrl+r")
         assert app.screen.query_one("#sessions_search").is_on_screen
         assert "Sessions" in screen_text(app)

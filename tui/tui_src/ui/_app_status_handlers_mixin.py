@@ -37,7 +37,7 @@ from .bus import (
     TokenUsageEvent,
 )
 from .components import SideBySideDiff
-from .calm_view import end_words, learn_from_the_run, refresh, show_mcp_servers
+from .calm_view import answer_is_known, end_words, is_in_use, learn_from_the_run, refresh, show_mcp_servers
 from .components.approval_bar import ApprovalBar
 from .components.task_receipt import TaskReceiptCard, settlement_words, went_quietly
 from .logging import get_logger
@@ -246,6 +246,10 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         logger.info(
             f"Provider {event.provider}: {event.old_status} → {event.new_status}"
         )
+        if not is_in_use(self, str(event.provider)):
+            return  # every known server is asked in the background; the line shows the one in use
+        if event.new_status in ("checking", "initializing") and answer_is_known(self, str(event.provider)):
+            return  # the note that a question starts can come after its answer
         self._update_provider_status_widgets(event.provider, event.new_status)
         try:
             banner = self.query_one("#provider_banner", Static)
@@ -313,6 +317,12 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         """S8 item 1: the workspace is ready — look for the project's
         profile(s) in the background; the line never delays the first answer."""
         self._pending_setup = None  # S8 item 2: nothing is held yet
+        from ._bridge_security import BridgeSecurityMixin
+
+        try:
+            BridgeSecurityMixin.show_settings_notices(lambda words: self.post_message(NotificationEvent("warning", words)))
+        except Exception:
+            pass  # mock mode has no settings file
         self._start_project_detection(str(getattr(event, "working_dir", "") or "."))
 
     @work(thread=True, group="project_setup", exclusive=True)
@@ -572,6 +582,8 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         if timer is not None:
             timer.stop()
         self._clock_timer = None
+        if (driver := getattr(self, "_driver", None)) is not None:
+            driver.write("\x1b[?25l")  # a program that ran can bring the cursor of the Windows console back
         for line in self.query("#working_line"):
             line.display = running
         if not running:
@@ -585,6 +597,8 @@ class AppStatusHandlersMixin(AgentAppProtocol):
             waiting = "the model thinks"
             if self._tool_call_count == calls and seconds >= 5:
                 waiting = "the model reads your message; the first answer takes the longest"
+            if "not connected" in str(self.query_one("#sb_provider", Static).render()):
+                waiting = "the server does not answer; trying again"
             asked = any(bar.pending_count for bar in self.query("#approval_bar").results(ApprovalBar))
             doing = "waits for your Allow or Deny" if asked else self._now_doing or getattr(self, "_status_words", "") or waiting
             for line in self.query("#working_line"):

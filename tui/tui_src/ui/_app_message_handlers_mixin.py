@@ -189,6 +189,7 @@ class AppMessageHandlersMixin(AgentAppProtocol):
     async def handle_tool_permission(self: AgentAppProtocol, event) -> None:
         logger.warning(f"Tool permission required: {event.tool}  id={event.tool_id}")
         from ._app_tool_handlers_mixin import AppToolHandlersMixin
+        from ._bridge_approvals import covers
         from .tool_formatting import whole_args
 
         raw_tid = str(event.tool_id)
@@ -200,8 +201,9 @@ class AppMessageHandlersMixin(AgentAppProtocol):
             return
         session_id = self._bridge.current_session_id()
         digest = str(event.action_digest or "")
-        allow_always = str(event.tool).strip().lower() not in {"", "bash", "run_bash", "delete_file"}
-        if allow_always and event.tool in self._allow_always_tools:
+        session_covers = tuple(covers(str(event.tool), event.args or {}))
+        allow_always = bool(str(event.tool).strip())
+        if not session_covers and event.tool in self._allow_always_tools:
             logger.info(f"Auto-approving {event.tool} (allow-always)")
             self._bridge.publish(
                 "tool.permission_granted",
@@ -219,6 +221,7 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         bar.enqueue(PendingApproval(
             kind="tool", safe_tid=safe_tid, raw_tid=raw_tid, tool_name=str(event.tool),
             summary=whole_args(event.args), allow_always=allow_always, session_id=session_id, action_digest=digest,
+            covers=session_covers, args=dict(event.args or {}),
         ))
 
     # ── Per-turn usage summary / doom loop ────────────────────────────────

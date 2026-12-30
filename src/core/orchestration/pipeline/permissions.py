@@ -332,6 +332,9 @@ def _run_permission_gate(
     if matched_rule is not None and matched_rule.behavior == Behavior.ALLOW and name != "delete_file" and not _has_external_workdir(orch, args):
         return None
 
-    from src.core.orchestration.pipeline.interactive_gate import _run_interactive_gate
+    from src.core.orchestration.pipeline.interactive_gate import _run_interactive_gate, without_asking
+
+    if without_asking(orch, name, args, asked_by_rule=matched_rule is not None and matched_rule.behavior == Behavior.ASK):
+        return None
 
     return _run_interactive_gate(orch, name, args, tool_call_id)

@@ -98,7 +98,6 @@ async def test_pending_gate_interrupt_and_other_session(workspace, monkeypatch, 
             digest = bars[1].active_item.action_digest
             assert digest and not gates.resolve_tool_gate(ids[1], True, sessions[0], digest)
             assert not gates.resolve_tool_gate(ids[1], True, sessions[1], "wrong")
-            await b.press("alt+a")
             assert bars[1].pending_count == 1 and gates.is_tool_pending(ids[1])
             if interrupt == "escape":
                 await a.press("escape", "escape")

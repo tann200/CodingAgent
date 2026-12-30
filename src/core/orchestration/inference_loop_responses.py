@@ -12,7 +12,11 @@ from src.core.logger import logger as guilogger
 from src.core.orchestration.tool_result_formatter import (
     format_tool_result as _format_tool_result,
 )
-from src.core.orchestration.this_run import answer_of_a_failed_call, without_earlier_work
+from src.core.orchestration.this_run import (
+    answer_of_a_failed_call,
+    say_when_nothing_changed,
+    without_earlier_work,
+)
 from src.core.orchestration.work_summary import _generate_work_summary
 
 
@@ -578,10 +582,10 @@ def _build_graph_failure_response(
         clock.mark_result_flush_start()
         clock.mark_result_flush_end()
         response["timings"] = clock.to_timings_dict()
-    response["receipt"] = build_task_receipt(
+    response["receipt"] = say_when_nothing_changed(orch, build_task_receipt(
         result=response, final_state=state, clock=clock, task_id=task_id,
         orchestrator=orch,
-    )
+    ))
     from src.core.orchestration.durable_step_state import persist_terminal_receipt
 
     persist_terminal_receipt(orch, state, response["receipt"])

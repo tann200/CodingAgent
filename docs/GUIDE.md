@@ -167,6 +167,11 @@ address, and the answer says so. Further levels of the tree are followed up to a
 limit, several teams load at the same time but only a few, and the number of
 teams in one answer is limited — the rest is named.
 
+If the chosen server on this computer does not answer, at the start or after a message, CodingAgent asks the ports in
+`src/config/local_servers.json` for a model server. The only one found, or the only one with your model, is used and
+stored, and a note says so. With several, or when a key is stored for it, nothing changes and the note names what runs. Only this
+computer is asked, and no key is sent.
+
 The context size is set on the local server, together with the model. CodingAgent asks
 the server at the start of each task and uses all of it, for every model size; room for
 the answer stays free. Before the context is full, the history is summarized with its
@@ -238,15 +243,22 @@ saved sessions, persisted prompt recall and transcript exports.
 | `Ctrl+L` | Console drawer |
 | `Ctrl+R` | Sessions |
 | `Shift+Tab` | Build or plan mode; in plan mode the model only reads |
+| `Ctrl+T` | Turbo: no questions, on or off |
 | `Esc` twice | Interrupt current work from chat (within 500 ms) |
 | `Alt+Y` / `Alt+A` / `Alt+N` | Allow / always allow where supported / deny; everywhere: `Tab`, then `Y`, `A` or `N`, or the mouse |
 
-For shell and file deletion requests, `Alt+A` leaves the decision pending.
-Use `Alt+Y` for one request or `Alt+N` to deny it. Interrupting a task
+For a command, `Alt+A` allows this kind for as long as the window is open; the question says what that covers, such as
+every `git diff` or every `python -m pytest`. For a deletion it covers all deletions of the session. A look into the
+project (`ls`, `cat`, `grep`, `git diff`, `git log` and the like, inside of the project) is not asked for.
+
+`Ctrl+T` or `/turbo` switches turbo on: commands and deletions run without a question until you switch it off or close
+the window, and `TURBO` stands under the message box. What CodingAgent refuses stays refused: secret files, `sudo`, moving
+files out of the project, programs that destroy disks, and your own deny rules. Use it on a Git branch. Interrupting a task
 denies its outstanding approvals. Check the receipt for rollback failures
 and any files that still need recovery.
 
 `codingagent --last-project` opens the project of the last time, or a list of projects on the first start.
+A start inside of a Git project opens the whole project, also from a folder in it.
 `/project` shows where the points of this project come from; `/project <folder>` opens another one. The TUI needs no special terminal, font or program: consoles with a small font, such as the
 classic Windows console and the text console of Linux, get plain characters (`CODINGAGENT_PLAIN_CHARS`, 1 or 0, decides otherwise).
 
@@ -409,7 +421,7 @@ a unit test before an API test, an API test before a browser test. The tests are
 computer — its test client or a started copy — never a request to a deployed server, and the values are harmless
 examples that show a behavior, no working attack on a named product.
 
-After a run with changed source the harness writes test notes: `.codingAgent/test-notes/<task>.md`, and leaves a
+After a run with changed source (not with `--private`) the harness writes test notes: `.codingAgent/test-notes/<task>.md`, and leaves a
 short part in the receipt. The notes are written for a tester who does not know the code, and everything in them
 comes from what really happened. **What was asked** — the task, and for each `CHECK:` line of the reviewer which
 test of the run proves it; a test proves a point only when its command shares a word with the point, a crude match

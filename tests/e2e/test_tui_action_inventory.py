@@ -31,6 +31,7 @@ BINDING_KEY_CASES: tuple[tuple[str, str], ...] = (
     ("alt+a", "approve_active_permission_always"),
     ("alt+n", "deny_active_permission"),
     ("ctrl+b", "toggle_sidebar"),
+    ("ctrl+t", "toggle_turbo"),
     ("ctrl+l", "toggle_console"),
     ("ctrl+o", "show_commands"),
     ("ctrl+s", "open_settings"),

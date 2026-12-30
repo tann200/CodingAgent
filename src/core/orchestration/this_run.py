@@ -29,6 +29,7 @@ def remember_files(orch: Any) -> None:
     paths = getattr(orch, "_session_modified_files", None)
     known = {str(path): _state_of(str(path)) for path in paths} if isinstance(paths, (set, list, tuple)) else {}
     setattr(orch, _ATTR, known)
+    orch._stopped_without_a_change = False
 
 
 def left_everything_as_it_was(orch: Any, state: Mapping[str, Any], snapshot_id: str) -> bool:
@@ -62,8 +63,14 @@ def left_everything_as_it_was(orch: Any, state: Mapping[str, Any], snapshot_id: 
     return True
 
 
+def say_when_nothing_changed(orch: Any, receipt: Dict[str, Any]) -> Dict[str, Any]:
+    """A stopped run is undone in any case; "changes undone" is only true when there were some."""
+    return {**receipt, "changed_nothing": getattr(orch, "_stopped_without_a_change", False) is True and not receipt.get("files")}
+
+
 def without_earlier_work(orch: Any, final_state: Any, receipt: Dict[str, Any]) -> Dict[str, Any]:
     """The receipt without files that this run left alone; without checks when it did nothing at all."""
+    receipt = say_when_nothing_changed(orch, receipt)
     known = getattr(orch, _ATTR, None)
     if not isinstance(known, dict) or not known:
         return receipt
@@ -94,4 +101,4 @@ def answer_of_a_failed_call(final_state: Any) -> str:
     return _NO_ANSWER.format(why=redact_secrets(why)[:200].rstrip(". ") or "no reason given")
 
 
-__all__ = ["answer_of_a_failed_call", "left_everything_as_it_was", "remember_files", "without_earlier_work"]
+__all__ = ["answer_of_a_failed_call", "left_everything_as_it_was", "remember_files", "say_when_nothing_changed", "without_earlier_work"]

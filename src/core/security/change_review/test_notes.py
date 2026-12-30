@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
+from src.core.io_utils import is_private_mode
 from src.core.orchestration.graph.untried_conditions import files_of_the_run, is_source, is_test
 from src.core.quality.proof import _CACHE as _PROOF_CACHE
 from src.core.security.change_review.areas import areas_of_the_run
@@ -80,7 +81,7 @@ def latest_note(root: Path) -> Optional[Path]:
         return None
     if not found:
         return None
-    return max(found, key=lambda path: path.stat().st_mtime)
+    return max(sorted(found), key=lambda path: path.stat().st_mtime)
 
 
 def read_latest(root: Path) -> Optional[str]:
@@ -332,6 +333,8 @@ def write_test_notes(orchestrator: Any, *, task: str = "", history: Sequence[Map
     The notes of the same task are written over: the last note is the last one.
     A failure to write never stops the run.
     """
+    if is_private_mode():
+        return None  # a private run leaves nothing behind
     notes = build_test_notes(orchestrator, task=task, history=history)
     if notes is None:
         return None
@@ -339,7 +342,10 @@ def write_test_notes(orchestrator: Any, *, task: str = "", history: Sequence[Map
     try:
         folder = notes_dir(root)
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / Path(notes.file).name).write_text(notes.markdown, encoding="utf-8")
+        place = folder / Path(notes.file).name
+        if place.is_symlink() or not folder.resolve().is_relative_to(root.resolve()):
+            return None  # a link of the project does not lead the notes elsewhere
+        place.write_text(notes.markdown, encoding="utf-8")
     except OSError:
         return None
     return notes

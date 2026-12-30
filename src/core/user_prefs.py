@@ -1,9 +1,10 @@
+import asyncio
 import json
 import logging
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 import os
 from src.core.io_utils import atomic_write_json
 from src.core.paths import get_prefs_path
@@ -48,6 +49,13 @@ _PREFS_LOCK_BACKGROUND_ATTEMPTS = 2
 #: S8 review point 1: a blocked read (Windows, os.replace) is retried
 #: briefly — with these delays — before it counts as a failed read.
 _PREFS_READ_RETRY_DELAYS = (0.05, 0.1, 0.2)
+#: The thread of a window waits at most this long for the lock.
+_PREFS_WINDOW_PATIENCE_SECONDS = 0.2
+#: A window sets this to show the user what the log says.
+on_notice: Optional[Callable[[str], None]] = None
+#: The changes that wait for the lock, by file, oldest first.
+_waiting: Dict[str, List[Tuple[Callable[[Dict[str, Any]], Dict[str, Any]], bool]]] = {}
+_waiting_guard = threading.Lock()
 _prefs_thread_locks: Dict[str, threading.Lock] = {}
 _prefs_thread_locks_guard = threading.Lock()
 
@@ -97,17 +105,42 @@ def update_prefs(
     p = Path(path) if path else _default_prefs_path()
     from src.tools.file_lock import FileLock
 
+    with _waiting_guard:
+        behind_others = str(p) in _waiting
+    if behind_others:  # an earlier change still waits: this one goes after it, never before
+        return _defer_and_return(change, p, strict)
+    patience = _patience()
     thread_lock = _prefs_thread_lock(p)
-    if not thread_lock.acquire(timeout=_PREFS_LOCK_TIMEOUT_SECONDS):
+    if not thread_lock.acquire(timeout=patience):
         return _defer_and_return(change, p, strict)
     try:
         try:
-            with FileLock(Path(str(p) + ".lock"), timeout=_PREFS_LOCK_TIMEOUT_SECONDS):
+            with FileLock(Path(str(p) + ".lock"), timeout=patience):
                 return _locked_rmw(change, p, strict)
         except TimeoutError:
             return _defer_and_return(change, p, strict)
     finally:
         thread_lock.release()
+
+
+def _patience() -> float:
+    """How long the caller may wait for the lock.  The thread of a window runs
+    an event loop and draws the screen: it waits only a moment."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return _PREFS_LOCK_TIMEOUT_SECONDS
+    return min(_PREFS_LOCK_TIMEOUT_SECONDS, _PREFS_WINDOW_PATIENCE_SECONDS)
+
+
+def _tell(words: str) -> None:
+    """The log, and the window when one is open."""
+    logger.warning(words)
+    if on_notice is not None:
+        try:
+            on_notice(words)
+        except Exception:
+            logger.debug("no window for the notice")
 
 
 def _locked_rmw(
@@ -120,6 +153,7 @@ def _locked_rmw(
         # S8 review point 1: the read failed — the file is kept as it is and
         # nothing is written over it.  The change is applied to the empty
         # view so the caller still receives the data it would have produced.
+        _tell(f"The settings file {p} cannot be read. It is kept as it is, and this change is not saved.")
         new = change(prefs.data)
         if isinstance(new, dict):
             prefs.data = new
@@ -168,7 +202,7 @@ def _defer_and_return(
     logger.warning(
         "the preferences file is locked by another writer; "
         "the change will be saved in the background"
-    )
+    )  # no notice: the next word is only needed when it fails
     best_effort = _deferred_result(change, p, strict)
     _start_background_save(change, p, strict)
     return best_effort
@@ -187,34 +221,56 @@ def _deferred_result(
 def _start_background_save(
     change: Callable[[Dict[str, Any]], Dict[str, Any]], p: Path, strict: bool
 ) -> None:
-    """The deferred write runs here — never on the window's thread.  Bounded
-    attempts; the last failure is told, so the choice is never lost without
-    a word."""
+    """The deferred writes of one file run here, in the order they were made —
+    never on the window's thread.  One worker for each file.  It is no daemon:
+    a program that ends waits for it, so the last choice is not lost."""
+    key = str(p)
+    with _waiting_guard:
+        if key in _waiting:
+            _waiting[key].append((change, strict))
+            return
+        _waiting[key] = [(change, strict)]
+    threading.Thread(target=_save_waiting, args=(p,), daemon=False, name="prefs-deferred-save").start()
 
-    def work() -> None:
-        from src.tools.file_lock import FileLock
 
-        for _ in range(_PREFS_LOCK_BACKGROUND_ATTEMPTS + 1):
-            thread_lock = _prefs_thread_lock(p)
-            if not thread_lock.acquire(timeout=_PREFS_LOCK_TIMEOUT_SECONDS):
-                continue
+def _save_waiting(p: Path) -> None:
+    from src.tools.file_lock import FileLock
+
+    key = str(p)
+    failures = 0
+    while True:
+        with _waiting_guard:
+            if not _waiting.get(key):
+                _waiting.pop(key, None)
+                return
+            change, strict = _waiting[key][0]
+        saved, why = False, ""
+        thread_lock = _prefs_thread_lock(p)
+        if thread_lock.acquire(timeout=_PREFS_LOCK_TIMEOUT_SECONDS):
             try:
                 with FileLock(Path(str(p) + ".lock"), timeout=_PREFS_LOCK_TIMEOUT_SECONDS):
                     _locked_rmw(change, p, strict)
-                    return
+                    saved = True
             except TimeoutError:
                 pass
             except Exception as exc:
-                logger.warning(
-                    "the deferred save of the preferences file failed (%s)",
-                    type(exc).__name__,
-                )
-                return
+                why = type(exc).__name__
             finally:
                 thread_lock.release()
-        logger.warning("the preferences file is still locked; the change was not saved")
-
-    threading.Thread(target=work, daemon=True, name="prefs-deferred-save").start()
+        if saved:
+            failures = 0
+        elif why:
+            _tell(f"A change of the settings was not saved ({why}).")
+        else:
+            failures += 1
+            if failures <= _PREFS_LOCK_BACKGROUND_ATTEMPTS:
+                continue
+            with _waiting_guard:
+                _waiting.pop(key, None)
+            _tell("The settings file is still locked by another program; the change was not saved.")
+            return
+        with _waiting_guard:
+            _waiting[key].pop(0)
 
 
 class UserPrefs:
