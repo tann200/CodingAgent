@@ -11,7 +11,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 from ._bridge_protocol import AgentBridgeProtocol
 from .logging import get_logger
@@ -315,10 +315,10 @@ class BridgeProviderServicesMixin(AgentBridgeProtocol):
                 continue
 
         if changed:
-            self.schedule_provider_probe()
+            self.schedule_provider_probe([canonical(edit[0]) for edit in edits])
         return changed
 
-    def schedule_provider_probe(self) -> bool:
+    def schedule_provider_probe(self, also: Sequence[str] = ()) -> bool:
         """Probe configured providers off the UI thread so status can resolve."""
         if getattr(self, "_provider_probe_pending", False):
             return False
@@ -349,7 +349,7 @@ class BridgeProviderServicesMixin(AgentBridgeProtocol):
                 entries = provider_config.apply_user_prefs_to_providers(
                     entries, llm_manager.canonical_provider
                 )
-                pm.probe_providers(entries)
+                pm.probe_providers(entries, also)
             except Exception:
                 pass
             finally:

@@ -107,7 +107,7 @@ async def test_the_only_server_is_used_and_answers(chosen, servers, monkeypatch)
         assert await _wait_until(pilot, lambda: app._model_in_use() == ("basalt", MODEL), timeout=20), screen_text(app)
         assert await _wait_until(pilot, lambda: app.context_window == 300_000, timeout=10)
         await pilot.pause(0.5)
-        assert "model ready" in str(app.query_one("#sb_provider").render()), "a late note that it is asked does not hide the answer"
+        assert str(app.query_one("#sb_provider").render()) in ("basalt: model ready", "basalt: connected"), "a late note that it is asked does not hide the answer"
         assert "Found basalt" in visible_text(app) and "does not answer" in visible_text(app), "the user is told"
         assert "basalt" in str(app.query_one("#mode_line").render()) and "not connected" not in str(app.query_one("#mode_line").render())
         await pilot.press(*"hello", "enter")

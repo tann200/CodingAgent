@@ -68,7 +68,7 @@ def is_in_use(app: Any, provider: str) -> bool:
 
 def answer_is_known(app: Any, provider: str) -> bool:
     shown, _, state = str(app.query_one("#sb_provider", Static).render()).partition(": ")
-    return shown.lower() == provider.lower() and state in ("not connected", "reachable", "model ready")
+    return shown.lower() == provider.lower() and state in ("not connected", "connected", "reachable", "model ready")
 
 
 def learn_from_the_run(app: Any, receipt: Mapping[str, Any]) -> None:
