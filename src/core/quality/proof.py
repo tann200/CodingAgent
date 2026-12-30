@@ -27,7 +27,8 @@ after a run (``run_required_check`` and ``run_pack_checks`` do): the
 
 Standalone of any model.  What it cannot tell — a change that is a pure
 deletion, or a runner the machine does not have — is recorded in the run
-log and the test notes for the user, not hidden.
+log and the test notes for the user, not asked of the model (R1) and not
+hidden.
 """
 
 from __future__ import annotations
@@ -71,13 +72,17 @@ _EDITS = frozenset({"write_file", "edit_file", "edit_file_atomic", "apply_patch"
 _SHELLS = frozenset({"bash", "run_bash", "execute_bash", "run_command", "execute_command"})
 _TEST_RUN = re.compile(
     r"\bpytest\b|\bunittest\b|\bjest\b|\bvitest\b|\bmocha\b|\bjasmine\b|\brspec\b|\bphpunit\b|\bctest\b"
-    r"|\bdotnet test\b|\bgo test\b|\bcargo test\b|\bnode --test\b|\bnpm (?:run )?test\b|\bmvn test\b",
+    r"|\bdotnet test\b|\bgo test\b|\bcargo test\b|\bnode --test\b|\bnpm (?:run )?test\b"
+    r"|\bmvn test\b|\bgradle test\b",
     re.IGNORECASE,
 )
 
 _PY_SUFFIXES = (".py",)
 _JS_SUFFIXES = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
 _CS_SUFFIXES = (".cs",)
+_JAVA_SUFFIXES = (".java",)
+_GO_SUFFIXES = (".go",)
+_RUST_SUFFIXES = (".rs",)
 
 
 @dataclass(frozen=True)
@@ -101,8 +106,9 @@ class Result:
     ``proved``: at least one test fails without the change — the tests are
     real.  ``proved_nothing``: all pass with the old code.  ``too_big``,
     ``no_runner``, ``not_checked``, ``error``: not checked, and the reason
-    says so.  ``nothing_to_prove`` and ``not_ready``: the step stays
-    silent.
+    says so; none of them is a request — the model cannot repair them, so
+    they go to the run log and the test notes (R1).  ``nothing_to_prove``
+    and ``not_ready``: the step stays silent.
     """
 
     status: str
@@ -406,6 +412,48 @@ def _csharp_runner(root: Path, files: Sequence[str]) -> Optional[Tuple[List[str]
     return command, project.parent.relative_to(root)
 
 
+def _java_runner(root: Path, files: Sequence[str]) -> Optional[Tuple[List[str], Path]]:
+    """``(command, folder under the root)``: Maven when the project has a
+    ``pom.xml`` and ``mvn``, else Gradle when it has the wrapper or
+    ``gradle`` (R1).  The test classes name the filter; the copy, not the
+    real project, is what the command builds."""
+    classes = sorted({Path(name).stem for name in files})[:20]
+    if (root / "pom.xml").is_file() and shutil.which("mvn"):
+        return ["mvn", "-q", "test", f"-Dtest={','.join(classes)}"], Path(".")
+    wrapper = root / ("gradlew.bat" if os.name == "nt" else "gradlew")
+    filters = [arg for name in classes for arg in ("--tests", name)]
+    if wrapper.is_file():
+        base = ["cmd", "/c", str(wrapper)] if os.name == "nt" else [str(wrapper)]
+        return [*base, "test", *filters], Path(".")
+    if shutil.which("gradle"):
+        return ["gradle", "test", *filters], Path(".")
+    return None
+
+
+def _go_runner(root: Path, files: Sequence[str]) -> Optional[Tuple[List[str], Path]]:
+    """``(command, folder under the root)``: ``go test`` over the folders of
+    the changed tests; Go tests are packages, so a run answers for every
+    test file of its folder (R1).  ``None`` when there is no ``go``."""
+    if shutil.which("go") is None:
+        return None
+    folders = sorted({str(Path(name).parent) for name in files})
+    targets = ["." if folder == "." else "./" + folder.replace(os.sep, "/") + "/..." for folder in folders]
+    return ["go", "test", *targets], Path(".")
+
+
+def _cargo_runner(root: Path, files: Sequence[str]) -> Optional[Tuple[List[str], Path]]:
+    """``(command, folder under the root)``: ``cargo test`` — ``--test`` for
+    a file of the crate's ``tests`` folder, a name filter for the rest (R1).
+    ``None`` when there is no ``cargo``."""
+    if shutil.which("cargo") is None:
+        return None
+    first = Path(files[0])
+    if first.parent.name == "tests":
+        crate = first.parent.parent  # "." for a test at the crate root
+        return ["cargo", "test", "--test", first.stem], crate
+    return ["cargo", "test", first.stem], Path(".")
+
+
 def _run(cmd: List[str], cwd: Path, timeout: int) -> Tuple[Optional[int], str]:
     """``(return code, output)`` through the sandbox path of the checks
     after a run; the code is ``None`` when the command could not start."""
@@ -449,6 +497,30 @@ def _run_group(root: Path, copy: Path, files: List[str], timeout: int) -> Dict[s
             if code is not None:
                 results[name] = "passed" if code == 0 else "failed"
         return results
+    # Java, Go and Rust (R1): Maven, Gradle, ``go test`` and ``cargo test``.
+    # A run answers for the files it covers — a package or a project, as the
+    # build tool decides — and every file of it takes that result.
+    if suffixes in _JAVA_SUFFIXES or suffixes in _GO_SUFFIXES:
+        found = _java_runner(root, files) if suffixes in _JAVA_SUFFIXES else _go_runner(root, files)
+        if found is None:
+            return results
+        command, relative = found
+        code, _output = _run(command, copy / relative, timeout)
+        if code is None:
+            return results
+        for name in files:
+            results[name] = "passed" if code == 0 else "failed"
+        return results
+    if suffixes in _RUST_SUFFIXES:
+        for name in files:
+            found = _cargo_runner(root, [name])
+            if found is None:
+                return results
+            command, relative = found
+            code, _output = _run(command, copy / relative, timeout)
+            if code is not None:
+                results[name] = "passed" if code == 0 else "failed"
+        return results
     # C# runs once for the project, through a filter over the changed classes.
     # A failing build or a failed restore is a result; a command that never
     # reached the tests (no packages, no SDK) is not, and says so.
@@ -480,6 +552,12 @@ def _run_tests(root: Path, copy: Path, tests: List[str], timeout: int) -> Tuple[
             key = "js"
         elif suffix in _CS_SUFFIXES:
             key = "cs"
+        elif suffix in _JAVA_SUFFIXES:
+            key = "java"
+        elif suffix in _GO_SUFFIXES:
+            key = "go"
+        elif suffix in _RUST_SUFFIXES:
+            key = "rust"
         else:
             unsupported.append(name)
             continue
@@ -568,7 +646,13 @@ def prove(orchestrator: Any, timeout: int = _DEFAULT_TIMEOUT_S) -> Result:
 
 
 def proof_request(result: Result) -> Optional[str]:
-    """The words of the step, or ``None`` when the proof is silent."""
+    """The words of the step, or ``None`` when the proof is silent.
+
+    Only ``proved_nothing`` is a request: the model can add a test that
+    fails on the old code.  ``too_big``, ``no_runner``, ``not_checked`` and
+    ``error`` are not repairable by a request — they go to the run log and
+    the test notes for the user (R1).
+    """
     if result.status == "proved_nothing":
         listed = "\n".join(f"  - {name}" for name in result.passed[:10])
         more = f"\n\n(and {len(result.passed) - 10} more)" if len(result.passed) > 10 else ""
@@ -579,16 +663,6 @@ def proof_request(result: Result) -> Optional[str]:
             "They prove nothing: the old code passes them too.  Add a test, or an assertion that fails "
             "on the old code — one for the behaviour your change added — and run it.  If the change "
             "removed code and nothing new can fail on it, say that in one sentence instead."
-        )
-    if result.status == "too_big":
-        return (
-            f"The proof of your change was not checked: the project holds {result.reason}.  "
-            "The change stands without proof; do not claim it is tested."
-        )
-    if result.status == "no_runner":
-        return (
-            f"The proof of your change was not checked: {result.reason}.  "
-            "The change stands without proof; do not claim it is tested."
         )
     return None
 

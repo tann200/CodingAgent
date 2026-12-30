@@ -13,9 +13,11 @@ does not compile, a language with no runner, the time limit of the related
 tests, the project left byte-identical, and the proof recomputed when the
 facts change.
 
-R1 adds the corrections of the review: the tests run with the change first,
-a test that fails with the change itself is not checked and the notes say
-so, and the project's own environment runs its own tests.
+R1 adds the corrections of the review: the tests run with the change first
+and a test that fails with the change itself is not checked; the project's
+own environment runs its own tests; a proof that was not checked is said in
+the run log and the test notes, not asked of the model; and Maven, Gradle,
+Go and Cargo have runners, each with an invented runner in the tests.
 """
 
 from __future__ import annotations
@@ -166,16 +168,22 @@ def test_a_rename_is_not_a_change(tmp_path):
     assert proof.proof_target(orch) is None
 
 
-def test_a_project_over_the_limit_is_said_to_be_unchecked(tmp_path):
-    """More than 2,000 files: not checked, and the step says so — it does not pretend."""
+def test_a_project_over_the_limit_is_a_note_and_a_log_line_not_a_request(tmp_path):
+    """R1: more than 2,000 files — not checked.  The model cannot repair it,
+    so it is not a request; the run log and the notes for the user say it."""
     for index in range(2001):
         (tmp_path / f"m{index}.py").write_text("x = 1\n")
     _python_project(tmp_path)
     orch = _orch(tmp_path, _snap("calc.py", OLD_CALC), _snap("tests/test_calc.py", None, False))
-    request = quality_steps.missing_steps(orch, _green_run(), 1, 100, "fix total")
-    assert request is not None
-    assert "was not checked" in request
-    assert "do not claim it is tested" in request
+    history = _green_run()
+    assert quality_steps.missing_steps(orch, history, 1, 100, "fix total") is None
+    log = (tmp_path / ".codingAgent" / "run_log.jsonl").read_text(encoding="utf-8")
+    assert '"event": "quality_proof"' in log
+    assert '"status": "too_big"' in log
+    notes = test_notes.build_test_notes(orch, task="fix total", history=history)
+    assert notes is not None
+    assert "was not checked (too_big)" in notes.markdown
+    assert "the change stands without proof" in notes.markdown
 
 
 def test_a_test_that_does_not_compile_is_not_checked(tmp_path):
@@ -191,17 +199,22 @@ def test_a_test_that_does_not_compile_is_not_checked(tmp_path):
     assert "with the change itself" in result.reason
 
 
-def test_a_language_without_a_runner_is_said_to_be_unchecked(tmp_path):
-    """Ruby tests and no Ruby runner: not checked, said so, no false proof."""
+def test_a_language_without_a_runner_is_a_note_and_a_log_line_not_a_request(tmp_path):
+    """R1: Ruby tests and no Ruby runner — not checked.  Not a request the
+    model answers with a turn it cannot use: the run log and the notes say it."""
     (tmp_path / "calc.rb").write_text("def total(a, b) = a + b\n")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests" / "test_calc.rb").write_text("require_relative '../calc'\n")
     orch = _orch(tmp_path, _snap("calc.rb", "def total(a, b) = a - b\n"), _snap("tests/test_calc.rb", None, False))
     history = _green_run(source="calc.rb", test="tests/test_calc.rb", command="rspec tests/test_calc.rb")
-    request = quality_steps.missing_steps(orch, history, 1, 100, "fix total")
-    assert request is not None
-    assert "was not checked" in request
-    assert "test_calc.rb" in request
+    assert quality_steps.missing_steps(orch, history, 1, 100, "fix total") is None
+    log = (tmp_path / ".codingAgent" / "run_log.jsonl").read_text(encoding="utf-8")
+    assert '"event": "quality_proof"' in log
+    assert '"status": "no_runner"' in log
+    notes = test_notes.build_test_notes(orch, task="fix total", history=history)
+    assert notes is not None
+    assert "was not checked (no_runner)" in notes.markdown
+    assert "test_calc.rb" in notes.markdown
 
 
 def test_the_proof_uses_the_time_limit_of_the_related_tests(tmp_path, monkeypatch):
@@ -339,6 +352,22 @@ def test_a_javascript_change_is_proved_by_node_tests(tmp_path):
     assert quality_steps.missing_steps(orch, history, 1, 100, "fix total") is None
 
 
+def _invented(monkeypatch, tool: str, outcomes: List[Tuple[int, str]]) -> List[List[str]]:
+    """An invented runner (R1): *tool* is the only program installed, and
+    every run takes the next ``(return code, output)`` of *outcomes* — the
+    last one answers for every later run.  The first run is the one with the
+    change; the rest are on the old source.  Returns the seen commands."""
+    monkeypatch.setattr(proof.shutil, "which", lambda name: f"/invented/{name}" if name == tool else None)
+    seen: List[List[str]] = []
+
+    def fake_run(cmd: List[str], cwd: Path, timeout: int) -> Tuple[int, str]:  # noqa: ANN202
+        seen.append([str(part) for part in cmd])
+        return outcomes[min(len(seen) - 1, len(outcomes) - 1)]
+
+    monkeypatch.setattr(proof, "_run", fake_run)
+    return seen
+
+
 @pytest.mark.skipif(shutil.which("dotnet") is None, reason="no dotnet")
 def test_a_csharp_test_that_proves_nothing_is_named(tmp_path):
     """The empty case in C#: the new test passes with the old class too."""
@@ -379,7 +408,7 @@ def test_a_csharp_change_is_proved_by_dotnet_test(tmp_path):
     assert quality_steps.missing_steps(orch, history, 1, 100, "fix total") is None
 
 
-# --- R1: the tests run with the change first; the project runs its own tests
+# --- R1: the tests run with the change first; not-checked goes to the notes
 
 
 def test_a_test_that_fails_with_the_change_itself_is_not_checked(tmp_path):
@@ -430,3 +459,89 @@ def test_the_projects_own_environment_runs_its_own_tests(tmp_path, monkeypatch):
     assert "-c" in probes[0]
     # … and both test runs — with the change and on the old source — are its.
     assert runs and all(run[0] == str(venv_python) for run in runs)
+
+
+def test_a_java_change_is_proved_by_maven(tmp_path, monkeypatch):
+    """R1: a Java project with a ``pom.xml`` and an invented ``mvn``: the new
+    test passes with the change and fails on the old class."""
+    (tmp_path / "pom.xml").write_text("<project><modelVersion>4.0.0</modelVersion></project>\n")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "Calc.java").write_text("class Calc { int total(int a, int b) { return a + b; } }\n")
+    (tmp_path / "src" / "test").mkdir()
+    (tmp_path / "src" / "test" / "java").mkdir()
+    (tmp_path / "src" / "test" / "java" / "CalcTest.java").write_text(
+        "class CalcTest { void totalAdds() { assert new Calc().total(1, 2) == 3; } }\n"
+    )
+    seen = _invented(monkeypatch, "mvn", [(0, "BUILD SUCCESS"), (1, "BUILD FAILURE")])
+    orch = _orch(
+        tmp_path,
+        _snap("src/Calc.java", "class Calc { int total(int a, int b) { return a - b; } }\n"),
+        _snap("src/test/java/CalcTest.java", None, False),
+    )
+    history = _green_run(source="src/Calc.java", test="src/test/java/CalcTest.java", command="mvn test")
+    assert quality_steps.missing_steps(orch, history, 1, 100, "fix total") is None
+    assert seen[0][:4] == ["mvn", "-q", "test", "-Dtest=CalcTest"]
+
+
+def test_a_java_change_is_proved_by_gradle(tmp_path, monkeypatch):
+    """R1: the same project under Gradle, with the wrapper: ``gradlew test``
+    over the changed test class."""
+    (tmp_path / "build.gradle").write_text("apply plugin: 'java'\n")
+    wrapper = tmp_path / "gradlew"
+    wrapper.write_text("#!/bin/sh\nexec gradle \"$@\"\n")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "Calc.java").write_text("class Calc { int total(int a, int b) { return a + b; } }\n")
+    (tmp_path / "src" / "test").mkdir()
+    (tmp_path / "src" / "test" / "java").mkdir()
+    (tmp_path / "src" / "test" / "java" / "CalcTest.java").write_text(
+        "class CalcTest { void totalAdds() { assert new Calc().total(1, 2) == 3; } }\n"
+    )
+    seen = _invented(monkeypatch, "gradle", [(0, "BUILD SUCCESSFUL"), (1, "BUILD FAILED")])
+    orch = _orch(
+        tmp_path,
+        _snap("src/Calc.java", "class Calc { int total(int a, int b) { return a - b; } }\n"),
+        _snap("src/test/java/CalcTest.java", None, False),
+    )
+    history = _green_run(source="src/Calc.java", test="src/test/java/CalcTest.java", command="gradle test")
+    assert quality_steps.missing_steps(orch, history, 1, 100, "fix total") is None
+    assert seen[0][-2:] == ["--tests", "CalcTest"]
+    assert "test" in seen[0]
+
+
+def test_a_go_change_is_proved_by_go_test(tmp_path, monkeypatch):
+    """R1: a Go project with an invented ``go``: ``go test`` runs the new test
+    in the copy; it passes with the change and fails on the old one."""
+    (tmp_path / "calc.go").write_text("package main\n\nfunc total(a, b int) int { return a + b }\n")
+    (tmp_path / "calc_test.go").write_text(
+        "package main\n\nimport \"testing\"\n\nfunc TestTotal(t *testing.T) {\n"
+        "\tif total(1, 2) != 3 {\n\t\tt.Fatalf(\"got %d\", total(1, 2))\n\t}\n}\n"
+    )
+    seen = _invented(monkeypatch, "go", [(0, "ok  \tcalc\t0.1s"), (1, "FAIL\tcalc\t0.1s")])
+    orch = _orch(
+        tmp_path,
+        _snap("calc.go", "package main\n\nfunc total(a, b int) int { return a - b }\n"),
+        _snap("calc_test.go", None, False),
+    )
+    history = _green_run(source="calc.go", test="calc_test.go", command="go test ./...")
+    assert quality_steps.missing_steps(orch, history, 1, 100, "fix total") is None
+    assert seen[0] == ["go", "test", "."]
+
+
+def test_a_rust_change_is_proved_by_cargo_test(tmp_path, monkeypatch):
+    """R1: a Rust project with an invented ``cargo``: ``cargo test --test``
+    runs the new integration test; it passes with the change, fails on the old."""
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "lib.rs").write_text("pub fn total(a: i32, b: i32) -> i32 { a + b }\n")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_total.rs").write_text(
+        "use demo::total;\n\n#[test]\nfn total_adds() {\n    assert_eq!(total(1, 2), 3);\n}\n"
+    )
+    seen = _invented(monkeypatch, "cargo", [(0, "test result: ok. 1 passed"), (1, "test result: FAILED")])
+    orch = _orch(
+        tmp_path,
+        _snap("src/lib.rs", "pub fn total(a: i32, b: i32) -> i32 { a - b }\n"),
+        _snap("tests/test_total.rs", None, False),
+    )
+    history = _green_run(source="src/lib.rs", test="tests/test_total.rs", command="cargo test")
+    assert quality_steps.missing_steps(orch, history, 1, 100, "fix total") is None
+    assert seen[0] == ["cargo", "test", "--test", "test_total"]
