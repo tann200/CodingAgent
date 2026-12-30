@@ -53,12 +53,25 @@ def show_mode_line(app: Any) -> None:
     app.query_one("#mode_line", Static).update("  ·  ".join(part for part in parts if part))
 
 
+def is_in_use(app: Any, provider: str) -> bool:
+    """True for the chosen server, and for the one that the window shows; true for any as long as none is chosen."""
+    try:
+        active = BridgeUiServicesMixin.active_provider_name()
+        shown = str(app.query_one("#sb_provider", Static).render()).partition(": ")[0]
+    except Exception:  # noqa: BLE001 -- while the window opens or closes
+        return True
+    names = {name.strip().lower().replace(" ", "_").replace("-", "_") for name in (active, shown)}
+    return not active or provider.strip().lower().replace(" ", "_").replace("-", "_") in names
+
+
 def learn_from_the_run(app: Any, receipt: Mapping[str, Any]) -> None:
     """A message that was answered, or not, says more about the server than the check at the start."""
     provider = str(app.query_one("#sb_provider", Static).render()).partition(": ")[0]
     failed = "llm_call_failed" in str(receipt.get("reason") or "")
     if provider and (failed or receipt.get("outcome") == "success"):
         app._update_provider_status_widgets(provider, "disconnected" if failed else "model_ready")
+    if failed:  # it may have been started again at another port
+        app._bridge.schedule_served_model_check()
 
 
 def show_sidebar(app: Any) -> None:

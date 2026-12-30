@@ -534,9 +534,12 @@ class BridgeProviderServicesMixin(AgentBridgeProtocol):
 
         def _run_check() -> None:
             try:
+                from ._bridge_find_server import look_for_a_server
+
                 self._check_served_model()
-            except Exception:
-                pass
+                look_for_a_server(self)
+            except Exception as exc:
+                logger.debug("no server was looked for: %s", type(exc).__name__)
             finally:
                 self._served_model_check_pending = False
 

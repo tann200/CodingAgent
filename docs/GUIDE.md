@@ -166,6 +166,11 @@ address, and the answer says so. Further levels of the tree are followed up to a
 limit, several teams load at the same time but only a few, and the number of
 teams in one answer is limited — the rest is named.
 
+If the chosen server on this computer does not answer, at the start or after a message, CodingAgent asks the ports in
+`src/config/local_servers.json` for a model server. The only one found, or the only one with your model, is used and
+stored, and a note says so. With several, or when a key is stored for it, nothing changes and the note names what runs. Only this
+computer is asked, and no key is sent.
+
 The context size is set on the local server, together with the model. CodingAgent asks
 the server at the start of each task and uses all of it, for every model size; room for
 the answer stays free. Before the context is full, the history is summarized with its

@@ -28,6 +28,7 @@ from src.core.inference.effective_route import (
     LOCAL_PROVIDER_TYPES,
     build_effective_route,
 )
+from src.core.inference.find_server import find_servers
 from src.core.inference.hardware_capability_profile import detect_hardware
 from src.core.inference.local_runtime_autotune import (
     LOCAL_RUNTIME_ENDPOINTS,
@@ -210,6 +211,9 @@ def discover_loopback_runtimes(
     targets: list[tuple[str, str]]
     if endpoints is not None:
         targets = [(canonical_provider_name(p) or p, url) for p, url in endpoints]
+    elif probe_fn is None and (found := find_servers()):
+        # What really runs, at any known port, by the name that it gives itself.
+        targets = [(one.provider or "llama_server", one.base_url.removesuffix("/v1")) for one in found]
     else:
         # Prefer llama-server first, then MLX (matches LOCAL_RUNTIME_ENDPOINTS).
         order = {"llama_server": 0, "mlx": 1}

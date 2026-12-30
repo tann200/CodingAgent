@@ -43,6 +43,7 @@ jobs:
             tests/e2e/test_tui_projects.py \
             tests/e2e/test_tui_providers.py \
             tests/e2e/test_tui_every_option.py \
+            tests/e2e/test_tui_finds_the_server.py \
             tests/e2e/test_tui_shows_the_work.py \
             tests/e2e/test_tui_user_journeys.py \
             tests/e2e/test_tui_stream_journeys.py \
