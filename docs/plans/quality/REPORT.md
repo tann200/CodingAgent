@@ -735,3 +735,229 @@ the test command, so it says "no test of this run names this point".
   673 (ceiling 800); `notes_cmd.py` 37.
 - Commit: `4e29810c` — this follow-up names the S4 commit above it, the
   pattern of D13, D14, D15, Q1, Q2, S1, S2 and S3.
+
+## R1 — Corrections after the review of Q1 to S3 — done
+
+`origin/review/night` had moved (`adc2ad48..36181fd5`, "Plan: corrections
+after the review of Q1 to S3"); merged cleanly as `4edd36d6` before the
+ticket, on the owner's instruction to do R1 — all seven points, one commit
+per point, pushed each — before S7.
+
+**Point 1 — no failure is "normal".** The CI command is the branch standard
+now, and the suite always runs with it:
+`python -m pytest tests/unit tests/integration -q -p no:cacheprovider
+-p no:logging --timeout=180 -m "not real_llm and not strata and not
+basalt and not quarantine"`. The twenty live-provider tests (10 basalt, 10
+strata) keep their functional markers — the markers keep the
+offline-probe isolation fixture of `tests/conftest.py` from disabling
+loopback probing — and additionally sit behind an explicit opt-in:
+`pytest_collection_modifyitems` skips every `basalt`/`strata`-marked test
+unless `CODINGAGENT_LIVE_TESTS` is set to a truthy value. A bare local run
+skips them instead of failing; with the CI marker filter they are
+deselected as before. The behavioural test runs each live module in a
+subprocess, the way a user runs it: without the variable every test is
+skipped and none fails; with it the gate opens and the tests run — without
+a server they fail, with one they pass; either way they ran.
+
+Numbers: bare `tests/unit/test_basalt_local_provider.py` →
+`12 skipped in 0.33s` (before: 10 failed, no server at 127.0.0.1:8080).
+The behavioural test → `2 passed in 118.13s`. The pre-fix baseline with
+the CI command, against the pre-fix tree:
+`3 failed, 7418 passed, 65 skipped, 25 deselected in 1700.46s (0:28:20)` —
+the three are the WinError 1920 tests of point 2; `tests/integration`
+added no failure of its own on this branch. The "23 environmental
+failures" baseline is retired: 20 = live tests (now skipped by default),
+3 = a real fault (point 2). The slow `test_notes_call_is_bounded` passed
+within the 180 s limit in every run of this ticket; no longer limit was
+needed.
+
+**Point 2 — WinError 1920, repaired.** Reproduced and root-caused before
+the fix: `C:\Users\R5` exists on this machine (a migration leftover); the
+process PATH holds R5's `...\Microsoft\WindowsApps` at index 20 and the
+real Python 3.11 at index 31. `where.exe` passes the dead alias by, but
+`windows_programs._in_folders` called `path.is_file()` on it — and a dead
+Store alias *raises* `OSError` (WinError 1920, "the file cannot be
+accessed by the system") instead of answering; `pathlib` does not ignore
+1920. The search for `python` therefore died at index 20, before reaching
+the real interpreter, and `_sandbox_windows.py` wrapped the death as
+"Sandbox execution denied". The fix in `src/tools/windows_programs.py`:
+`_in_folders` returns the first openable candidate plus a dead-seen flag
+(every `is_file` wrapped in `try`/`except OSError`); a path part named
+`WindowsApps` resolves to the real program behind the alias when that
+differs and is openable; a dead alias alone yields a `RuntimeError` that
+says what to install (`_INSTALL_WHAT`: Python — python.org,
+`winget install Python.Python.3.13`, or the Microsoft Store; Node.js for
+node and npm; else "put a real <name> on PATH"). There is no fall-back
+outside the sandbox anywhere. The three originally-failing tests pass
+unchanged: `3 passed in 31.35s`. Five break-it tests appended
+(`tests/unit/test_windows_programs.py` → `20 passed`): a dead alias beside
+a real interpreter, a dead alias alone (refusal saying what to install), a
+live alias yielding to its target, a dead alias in the search of a Git
+tool, and the refusal naming the program. All five fail on the pre-fix
+module.
+
+**Point 3 — `proof` accepted a test that never ran.** `prove` now runs the
+new and changed tests in the copy **with the change first**: they have to
+pass there; a test that fails with the change itself yields `not_checked`,
+naming the tests, and only then does the old source go back and the tests
+run again. A syntax-error test — which before counted as *proved*, because
+it fails on every code — is `not_checked`. The project's own environment
+(`.venv`, `venv`) runs the project's own tests: `_project_python` finds
+its interpreter, `_has_pytest` probes it, and a missing environment or a
+failed probe falls back to the interpreter of the harness. The copy leaves
+the environment out, and `python -m pytest` puts the working directory
+first on `sys.path`, so the copy's source shadows any installed package.
+The time limit of the related tests applies to each of the two runs.
+
+**Point 4 — `proof` spoke when it had nothing to ask.** `too_big` and
+`no_runner` are no longer requests: `proof_request` returns words only for
+`proved_nothing`. A proof that was not checked is in the run log
+(`log_event`, as before) and in the result for the user — the test notes:
+`build_test_notes` reads the cached verdict and says under **Not tested**
+"The proof of this change was not checked (<status>): <reason> — the
+change stands without proof". Runners were added for Maven (`mvn -q test
+-Dtest=…` when a `pom.xml` and `mvn` exist), Gradle (the wrapper, else
+`gradle`, with `--tests` per changed class), Go (`go test` over the
+folders of the changed tests) and Cargo (`cargo test --test <name>` for a
+file of `tests`, a name filter for the rest); each has an invented runner
+in the tests — this machine has none of the four. `gradle test` joined the
+test commands the proof recognises.
+
+**Point 5 — the C# test depended on the computer.** `dotnet` exists here,
+but a test that calls it depends on package restore. Both C# tests now use
+an invented runner (`_invented`: the only program installed, each run
+takes the next outcome) — the detection of the test project and the class
+filter stay real, the execution is invented. The machine is no longer part
+of the test.
+
+**Point 6 — the second call came too often.** The ticket's count
+reproduced over the reviewer's window (the last 150 commits as of
+`36181fd5`): 99 source changes, 53 of them with areas — before R1 every
+one of the 53 would cost a second call (54%; the ticket's "54 of 102" is
+the same phenomenon, my count takes added and modified files only, the
+reviewer's counts others). 43% of the 408 area questions of that window
+were "a new error handler" — the ticket's "about half". The fix in
+`src/core/security/change_review/questions.py`: an ordinary `except`
+stays an area but gives no question by itself; it gives one when it
+swallows its error — the whole body is `pass`, `...` or an empty block —
+or when it stands beside sign-in (A07), rights (A01), payment (A09, "a
+log line about sign-in, payment or rights" — the only row that names
+payment) or an outside webhook or signature (A08) in the same file.
+Reading or saving stored data ("foreign data that becomes an object", "an
+update of stored data") asks only when the change also brings data from
+outside (an A01 route or request): `json.loads(...)` and `settings.save()`
+alone ask nothing, as the ticket requires. `ask_about_the_change` reads
+the files the areas name and returns before the model when no area asks
+anything: a change whose areas ask nothing costs no call and no token,
+like a change without areas.
+
+Interpretations, recorded not hidden: "swallows" is read strictly — a body
+that does nothing with the error; a `continue` or a bare-return handler
+counts as ordinary unless it stands beside (the looser reading would leave
+34 of 92 source changes asking on the HEAD window instead of 30; the aim
+forces the choice). "Stands beside" is read as the same file.
+
+Counts, before and after, over the reviewer's window: **53 of 99 source
+changes would cost a second call before (54%); 30 after (30%).** The aim
+— at most one change in five, 20% — **is not reached**: the count is of
+source changes only, not of all commits. The 30 remaining calls ask
+exactly the kinds the ticket protects — a password, key or credential
+(20 questions), a genuine swallow or a handler beside sign-in or rights
+(16), a hash or certificate (6), a new package or build step (8),
+sign-in, session or token code (10), a command built from text (4), a
+permissive default (4), a request to an outside address (3), a header
+setting (3). The filter stays as it is; the owner reviews the 30 cases.
+None of the found examples of S1 that are a real risk is lost: of the
+nine new test cases, six are the preservation cases (a swallowing
+handler asks; a handler beside sign-in, payment or rights asks — one
+case per row; stored data with a route from outside asks; a permissive
+default still asks by itself) and three are the break-it cases (an
+ordinary handler asks nothing; stored data without outside data asks
+nothing; a change that questions nothing costs no call and no token).
+All nine fail on the pre-fix module (`9 failed, 19 passed`); the 19
+originals pass unchanged.
+
+**Point 7 — damage is not the number of the category.** With four places,
+sign-in (A07) came after build files (A03): `_damage` ordered by the
+category number, A01 first. The order is now a priority: rights and
+sign-in (A01, A07) first, then commands (A05), secrets (A04), foreign
+data (A08), then the rest in category order (A02, A03, A09, A10); within
+a rank the file, line and reason tie-breaks are unchanged. Tests: the
+four-questions test is updated to the new order (`A01, A07, A05, A02` —
+the rest ordered A02 before A03 by number), and two new tests carry the
+ticket's own example (sign-in before build files) and the tail of the
+chain (foreign data before settings and builds). All three fail on the
+pre-change module: the old order was `A01, A02, A03, A05` and
+`A02, A03, A08`.
+
+**Verification (the done-when), so far.** Every new or rewritten test of
+points 3–5 fails on the code before it: with the pre-fix `proof.py` and
+`test_notes.py` restored under the new tests, `11 failed, 11 passed` —
+the eleven failures are exactly the R1 tests of points 3–5 (three of point
+3: the test that fails with the change itself, the syntax-error test and
+the project environment; six of point 4: the two not-checked-is-a-note
+tests and the four invented-runner tests, Maven, Gradle, Go, Cargo — on
+the pre-fix module the Java/Go/Rust projects are `no_runner` requests and
+`_invented` has no `_run` to patch; two of point 5: the rewritten C#
+tests, which patch `_run` the pre-fix module does not have) and the eleven
+passes are the untouched originals. After the fix: the point-3 state gave
+`tests/unit/test_quality_proof.py` → `22 passed in 37.79s` and `177
+passed in 97.51s` on the focused set; the point-4 state gives `181 passed
+in 74.77s` on the same set (the four new invented-runner tests); the
+point-5 state gives `22 passed in 32.85s` on `test_quality_proof.py` —
+the C# tests run invented, with no `dotnet` and no package restore part
+of them. The whole
+suite with the CI command on Windows, before every commit:
+
+- points 1+2: `7428 passed, 65 skipped, 25 deselected in 1771.70s
+  (0:29:31)` — 0 failed; against the pre-fix baseline of `3 failed, 7418
+  passed`, the three WinError tests now pass and seven tests were added.
+- point 3: `7430 passed, 65 skipped, 25 deselected in 1619.68s (0:26:59)` —
+  0 failed; two tests more than the point 1+2 run, none failing. (The first
+  attempt of this run died with a shell error before any verdict — lost
+  process, not lost tests — and was relaunched; the numbers above are the
+  relaunched run.)
+- point 4: `7434 passed, 65 skipped, 25 deselected in 1714.19s (0:28:34)` —
+  0 failed; the four new invented-runner tests over the point-3 run.
+- point 5: `7434 passed, 65 skipped, 25 deselected in 1659.17s (0:27:39)` —
+  0 failed; the two C# tests now run invented, the count is the point-4
+  count because point 5 rewrites two tests and adds none.
+- point 6: `7443 passed, 65 skipped, 25 deselected in 1556.17s (0:25:56)` —
+  0 failed. The first run of this commit's suite had one failure,
+  `test_fake_stalled_provider_is_cancellable_promptly` at `1.0168 < 1.0`:
+  a timing test that two count scripts running in parallel had slowed past
+  its bound; it passes in isolation (`1 passed`), and the rerun with
+  nothing else running is green.
+- point 7: `7445 passed, 65 skipped, 25 deselected in 1626.89s (0:27:06)` —
+  0 failed; the two new order tests over the point-6 run.
+
+**Commits.** One per point, pushed each; the hashes are filled below in
+the pattern of D13, D14, D15, Q1, Q2, S1, S2, S3 and S4.
+Point 1: `ec3ce210`. Point 2: `277d87f3`. Point 3: `e9aab0f6`.
+Point 4: `19cb9989`. Point 5: `18bcd398`. Point 6: `7b876028`.
+Point 7: `ed2069bb`.
+
+## Open items and the queue after R1 — 2026-12-30
+
+- **TUI tickets (owner, 2026-12-30).** Division: qwen4 finishes R1 first;
+  the owner takes TUI-21 (approval shown twice, fills half of a small
+  window), TUI-22 (typing `/` shows no list of commands) and TUI-23 (the
+  context size shows three different numbers) now, so the two do not edit
+  the same files; TUI-19 (one-line install and update, like OpenCode)
+  comes after those; TUI-9 (plan mode can write plan documents) and TUI-17
+  (browser view) later. Sign-off needs TUI-21, 22, 23; TUI-19 is needed
+  before other people use it. The TUI files belong to the owner's tickets;
+  this branch touches none of them.
+- **S2 reviewer quiz.** The done-when of S2 needs the quiz numbers:
+  `python scripts/eval_review.py --repeats 5` (cases in
+  `benchmarks/review/cases.json`, graded against the local model server at
+  `http://127.0.0.1:8080/v1`). The server is down on this machine, so the
+  numbers wait for a server; the command is written here as the ticket
+  requires. The other half of the done-when — a fake reviewer that
+  invents a quotation is caught — is tested
+  (`tests/unit/test_change_questions.py`).
+- **GitHub ruleset.** Main is not protected; the owner deferred the
+  Settings → Rules → Rulesets → Import of `.github/rulesets/main.json`
+  (2026-12-30). Open.
+- **Jenkins and Allure.** No server for testing currently (owner,
+  2026-12-30). The confirmations stay open.
