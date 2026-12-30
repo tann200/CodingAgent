@@ -5,13 +5,15 @@
 1. [System specification](SPEC.md): mandatory invariants.
 2. [Tasklist](TASKLIST.md): the only backlog, including priorities, status,
    implementation cards, historical findings and validation commands.
-3. [December 13 review](audit/2026-12-13-remediation-review.md):
+3. [December 30 audit](audit/2026-12-30-full-engineering-audit.md): the newest
+   full assessment, with the plan for what comes next.
+4. [December 13 review](audit/2026-12-13-remediation-review.md):
    corrected CI attribution and the lifecycle issue map.
-4. [README](../README.md) / [guide](GUIDE.md) / [architecture](../ARCHITECTURE.md):
+5. [README](../README.md) / [guide](GUIDE.md) / [architecture](../ARCHITECTURE.md):
    current commands, runtime boundaries and limitations.
-5. [December 12 full-stack/TUI audit](audit/2026-12-12-full-stack-and-tui-audit.md):
+6. [December 12 full-stack/TUI audit](audit/2026-12-12-full-stack-and-tui-audit.md):
    scoped evidence and findings, not a universal readiness certificate.
-6. [Shared exercise instructions](../tests/exercises/README.md):
+7. [Shared exercise instructions](../tests/exercises/README.md):
    CLI/TUI matrix, opt-in and toolchain requirements.
 
 ## Evidence and history
