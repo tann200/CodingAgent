@@ -355,3 +355,65 @@ current call by one — the next call or the finalize corrects it. (2) The
 receipt text is rendered from the scrubbed `_meta` data, so a failed run's
 text shows relative paths; the raw receipt (terminal, CLI) still shows the
 paths as the builder produced them.
+
+## The one full run — and the night's breaker pass
+
+**Full run.** Canonical command on the last commit `9881fc47`
+(`tests/unit tests/integration tests/integration_real tests/acceptance
+tests/e2e`, CI unit-job markers): **`8326 passed, 90 skipped, 43 deselected
+in 2646.58s (0:44:06)`** — 0 failed, with nothing else running.
+
+An earlier full run on `67259cab` (before the two N7 findings below were
+fixed) caught the one violation the per-ticket gates do not cover:
+`test_no_reverse_tui_imports_inside_src` — `receipt.py` imported `tui.*`,
+which the invariant allows only through `src/main.py`. Fixed in `1881b2f7`.
+That run failed nothing else but ran with concurrent load and flaked the
+two documented CPU-contention TUI timing tests (`test_display_settings_failure_keeps_dialog_open`
+— the prior night's report documents the same flake, and
+`test_hello_creates_no_project_and_asks_nothing`); both pass in isolation
+on this commit, and the final run above had nothing else running.
+
+**Breaker pass** (the ticket's "if there is still time": read the night's
+work as somebody who wants to break it). What the pass found and did:
+
+1. `src/acp_server/receipt.py` imported `tui.*` — the hygiene invariant
+   (`test_no_reverse_tui_imports_inside_src`) allows only `src/main.py`.
+   The per-ticket gates do not run that suite, the full run caught it.
+   Fixed in `1881b2f7`: the terminal's wording copied verbatim, pinned by
+   a parity test. No existing test changed.
+2. `src/acp_server/questions.py` built the options and the tool call
+   outside its `try`: a raise there would have left the run to the tool's
+   own 300 s timeout instead of the module's contract. Fixed in
+   `9881fc47`: the construction rides the same try; a regression test
+   forces the raise and asserts the published cancelled response.
+3. The `ask_user` auto-grant in `tool_events.py` is only reachable in
+   build/plan modes: turbo mode skips the gate entirely
+   (`interactive_gate.without_asking`), so the two paths never conflict.
+   No action.
+4. The receipt text is rendered from the scrubbed `_meta` data itself, so
+   the text and the data cannot disagree; a cancelled run still carries
+   its receipt (the test stops a run and asserts "Stopped"). No action.
+5. `quality_steps.py` (the N5+N6 seam): scenarios → uncovered → packages,
+   each "no finding, no words"; `_FACTS` and `_MOST_REQUESTS` agree.
+   No action.
+
+What the pass noted and left open (a guess is not a cause):
+
+- `_redact` in `questions.py` fails open: if `redact_secrets` itself
+  raises, the raw question goes out. Redaction raising is pathological
+  (pure function over the model's text); failing closed there would lose
+  the question entirely, which is worse than a possible secret. Left as
+  is, recorded here.
+- The `used` count in a `usage_update` can lag one call on a non-streaming
+  reply (the budget is updated after the event) — recorded in the N7
+  entry; the next call or the finalize corrects it.
+- Prior night's open items stay open in `docs/plans/quality/REPORT.md`
+  (two TUI dialog tests, the settlement e2e failure; S9 `/rules` awaits a
+  TUI ticket) — the earlier run flaking one of the two under load again
+  only confirms their documented cause.
+
+**Night closed.** N1–N7 done, every ticket pushed with its report entry;
+all code and tests stand at `9881fc47` (the full run above is on it); this
+closing entry is the only commit after. Branch `feat/night-3`, local ==
+remote, tree clean. The window (`tui/`, `tests/e2e/`, `.github/`,
+`README.md`) was not touched all night; no ticket needed it.
