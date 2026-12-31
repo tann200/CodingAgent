@@ -81,22 +81,22 @@ async def ask_question(server: Any, request_id: str, question: str, choices: Lis
     if conn is None or server._app_gone or server._session_id is None:
         _publish_response(server, request_id, "", True)
         return
-    options = [
-        schema.PermissionOption(
-            option_id=f"choice-{index}", name=choice, kind="allow_once"
-        )
-        for index, choice in enumerate(choices)
-    ]
-    options.append(
-        schema.PermissionOption(option_id=SKIP_OPTION_ID, name=SKIP_OPTION_NAME, kind="reject_once")
-    )
-    tool_call = schema.ToolCallUpdate(
-        tool_call_id=f"ask-user-{request_id}",
-        kind="other",
-        title=question,
-        status="pending",
-    )
     try:
+        options = [
+            schema.PermissionOption(
+                option_id=f"choice-{index}", name=choice, kind="allow_once"
+            )
+            for index, choice in enumerate(choices)
+        ]
+        options.append(
+            schema.PermissionOption(option_id=SKIP_OPTION_ID, name=SKIP_OPTION_NAME, kind="reject_once")
+        )
+        tool_call = schema.ToolCallUpdate(
+            tool_call_id=f"ask-user-{request_id}",
+            kind="other",
+            title=question,
+            status="pending",
+        )
         resp = await asyncio.wait_for(
             conn.request_permission(
                 session_id=server._session_id, tool_call=tool_call, options=options
@@ -107,7 +107,9 @@ async def ask_question(server: Any, request_id: str, question: str, choices: Lis
         _publish_response(server, request_id, "", True)
         return
     except Exception:
-        resp = None  # a request that fails or raises is a cancelled answer
+        # A request that fails or raises — even while the options are built —
+        # is a cancelled answer: the tool's gate always wakes.
+        resp = None
     answer, cancelled = _decide(resp, choices)
     _publish_response(server, request_id, answer, cancelled)
 

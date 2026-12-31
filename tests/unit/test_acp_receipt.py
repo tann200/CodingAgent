@@ -734,3 +734,36 @@ def test_the_receipt_words_are_the_terminal_s_own() -> None:
         text = receipt_text(receipt)
         assert text, "the receipt always has words"
         assert text == short_receipt(receipt), "the words are the terminal's own"
+
+
+@pytest.mark.asyncio
+async def test_a_raise_inside_the_question_is_a_cancelled_answer(monkeypatch) -> None:
+    """Every exit of the question bridge publishes a response: even a raise
+    while the request is built leaves the run to go on — the tool's gate
+    always wakes (it would otherwise wait its own 300 s for nothing)."""
+    from acp import schema
+
+    from src.acp_server import questions
+
+    published: list = []
+
+    class _Bus:
+        def publish(self, name: str, payload: dict) -> None:
+            published.append((name, payload))
+
+    class _Server:
+        _orchestrator = type("_Orch", (), {"event_bus": _Bus()})()
+        _conn = object()  # present: the bridge gets as far as building the ask
+        _app_gone = False
+        _session_id = "s1"
+
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("stubborn schema")
+
+    monkeypatch.setattr(schema, "ToolCallUpdate", _boom)
+
+    await questions.ask_question(_Server(), "rid", "Which one?", ["a", "b"])
+
+    assert published == [
+        ("user.response", {"request_id": "rid", "answer": "", "cancelled": True})
+    ]
