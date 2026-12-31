@@ -683,6 +683,14 @@ the unchanged product. The check fails closed — a claim it cannot verify is la
 **Bug found**, not "Not finished", and the CLI does not count the run as failed. The trap:
 a task that asks for the repair is not finished with a report — the run says so.
 
+### Test health
+
+`codingagent quality [folder]` answers how healthy the tests of a project are, in one page.
+It reads only: it scans the test files, writes nothing and runs no test. It names the tests
+that prove little (the weak-test findings, worst first) and the tests that are skipped —
+with the day each skip marker line came, from git; when git cannot say, "day unknown". At
+the end of the page, at most three things to do first.
+
 ### Sandbox
 
 `"sandbox"` in the user `config.json` says what a computer without a sandbox may do.

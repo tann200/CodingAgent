@@ -355,6 +355,12 @@ def main(argv: Optional[list] = None) -> int:
 
         return run_ci(args)
 
+    # Q7: Dispatch `quality` subcommand
+    if getattr(args, "subcommand", None) == "quality":
+        from src.cli.quality_cmd import run_quality
+
+        return run_quality(args)
+
     # UX-2: Dispatch --validate-config flag
     if getattr(args, "validate_config", False):
         return _run_validate_config(getattr(args, "workdir", None))
