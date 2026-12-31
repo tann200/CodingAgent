@@ -86,3 +86,63 @@ Commit `edd18123`, pushed to `origin/feat/night-3`. Done-when met:
   it.
 
 **Open.** None for N2.
+
+## N3 — Why settling a failed edit took 15 seconds — DONE
+
+**Done.** Measured, not guessed: `cProfile` over the same steps as
+`test_failed_edit_receipt_matches_disk` without the window
+(`python -m src.main`-style run: same workspace, same scripted model, same
+rollback patch, same `run_agent_once`). Both e2e cases pass before and
+after; the repair is the one plain-waste part below. Commit `c39cc049`,
+pushed. Done-when met: the table is here.
+
+**Where the seconds went** (windowless run, 13.78s wall; ten largest parts,
+cProfile cumulative — items 1–7 are the same subprocess wait seen at
+different depths, which is the point):
+
+| # | Part | Calls | Cumulative |
+|---|------|-------|------------|
+| 1 | `subprocess.communicate` (pytest waits) | 16 | 11.99s |
+| 2 | `_thread.lock.acquire` (the same wait) | 249 | 11.96s |
+| 3 | `verification_node` — the same check re-run per recovery round | 3 | 11.84s |
+| 4 | `preexisting_failures.run_targeted_tests` | 3 | 11.61s |
+| 5 | `_run_subprocess` via `with_a_look` (12 pytest launches) | 12 | 11.71s |
+| 6 | `preexisting_failures._run` (now-run + before-run) | 6 | 7.91s |
+| 7 | `_old_failures` — comparison recomputed, journal unchanged | 3 | 7.93s |
+| 8 | `verification_tools.run_tests` — the same pytest, every round | 3 | 3.68s |
+| 9 | `discover_skills` (skill scan per turn) | 10 | 0.65s |
+| 10 | yaml `safe_load` ×411 (skill frontmatter) | 411 | 0.51s |
+
+The receipt itself said it: `last_edit_to_flush_ms 12550`,
+`verification_ms 3902`, model calls 2.86ms total, settlement 0.03ms.
+Python start is **not** the cause: `python -c pass` is 0.05s here; the
+~1.2s per subprocess is pytest importing and collecting in the workspace.
+The window adds ~2.3s on top (16.13s vs 13.78s).
+
+**The repair (the largest, plain waste).** The verification node runs three
+times (one per recovery round) and each time re-ran the targeted tests and
+the pre-edit comparison although no file had changed — the same check twice.
+`run_targeted_tests` now answers the expensive pair from a per-run cache
+keyed on content hashes of every workspace file, the journal, the task and
+the modified sets; the decision is made on every call, and a changed file
+changes the key, so the cache never answers for a file that moved (the
+ticket's one forbidden cache). Without an orchestrator there is no cache.
+Tests: `tests/unit/test_targeted_tests_cache.py` (4 cases: the cache hits
+once, a changed file re-runs, a different task re-runs, no orchestrator
+never caches) — red first for the right reason, then green.
+
+**Proof.**
+- `tests/unit/test_targeted_tests_cache.py` → `4 passed in 21.03s`.
+- Changed area: `test_preexisting_test_failures.py test_unfinished_work.py`
+  → `40 passed in 41.89s` (the decisions stay the same).
+- The ticket's own journey: `test_failed_edit_receipt_matches_disk` both
+  cases → `2 passed in 16.38s`, down from `32.06s` (16.13→8.06,
+  15.10→7.42). Windowless run: 13.78s → 6.03s; receipt
+  `verification_ms` 3902 → 83.
+- `scripts/gates.py lint` → `all gates passed`; `types` → `all gates
+  passed`; module sizes / dead code / doc contracts → `38 passed`.
+
+**Open.** None. One note: the remaining ~6s windowless is the first
+verification (3 pytest launches, ~3.9s) plus graph overhead — it is real
+work, not waste; making it cheaper would mean fewer or faster checks, and
+fewer checks is not allowed.
