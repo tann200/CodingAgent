@@ -7,7 +7,7 @@ import stat
 from unittest.mock import Mock
 
 import pytest
-from textual.widgets import Button, Input
+from textual.widgets import Button, Input, Static
 
 from src.core.user_prefs import UserPrefs
 from tui.tui_src.ui.app import AgentApp
@@ -112,6 +112,30 @@ async def test_connect_dialog_keeps_draft_until_saved(
             assert any(
                 c.kwargs.get("severity") == "warning" for c in seen.call_args_list
             )
+
+
+@pytest.mark.asyncio
+async def test_provider_status_reads_stay_quiet_before_the_status_bar_mounts():
+    """The startup race behind test_connect_dialog_keeps_draft_until_saved.
+
+    The bridge posts a ProviderStatusChangeEvent while compose is still
+    mounting the sidebar, so ``#sb_provider`` is not in the DOM yet and the
+    read raises NoMatches on the default screen -- the exact error the full
+    run caught.  ``is_in_use`` already swallows that race; ``answer_is_known``
+    must too, reporting "not known" rather than taking down the message pump.
+    """
+    from textual.app import App, ComposeResult
+
+    from tui.tui_src.ui.calm_view import answer_is_known, is_in_use
+
+    class _SidebarNotUpYet(App):
+        def compose(self) -> ComposeResult:
+            yield Static("still mounting", id="not_the_provider_line")
+
+    app = _SidebarNotUpYet()
+    async with app.run_test(size=(40, 10)):
+        assert is_in_use(app, "basalt") is True  # guarded today: stays quiet
+        assert answer_is_known(app, "basalt") is False  # the fix: stays quiet
 
 
 def test_configured_endpoint_is_not_reported_connected():

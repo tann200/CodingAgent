@@ -69,7 +69,10 @@ def is_in_use(app: Any, provider: str) -> bool:
 
 
 def answer_is_known(app: Any, provider: str) -> bool:
-    shown, _, state = str(app.query_one("#sb_provider", Static).render()).partition(": ")
+    try:
+        shown, _, state = str(app.query_one("#sb_provider", Static).render()).partition(": ")
+    except Exception:  # noqa: BLE001 -- while the window opens or closes
+        return False  # nothing drawn yet is not an answer already on screen
     return shown.lower() == provider.lower() and state in ("not connected", "connected", "reachable", "model ready")
 
 
