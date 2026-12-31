@@ -281,7 +281,11 @@ of lines per step of the mouse wheel, 1 to 10. "Context" can limit what a run ta
 credentials, query strings and fragments. Failed saves keep the form open
 for retry. Provider preferences are saved separately from display settings.
 Changing the setup endpoint requires fresh discovery and verification.
-`/undo` removes a conversation turn; it is **not workspace rollback**.
+`/undo` takes the last prompt back: its text is in the message box again, and the
+files that it changed are as before. `/redo` brings it again, until the next prompt.
+A file that somebody changed since then is not touched, and is named. So is a file
+that a command changed: there is no copy of it. The copies are in memory only (the
+last 50 prompts, 50 MB); after a restart only the message is taken back.
 `/revert [id]` lists or restores an **existing saved snapshot**, not an undo
 point guaranteed for every successful edit. It refuses restore during a run;
 restore disk work is offloaded from the UI loop.

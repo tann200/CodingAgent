@@ -5,8 +5,8 @@ hold; `tui/tui_src/ui/app.py` has 799 of 800 lines, so new code goes into module
 
 | Order | Ticket | Size | Who | Depends on |
 |---|---|---|---|---|
-| 1 | TUI-30 One final answer | M | Claude | — |
-| 2 | TUI-34 `/undo` with files, `/redo` | M | Claude | — |
+| 1 | TUI-30 One final answer (**done**) | M | Claude | — |
+| 2 | TUI-34 `/undo` with files, `/redo` (**done**) | M | Claude | — |
 | 3 | TUI-35 Message box | M | anybody, three parts | — |
 | 4 | TUI-19 Install and update | M | Claude (`.github/`) | — |
 | 5 | SM-1 Fair counting | S | anybody | — |
@@ -43,8 +43,7 @@ nothing to fold, but the line is still there. Text from the model or a file neve
 2. `/undo`: takes the last prompt back, puts its text into the empty message box and returns its files. It says which. `/redo` until the next prompt. No question in between: `/redo` is the way back.
 3. A file that is not as the run left it is not touched, and is named. A turn without files says "message only". A run that is going on: refused, with "Esc twice stops it".
 
-**Traps.** New files are deleted, and folders that the run made when they are empty. Deleted files come back with their rights. No link is followed out of the project. Two runs on one prompt (`/continue`, a message during the work) belong to the prompt that
-started them. What a command did outside the copies (packages, git, a database) is not taken back: one line says so when a command ran. After a restart only the message can be taken back. Nothing is written to the disk in a private run.
+**Traps.** New files are deleted, and folders that the run made when they are empty. Deleted files come back with their rights. No link is followed out of the project. A message during the work belongs to the prompt that started the run; `/continue` is a prompt of its own. What a command did outside the copies (packages, git, a database) is not taken back; files of the project that a command changed are named. After a restart only the message can be taken back. Nothing is written to the disk in a private run.
 
 **Test** `tests/unit/test_turn_undo.py` for the files and `tests/e2e/test_tui_undo.py` for the window: change, undo, redo are equal byte for byte; a change by hand stays.
 
@@ -119,6 +118,7 @@ The product side is done (S9, SEC-5). **Do.** `/rules` opens a screen like `McpS
 2. `Home` and `End` in an empty box: first and last message.
 3. `/editor` and `Ctrl+X`: the text of the box in the editor of `VISUAL` or `EDITOR`, with `App.suspend()`; on Windows `notepad` when none is set. The file is temporary, only for the user, and is deleted. Not in a private run.
 4. A run of more than 20 seconds that ends, or a question that waits, while the window is not in front (`AppBlur`): the bell, and the title of the terminal says `● CodingAgent`. `"bell": false`.
+5. The line `↳ 10 in / 10 out` after each call of the model goes: `/status` and the sidebar have the numbers.
 
 **Traps.** Settings of a project cannot set keys or an editor. An editor that fails leaves the text as it was. `EDITOR="code --wait"` has arguments: `shlex`, no shell.
 **Test:** a changed key works and is shown; an invented editor changes the text, one that fails does not; the bell comes once.

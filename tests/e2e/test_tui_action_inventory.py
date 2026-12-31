@@ -368,9 +368,9 @@ async def test_explicit_slash_command_dispatches_once(
             app._last_task_text = "probe task"
             probe = Mock()
             monkeypatch.setattr(app._bridge, "restore_and_continue", probe)
-        elif command == "undo":
+        elif command in ("undo", "redo"):
             probe = AsyncMock()
-            monkeypatch.setattr(app, "_slash_undo_with_confirm", probe)
+            monkeypatch.setattr(app, f"_slash_{command}", probe)
         elif command == "revert":
             probe = AsyncMock()
             monkeypatch.setattr(app, "_slash_revert", probe)

@@ -30,6 +30,10 @@ from src.tools._path_utils import safe_resolve
 logger = logging.getLogger(__name__)
 
 
+#: Metadata: folders that did not exist before a new file was written (TUI-34).
+NEW_FOLDERS_KEY = "new_folders"
+
+
 class RollbackManager:
     """
     Manages automated rollback on verification failure.
@@ -749,6 +753,7 @@ class RollbackManager:
                 prior = [_snapshot_from_dict(entry) for entry in data["files"]]
         entries = {entry.path: entry for entry in prior or ()}
         prior_count = len(entries)
+        new_folders: List[str] = []
         for file_path in file_paths:
             raw_path = self.workdir / file_path
             path = safe_resolve(file_path, self.workdir)
@@ -762,6 +767,7 @@ class RollbackManager:
                 file_stat = path.stat()
             except FileNotFoundError as stat_exc:
                 if not create_directories:
+                    new_folders += self._missing_folders(path)
                     entries[key] = FileSnapshot(path=key, timestamp=now, exists=False)
                     continue
                 # mkdir(parents=True) can create more than the declared leaf.
@@ -813,6 +819,7 @@ class RollbackManager:
                 "Shell/remote side effects, package installs, git pushes, and external API calls are not reverted.",
             ],
         }
+        metadata[NEW_FOLDERS_KEY] = list(dict.fromkeys([*(existing_meta.get(NEW_FOLDERS_KEY) or []), *new_folders]))
         # Preserve any existing post-mutation hashes/state.
         for k in ("post_mutation_hashes", "recorded_post_mutation_at", "actual_post_edit_revision"):
             if k in existing_meta:
@@ -830,6 +837,15 @@ class RollbackManager:
         if snapshot_id is None:
             self.current_snapshot = sid
         return sid
+
+    def _missing_folders(self, path: Path) -> List[str]:
+        """Folders that are made along with a new file; only a note, the settlement does not use it."""
+        missing = []
+        for folder in path.parents:
+            if folder.exists():
+                break
+            missing.append(self._normalize_rel_path(folder))
+        return missing
 
     def _persist_snapshot_disk(self, snapshot_id: str, snapshots: List[FileSnapshot], *, metadata: Optional[Dict[str, Any]] = None) -> bool:
         """Helper to write snapshot data to disk atomically (preserving binary encoding)."""

@@ -93,6 +93,7 @@ class BridgeAgentMixin(AgentBridgeProtocol):
             if pool is None:
                 pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="bridge")
                 self._thread_pool = pool
+            self.drop_undone()
             with self._history_lock:
                 self.history.append(("user", text))
                 try:
@@ -192,6 +193,7 @@ class BridgeAgentMixin(AgentBridgeProtocol):
                 )
                 # Append the user message BEFORE reading the list so that
                 # run_agent_once sees it as messages[-1] and sets task=text.
+                self.begin_undoable_turn(text, run_seq, msg_mgr)
                 if msg_mgr is not None:
                     msg_mgr.append("user", text)
                     messages = list(getattr(msg_mgr, "messages", []))
@@ -309,6 +311,7 @@ class BridgeAgentMixin(AgentBridgeProtocol):
                 left = () if getattr(self, "_closed", False) else self._sent_during_run
                 self._sent_during_run = ()
                 self._pending_injections.clear()
+                self.finish_undoable_turn()
                 stopped = self._cancel_event.is_set()
             self._post(AgentRunningEvent(running=False, left=left, stopped=stopped))
             # TASK-05: persist session snapshot after each agent run so headless /

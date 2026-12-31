@@ -205,6 +205,10 @@ SLASH_COVERAGE: dict[str, Coverage] = {
         test=f"{_SYSTEM}::test_tui_e2e_role_cycle_at_file_picker_undo_compact_and_queue",
         error=f"{_SELF}::test_explicit_slash_command_dispatches_once",
     ),
+    "redo": Coverage(
+        test="tests/e2e/test_tui_undo.py::test_undo_and_redo_with_files",
+        error=f"{_SELF}::test_explicit_slash_command_dispatches_once",
+    ),
     "revert": Coverage(
         test=f"{_PILOT}::test_tui_pilot_slash_revert_by_snapshot_id_and_unknown_id",
         error=f"{_PILOT}::test_tui_pilot_slash_revert_by_snapshot_id_and_unknown_id",
@@ -692,6 +696,7 @@ EXPLICIT_SLASH_COMMANDS: frozenset[str] = frozenset(
         "compact",
         "continue",
         "undo",
+        "redo",
         "revert",
         "interrupt",
         "status",

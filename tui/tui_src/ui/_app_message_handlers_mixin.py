@@ -77,6 +77,7 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         if event.running:
             # A new run starts: allow a fresh stream widget to be created.
             self._stream_finalized = False
+            self._mark_the_turn()
         self._update_status_bar()
         try:
             inp = self.query_one("#user_input")
@@ -136,6 +137,8 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         if not left:
             return
         words = "\n\n".join(left)
+        waiting = list(self.query(".waiting_msg"))
+        self._next_turn_row = waiting[0] if waiting and not stopped else None
         self._no_longer_waiting(left, remove=stopped)
         if not stopped:
             self._queued_messages.appendleft(words)
@@ -336,6 +339,7 @@ class AppMessageHandlersMixin(AgentAppProtocol):
                 markup=True,
             )
             row.waiting_text = words  # type: ignore[attr-defined]
+            row.typed_text = raw_val  # type: ignore[attr-defined]
             await self._mount_chat_widget(row)
             if self._bridge.send_prompt(words):  # the run ended just now: this is a new one
                 self._no_longer_waiting((words,))
@@ -362,6 +366,7 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         widget = Label(
             f"{escape(display_val)}", classes="user_msg", markup=True
         )
+        widget.typed_text = raw_val  # type: ignore[attr-defined]
         await self._mount_chat_widget(widget)
         self._topic, self._end_line = self._topic or topic_of(raw_val), None
         refresh(self)

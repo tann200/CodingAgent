@@ -724,26 +724,9 @@ async def test_tui_e2e_role_cycle_at_file_picker_undo_compact_and_queue(
 
         before_undo = len(app._bridge.history)
         _submit_chat(app, "/undo")
-        undo_modal_open = await _wait_until(
-            pilot,
-            lambda: any(
-                b.id == "btn_yes"
-                and b.region.width > 0
-                and b.region.height > 0
-                and app.screen.region.contains_region(b.region)
-                for b in app.screen.query(Button)
-            ),
-            timeout=8.0,
-        )
-        assert undo_modal_open, "/undo should push the real confirmation modal with #btn_yes"
-        await pilot.click("#btn_yes")
-        undone = await _wait_until(
-            pilot,
-            lambda: len(app._bridge.history) < before_undo
-            and not any((b.id or "") == "btn_yes" for b in app.screen.query(Button)),
-            timeout=8.0,
-        )
-        assert undone, "Confirming /undo modal should remove the last turn from bridge.history"
+        undone = await _wait_until(pilot, lambda: len(app._bridge.history) < before_undo, timeout=8.0)
+        assert undone, "/undo should remove the last turn from bridge.history"
+        assert "Explain calculator.py" in app.query_one("#user_input", ChatTextArea).text
 
 
 @pytest.mark.asyncio

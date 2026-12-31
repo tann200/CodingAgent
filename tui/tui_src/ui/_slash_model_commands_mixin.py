@@ -169,7 +169,7 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
         from .components.thinking import ThinkingProcess
 
         self._show_thoughts = not self._show_thoughts if not word else word != "hide"
-        for widget in self.query(ThinkingProcess):
+        for widget in self.query(ThinkingProcess).exclude(".undone"):
             widget.display = self._show_thoughts
         self._settings.set("show_thoughts", self._show_thoughts)
         self._settings.save()

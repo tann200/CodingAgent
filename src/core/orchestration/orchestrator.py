@@ -380,13 +380,22 @@ class Orchestrator:
             closing = getattr(self, "_gate_closed", None)
             if getattr(self, "_closed", False) or (closing is not None and closing.is_set()):
                 return False
-        return commit_step_transaction_impl(self)
+        from src.core.orchestration.turn_undo import remember_step, step_files
+
+        files = step_files(self)  # TUI-34: before the snapshot is deleted
+        kept = commit_step_transaction_impl(self)
+        if kept:
+            remember_step(self, files)
+        return kept
 
     def rollback_step_transaction(self) -> dict:
         from src.core.orchestration.orchestrator_helpers import (
             rollback_step_transaction_impl,
         )
 
+        from src.core.orchestration.turn_undo import note_undone_step
+
+        note_undone_step(self)
         return rollback_step_transaction_impl(self)
 
     def list_step_transaction_files(self) -> list[str]:

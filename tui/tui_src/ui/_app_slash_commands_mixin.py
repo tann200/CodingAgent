@@ -20,6 +20,7 @@ from .logging import get_logger
 from ._app_protocol import AgentAppProtocol
 from ._slash_model_commands_mixin import _SlashModelCommandsMixin
 from ._slash_session_commands_mixin import _SlashSessionCommandsMixin
+from ._slash_undo_mixin import _SlashUndoMixin
 from .components.chat_input import SLASH_COMMANDS
 from .slash_command_registry import resolve_simple_slash_handler
 
@@ -44,7 +45,8 @@ Changes
   /notes           the test notes of the last run
   /security-review [folder]   the S1 to S3 review of the current change or a folder, read-only
   /revert [id]     list saved states of the project, or go back to one
-  /undo            remove your last message from the conversation
+  /undo            take your last message back, with the files that it changed
+  /redo            bring it again, until you send the next message
   /worktree [list|create|remove <id>]   work in a separate copy of the project
 
 Conversation
@@ -77,7 +79,7 @@ Setup
 /help shows this list, /quit (or /exit) ends the program."""
 
 
-class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin):
+class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin, _SlashUndoMixin):
     """Slash-command dispatcher and individual command implementations.
 
     Expects the host class to expose:
@@ -158,13 +160,10 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
                 )
 
         elif cmd == "undo":
-            if self.agent_running:
-                self.notify(
-                    "Cannot undo while agent is running — use /interrupt first",
-                    severity="warning",
-                )
-            else:
-                await self._slash_undo_with_confirm()
+            await self._slash_undo()
+
+        elif cmd == "redo":
+            await self._slash_redo()
 
         elif cmd == "revert":
             await self._slash_revert(args)

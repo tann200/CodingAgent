@@ -1,4 +1,4 @@
-"""Session, undo, MCP, diff, fork, share, rename, and worktree slash commands.
+"""Session, MCP, diff, fork, share, rename, and worktree slash commands.
 
 Extracted from ``tui/tui_src/ui/_app_slash_commands_mixin.py`` (TASK-43).
 """
@@ -18,65 +18,6 @@ logger = get_logger("app_slash")
 
 class _SlashSessionCommandsMixin(AgentAppProtocol):
     """Slash commands for session management, git diff/worktree, and MCP servers."""
-
-    async def _slash_undo_with_confirm(self: AgentAppProtocol) -> None:
-        """P2-2: Show a confirmation dialog before removing the last user message."""
-        from textual.screen import ModalScreen
-
-        class _UndoConfirmScreen(ModalScreen):
-            DEFAULT_CSS = """
-            _UndoConfirmScreen { align: center middle; }
-            #_undo_dlg {
-                background: $surface; border: tall $primary;
-                padding: 1 2; width: 56; height: auto;
-            }
-            #_undo_msg { margin-bottom: 1; }
-            #_undo_btns { align: right middle; height: auto; }
-            Button { margin-left: 1; }
-            """
-
-            def compose(self):
-                from textual.containers import Container
-                from textual.widgets import Label
-
-                with Container(id="_undo_dlg"):
-                    yield Label(
-                        "Remove the last user message from history?\n\n"
-                        "  This cannot be undone.",
-                        id="_undo_msg",
-                    )
-                    with Horizontal(id="_undo_btns"):
-                        yield Button("Undo", id="btn_yes", variant="error")
-                        yield Button("Cancel", id="btn_no", variant="default")
-
-            def on_button_pressed(self, event):
-                self.dismiss(event.button.id == "btn_yes")
-
-            def on_key(self, event):
-                if event.key == "escape":
-                    self.dismiss(False)
-                    event.prevent_default()
-
-        async def _after_confirm(confirmed):
-            if not confirmed:
-                return
-            removed = self._bridge.undo_last_user_message()
-            if removed:
-                # undo_last_user_message already removed the whole trailing turn
-                # and persisted it; no extra cleanup loop is needed here.  The old
-                # loop ("pop every trailing non-user entry") ate the previous
-                # turn's assistant reply as well, desyncing history from msg_mgr.
-                w = Static(
-                    "[dim]↩ Undone: last user message removed[/]",
-                    classes="system_msg",
-                    markup=True,
-                )
-                await self._mount_chat_widget(w)
-                self.notify("Last message undone")
-            else:
-                self.notify("Nothing to undo", severity="warning")
-
-        self.push_screen(_UndoConfirmScreen(), _after_confirm)
 
     async def _slash_mcp(self: AgentAppProtocol, args: str) -> None:
         """MCP-1: /mcp opens the server screen; list|add|status keep working."""

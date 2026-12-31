@@ -29,7 +29,8 @@ PALETTE_GROUPS: Tuple[Tuple[str, Tuple[Tuple[str, str, str], ...]], ...] = (
     ("Work", (
         ("Copy Answer (/copy)", "slash:copy", "Copy the last answer"),
         ("Git Diff (/diff)", "slash:diff", "Show working-directory git diff"),
-        ("Undo Last Message (/undo)", "slash:undo", "Remove the last user message from history"),
+        ("Undo Last Message (/undo)", "slash:undo", "Take the last message back, with the files that it changed"),
+        ("Redo (/redo)", "slash:redo", "Bring back what undo took, until the next message"),
         ("Continue Task (/continue)", "slash:continue", "Restore and resume previous task"),
         ("Unfinished Work (/unfinished)", "slash:unfinished", "List unfinished work, or go on with one"),
         ("To-do List (/tasks)", "slash:tasks", "Show the to-do list of the agent"),
