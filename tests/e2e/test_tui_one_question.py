@@ -45,10 +45,12 @@ async def test_one_question_and_one_line(workspace, first_day_server, monkeypatc
         assert "--the-end" in str(bar.query_one("#approval_bar_title").render()), "nobody allows what he cannot read"
         assert bar.region.height <= 12 and app.query_one("#user_input").region.bottom <= size[1]
         assert not app.query("#chat_log Button")
+        assert "$ python -m pytest" in str(bar.query_one("#approval_bar_title").render())
         await pilot.press(key)
-        assert await _wait_until(pilot, lambda: f"{words}:" in visible_text(app), timeout=20), screen_text(app)
+        assert await _wait_until(pilot, lambda: "Done." in visible_text(app), timeout=20), screen_text(app)
         assert not bar.has_class("visible")
-        assert visible_text(app).count(f"{words}:") == 1
+        # After a no one line says so; after a yes the row of the command is enough (TUI-33).
+        assert visible_text(app).count("Denied:") == (words == "Denied") and "Allowed:" not in visible_text(app)
 
 
 async def test_a_long_question_can_be_read_with_the_keys(workspace):  # noqa: F811

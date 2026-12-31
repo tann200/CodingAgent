@@ -90,6 +90,8 @@ def error_of(data: Any) -> str:
     """Why the tool failed, also when only the inner result says so."""
     result = inner(data)
     outer = data if isinstance(data, Mapping) else {}
+    if str(result.get("status")) == "not_found":
+        return str(result.get("error") or "not found")
     failed = outer.get("ok") is False or result.get("ok") is False or str(result.get("status")) in ("error", "rejected")
     return str(result.get("error") or outer.get("error") or "failed") if failed else ""
 
@@ -119,6 +121,8 @@ def view_of(tool: str, args: Mapping[str, Any], data: Any, text: str, workdir: s
         return ToolView(title, f"+{added} −{removed}")
     if name in ("read_file", "read") and isinstance(result.get("content"), str):
         return ToolView(title, _count(len(result["content"].splitlines()), "line"))
+    if isinstance(result.get("output"), Mapping):  # grep
+        result = result["output"]
     for key, word in (("matches", "match"), ("files", "file"), ("items", "entry"), ("entries", "entry")):
         if isinstance(result.get(key), list):
             number = len(result[key])

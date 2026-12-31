@@ -36,7 +36,7 @@ async def test_responsive_controls_and_unicode(workspace, theme, size):  # noqa:
         await pilot.pause()
         assert draft in screen_text(app) and app.theme == theme
         sidebar = app.query_one("#right_sidebar")
-        assert sidebar.display == (size[0] >= 110)
+        assert sidebar.display == (size[0] >= 120)
         check_controls(app, "chat_log", "user_input", *(["right_sidebar"] if sidebar.display else []))
         await pilot.press("ctrl+s")
         check_controls(app, "save_btn", "cancel_btn")

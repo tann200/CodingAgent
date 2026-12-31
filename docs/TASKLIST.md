@@ -831,7 +831,7 @@ OpenCode downloaded the upstream fix in all four cells and CodingAgent did in on
 | TUI-30 / P1 / open | One final answer: a try that a check sent back is not shown as the answer, one line says why the work goes on, and the end is short ([plan](plans/tui/PLAN.md)). | `tui/tui_src/ui/` | — |
 | TUI-31 / P1 / done | On Linux a check whose program exists but is not visible in the sandbox is "not run", not "failed"; it cost 3 to 4 more calls of the model ([plan](plans/tui/PLAN.md)). | `src/tools/sandbox.py` | — |
 | TUI-32 / P1 / done | `Ctrl+P` shows our commands in groups with their keys, and only models that are set up; `/` shows no second names ([plan](plans/tui/PLAN.md)). | `tui/tui_src/ui/palette_provider.py` | — |
-| TUI-33 / P1 / open | Everything on the screen once: the question as `$ command`, thoughts in one line, failed calls in red, the change with line numbers, a quiet sidebar ([plan](plans/tui/PLAN.md)). | `tui/tui_src/ui/` | — |
+| TUI-33 / P1 / done | Everything on the screen once: the question as `$ command`, thoughts in one line, failed calls in red, the change with line numbers, a quiet sidebar ([plan](plans/tui/PLAN.md)). | `tui/tui_src/ui/` | — |
 | TUI-34 / P1 / open | `/undo` takes back the message and the files of that turn, `/redo` returns them ([plan](plans/tui/PLAN.md)). | `tui/tui_src/ui/` | — |
 | TUI-35 / P2 / open | Message box: `@` works at once and leaves out caches, `!command` runs a command, long pasted text is one line ([plan](plans/tui/PLAN.md)). | `tui/tui_src/ui/components/` | — |
 | TUI-36 / P2 / open | `/diff` opens a view with files and changes ([plan](plans/tui/PLAN.md)). | `tui/tui_src/ui/screens/` | — |

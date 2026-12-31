@@ -13,6 +13,8 @@ then removes itself.
 
 from __future__ import annotations
 
+import re
+
 import rich.markup as _markup
 from textual.widget import Widget
 from textual.widgets import Static, Button
@@ -46,64 +48,61 @@ def _body_lines(diff: str) -> list[str]:
     return body
 
 
-def _parse_sidebyside(diff: str) -> tuple[list[str], list[str]]:
-    """
-    Convert a unified diff into parallel (left, right) line lists.
+_Row = tuple[str, int, int, str]  # sign, number in the old file, number in the new one, text
 
-    Strategy per hunk:
-      - Collect consecutive - / + blocks together.
-      - Pad the shorter side with empty-ish placeholders so rows align.
-      - Context lines (space-prefixed or bare) land on both sides.
-    """
+
+def _rows(diff: str) -> list[_Row]:
+    """Each line with its number; a gap between two places is one row with the sign ``@``."""
+    rows: list[_Row] = []
+    old = new = 1
+    for line in _body_lines(diff):
+        if line.startswith("@@"):
+            if found := re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)", line):
+                old, new = int(found[1]) or 1, int(found[2]) or 1
+            if rows:
+                rows.append(("@", 0, 0, ""))
+        elif line.startswith("\\"):
+            continue  # "No newline at end of file"
+        elif line.startswith("-"):
+            rows.append(("-", old, 0, line[1:]))
+            old += 1
+        elif line.startswith("+"):
+            rows.append(("+", 0, new, line[1:]))
+            new += 1
+        else:
+            rows.append((" ", old, new, line[1:] if line.startswith(" ") else line))
+            old, new = old + 1, new + 1
+    return rows
+
+
+def _width(rows: list[_Row]) -> int:
+    return max([3, *(len(str(max(row[1], row[2]))) for row in rows)])
+
+
+def _parse_sidebyside(diff: str) -> tuple[list[str], list[str]]:
+    """Two columns of equal length: a removed line stands beside the added one, a shorter side is filled up."""
+    rows = _rows(diff)
+    wide = _width(rows)
     left: list[str] = []
     right: list[str] = []
-
-    lines = _body_lines(diff)
+    empty = "[dim]  [/]"
     i = 0
-    while i < len(lines):
-        ln = lines[i]
-
-        if ln.startswith("@@"):
-            left.append(f"[bold #00b4d8]{_markup.escape(ln)}[/]")
-            right.append(f"[bold #00b4d8]{_markup.escape(ln)}[/]")
-            i += 1
-            continue
-
-        # Gather a contiguous block of removed/added lines
-        if ln[:1] in ("-", "+"):
-            removed: list[str] = []
-            added: list[str] = []
-            while i < len(lines) and lines[i][:1] in ("-", "+"):
-                if lines[i].startswith("-"):
-                    removed.append(lines[i][1:])
-                else:
-                    added.append(lines[i][1:])
+    while i < len(rows):
+        sign, old, new, text = rows[i]
+        if sign in ("-", "+"):
+            block = []
+            while i < len(rows) and rows[i][0] in ("-", "+"):
+                block.append(rows[i])
                 i += 1
-            # Pad to equal length so panels stay aligned.
-            # Use None as a sentinel for padding rows (vs. a genuinely empty
-            # added/removed line which is an empty string "").
-            pad = max(len(removed), len(added))
-            removed_padded: list = removed + [None] * (pad - len(removed))
-            added_padded: list = added + [None] * (pad - len(added))
-            for r, a in zip(removed_padded, added_padded, strict=False):
-                left.append(
-                    f"[on #3d0000]{_markup.escape(r)} [/]"
-                    if r is not None
-                    else "[dim]  [/]"
-                )
-                right.append(
-                    f"[on #003d00]{_markup.escape(a)} [/]"
-                    if a is not None
-                    else "[dim]  [/]"
-                )
+            removed = [f"[dim]{row[1]:>{wide}}[/] [on #3d0000]{_markup.escape(row[3])} [/]" for row in block if row[0] == "-"]
+            added = [f"[dim]{row[2]:>{wide}}[/] [on #003d00]{_markup.escape(row[3])} [/]" for row in block if row[0] == "+"]
+            most = max(len(removed), len(added))
+            left += removed + [empty] * (most - len(removed))
+            right += added + [empty] * (most - len(added))
             continue
-
-        # Context line
-        ctx = ln[1:] if ln.startswith(" ") else ln
-        left.append(_markup.escape(ctx))
-        right.append(_markup.escape(ctx))
+        left.append("[dim]⋯[/]" if sign == "@" else f"[dim]{old:>{wide}}[/] {_markup.escape(text)}")
+        right.append("[dim]⋯[/]" if sign == "@" else f"[dim]{new:>{wide}}[/] {_markup.escape(text)}")
         i += 1
-
     return left, right
 
 
@@ -152,11 +151,9 @@ class SideBySideDiff(Widget):
 
     def compose(self):
         action = "NEW FILE" if self._is_new_file else "DIFF"
-        yield Static(
-            f"[bold]{action}:[/] {_markup.escape(self._path)}",
-            classes="sbs_header",
-            markup=True,
-        )
+        header = Static(f"[bold]{action}:[/] {_markup.escape(self._path)}", classes="sbs_header", markup=True)
+        header.display = self._requires_confirmation  # else the row of the call names the file
+        yield header
 
         left_lines, right_lines = _parse_sidebyside(self._diff)
 
@@ -170,14 +167,16 @@ class SideBySideDiff(Widget):
 
         with Horizontal(classes="sbs_panels"):
             with Vertical(classes="sbs_col sbs_col_old"):
-                yield Static("OLD", classes="sbs_col_label")
+                if self._requires_confirmation:
+                    yield Static("OLD", classes="sbs_col_label")
                 yield Static(
                     "\n".join(left_lines) if left_lines else "[dim](empty)[/]",
                     classes="sbs_content",
                     markup=True,
                 )
             with Vertical(classes="sbs_col"):
-                yield Static("NEW", classes="sbs_col_label")
+                if self._requires_confirmation:
+                    yield Static("NEW", classes="sbs_col_label")
                 yield Static(
                     "\n".join(right_lines) if right_lines else "[dim](empty)[/]",
                     classes="sbs_content",
@@ -212,18 +211,20 @@ class SideBySideDiff(Widget):
 
 
 def _render_inline(diff: str) -> list[str]:
-    """Convert a unified diff into a single-column list of markup lines."""
+    """One column: the number, the sign and the line."""
+    rows = _rows(diff)
+    wide = _width(rows)
     lines: list[str] = []
-    for ln in _body_lines(diff):
-        if ln.startswith("@@"):
-            lines.append(f"[bold #00b4d8]{_markup.escape(ln)}[/]")
-        elif ln.startswith("-"):
-            lines.append(f"[on #3d0000]- {_markup.escape(ln[1:])}[/]")
-        elif ln.startswith("+"):
-            lines.append(f"[on #003d00]+ {_markup.escape(ln[1:])}[/]")
+    for sign, old, new, text in rows:
+        said = _markup.escape(text)
+        if sign == "@":
+            lines.append("[dim]⋯[/]")
+        elif sign == "-":
+            lines.append(f"[dim]{old:>{wide}}[/] [on #3d0000]- {said}[/]")
+        elif sign == "+":
+            lines.append(f"[dim]{new:>{wide}}[/] [on #003d00]+ {said}[/]")
         else:
-            ctx = ln[1:] if ln.startswith(" ") else ln
-            lines.append(_markup.escape(ctx))
+            lines.append(f"[dim]{new:>{wide}}[/]   {said}")
     return lines
 
 
@@ -260,11 +261,9 @@ class InlineDiff(Widget):
 
     def compose(self):
         action = "NEW FILE" if self._is_new_file else "DIFF"
-        yield Static(
-            f"[bold]{action}:[/] {_markup.escape(self._path)}",
-            classes="sbs_header",
-            markup=True,
-        )
+        header = Static(f"[bold]{action}:[/] {_markup.escape(self._path)}", classes="sbs_header", markup=True)
+        header.display = self._requires_confirmation  # else the row of the call names the file
+        yield header
 
         inline_lines = _render_inline(self._diff)
         cap = 100

@@ -64,9 +64,8 @@ class StatusBarMixin(AgentAppProtocol):
 
     def _update_queue_display(self: AgentAppProtocol) -> None:
         self.queue_size = self._backend_queue_size + len(self._queued_messages)
-        approvals = f"\nApprovals: {self._pending_perm_count}" if self._pending_perm_count else ""
         self.query_one("#sb_session", Static).update(
-            f"Pending: {self.pending_tasks} | Queue: {self.queue_size}{approvals}"
+            f"Pending: {self.pending_tasks} | Queue: {self.queue_size}"
         )
         refresh(self)
 

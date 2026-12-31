@@ -24,7 +24,7 @@ class ThinkingProcess(Vertical):
     ThinkingProcess {
         background: $surface;
         border-left: wide $accent;
-        margin: 1 0;
+        margin: 0;
         height: auto;
         padding: 0 1;
     }
@@ -81,15 +81,16 @@ class ThinkingProcess(Vertical):
     def _collapsed_title(self) -> str:
         from rich.markup import escape as _escape
 
-        summary = _escape(self.raw_content[:80].replace("\n", " ")) + ("..." if len(self.raw_content) > 80 else "")
-        return f"Thinking: {summary}" + self._seconds()
+        words = " ".join(self.raw_content.split())
+        short = words if len(words) <= 60 else words[:60].rsplit(" ", 1)[0] + "…"
+        return f"Thought: {_escape(short)}" + self._seconds()
 
     def _expanded_title(self) -> str:
-        return "Thinking" + self._seconds()
+        return "Thought" + self._seconds()
 
     def _seconds(self) -> str:
         # A thought that came in one piece has no time of its own.
-        return f" [{self.elapsed:.2f}s]" if self.elapsed >= 1.0 else ""
+        return f" · {self.elapsed:.0f} s" if self.elapsed >= 1.0 else ""
 
     def compose(self) -> ComposeResult:
         yield Collapsible(

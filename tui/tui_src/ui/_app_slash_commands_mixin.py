@@ -194,7 +194,7 @@ class AppSlashCommandsMixin(_SlashModelCommandsMixin, _SlashSessionCommandsMixin
                     f"  Model:       [cyan]{escape(str(st.get('model') or '—'))}[/]\n"
                 )
 
-            route_str = ""
+            route_str = f"  Used so far: {self._session_input_tokens:,} in, {self._session_output_tokens:,} out\n"
             r = st.get("route")
             if isinstance(r, dict) and r:
                 ep = r.get("endpoint") or {}

@@ -230,7 +230,7 @@ async def test_a_calm_conversation(workspace):  # noqa: F811
         assert await _wait_until(pilot, lambda: "2.9 s" in screen_text(app), timeout=5)
         text = screen_text(app)
         assert "BUILD  ·  qwen4-35b-a3b  ·  2.9 s    Copy answer" in text
-        assert "qwen4-35b-a3b  ·  basalt" in text and "12.3k of" in text
+        assert "qwen4-35b-a3b  ·  basalt" in text and "12,300 / " in text and "12.3k of" not in text  # once (TUI-33)
         assert text.count("what is this") == 2  # the message and the name of the conversation
         for noise in ("Response", "You:", "Receipt", "Settlement", "Phase:", "Pending:", "Est. cost", "CHANGED FILES", "AgentApp", "MCP"):
             assert noise not in text, noise

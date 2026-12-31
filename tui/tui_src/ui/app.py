@@ -48,7 +48,7 @@ from .events import (
     UpdateRoleModel,
     UpdateSettings,
 )
-from .calm_view import resized
+from .calm_view import refresh, resized
 from .logging import get_logger
 from .palette_provider import CodingAgentCommands, SearchedSystemCommands
 from .settings import SettingsStore
@@ -57,7 +57,7 @@ logger = get_logger("app")
 
 ROLE_LABELS = _SB_ROLE_LABELS
 ROLE_COLORS = _SB_ROLE_COLORS
-_SIDEBAR_MIN_COLS = 110
+_SIDEBAR_MIN_COLS = 120
 _FOOTER_NARROW = "ctrl+p [b]commands[/b]  alt+c [b]copy[/b]  esc×2 [b]stop[/b]  ctrl+q [b]quit[/b]"
 _FOOTER_WIDE = f"shift+tab [b]plan[/b]  ctrl+t [b]turbo[/b]  ctrl+b [b]sidebar[/b]  {_FOOTER_NARROW}"
 
@@ -697,6 +697,7 @@ class AgentApp(
             now_hidden = bool(sidebar.display)
             self._set_panel_hidden(sidebar.set_class(not now_hidden, "wanted"), now_hidden)
             self._sidebar_user_override = not now_hidden
+            self.call_after_refresh(refresh, self)
         except Exception as e:
             logger.error(f"Error toggling sidebar: {e}")
 

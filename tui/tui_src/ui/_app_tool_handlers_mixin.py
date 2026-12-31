@@ -554,7 +554,6 @@ class AppToolHandlersMixin(AgentAppProtocol):
             self._bridge.bash_approved(
                 tool_id, session_id=session_id, action_digest=digest,
             )
-            await self._mount_chat_widget(answered("✓ Allowed", item))
             self.post_message(BashApproved(tool_id=tool_id))
 
         elif action == "bash_deny":
@@ -580,7 +579,6 @@ class AppToolHandlersMixin(AgentAppProtocol):
                     "action_digest": digest,
                 },
             )
-            await self._mount_chat_widget(answered("✓ Allowed", item))
             self.post_message(ToolPermissionApproved(tool_id=tool_id))
 
         elif action == "tool_deny":

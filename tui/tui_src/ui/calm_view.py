@@ -47,7 +47,7 @@ def show_mode_line(app: Any) -> None:
     mode = f"[bold {color}]{mode_words(app)}[/]" + (" [dim](reads only)[/]" if app.active_role == "strategic" else " [dim](asks nothing)[/]" if fast else "")
     parts = [mode, escape(model_words(app)), f"[dim]{server}[/]" if state in _FINE else server]
     limit = int(app.context_window or 0)
-    if app.total_tokens and limit:
+    if app.total_tokens and limit and not app.query_one("#right_sidebar").display:  # one place for one number
         parts.append(f"[dim]{short_number(app.total_tokens)} of {short_number(limit)} ({app.total_tokens / limit * 100:.0f}%)[/]")
     autonomous, permissive = BridgeUiServicesMixin.get_autonomy_state()
     if autonomous:
@@ -83,9 +83,10 @@ def learn_from_the_run(app: Any, receipt: Mapping[str, Any]) -> None:
 
 def show_sidebar(app: Any) -> None:
     """Parts of the sidebar without content take no room."""
-    app.query_one("#sb_session").display = bool(app.pending_tasks or app.queue_size or app._pending_perm_count)
+    app.query_one("#sb_session").display = bool(app.pending_tasks or app.queue_size)
     source = getattr(app, "_context_source", "")
     app.query_one("#sb_context_title", Label).update("CONTEXT" + (f" [dim]{escape(source)}[/]" if source else ""))
+    app.query_one("#sb_context").display = False  # tokens in and out: /status has them
     app.query_one("#sb_cost").display = app._session_cost > 0
     for name in ("#sb_files_title", "#sb_files"):
         app.query_one(name).display = bool(app._modified_files)
@@ -120,6 +121,7 @@ def resized(app: Any, width: int) -> None:
         if (driver := getattr(app, "_driver", None)) is not None:
             driver.write("\x1b[2J\x1b[?25l")
         app.screen.refresh(layout=True)
+        app.call_after_refresh(refresh, app)  # the sidebar came or went, and with it the place of the context
     except Exception:  # noqa: BLE001, S110 -- while the window opens or closes
         pass
 

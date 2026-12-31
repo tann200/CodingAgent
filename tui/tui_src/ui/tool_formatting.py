@@ -47,12 +47,15 @@ def fmt_args(tool_args: dict[str, Any]) -> str:
 
 def whole_args(tool_args: dict[str, Any]) -> str:
     """What a user is asked to allow, with nothing cut off; a file text is named by its length."""
-    if set(tool_args) == {"command"}:
-        return str(tool_args["command"])
-    return "  ".join(
+    rest = {key: value for key, value in tool_args.items() if key not in ("command", "description")} if "command" in tool_args else tool_args
+    words = "  ".join(
         f"{key}=<{len(str(value))} chars>" if key in ("content", "patch", "new_string", "old_string") else f'{key}="{value}"'
-        for key, value in tool_args.items()
+        for key, value in rest.items()
     )
+    if "command" not in tool_args:
+        return words
+    said = str(tool_args.get("description") or "").strip()
+    return "\n".join(part for part in (f"$ {tool_args['command']}", words, f"# {said}" if said else "") if part)
 
 
 def plan_bar(step: int, total: int) -> str:
