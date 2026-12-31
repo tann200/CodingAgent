@@ -13,9 +13,11 @@ and rollback, and no second source of truth).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -41,6 +43,54 @@ class _FakeClock:
 
     def __init__(self, duration_ms: float = 1234.5) -> None:
         self.model_calls = [{"turn": 1, "duration_ms": duration_ms}]
+
+
+class _RecordHandler(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__()
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+
+class _MiniCaplog:
+    """The subset of pytest's ``caplog`` this file uses.  The canonical
+    test run disables the logging plugin (``-p no:logging``), so the real
+    ``caplog`` fixture does not exist there (same pattern as
+    ``test_prefs_read_survival.py``)."""
+
+    def __init__(self, logger_name: str) -> None:
+        self.records: list[logging.LogRecord] = []
+        self._handler = _RecordHandler()
+        self._handler.records = self.records
+        self._log = logging.getLogger(logger_name)
+        self._previous_level = self._log.level
+        self._log.addHandler(self._handler)
+        self._log.setLevel(logging.WARNING)
+
+    @contextlib.contextmanager
+    def at_level(self, level: int, logger: str) -> Iterator[None]:
+        log = logging.getLogger(logger)
+        previous = log.level
+        log.setLevel(level)
+        try:
+            yield
+        finally:
+            log.setLevel(previous)
+
+    def close(self) -> None:
+        self._log.removeHandler(self._handler)
+        self._log.setLevel(self._previous_level)
+
+
+@pytest.fixture
+def caplog() -> Iterator[_MiniCaplog]:
+    capture = _MiniCaplog("src.core.orchestration.run_journal")
+    try:
+        yield capture
+    finally:
+        capture.close()
 
 
 @pytest.fixture(autouse=True)
@@ -328,7 +378,7 @@ def test_file_change_entries_carry_hashes_not_contents(tmp_path: Path) -> None:
 
 
 def test_a_journal_error_never_fails_a_run_and_is_reported_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: _MiniCaplog
 ) -> None:
     def _explode(*args: object, **kwargs: object) -> bool:
         raise RuntimeError("disk on fire")
