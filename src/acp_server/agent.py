@@ -222,7 +222,7 @@ class CodingAgentServer:
 
     async def _run_prompt_inner(self, session_id: str, blocks: list) -> Any:
         from acp import schema
-        from src.acp_server import tool_events
+        from src.acp_server import questions, tool_events, usage
         from src.core.security.redaction import redact_secrets
 
         # N2 item 5: an untrusted folder is asked once, on the first prompt.
@@ -263,6 +263,10 @@ class CodingAgentServer:
 
         self._stream_setup(session_id)
         tool_events.setup_tool_events(self, session_id)
+        # N7: the question bridge and the usage bridge ride the run's
+        # subscription list; teardown_tool_events unsubscribes them all.
+        questions.setup_questions(self)
+        usage.setup_usage(self)
         self._cancel.clear()
         orchestrator.stream_responses = "auto"
         result: Any = None
@@ -292,13 +296,31 @@ class CodingAgentServer:
             if final.strip():
                 self._emit(session_id, self._message(redact_secrets(final)))
 
+        # N7 item 2: the receipt as short text after the answer, in the words
+        # of the terminal, and the same data in the response's _meta — no
+        # secrets, no absolute paths outside the project.  The text is the
+        # scrubbed data's own wording, so the two can never disagree.
+        receipt_meta: Optional[dict] = None
+        receipt = result.get("receipt") if isinstance(result, dict) else None
+        if isinstance(receipt, dict):
+            from src.acp_server import receipt as receipt_module
+
+            receipt_meta = receipt_module.receipt_data(receipt, self._session_dir or "")
+            receipt_wording = receipt_module.receipt_text(receipt_meta)
+            if receipt_wording.strip():
+                self._emit(session_id, self._message(receipt_wording))
+
         cancelled = self._cancel.is_set() or (
             isinstance(result, dict)
             and bool(result.get("cancelled"))
         ) or (
             isinstance(result, dict) and result.get("status") == "cancelled"
         )
-        return schema.PromptResponse(stop_reason="cancelled" if cancelled else "end_turn")
+        meta = {"codingagent/receipt": receipt_meta} if receipt_meta else {}
+        return schema.PromptResponse(
+            stop_reason="cancelled" if cancelled else "end_turn",
+            **({"_meta": meta} if meta else {}),
+        )
 
     def _run_blocking(self, messages: list) -> Any:
         from src.core.orchestration.event_bus import set_active_event_bus

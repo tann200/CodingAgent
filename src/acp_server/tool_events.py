@@ -174,6 +174,13 @@ def setup_tool_events(server: Any, session_id: str) -> None:
         digest = str(data.get("action_digest", "") or "")
         sid = str(data.get("session_id", "") or "") or session_id
         info = _remember(call_id, tool, args)
+        if tool == "ask_user":
+            # N7: the question itself is the interaction — a Yes/No gate in
+            # front of it would ask twice.  The question bridge (questions.py)
+            # asks the real question; this call is granted at once.
+            info["gate"] = ("tool", call_id, digest, sid)
+            resolve_gate(server, info, granted=True, option_id="")
+            return
         info["gate"] = ("tool", call_id, digest, sid)
         info["asked"] = True
         server._emit(
