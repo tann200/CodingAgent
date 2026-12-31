@@ -119,7 +119,12 @@ machine (REPORT-3 and REPORT-4 record the practice):
   — flaked in one of night 4's full runs, passed in the next.
 - `tests/e2e/test_tui_every_option.py::test_the_context_limit_reaches_the_agent_and_the_window`
   — flaked in night 4's final full run at the 5 s wait for the settings
-  screen to close after Save; 3/3 pass alone (~14 s).
+  screen to close after Save; 3/3 pass alone (~14 s). Flaked again
+  2026-12-31 in `feat/night-5`'s N2 full run (the reopened settings
+  screen showed `0` instead of `16000` after the first save had
+  persisted); 3/3 pass alone. The N2 commit does not touch the test's
+  save path: `UserPrefs.save` writes through `atomic_write_json`, not
+  `write_file`.
 - The two recorded CPU-contention tests:
   `test_display_settings_failure_keeps_dialog_open` and
   `test_hello_creates_no_project_and_asks_nothing`.
