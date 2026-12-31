@@ -359,6 +359,10 @@ def build_incomplete_turn_nudge(
         )
     if err_code == "quality_steps_missing":
         return f"<system_reminder>\n{error_msg}\n</system_reminder>"
+    if err_code == "finish_check_sent":
+        # SM-6: error_msg carries the code-filled check message (the card's
+        # facts plus its instruction); it is appended to history as-is.
+        return f"<system_reminder>\n{error_msg}\n</system_reminder>"
     if err_code in ("unverified_text_only_completion", "unverified_mutation_missing"):
         return (
             f"<system_reminder>\nIncomplete turn ({err_code}): {error_msg}\n"

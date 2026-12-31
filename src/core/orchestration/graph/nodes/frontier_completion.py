@@ -5,6 +5,10 @@ Owns what the frontier loop says about *finishing*:
 * :func:`build_exit_result` assembles the node's exit result.
 * :func:`plan_completion_patch` records that the run covered its plan.
 * :func:`persist_plan_progress` writes that record to the durable plan files.
+* SM-6: after the completion contract has passed, a one-off "what else
+  does this change affect?" check (:mod:`~src.core.orchestration.graph.nodes.finish_check`,
+  experiment, off by default) may ask the model once before the completion
+  is accepted.
 
 Terminal status/outcome resolution (:func:`finalize_frontier_exit`) lives in
 :mod:`src.core.orchestration.graph.nodes.frontier_exit` (FU23-H2 split).
@@ -246,10 +250,14 @@ def handle_no_tool_completion(
     mutating_tool_calls_count: int = 0,
     errors: Optional[List[str]] = None,
     may_nudge: bool = False,
+    turns_remaining: Optional[int] = None,
+    history: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Evaluate completion contracts when the model returns no tool calls.
 
     With *may_nudge*, an announced step or an empty answer asks the model to go on.
+    *turns_remaining* and *history* feed the SM-6 finish check (experiment,
+    off by default); when they are absent the check simply does not fire.
     """
     from src.core.orchestration.graph.unfinished_answer import should_ask_again, unfinished_reason
 
@@ -299,6 +307,35 @@ def handle_no_tool_completion(
     )
 
     if contract.is_complete:
+        # SM-6 (experiment, off by default): ask once, with facts, before
+        # accepting "done".  Never raises and never fails the run: a None
+        # message means the completion stands.
+        finish_message: Optional[str] = None
+        try:
+            from src.core.orchestration.graph.nodes.finish_check import (
+                maybe_finish_check,
+            )
+
+            finish_message = maybe_finish_check(
+                task_type=contract.task_type.value,
+                modified_files=modified_files,
+                workdir=str(getattr(orchestrator, "working_dir", "") or "") or None,
+                turns_remaining=turns_remaining,
+                orchestrator=orchestrator,
+                history=history,
+            )
+        except Exception as exc:
+            logger.debug("finish check skipped (non-fatal): %s", exc)
+            finish_message = None
+        if finish_message:
+            return {
+                "ok": False,
+                "error": finish_message,
+                "error_code": "finish_check_sent",
+                "task_type": contract.task_type.value,
+                "_completion_detected": False,
+            }
+
         content_preview = redact_secrets((content_text or "")[:200])
         logger.info(
             "frontier_loop_node: no tool calls in turn %d — task complete (type=%s). "

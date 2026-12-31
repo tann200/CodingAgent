@@ -783,7 +783,9 @@ Common environment controls: `CODINGAGENT_DATA_DIR` (user data/config),
 `CODINGAGENT_PREFS` (preferences), `CODINGAGENT_CONTEXT_DIR` (one relative
 workspace context directory), `CODINGAGENT_PRIVATE`,
 `CODINGAGENT_SANDBOX_LEVEL`, `CODINGAGENT_SANDBOX_EXPOSE`,
-`CODINGAGENT_WINDOWS_WSL_SANDBOX`, `CODINGAGENT_DEBUG`.
+`CODINGAGENT_WINDOWS_WSL_SANDBOX`, `CODINGAGENT_FINISH_CHECK` (SM-6
+experiment: one "what else does this change affect?" check before a code
+change is accepted as done; off by default), `CODINGAGENT_DEBUG`.
 See `codingagent --help` and `docs/SPEC.md` before changing safety settings.
 
 ## Tests and evidence
