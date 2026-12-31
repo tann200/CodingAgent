@@ -301,3 +301,50 @@ says nothing, no step (test: report one hour older than the change).
 older than others is treated by the strict reading — newer than all of them
 or not read at all; the looser per-file reading would need per-file report
 timestamps, which no format carries.
+
+## N7 — Questions and the receipt over ACP — DONE
+
+**Done.** Commit `f6914049`, pushed to `origin/feat/night-3`.
+`src/tools/interaction_tools.py` already published `agent.waiting_for_user`
+and waited for `user.response`; the window's side was missing and is now
+`src/acp_server/questions.py` (the module the ticket names): with choices,
+one `request_permission` with one option per choice and a Skip — the chosen
+option is the answer, a Skip/no/timeout/failure is `cancelled: true`;
+without choices, the question as a message (redacted) then `cancelled: true`
+at once, so the run goes on with an assumption. No forms. The tool's own
+Yes/No gate is granted at once in `tool_events.py` — the ticket did not
+mention it, but `ask_user` is PROMPT level and the gate asked before the
+question; asking twice is wrong, so the question IS the interaction.
+The end of a run: the receipt as short text after the answer, in the words
+of the terminal — the terminal's own `short_receipt`
+(`tui/.../components/task_receipt.py`, a hard dependency) renders it, so
+Changed/Checked/Not run/Not finished cannot drift — and the same data in
+the `PromptResponse`'s `_meta` under `codingagent/receipt`
+(`src/acp_server/receipt.py`): secrets redacted, a path inside the project
+relative, a path outside keeps its name only. After each model call
+(`model.response` on the bus), one `schema.UsageUpdate`
+(`src/acp_server/usage.py`): `used` from the token budget the run keeps
+(the one `token.budget.update` reports), `size` from
+`build_effective_route(...).context` — exactly the call `context_in_use()`
+makes. Never a percentage; a model call that cannot be measured says
+nothing.
+
+**Proof.**
+- `tests/unit/test_acp_receipt.py` → `11 passed in 38.14s` (test-first: the
+  red run named `No module named 'src.acp_server.receipt'`; the named cases
+  pass — a run with a failing check says "Not finished" and names the
+  failing check, three choices come back as the chosen one, a closed app
+  cancels; plus five real-user inputs: no-choices question, Skip, two
+  questions in one run, a run that changes nothing, stopping a run).
+- Changed area (the three ACP suites + the four ask_user suites):
+  `73 passed in 100.65s`.
+- `scripts/gates.py lint` → `all gates passed`; `types` → `all gates
+  passed`; module sizes / dead code / doc contracts → `38 passed`.
+
+**Open.** None for N7. Two honest notes: (1) the `used` count is read from
+the token budget when the event fires; on a non-streaming reply the budget
+is updated after the event, so the first update of a run can lag the
+current call by one — the next call or the finalize corrects it. (2) The
+receipt text is rendered from the scrubbed `_meta` data, so a failed run's
+text shows relative paths; the raw receipt (terminal, CLI) still shows the
+paths as the builder produced them.
