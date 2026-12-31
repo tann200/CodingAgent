@@ -29,6 +29,7 @@ WORDS = {
     "proof": "the new test has not been proven yet",
     "stable": "a new test is not stable",
     "scanners": "the installed scanners found something new",
+    "mistakes": "a line of the change no test tries",
     "rules": "a rule of the project is not met",
     "review": "the review found something to look at",
     "security": "a required security point is open",

@@ -295,6 +295,22 @@ exit code other than 0 is read as the JSON says, not as the code. An
 untrusted project brings no Semgrep rules of its own; tests are left out.
 Called from `quality_steps.py`; the graph file holds no scanner logic.
 
+`src/core/quality/mistakes.py` asks whether the tests would notice a mistake
+(D7): the lines the run added — in source files, not in tests, comments or
+texts — each offer one sign turned into its neighbour (`>=` into `>`, `==`
+into `!=`, `and` into `or`, `true` into `false`, a return into `None`), at
+most eight, condition lines first. Python signs are read with `ast` and
+`tokenize`, so a sign in a text stays; other languages leave out lines with
+a quote or a comment sign. One mistake at a time, each beginning with the
+original text byte for byte, in a copy; a Python file that no longer
+compiles throws the mistake away. The tests of the run and the tests that
+ran green in it run with the mistake; a mistake every test passes is a line
+no test tries, and the `mistakes` step names at most three of them. Only
+with `"effort": "thorough"`; five minutes for all, 60 seconds for one run —
+over, the check stops and the notes say how many were tried; an endless
+loop is killed by the limit and counts as noticed. Called from
+`quality_steps.py`; the graph file holds no mistake logic.
+
 `src/core/quality/weak_tests.py` reads the tests a run added for the six ways
 a test can pass and still prove little — no check, a mock of the code under
 test, an expected value the function under test computes, a dependence on the

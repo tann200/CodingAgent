@@ -28,6 +28,7 @@ from src.core.orchestration.graph.untried_conditions import (
 )
 from src.core.orchestration.run_log import log_event
 from src.core.quality.coverage_files import uncovered_request
+from src.core.quality.mistakes import mistakes_step
 from src.core.quality.new_packages import packages_request
 from src.core.quality.proof import proof_step
 from src.core.quality.scanners import scanners_step
@@ -43,9 +44,9 @@ _ATTR = "_quality_steps_asked"
 _WANTED = "_quality_steps_wanted"
 _REVIEWED = "_quality_steps_reviewed"
 #: How often one run is asked for a step.  An unchecked edit may happen again.
-_MOST_REQUESTS = {"check": 2, "weaker": 1, "conditions": 1, "tests": 1, "scenarios": 1, "packages": 1, "uncovered": 1, "proof": 1, "stable": 1, "scanners": 1, "code": 1, "scratch": 1, "rules": 2}
+_MOST_REQUESTS = {"check": 2, "weaker": 1, "conditions": 1, "tests": 1, "scenarios": 1, "packages": 1, "uncovered": 1, "proof": 1, "stable": 1, "scanners": 1, "mistakes": 1, "code": 1, "scratch": 1, "rules": 2}
 #: Facts that need no model.  "conditions" is only asked when the reviewer cannot answer.
-_FACTS = ("check", "weaker", "tests", "scenarios", "packages", "uncovered", "code", "scratch", "proof", "stable", "scanners", "rules")
+_FACTS = ("check", "weaker", "tests", "scenarios", "packages", "uncovered", "code", "scratch", "proof", "stable", "scanners", "mistakes", "rules")
 _TINY_LINES = 3
 _NO_NEW_TESTS = re.compile(
     r"\b(?:do not|don't|never|no need to|without)\b[^.\n]{0,40}\btests?\b|\bnot the (?:unit |existing )?tests?\b"
@@ -258,6 +259,12 @@ def _missing(orchestrator: Any, history: Sequence[Mapping[str, Any]], task: str)
     scanner_request = scanners_step(orchestrator, task)
     if scanner_request is not None:
         missing["scanners"] = scanner_request
+    # D7: small mistakes on purpose — a line of the change every test passes
+    # unchanged; thorough effort only; it never raises and is cached once per
+    # run and per set of facts.
+    mistake_request = mistakes_step(orchestrator, history, task)
+    if mistake_request is not None:
+        missing["mistakes"] = mistake_request
     problems = code_problems(orchestrator)
     if problems:
         missing["code"] = "Improve these places in your change, then run the related tests again:\n" + "\n".join(problems)

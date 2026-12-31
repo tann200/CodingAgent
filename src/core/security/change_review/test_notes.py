@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from src.core.io_utils import is_private_mode
 from src.core.orchestration.graph.untried_conditions import files_of_the_run, is_source, is_test
+from src.core.quality.mistakes import _CACHE as _MISTAKES_CACHE
 from src.core.quality.proof import _CACHE as _PROOF_CACHE
 from src.core.quality.scanners import _CACHE as _SCANNERS_CACHE
 from src.core.quality.stable import _CACHE as _STABLE_CACHE
@@ -302,6 +303,26 @@ def build_test_notes(orchestrator: Any, *, task: str = "", history: Sequence[Map
                 )
             for item in unchecked_items:
                 not_tested.append(f"- Not checked: the installed scanners — {item}.")
+    # D7: small mistakes on purpose — how many were tried and how many a test
+    # noticed, or why the check did not run.  Never "every test notices" for
+    # a check that did not run.
+    known_mistakes = getattr(orchestrator, _MISTAKES_CACHE, None)
+    if isinstance(known_mistakes, tuple) and len(known_mistakes) == 3 and known_mistakes[0] == getattr(orchestrator, "_step_snapshot_id", None):
+        verdict = known_mistakes[2]
+        mistakes_ran = int(getattr(verdict, "ran", 0) or 0)
+        if mistakes_ran:
+            why = redact_secrets(str(getattr(verdict, "reason", "") or ""))
+            tested.append(
+                f"- The small-mistake check tried {mistakes_ran} mistake(s): "
+                f"{int(getattr(verdict, 'noticed', 0) or 0)} noticed by a test, "
+                f"{len(list(getattr(verdict, 'unnoticed', ()) or ()))} that every test passed."
+                + (f" {why}." if why else "")
+            )
+        elif str(getattr(verdict, "status", "") or "") not in ("off", "idle"):
+            why = redact_secrets(str(getattr(verdict, "reason", "") or ""))[:300]
+            not_tested.append(
+                f"- Not checked: the small mistakes — {why or 'the check did not run'}."
+            )
     if not not_tested:
         not_tested.append("- (none)")
 
