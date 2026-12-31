@@ -14,6 +14,11 @@ then per run:
               the verified lists:
                 score    = f2p pass rate (primary, the graded contract)
                 resolved = all f2p pass AND all p2p pass (SWE-bench convention)
+                attempted_score (FA26-F7) = the same grading on a fresh
+              workspace plus the CA cell's pre-rollback export -- the work
+              rolled-back transactions attempted.  It equals the headline
+              score when nothing was exported; the headline keeps grading
+              what is on disk at the end, and timeouts stay in the total.
 
 Harness parity notes:
   - CA cells run with ``--autonomous-permissive`` (the operator-sanctioned
@@ -339,9 +344,21 @@ def build_ca_cmd(ws: Path, prompt: str, provider: str, model: str) -> List[str]:
     return cmd
 
 
-def _ca_cell_env() -> Dict[str, str]:
-    """Child env for a CA cell: output hardening + FA26-12 network block."""
-    return {
+def _pre_rollback_export_dir(ws: Path) -> Path:
+    """FA26-F7: the export directory for a cell workspace -- beside it,
+    never inside it (the graded tree stays clean)."""
+    return ws.parent / f"{ws.name}_pre_rollback_export"
+
+
+def _ca_cell_env(ws: Optional[Path] = None) -> Dict[str, str]:
+    """Child env for a CA cell: output hardening + FA26-12 network block.
+
+    FA26-F7: with *ws*, ``CODINGAGENT_PRE_ROLLBACK_EXPORT`` names the
+    pre-rollback export directory beside the workspace; an inherited
+    operator value can never redirect it.  Without *ws* the env is
+    untouched (test callers and the no-workspace paths).
+    """
+    env = {
         **os.environ,
         # Same child-env hardening as the faceoff runner (UTF-8 JSON output;
         # no model fallback; sandbox opt-out passthrough).
@@ -364,6 +381,9 @@ def _ca_cell_env() -> Dict[str, str]:
         # set last so an inherited proxy can never leak into the cell.
         **faceoff._net_block_vars(),
     }
+    if ws is not None:
+        env["CODINGAGENT_PRE_ROLLBACK_EXPORT"] = str(_pre_rollback_export_dir(ws))
+    return env
 
 
 def run_ca_cell(ws: Path, prompt: str, *, provider: str, model: str,
@@ -377,7 +397,7 @@ def run_ca_cell(ws: Path, prompt: str, *, provider: str, model: str,
     artifacts_dir.mkdir(parents=True, exist_ok=True)
     out_path = artifacts_dir / "stdout.log"
     err_path = artifacts_dir / "stderr.log"
-    env = _ca_cell_env()
+    env = _ca_cell_env(ws)  # FA26-F7: the cell's export dir beside the ws
     rc, timed_out = faceoff._run_process_tree(
         cmd, cwd=faceoff.REPO_ROOT, env=env, timeout=timeout,
         stdout_path=out_path, stderr_path=err_path,
@@ -643,6 +663,75 @@ def _leak_check(result: Dict[str, Any], own_cell: str,
     return record
 
 
+def _overlay_export_dir(export_dir: Path, dst: Path) -> int:
+    """FA26-F7: copy the export over a fresh workspace; return the count.
+
+    Deterministic order; relative paths are kept, so the attempted state
+    lands where the transaction wrote it.
+    """
+    count = 0
+    for src in sorted(export_dir.rglob("*")):
+        if not src.is_file():
+            continue
+        out = dst / src.relative_to(export_dir)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, out)
+        count += 1
+    return count
+
+
+def _grade_attempted_workspace(
+        inst: Dict[str, Any], cache: Path, ws: Path, *,
+        harness: str, grade_timeout: int,
+        artifacts_dir: Optional[Path] = None) -> Optional[Dict[str, Any]]:
+    """FA26-F7: the second score -- grade the pre-rollback export.
+
+    A fresh workspace (the same tarball + venv as the cell) receives the
+    exported attempted state and is graded like any other workspace.
+    Returns None when there is nothing to grade: an OC cell, or a CA
+    cell whose export directory does not exist (no transaction was
+    rolled back, or the export is off).  The caller then reports the
+    headline score for both.  Only CA cells with an export pay the
+    fresh-workspace build cost.
+    """
+    if harness != "codingagent":
+        return None
+    export_dir = _pre_rollback_export_dir(ws)
+    if not export_dir.is_dir():
+        return None
+    ws_att = ws.parent / f"{ws.name}_attempted"
+    build_workspace(inst, cache, ws_att)
+    _overlay_export_dir(export_dir, ws_att)
+    att_art = None
+    if artifacts_dir is not None:
+        att_art = artifacts_dir / "attempted"
+        att_art.mkdir(parents=True, exist_ok=True)
+    grading = grade_instance(ws_att, inst, cache,
+                             artifacts_dir=att_art, timeout=grade_timeout)
+    return {
+        "score": grading["score"],
+        "resolved": grading["resolved"],
+        "checks": grading["checks"],
+    }
+
+
+def _attempted_record(grading: Dict[str, Any],
+                      attempted: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """FA26-F7: both scores, reported.  Without an export the attempted
+    state is the final state, so both report the headline."""
+    if attempted is None:
+        return {
+            "attempted_score": grading["score"],
+            "attempted_resolved": grading["resolved"],
+            "attempted_from_export": False,
+        }
+    return {
+        "attempted_score": attempted["score"],
+        "attempted_resolved": attempted["resolved"],
+        "attempted_from_export": True,
+    }
+
+
 def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
               args: argparse.Namespace, vault: bench_vault.AnswerVault,
               oc_home: Optional[Path] = None,
@@ -701,6 +790,12 @@ def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
         with vault.opened(cache):
             grading = grade_instance(ws, inst, cache, artifacts_dir=art_dir,
                                      timeout=args.grade_timeout)
+            # FA26-F7: the second score -- what the rolled-back
+            # transactions attempted, graded on a fresh workspace.  OC
+            # cells and cells that exported nothing return None.
+            attempted = _grade_attempted_workspace(
+                inst, cache, ws, harness=harness,
+                grade_timeout=args.grade_timeout, artifacts_dir=art_dir)
 
         timed_out = result.get("error") == "timeout"
         run_rec.update({
@@ -725,6 +820,10 @@ def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
             "workspace_files": files_after,
             "fixture_files": files_before,
         })
+        if harness == "codingagent":
+            # FA26-F7: both scores are reported; without an export the
+            # attempted state is the final state.
+            run_rec.update(_attempted_record(grading, attempted))
         # FA26-12 step 4: the env block can be unset by the agent, so the
         # log scan is the verification layer.  Contaminated runs leave the
         # score (see _cell_aggregate).
@@ -735,6 +834,11 @@ def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
         vault.hide(ws)
         if art_dir is not None:
             vault.hide(art_dir)
+        if harness == "codingagent":
+            # FA26-F7: the export and the fresh attempted workspace are
+            # run data too -- packed away like the rest.
+            vault.hide(_pre_rollback_export_dir(ws))
+            vault.hide(ws.parent / f"{ws.name}_attempted")
         if harness == "opencode" and oc_home is not None:
             vault.hide(oc_home)  # transcripts of this run
         print(f"  [{rid}/{harness} run {run_idx}/{args.repeats}] "
@@ -742,6 +846,8 @@ def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
               f"outcome={run_rec['outcome']} "
               f"exit={result.get('exit_code')} "
               f"elapsed={result.get('elapsed_s')}s"
+              + (f"  att={run_rec['attempted_score']:.2f}"
+                 if "attempted_score" in run_rec else "")
               + ("  CONTAMINATED" if run_rec["contaminated"] else "")
               + ("  LEAK-CHECK-UNKNOWN (no log)"
                  if leak_check["status"] == "unknown" else ""),
@@ -955,6 +1061,12 @@ def _cell_aggregate(rid: str, repo: str, issue: str, harness: str,
     clean = [r for r in per_run if not r.get("contaminated")]
     scores = [r["score"] for r in clean]
     contaminated = sum(1 for r in per_run if r.get("contaminated"))
+    # FA26-F7: the second score's mean.  None when no clean run carries
+    # one (OC cells carry no attempted score).
+    attempted_scores = [
+        r["attempted_score"] for r in clean
+        if isinstance(r.get("attempted_score"), (int, float))
+    ]
     return {
         "instance": rid,
         "repo": repo,
@@ -963,6 +1075,9 @@ def _cell_aggregate(rid: str, repo: str, issue: str, harness: str,
         "runs": per_run,
         "outcomes": [r.get("outcome") for r in per_run],
         "mean_score": round(sum(scores) / len(scores), 3) if scores else 0.0,
+        "mean_attempted_score": (
+            round(sum(attempted_scores) / len(attempted_scores), 3)
+            if attempted_scores else None),
         "min_score": min(scores) if scores else 0.0,
         "max_score": max(scores) if scores else 0.0,
         "flaky": len(set(scores)) > 1,
@@ -1088,8 +1203,11 @@ def _print_summary(cells: List[Dict[str, Any]]) -> None:
                      f"/{len(cell['runs'])}")
         if cell.get("excluded"):
             flag += "  EXCLUDED-FROM-SCORE"
+        # FA26-F7: the second score, when the cell carries one.
+        att = cell.get("mean_attempted_score")
+        att_str = f"  att={att:.2f}" if isinstance(att, (int, float)) else ""
         print(f"{cell['instance']:<40}{cell['harness']:<14}"
-              f"{cell['mean_score']:>6.2f}  {runs}{flag}")
+              f"{cell['mean_score']:>6.2f}  {runs}{flag}{att_str}")
     print()
     by_instance: Dict[str, Dict[str, float]] = {}
     for cell in cells:

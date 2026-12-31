@@ -347,3 +347,206 @@ def test_workspace_delta_counts_and_caps():
     big_after = {"paths": [f"f{i:02d}.py" for i in range(30)]}
     d2 = bri._workspace_delta({"paths": []}, big_after)
     assert d2["added_count"] == 30 and len(d2["added"]) == 20
+
+
+# ---------------------------------------------------------------------------
+# FA26-F7: the second score -- the pre-rollback export keeps the work a
+# rollback undid, so the bench can grade it on a fresh workspace.  The card's
+# test list: the rollback result is identical with export on, off and
+# failing; both scores are reported; a timeout stays in the total.
+# ---------------------------------------------------------------------------
+
+
+def _export_orch(base, monkeypatch, export_dir=None):
+    """One step transaction with an edited file, driven through
+    ``rollback_step_transaction_impl`` -- the card's hook site.  Returns
+    (result, root, target, export_dir)."""
+    from types import SimpleNamespace
+
+    from src.core.orchestration.orchestrator_helpers import (
+        rollback_step_transaction_impl,
+    )
+    from src.core.orchestration.rollback_manager import RollbackManager
+
+    base.mkdir(parents=True, exist_ok=True)
+    root = base / "ws"
+    root.mkdir()
+    target = root / "calc.py"
+    target.write_text("return a - b\n", encoding="utf-8")
+    rb = RollbackManager(str(root))
+    snap_id = rb.capture_preimages(["calc.py"], "step_1")
+    orch = SimpleNamespace(
+        working_dir=str(root), rollback_manager=rb,
+        _step_snapshot_id=snap_id, _current_task_id="task-1",
+        _session_modified_files={str(target)}, private=False,
+    )
+    if export_dir is None:
+        monkeypatch.delenv("CODINGAGENT_PRE_ROLLBACK_EXPORT", raising=False)
+    else:
+        monkeypatch.setenv("CODINGAGENT_PRE_ROLLBACK_EXPORT", str(export_dir))
+    # The transaction's attempt happens after the pre-images were captured.
+    target.write_text("return a * b\n", encoding="utf-8")
+    result = rollback_step_transaction_impl(orch)
+    return result, root, target, export_dir
+
+
+def test_export_is_off_by_default_and_leaves_no_trace(tmp_path, monkeypatch):
+    result, root, target, _ = _export_orch(tmp_path / "off", monkeypatch)
+    assert result["ok"] is True
+    assert target.read_text(encoding="utf-8") == "return a - b\n"
+    leftovers = {p.name for p in root.iterdir()}
+    assert leftovers <= {".codingAgent", "calc.py"}
+
+
+def test_export_copies_the_attempted_state_preserving_paths(tmp_path, monkeypatch):
+    exp = tmp_path / "exp"
+    result, root, target, _ = _export_orch(tmp_path / "on", monkeypatch,
+                                           export_dir=exp)
+    assert result["ok"] is True
+    exported = exp / "calc.py"
+    assert exported.exists()
+    assert exported.read_text(encoding="utf-8") == "return a * b\n"
+    # The rollback still restored the workspace (what is restored does not
+    # change).
+    assert target.read_text(encoding="utf-8") == "return a - b\n"
+
+
+def test_export_skips_secret_paths(tmp_path, monkeypatch):
+    # The rollback manager never snapshots a secret (its own
+    # _is_safe_snapshot_target rejects them), so the export module's
+    # skip is a second layer: tested here on hand-built entries.
+    from types import SimpleNamespace
+
+    from src.core.orchestration import pre_rollback_export as pre
+    from src.core.orchestration._rollback_helpers import FileSnapshot
+
+    root = tmp_path / "ws"
+    root.mkdir()
+    (root / "calc.py").write_text("x = 1\n", encoding="utf-8")
+    (root / ".env").write_text("KEY=v\n", encoding="utf-8")
+    exp = tmp_path / "exp"
+    monkeypatch.setenv("CODINGAGENT_PRE_ROLLBACK_EXPORT", str(exp))
+    entries = [
+        FileSnapshot(path="calc.py", content="x = 0\n"),
+        FileSnapshot(path=".env", content="KEY=old\n"),
+    ]
+    rb = SimpleNamespace(snapshots={"manual": entries})
+    orch = SimpleNamespace(working_dir=str(root), rollback_manager=rb)
+    assert pre.export_transaction_files(orch, "manual") == 1
+    assert (exp / "calc.py").exists()
+    assert not (exp / ".env").exists()
+
+
+def test_export_target_inside_the_workspace_is_skipped(tmp_path, monkeypatch):
+    inside = tmp_path / "inside" / "ws" / "inside"
+    result, root, target, _ = _export_orch(tmp_path / "inside", monkeypatch,
+                                           export_dir=inside)
+    assert result["ok"] is True
+    assert not inside.exists()
+
+
+def test_rollback_result_is_identical_with_export_on_off_and_failing(
+        tmp_path, monkeypatch):
+    blocker = tmp_path / "blocker"
+    blocker.write_text("not a directory", encoding="utf-8")
+    results = [
+        _export_orch(tmp_path / "r_on", monkeypatch,
+                     export_dir=tmp_path / "exp")[0],
+        _export_orch(tmp_path / "r_off", monkeypatch)[0],
+        _export_orch(tmp_path / "r_fail", monkeypatch, export_dir=blocker)[0],
+    ]
+    # The capture timestamp differs between separate captures with or
+    # without the export; everything else must be identical.
+    stripped = []
+    for r in results:
+        r = dict(r)
+        meta = dict(r.get("metadata") or {})
+        meta.pop("captured_at", None)
+        r["metadata"] = meta
+        stripped.append(r)
+    assert stripped[0] == stripped[1] == stripped[2]
+    assert all(r["ok"] is True and r["restored_count"] == 1 for r in stripped)
+
+
+def test_ca_cell_env_names_the_export_dir_outside_the_workspace(
+        tmp_path, monkeypatch):
+    ws = tmp_path / "pytest-1_codingagent_run1"
+    # An inherited operator value must never redirect the cell's export.
+    monkeypatch.setenv("CODINGAGENT_PRE_ROLLBACK_EXPORT", "somewhere/else")
+    env = bri._ca_cell_env(ws)
+    d = Path(env["CODINGAGENT_PRE_ROLLBACK_EXPORT"])
+    assert d.parent == ws.parent
+    assert d.name == f"{ws.name}_pre_rollback_export"
+    # The no-ws callers keep today's env: an inherited value stays.
+    assert bri._ca_cell_env()["CODINGAGENT_PRE_ROLLBACK_EXPORT"] == "somewhere/else"
+
+
+def test_overlay_copies_exported_files_preserving_paths(tmp_path):
+    exp = tmp_path / "export"
+    (exp / "src" / "pkg").mkdir(parents=True)
+    (exp / "src" / "pkg" / "m.py").write_text("x = 1\n", encoding="utf-8")
+    (exp / "top.txt").write_text("y", encoding="utf-8")
+    dst = tmp_path / "fresh"
+    dst.mkdir()
+    n = bri._overlay_export_dir(exp, dst)
+    assert n == 2
+    assert (dst / "src" / "pkg" / "m.py").read_text(encoding="utf-8") == "x = 1\n"
+    assert (dst / "top.txt").read_text(encoding="utf-8") == "y"
+
+
+def test_attempted_grading_is_skipped_without_an_export(tmp_path):
+    ws = tmp_path / "pytest-1_codingagent_run1"
+    ws.mkdir()
+    inst = {"id": "pytest-1"}
+    # OC cells carry no export; a CA cell with an empty export directory
+    # (or none) grades nothing extra -- the caller falls back to the
+    # headline score.
+    assert bri._grade_attempted_workspace(
+        inst, tmp_path / "cache", ws, harness="opencode",
+        grade_timeout=300) is None
+    assert bri._grade_attempted_workspace(
+        inst, tmp_path / "cache", ws, harness="codingagent",
+        grade_timeout=300) is None
+
+
+def test_without_an_export_both_scores_report_the_headline():
+    grading = {"score": 0.5, "resolved": False}
+    assert bri._attempted_record(grading, None) == {
+        "attempted_score": 0.5, "attempted_resolved": False,
+        "attempted_from_export": False,
+    }
+    assert bri._attempted_record(
+        grading, {"score": 1.0, "resolved": True}) == {
+        "attempted_score": 1.0, "attempted_resolved": True,
+        "attempted_from_export": True,
+    }
+
+
+def test_aggregate_reports_both_scores_and_keeps_timeouts_in_the_total():
+    per_run = [
+        {"run": 1, "score": 0.8, "resolved": True, "contaminated": False,
+         "outcome": "resolved",
+         "attempted_score": 1.0, "attempted_resolved": True},
+        {"run": 2, "score": 0.0, "resolved": False, "contaminated": False,
+         "outcome": "timeout", "timed_out": True,
+         "attempted_score": 0.0, "attempted_resolved": False},
+    ]
+    cell = bri._cell_aggregate("i", "r", "issue", "codingagent", per_run)
+    # The timeout stays in the total -- only contamination excludes.
+    assert cell["mean_score"] == 0.4
+    assert cell["mean_attempted_score"] == 0.5
+    assert cell["outcomes"] == ["resolved", "timeout"]
+
+
+def test_summary_prints_both_scores_for_ca_cells(capsys):
+    cells = [{
+        "instance": "pytest-1", "harness": "codingagent",
+        "mean_score": 0.4, "mean_attempted_score": 0.7,
+        "flaky": False, "contaminated_runs": 0, "excluded": False,
+        "runs": [{"score": 0.4, "contaminated": False},
+                 {"score": 0.4, "contaminated": False}],
+    }]
+    bri._print_summary(cells)
+    out = capsys.readouterr().out
+    assert "0.40" in out
+    assert "att=0.70" in out
