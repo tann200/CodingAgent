@@ -146,7 +146,8 @@ A step `packages` in `quality_steps.py`, asked once, says which package and what
 Q5 in the quality plan. **Do.** `src/core/quality/coverage_files.py` reads what is there and is **newer than the changed files**: lcov (`lcov.info`), Cobertura (`coverage.xml`), JaCoCo (`jacoco.xml`), Go (`coverage.out`), `coverage.json`. The answer: lines that were counted and never
 reached, for each file. Compare with the lines that this run changed. A step `uncovered`, asked once, with at most five places, those with a condition first (`untried_conditions.py` knows them).
 
-**Traps.** Paths in reports: absolute, relative to another folder, `\` and `/`, a package name instead of a path (JaCoCo). Not found is "no answer", never "not covered". XML with `DOCTYPE` or entities is refused: use the reader that `src/core/ci/report_files.py` uses. Files over 20 MB are left. A report that is older than the change says nothing:
+**Traps.** Paths in reports: absolute, relative to another folder, `\` and `/`, a package name instead of a path (JaCoCo). Not found is "no answer", never "not covered". JaCoCo and Cobertura start with a plain `<!DOCTYPE report PUBLIC "..." "...">`: cut that one line out, then read. Anything with `<!ENTITY` or a `[` inside the `DOCTYPE` is refused, as `_read_xml_file` in
+`src/core/ci/report_files.py` does it (that function itself refuses every `DOCTYPE`, so do not call it). Files over 20 MB are left. A report that is older than the change says nothing:
 no step. Never start a coverage run, never name a percentage.
 
 **Done when** each of the five formats has a small real example in `tests/fixtures/coverage/` and a test through `missing_steps`, and an old report causes no step.
