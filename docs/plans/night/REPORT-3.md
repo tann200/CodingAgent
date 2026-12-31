@@ -38,3 +38,51 @@ project, one orchestrator. Commit `4016fa4c`, pushed to `origin/feat/night-3`.
 closes the client's stdin pipe, because that EOF is the "app gone" signal —
 acp 1.2.0's `MessageSender.close()` only sets a flag and does not close the
 pipe, so `conn.close()` alone would never wake the agent.
+
+## N2 — tools, changes and approvals over ACP — DONE
+
+**Done.** Every tool call reaches the app as a `tool_call` /
+`tool_call_update` card with a readable title, bounded output, and a diff for
+edits and deletes; every gate becomes a real permission question (once /
+session / no), with the digest always going back. Session modes
+build/plan/turbo; an untrusted folder is asked once on the first prompt.
+Commit `edd18123`, pushed to `origin/feat/night-3`. Done-when met:
+`tests/unit/test_acp_approvals.py` passes.
+
+**Proof.**
+- `python -m pytest tests/unit/test_acp_approvals.py` → `12 passed in
+  47.55s` (the ticket's named cases plus five real-user inputs of my own).
+- Regression, the N1 changed area: `tests/unit/test_acp_talk.py` →
+  `15 passed in 45.82s`.
+- `scripts/gates.py lint` → `all gates passed`; `scripts/gates.py types` →
+  `all gates passed`; `test_module_sizes.py test_dead_code.py
+  test_documentation_and_ci_contracts.py` → `38 passed in 7.28s`.
+
+**Decisions taken and written down (not guesses).**
+- `ToolCallProgress` is the wire shape of an update: the plain
+  `ToolCallUpdate` carries no `sessionUpdate` tag, and without it the client
+  cannot route the notification (found by the diff test failing on the wire,
+  fixed before commit). Update content blocks must be wrapped in
+  `ContentToolCallContent(type="content", ...)` — bare text blocks fail the
+  discriminated union.
+- A bash gate attaches to the in-progress bash call (command match, with the
+  200-char `ToolExecuteStart` truncation handled by prefix match), so the app
+  sees one card, not two; a bash denial is silent because the bash tool
+  returns and its finish event closes the call.
+- A session yes records its coverage (`allow_for_session`) BEFORE the grant
+  is published — the spec reverses the TUI's order; the spec wins.
+- The trust question is asked once on the first prompt when `--trusted` is
+  absent; yes makes the server and the orchestrator trusted, no works on and
+  is never asked again. A client without a `request_permission` handler gets
+  method-not-found from the router, treated as no — N1's image test stays
+  green.
+- `new_session` resets the mode to build and forgets session approvals;
+  plan makes the next run use the strategic prompt (exactly the TUI path);
+  turbo turns answers off; an unknown mode is a `RequestError`.
+- Tool logic lives in `src/acp_server/tool_events.py`, split out of
+  `agent.py` to keep it inside the 800-LOC limit (new monoliths forbidden).
+- The diff's `old_text` is the rollback snapshot's pre-image, so Windows
+  CRLF on disk is preserved verbatim; the test writes exact bytes to assert
+  it.
+
+**Open.** None for N2.
