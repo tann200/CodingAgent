@@ -146,3 +146,53 @@ never caches) — red first for the right reason, then green.
 verification (3 pytest launches, ~3.9s) plus graph overhead — it is real
 work, not waste; making it cheaper would mean fewer or faster checks, and
 fewer checks is not allowed.
+
+## N4 — Two holes in the tool tables — DONE
+
+**Done.** Commit `bdfed996`, pushed.
+
+**TG-1.** `git_commit(add_all=True)` ran a plain `git add -A`, which swept
+`.codingAgent/` into the commit. It now stages with
+`git add -A -- . ":(exclude)<folder>"`, where `<folder>` is the real
+configured name read through `agent_context_path` (not hardcoded):
+verified with the folder below the root (`state/agent`) and with a space
+in the name (`my agent dir`) against real git in `tmp_path`. A file there
+the user committed before stays as it is — tracked, and its change stays
+unstaged. When nothing outside the folder changed, the answer is
+`no_change` (checked via `git diff --cached --name-only`, which works on
+an unborn HEAD) and no empty commit is made. One consequence beyond the
+ticket, written down: the secret pre-check now skips paths inside the
+agent folder, because those paths can no longer be staged — "would stage
+protected secret path" would be a lie for them. A secret at the root
+(`.env`) still refuses.
+
+**TG-2.** First checked whether the two tools still count as writing —
+they do not: `security_scan` runs the static scanner (no writes anywhere);
+`check_background_task` only polls process state and reaps its own
+bookkeeping (temp `.sb` file, Windows job object — never the workspace);
+`test_report` reads CI reports and its Jenkins cache goes to the data
+directory (`%LOCALAPPDATA%/CodingAgent`), outside the project. All three
+are now `READ_ONLY`, so read-only (plan) mode no longer blocks them —
+that was the effect of the hole: the default level is `WORKSPACE_WRITE`.
+
+**What the comparison finds besides the ticket's two.** `test_report` —
+a third registered tool with no row. It is plainly reading, so it got a
+row. The other direction (table names with no registered tool) is not a
+hole: the table carries legacy and alias names (`read_file_chunk`,
+`bash_readonly`, …) that discovery does not register; the ticket's test
+direction is registered → row, and that is what `test_tool_permission_
+table_coverage.py` checks — a new tool without a row fails with its name.
+
+**Proof.**
+- N4 tests, test-first: `10 failed, 1 passed` (the one pass is the
+  root-secret refusal, which must hold before and after), then
+  `11 passed` after the fix. The coverage test failed with
+  `['check_background_task', 'security_scan', 'test_report']`.
+- Changed area (+ `test_git_folder_stays`, `test_audit_phase1_residual`,
+  `test_mutating_tool_guardrails`, `test_network_tool_permissions`,
+  `test_output_reducers_and_read_guard`): `45 passed, 3 skipped` — the
+  3 are the pre-existing `skipif` "needs bwrap" in `test_git_folder_stays`.
+- `scripts/gates.py lint` → `all gates passed`; `types` → `all gates
+  passed`; module sizes / dead code / doc contracts → `38 passed`.
+
+**Open.** None.
