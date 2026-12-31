@@ -8,7 +8,7 @@ hold; `tui/tui_src/ui/app.py` has 799 of 800 lines, so new code goes into module
 | 1 | TUI-30 One final answer (**done**) | M | Claude | — |
 | 2 | TUI-34 `/undo` with files, `/redo` (**done**) | M | Claude | — |
 | 3 | TUI-35 Message box (**done**) | M | Claude | — |
-| 4 | TUI-19 Install and update | M | Claude (`.github/`) | — |
+| 4 | TUI-19 Install and update (**done**) | M | Claude (`.github/`) | — |
 | 5 | SM-1 Fair counting | S | anybody | — |
 | 6 | SM-2 Twenty tasks | L | Claude, then the owner's computer | SM-1 |
 | 7 | TUI-36 `/diff` as a view | M | anybody | — |

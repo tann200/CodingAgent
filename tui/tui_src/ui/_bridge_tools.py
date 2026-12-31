@@ -415,6 +415,13 @@ class BridgeToolsMixin(AgentBridgeProtocol):
         self._bus.publish_typed(PreviewRejected(preview_id=preview_id or path, path=path))
 
 
+def update_words() -> str:
+    """One line when a newer release exists (TUI-19)."""
+    from src.core.releases import update_words as ask
+
+    return ask()
+
+
 # ── Files of the project for the ``@`` list (TUI-35) ──────────────────────
 
 

@@ -10,13 +10,23 @@ itself, has every change reviewed, splits big tasks, keeps the context small and
 
 ## Install
 
-With [uv](https://docs.astral.sh/uv/getting-started/installation/), which also brings the right Python:
+One line, no admin rights. It also gets [uv](https://docs.astral.sh/uv/) if you do not have it, and uv brings the right Python.
 
-```bash
-uv tool install git+https://github.com/tann200/CodingAgent
+Windows, in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/tann200/CodingAgent/main/install.ps1 | iex"
 ```
 
-To update: `uv tool upgrade codingagent`. To remove: `uv tool uninstall codingagent`.
+macOS and Linux:
+
+```bash
+curl -LsSf https://raw.githubusercontent.com/tann200/CodingAgent/main/install.sh | sh
+```
+
+To update: `codingagent upgrade`. To remove: `uv tool uninstall codingagent`.
+
+Once a day the start page asks github.com for the number of the newest release, and sends nothing else. `"update_check": false` in your `config.json` switches it off.
 
 ## Start
 

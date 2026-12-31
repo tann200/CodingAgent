@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -57,13 +58,30 @@ def show_start_view(app: Any, shown: bool) -> None:
         refresh_start_view(app)
 
 
+def _look_for_an_update(app: Any) -> None:
+    """In the background, at most one question a day; the answer is a line of the start view."""
+    from ._bridge_tools import update_words
+
+    app._update_words = ""
+
+    def ask() -> None:
+        app._update_words = update_words()
+        tell = getattr(app._bridge, "_schedule_callback", None)
+        if app._update_words and callable(tell):
+            tell(lambda: refresh_start_view(app))
+
+    threading.Thread(target=ask, daemon=True, name="update-check").start()
+
+
 def refresh_start_view(app: Any) -> None:
+    if not hasattr(app, "_update_words"):
+        _look_for_an_update(app)
     folder = str(Path(app._bridge.working_dir or ".").resolve())
     branch = branch_of(folder)
     left = app._bridge.stopped_work() or getattr(app, "_left_by_a_stop", "")
     app._left_by_a_stop = left  # it is told once; this view may be drawn again
     for info in app.query("#start_info"):
-        info.update(f"{folder}{f'   ({branch})' if branch else ''}\n\n{f'{left}{chr(10)}{chr(10)}' if left else ''}{_HINTS}")
+        info.update(f"{folder}{f'   ({branch})' if branch else ''}\n\n{f'{left}{chr(10)}{chr(10)}' if left else ''}{_HINTS}{f'{chr(10)}{chr(10)}{app._update_words}' if app._update_words else ''}")
 
 
 def show_branch(app: Any) -> None:

@@ -3,7 +3,7 @@
 Parses top-level flags and subcommands (``init``, ``setup``, ``session``,
 ``status``, ``doctor``, ``local-launch``, ``context-report``, ``bench-diff``,
 ``eval``, ``hooks``, ``security``, ``skill``, ``mcp``, ``diff``, ``system-prompt``,
-``acp``), applies
+``acp``, ``upgrade``), applies
 runtime trust/permission/sandbox settings, and delegates either to headless
 execution or to ``tui.tui_src.ui.app.AgentApp``.
 """
@@ -227,6 +227,11 @@ def main(argv: Optional[list] = None) -> int:
     _check_result = _check_tui_imports()
     if _check_result is not None:
         _err(f"Pre-flight check failed: {_check_result}")
+
+    if getattr(args, "subcommand", None) == "upgrade":
+        from src.cli.upgrade_cmd import run_upgrade
+
+        return run_upgrade()
 
     # TASK-10: Dispatch `init` subcommand
     if getattr(args, "subcommand", None) == "init":

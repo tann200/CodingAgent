@@ -44,6 +44,8 @@ def parse_args(argv: list) -> argparse.Namespace:
     acp_parser.add_argument("--trusted", action="store_true", default=None)
     acp_parser.add_argument("--untrusted", action="store_false", dest="trusted")
 
+    subparsers.add_parser("upgrade", help="Install the newest version of CodingAgent.")
+
     # TASK-10: `init` subcommand — scaffold .codingAgent/ workspace
     init_parser = subparsers.add_parser(
         "init",
