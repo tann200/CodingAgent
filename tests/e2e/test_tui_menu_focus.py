@@ -145,6 +145,14 @@ async def test_nested_select_escape_and_sidebar_focus(app):
         await pilot.resize_terminal(95, 36)
         assert await _wait_until(pilot, lambda: app.focused is area, timeout=12)
         await pilot.resize_terminal(140, 50)
+        # A click needs the sidebar in its place, and the layout follows the resize later.
+        sidebar = app.query_one("#right_sidebar")
+        assert await _wait_until(
+            pilot,
+            lambda: sidebar.display and app.screen.get_widget_at(sidebar.region.x + 2, sidebar.region.y + 2)[0]
+            in (sidebar, *sidebar.query("*")),
+            timeout=12,
+        )
         await pilot.click("#right_sidebar", offset=(2, 2))
         assert await _wait_until(pilot, lambda: app.focused is app.query_one("#right_sidebar"), timeout=12)
         await pilot.press("ctrl+b")
