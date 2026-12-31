@@ -170,3 +170,60 @@ repair is undone byte for byte. CRLF verified empirically: ruff leaves
 line endings alone.
 
 **Open.** None for D4.
+
+## D5 — ACP: project settings and sessions — DONE
+
+**Done.** Commit `51dc9e22`, pushed to `origin/feat/night-4`.
+
+`apply_project_settings(workdir, trusted, permission_mode=None)` in
+`project_settings.py` is the CP-13/CP-8 block as one call; `main.py` calls it
+(and is shorter), `new_session` calls it with the window's trust, and a yes to
+the folder question calls it with `trusted=True` (`tool_events.py`). An
+**untrusted** folder holds nothing of the project (`_ACTIVE_SETTINGS = None`;
+both consumers verified None-safe). The D5 trap: `load_project_settings`
+strips `permissionMode` when untrusted, so a **stricter** mode is read raw from
+the settings files and still counts (`PERM_ORDER` compared against the mode in
+force); a more permissive one counts only when trusted. The CLI mode is never
+overridden. `load_project_settings` itself is unchanged (its pinned tests stay
+green). `src/acp_server/sessions.py` (283/800) owns the session mechanism:
+save after **every** run (`prompt()`'s finally — success, error, cancel) as the
+terminal does it, named from the first words of the first prompt;
+`list_sessions` — this project only (resolved `working_dir`), newest first, 50
+at a time, cursor a number as text, nothing when private; `load_session` — the
+terminal's `saved_messages` rules: same folder ("Open the saved workspace
+first"), valid id checked **before any path is built** (`..` refused), run
+stopped first, then messages into the engine (`start_new_task`,
+`_current_task_id`, `msg_mgr`) and out to the app with secrets removed — user
+words and answers only, never a tool result. A loaded session starts without
+approvals (`session_approvals.forget()`), mode `build`. `initialize` announces
+`load_session` + the session list capability (snake_case fields; the wire stays
+camelCase — verified `by_alias=True` serialization).
+
+**Proof.**
+- `tests/unit/test_acp_sessions.py` → **12 tests** (test-first: the red run
+  failed for the right reason — `ImportError: cannot import name
+  'apply_project_settings'`). Real-client tests through `spawn_agent_process`
+  (the `test_acp_talk.py` pattern, copied not imported).
+- Done-when met: `test_a_session_the_app_ran_shows_in_session_list` — a real
+  app run, then `python -m src.main session list --json` as a subprocess with
+  the same env shows the session named from the prompt.
+- Changed area (the new suite + the four ACP suites + the settings/audit/
+  timeout suites + the five invariant suites): `216 passed, 1 skipped in
+  56.09s` — the skip is the pre-existing Windows symlink privilege
+  (`test_audit_phase0_security.py:32`).
+- `scripts/gates.py lint` → `all gates passed`; `types` → `all gates passed`
+  (after switching the constructors to the declared snake_case field names —
+  mypy checks names, the wire uses aliases); module sizes / dead code / doc
+  contracts / hygiene invariants → green.
+- `git status --short --ignored tests/` → only `__pycache__`.
+
+**The concurrency trap, tried and recorded.** Two writers on one session (the
+terminal's store and the app's, separate processes/objects on one SQLite
+file): `test_two_writers_on_one_session_do_not_lose_messages` — both messages
+survive. `SqliteSessionStore.add_message` is an append-only INSERT under
+`self._lock`, so there is no last-writer-wins loss; only the row order can
+interleave. No change needed; the test pins it.
+
+**Open.** None for D5. The pre-existing flake list is unchanged
+(`test_review_of_night_3.py::test_a_long_command_is_shown_whole_before_the_yes`
+— left for the ACP/TUI ticket per the D3 entry).
