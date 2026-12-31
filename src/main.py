@@ -2,7 +2,8 @@
 
 Parses top-level flags and subcommands (``init``, ``setup``, ``session``,
 ``status``, ``doctor``, ``local-launch``, ``context-report``, ``bench-diff``,
-``eval``, ``hooks``, ``security``, ``skill``, ``mcp``, ``diff``, ``system-prompt``), applies
+``eval``, ``hooks``, ``security``, ``skill``, ``mcp``, ``diff``, ``system-prompt``,
+``acp``), applies
 runtime trust/permission/sandbox settings, and delegates either to headless
 execution or to ``tui.tui_src.ui.app.AgentApp``.
 """
@@ -167,6 +168,13 @@ def _choose_project() -> Optional[str]:
 
 def main(argv: Optional[list] = None) -> int:
     argv = argv or sys.argv[1:]
+    if argv[:1] == ["acp"]:  # APP-1/N1: the protocol owns stdin and stdout from the first line.
+        from src.acp_server.stdio import take_stdio
+
+        _acp_streams = take_stdio()
+        from src.acp_server.run import run_acp
+
+        return run_acp(_acp_streams[0], _acp_streams[1], argv[1:])
     never_from_the_current_folder()
     prepare_output()
     _dbg(f"[src.main] main() starting; argv={argv}")
