@@ -686,3 +686,51 @@ async def test_stopping_a_run_reports_stopped(tmp_path: Path) -> None:
             resp = await asyncio.wait_for(waiting, 60)
             assert resp.stop_reason == "cancelled"
             assert await _wait_until(lambda: "Stopped" in h.app.answer(), timeout=60)
+
+
+def test_the_receipt_words_are_the_terminal_s_own() -> None:
+    """The receipt text is the terminal's words, verbatim.
+
+    ``src/`` may not import ``tui.*`` (the hygiene invariant allows only
+    ``src/main.py``), so the wording is copied into
+    ``src/acp_server/receipt.py`` — and this test pins the copy to the
+    terminal's own ``short_receipt``: when the words drift, this fails.
+    """
+    from tui.tui_src.ui.components.task_receipt import short_receipt
+
+    from src.acp_server.receipt import receipt_text
+
+    receipts = [
+        {  # a run that changed and checked: every row the ticket names
+            "outcome": "success",
+            "files": ["note.txt"],
+            "checks_passed": ["security"],
+            "checks_failed": [],
+            "tests_not_run": ["tests/unit/test_example.py"],
+            "settlement": "commit_requested",
+            "residual_files": [],
+            "reason": "",
+        },
+        {  # a run with a failing check
+            "outcome": "blocked",
+            "files": ["note.txt"],
+            "checks_failed": ["security"],
+            "tests_not_run": [],
+            "settlement": "kept_unfinished",
+            "reason": "llm_call_failed",
+        },
+        {  # a stopped run
+            "outcome": "cancelled",
+            "files": ["a.txt"],
+            "settlement": "rolled_back",
+        },
+        {  # a run that changed nothing
+            "outcome": "success",
+            "settlement": "no_open_snapshot",
+            "changed_nothing": True,
+        },
+    ]
+    for receipt in receipts:
+        text = receipt_text(receipt)
+        assert text, "the receipt always has words"
+        assert text == short_receipt(receipt), "the words are the terminal's own"
