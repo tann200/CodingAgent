@@ -297,3 +297,87 @@ zero findings". Fixed: the error object is an answer that could not be
 read, and the test pins it (`test_npm_without_a_lockfile_says_not_checked`).
 
 **Open.** None for D6.
+
+## D7 — Small mistakes on purpose — DONE
+
+**Done.** Commit `4fca27e5`, pushed to `origin/feat/night-4`.
+
+`src/core/quality/mistakes.py` (561/800) owns the step: the lines the run
+added (`added_lines`, source files only — not tests, comments or texts),
+conditions first (`find_conditions`), at most two per line and eight in all,
+each offering one sign turned into its neighbour (`>=`↔`>`, `<=`↔`<`,
+`==`↔`!=`, `+`↔`-`, `and`↔`or`, `&&`↔`||`, `true`↔`false`, `return x` →
+`return None`). Python signs are read with `ast` and `tokenize`, so a sign
+in a text is not changed and a `+` between texts is left out; other
+languages leave out lines with a quote or a comment sign; a Python file that
+no longer compiles throws the mistake away. One mistake at a time in a
+`project_copy`: every earlier mistake is put back first, each attempt begins
+with the original text byte for byte, stale `.pyc` removed as `proof._restore`
+does. The tests of the run (`proof_target`) and the tests that ran green in
+this run (`run_tests` args + green shell test commands, via `proof._pairs`)
+run with the mistake; all pass → nobody notices. The step `mistakes`, asked
+once (cached, never raises): at most three places,
+`src/pay.py:14: with > instead of >= every test still passes`, asking for a
+test that notices it or one sentence why it makes no difference. Only with
+`"effort": "thorough"`; 300 s total, 60 s per run — over, the check stops
+and the notes say how many were tried; an endless loop is killed by the
+limit (`TimeoutExpired`) and counts as noticed. No runner found is
+"not checked", never "noticed". Wiring: `quality_steps.py` (`_MOST_REQUESTS`,
+`_FACTS`, `_missing` after the scanners block), `goes_on.py`
+(`WORDS["mistakes"]`, the e2e pin stays green untouched), `test_notes.py`
+(tried → counts; not checked → why). `ARCHITECTURE.md` describes the step
+where `stable.py` and `scanners.py` already are.
+
+**Proof.**
+- `tests/unit/test_quality_mistakes.py` → 9 tests through real pytest runs
+  over real copies (test-first: the red run failed for the right reason —
+  `ImportError: cannot import name 'mistakes'`). The ticket's six: a border
+  no test tries is named; with a test for it, nobody is asked; a sign in a
+  text stays; an endless loop ends and counts as noticed; normal effort is
+  not asked; the project folder is byte for byte the same afterwards. Plus
+  the leak regression below, the graph wiring, and the notes block.
+- Changed area (the new suite + `test_quality_stable`, `test_quality_steps`,
+  `test_test_notes`, `test_scanners`, `test_quality_proof`, the e2e pin, and
+  the five invariant suites): `162 passed in 42.14s`. No existing test was
+  changed.
+- `scripts/gates.py lint` → `all gates passed`; `types` → `all gates
+  passed` (after fixing one `ast.end_col_offset` is `int | None`); module
+  sizes / dead code / doc contracts / hygiene invariants → green.
+- `git status --short --ignored tests/` → only `__pycache__`.
+
+**Done-when: the mechanism over three changes of this repository** (detached
+worktrees at the commit, fabricated snapshots from `git diff --name-status`,
+a fabricated green history over the commit's own test files, real pytest in
+real copies). Baseline first: every run's tests pass on a clean copy without
+a mistake (`fe190ff4`: 13+10; `802b9550`: 22+15, `test_notes.py` collects
+nothing; `1cd4ba3a`: 18).
+
+| commit | ran | noticed | named | the named mistake is real? |
+|---|---|---|---|---|
+| `fe190ff4` (D2) | 8 | 7 | 1 | **yes** |
+| `802b9550` (D3) | 8 | 8 | 0 | — |
+| `1cd4ba3a` (D6) | 8 | 8 | 0 | — |
+
+The one named mistake, `fe190ff4`: `src/core/orchestration/orchestrator.py:323:
+returning None instead of self.__dict__.get("_session_authored_files_fallback",
+set())` — real: the `_session_authored_files` property reaches that line only
+when `session_mgr.authored_files` raises `AttributeError`; the commit's own
+tests use a `SimpleNamespace` stub that bypasses the property, and the real
+`Orchestrator` tests always have a `session_mgr` with the attribute, so no
+test tries the fallback branch. The other two commits: every one of the
+eight candidate signs broke a real test — their own suites pin those exact
+behaviours.
+
+**Found and fixed on the way — by the done-when itself.** The first run of
+the mechanism over `fe190ff4` said "noticed 8, named none", but an isolated
+check of the eighth candidate said both tests pass. The cause was in
+`check_mistakes`, not in the ticket: when a candidate moved to another file,
+the copy still held the **previous file's mistake** — one attempt tested two
+mistakes, and a line no test tries could be called noticed by the neighbour's
+mistake. Fixed: every earlier mistake is put back before the next attempt.
+The regression test was red for the right reason before the fix
+(`noticed=4, unnoticed=()` with the put-back disabled) and green after.
+
+**Open.** None for D7. The pre-existing flake list is unchanged
+(`test_review_of_night_3.py::test_a_long_command_is_shown_whole_before_the_yes`
+— left for the ACP/TUI ticket per the D3 entry).
