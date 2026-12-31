@@ -11,13 +11,11 @@ code; when all pass, the step ``proof`` says which tests passed without
 the change and asks for one that does not.
 
 The real project is never touched, also not for a second: the copy lives
-in a temporary folder and is removed when the check ends, however it ends.
-``.git``, ``node_modules``, ``bin``, ``obj`` and ``target`` are left out of
-the copy, and ``node_modules`` is linked into it so the tests find their
-packages (a junction on Windows, where a symlink needs rights).  A project
-of more than 2,000 files or 200 MB is not checked, and that is said.  A
-project with its own environment (``.venv`` or ``venv``) runs its own
-tests with the interpreter of that environment, when it has pytest (R1).
+in ``project_copy.py`` (D3) — a temporary folder, removed when the check
+ends, however it ends, with the limits and the skipped folders of that
+module.  A project with its own environment (``.venv`` or ``venv``) runs
+its own tests with the interpreter of that environment, when it has pytest
+(R1).
 A test that cannot be compiled or imported without the change counts as
 failed.  The time limit is the one of the related tests.
 
@@ -40,7 +38,7 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
+import tempfile  # noqa: F401 -- the proof tests patch ``proof.tempfile`` to watch the temp folder
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -52,17 +50,9 @@ from src.core.orchestration.graph.untried_conditions import (
     is_test,
 )
 from src.core.orchestration.run_log import log_event
+from src.core.quality.project_copy import CopyError, project_copy
 from src.tools.windows_programs import trusted_program
 
-#: Directories a copy leaves out: the repository, packages (linked instead),
-#: build outputs and caches of every kind.
-_SKIP = (
-    ".git", "node_modules", "bin", "obj", "target", "__pycache__",
-    ".pytest_cache", ".mypy_cache", ".ruff_cache", ".venv", "venv", "dist",
-    ".tox", ".nox", "coverage", ".next", ".nuxt", ".cache", "*.egg-info",
-)
-_MAX_FILES = 2000
-_MAX_BYTES = 200 * 1024 * 1024
 #: The limit when the run named none: the default of a test command here.
 _DEFAULT_TIMEOUT_S = 300
 _TIMEOUT_CAP_S = 600
@@ -243,51 +233,7 @@ def run_facts(history: Sequence[Mapping[str, Any]]) -> Tuple[bool, int]:
     return green, max(10, min(limit or _DEFAULT_TIMEOUT_S, _TIMEOUT_CAP_S))
 
 
-# ---------------------------------------------------------------- the copy
-
-
-def _tree_size(root: Path) -> Tuple[int, int]:
-    """``(files, bytes)`` of what a copy would hold."""
-    files = size = 0
-    for current, folders, names in os.walk(root):
-        folders[:] = [
-            name for name in folders
-            if name not in _SKIP and not name.startswith(".git") and not name.endswith(".egg-info")
-        ]
-        for name in names:
-            if name in _SKIP:
-                continue
-            path = Path(current) / name
-            try:
-                if path.is_symlink():
-                    continue
-                size += path.stat().st_size
-            except OSError:
-                continue
-            files += 1
-    return files, size
-
-
-def _link(source: Path, link: Path) -> None:
-    """A directory link into the copy: a symlink where allowed, a junction
-    on Windows, which needs no rights."""
-    try:
-        link.symlink_to(source, target_is_directory=True)
-        return
-    except OSError:
-        if os.name != "nt":
-            return
-    _junction(source, link)
-
-
-def _junction(source: Path, link: Path) -> None:
-    """Not through ``cmd /c mklink``: a "&" in the name of a folder would be a command there."""
-    import _winapi
-
-    try:
-        _winapi.CreateJunction(str(source), str(link))  # type: ignore[attr-defined,unused-ignore]
-    except OSError:
-        return
+# ---------------------------------------------------------------- the restore
 
 
 def _restore(copy: Path, target: Target) -> None:
@@ -487,8 +433,13 @@ class _DidNotRun(Exception):
     not a test result, so it must not pass for proof."""
 
 
-def _run_group(root: Path, copy: Path, files: List[str], timeout: int) -> Dict[str, str]:
-    """Run one language group; ``{test file: passed|failed}``."""
+def _run_group(root: Path, copy: Path, files: List[str], timeout: int,
+               output: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    """Run one language group; ``{test file: passed|failed}``.
+
+    With *output* (D3), the text of every run is recorded per test file; a
+    group run answers for every file of it.
+    """
     suffixes = Path(files[0]).suffix.lower()
     results: Dict[str, str] = {}
     if suffixes in _PY_SUFFIXES:
@@ -496,8 +447,10 @@ def _run_group(root: Path, copy: Path, files: List[str], timeout: int) -> Dict[s
         if runner is None:
             return results
         for name in files:
-            code, _output = _run([*runner, name], copy, timeout)
+            code, text = _run([*runner, name], copy, timeout)
             if code is not None:
+                if output is not None:
+                    output[name] = text
                 # 5: an empty file collected nothing; it proves nothing too.
                 results[name] = "passed" if code in (0, 5) else "failed"
         return results
@@ -506,8 +459,10 @@ def _run_group(root: Path, copy: Path, files: List[str], timeout: int) -> Dict[s
         if runner is None:
             return results
         for name in files:
-            code, _output = _run([*runner, "--", name], copy, timeout)
+            code, text = _run([*runner, "--", name], copy, timeout)
             if code is not None:
+                if output is not None:
+                    output[name] = text
                 results[name] = "passed" if code == 0 else "failed"
         return results
     # Java, Go and Rust (R1): Maven, Gradle, ``go test`` and ``cargo test``.
@@ -518,10 +473,12 @@ def _run_group(root: Path, copy: Path, files: List[str], timeout: int) -> Dict[s
         if found is None:
             return results
         command, relative = found
-        code, _output = _run(command, copy / relative, timeout)
+        code, text = _run(command, copy / relative, timeout)
         if code is None:
             return results
         for name in files:
+            if output is not None:
+                output[name] = text
             results[name] = "passed" if code == 0 else "failed"
         return results
     if suffixes in _RUST_SUFFIXES:
@@ -530,8 +487,10 @@ def _run_group(root: Path, copy: Path, files: List[str], timeout: int) -> Dict[s
             if found is None:
                 return results
             command, relative = found
-            code, _output = _run(command, copy / relative, timeout)
+            code, text = _run(command, copy / relative, timeout)
             if code is not None:
+                if output is not None:
+                    output[name] = text
                 results[name] = "passed" if code == 0 else "failed"
         return results
     # C# runs once for the project, through a filter over the changed classes.
@@ -541,20 +500,26 @@ def _run_group(root: Path, copy: Path, files: List[str], timeout: int) -> Dict[s
     if found is None:
         return results
     command, relative = found
-    code, output = _run(command, copy / relative, timeout)
+    code, text = _run(command, copy / relative, timeout)
     if code is None:
         return results
-    reached_tests = ("Passed!" in output or "Failed!" in output
-                     or "error CS" in output or "Build FAILED" in output)
+    reached_tests = ("Passed!" in text or "Failed!" in text
+                     or "error CS" in text or "Build FAILED" in text)
     if not reached_tests:
         raise _DidNotRun("dotnet test did not reach the tests (restore or setup failed)")
     for name in files:
+        if output is not None:
+            output[name] = text
         results[name] = "passed" if code == 0 else "failed"
     return results
 
 
-def _run_tests(root: Path, copy: Path, tests: List[str], timeout: int) -> Tuple[Dict[str, str], List[str]]:
-    """``(results, unsupported test files)``; a timeout leaves the group."""
+def _run_tests(root: Path, copy: Path, tests: List[str], timeout: int,
+               output: Optional[Dict[str, str]] = None) -> Tuple[Dict[str, str], List[str]]:
+    """``(results, unsupported test files)``; a timeout leaves the group.
+
+    With *output* (D3), the text of every run is recorded per test file.
+    """
     groups: Dict[str, List[str]] = {}
     unsupported: List[str] = []
     for name in tests:
@@ -578,7 +543,7 @@ def _run_tests(root: Path, copy: Path, tests: List[str], timeout: int) -> Tuple[
     results: Dict[str, str] = {}
     for files in groups.values():
         try:
-            results.update(_run_group(root, copy, files, timeout))
+            results.update(_run_group(root, copy, files, timeout, output))
         except subprocess.TimeoutExpired:
             raise
     return results, unsupported
@@ -595,52 +560,37 @@ def prove(orchestrator: Any, timeout: int = _DEFAULT_TIMEOUT_S) -> Result:
     target = proof_target(orchestrator)
     if target is None:
         return Result("nothing_to_prove")
-    files, size = _tree_size(root)
-    if files > _MAX_FILES or size > _MAX_BYTES:
-        return Result(
-            "too_big",
-            reason=f"{files} files and {size // (1024 * 1024)} MB, over the limit of "
-            f"{_MAX_FILES} files or {_MAX_BYTES // (1024 * 1024)} MB",
-        )
-    temp = Path(tempfile.mkdtemp(prefix="codingagent-proof-"))
     try:
-        copy = temp / "project"
-        try:
-            shutil.copytree(root, copy, ignore=shutil.ignore_patterns(*_SKIP), symlinks=True)
-        except (OSError, shutil.Error) as exc:
-            return Result("error", reason=f"the copy failed: {exc}")
-        packages = root / "node_modules"
-        if packages.is_dir():
-            _link(packages, copy / "node_modules")
-        # The same tests run with the change first: they have to pass there.
-        # A test that fails with the change itself is not checked — its
-        # failure proves nothing about the old code.
-        try:
-            results, unsupported = _run_tests(root, copy, target.tests, timeout)
-        except subprocess.TimeoutExpired:
-            return Result("error", reason=f"the proof run did not finish within {timeout}s")
-        except _DidNotRun as exc:
-            return Result("no_runner", reason=str(exc))
-        if results:
-            failed_first = sorted(name for name, state in results.items() if state == "failed")
-            if failed_first:
-                more = f" (and {len(failed_first) - _MOST_FILES} more)" if len(failed_first) > _MOST_FILES else ""
-                return Result(
-                    "not_checked",
-                    reason="the tests do not pass with the change itself: "
-                    + ", ".join(failed_first[:_MOST_FILES])
-                    + more,
-                )
-            # Only now the old source goes back, and the tests run again.
+        with project_copy(root) as copy:
+            # The same tests run with the change first: they have to pass there.
+            # A test that fails with the change itself is not checked — its
+            # failure proves nothing about the old code.
             try:
-                _restore(copy, target)
                 results, unsupported = _run_tests(root, copy, target.tests, timeout)
             except subprocess.TimeoutExpired:
                 return Result("error", reason=f"the proof run did not finish within {timeout}s")
             except _DidNotRun as exc:
                 return Result("no_runner", reason=str(exc))
-    finally:
-        shutil.rmtree(temp, ignore_errors=True)
+            if results:
+                failed_first = sorted(name for name, state in results.items() if state == "failed")
+                if failed_first:
+                    more = f" (and {len(failed_first) - _MOST_FILES} more)" if len(failed_first) > _MOST_FILES else ""
+                    return Result(
+                        "not_checked",
+                        reason="the tests do not pass with the change itself: "
+                        + ", ".join(failed_first[:_MOST_FILES])
+                        + more,
+                    )
+                # Only now the old source goes back, and the tests run again.
+                try:
+                    _restore(copy, target)
+                    results, unsupported = _run_tests(root, copy, target.tests, timeout)
+                except subprocess.TimeoutExpired:
+                    return Result("error", reason=f"the proof run did not finish within {timeout}s")
+                except _DidNotRun as exc:
+                    return Result("no_runner", reason=str(exc))
+    except CopyError as exc:
+        return Result("too_big" if exc.too_big else "error", reason=str(exc))
     passed = tuple(sorted(name for name, state in results.items() if state == "passed"))
     failed = tuple(sorted(name for name, state in results.items() if state == "failed"))
     missing = [name for name in target.tests if name not in results]

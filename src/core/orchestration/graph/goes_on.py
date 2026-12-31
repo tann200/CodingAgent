@@ -27,6 +27,7 @@ WORDS = {
     "code": "the review of the code found places to improve",
     "scratch": "scratch files are left",
     "proof": "the new test has not been proven yet",
+    "stable": "a new test is not stable",
     "rules": "a rule of the project is not met",
     "review": "the review found something to look at",
     "security": "a required security point is open",

@@ -260,9 +260,25 @@ present before the edit is reported without blocking. Secrets always block.
 `src/core/quality/proof.py` proves a change the same way: the project is
 copied, the pre-run source is put back from the journal, and only the new or
 changed tests run in the copy; when none fails, the `proof` quality step
-names them and asks for one that fails on the old code. Over 2,000 files or
-200 MB is not checked and is reported as such. The package is called from
-`quality_steps.py`; the graph file holds no proof logic.
+names them and asks for one that fails on the old code. The copy itself —
+its limits, the skipped folders, the linked `node_modules` and the removal
+however the check ends — lives in `src/core/quality/project_copy.py`, which
+both quality checks use. Over 2,000 files or 200 MB is not checked and is
+reported as such. The package is called from `quality_steps.py`; the graph
+file holds no proof logic.
+
+`src/core/quality/stable.py` asks whether a new test is stable: when the
+proof has run and its tests pass with the change, the same tests run three
+times — five when the task names flakiness — in a fresh copy, a different
+hash seed (`PYTHONHASHSEED`), test-file order and time zone (`TZ`) each
+time, and what a run leaves behind is removed between the runs. Results
+that differ are the `stable` quality step: it names the file, the run in
+which it failed (order, time zone, hash seed) and at most 20 lines of that
+run with secrets removed, and asks for the cause to be repaired, not for a
+longer wait or a retry. The first run is measured: over 60 seconds nothing
+more starts and the test notes say so; a test that always fails or needs
+the network is not unstable. The test notes carry "ran 3 times, always the
+same" or the reason it was not checked.
 
 `src/core/quality/weak_tests.py` reads the tests a run added for the six ways
 a test can pass and still prove little — no check, a mock of the code under
