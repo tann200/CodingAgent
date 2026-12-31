@@ -777,6 +777,11 @@ def parse_args(argv: list) -> argparse.Namespace:
     )
     parser.add_argument("--last-project", action="store_true", help="Open the TUI in the project of the last time.")
     parser.add_argument("--unfinished", metavar="N", nargs="?", const="", help="List unfinished work, or go on with number N.")
+    parser.add_argument("--bugs", metavar="N", nargs="?", const="", help="List bug reports, or go on with number N.")
+    parser.add_argument(
+        "--jira", action="store_true", default=False,
+        help="With --bugs: print the report in the format of Jira.",
+    )
     parser.add_argument(
         "--trusted",
         action="store_true",

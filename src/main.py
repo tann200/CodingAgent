@@ -511,6 +511,27 @@ def main(argv: Optional[list] = None) -> int:
             print(_text)
             return 1 if _text.startswith("There is no unfinished work ") and args.unfinished else 0
 
+    if getattr(args, "bugs", None) is not None:
+        from pathlib import Path
+
+        from src.core.orchestration.bugs import answer, jira_of
+
+        _root = Path(args.workdir or ".").resolve()
+        if args.jira:
+            if not str(args.bugs).strip():
+                print("Give a bug number: codingagent --bugs N --jira.", file=sys.stderr)
+                return 1
+            _jira_text = jira_of(_root, str(args.bugs))
+            if _jira_text is None:
+                print(f"There is no bug report {str(args.bugs).strip()}.")
+                return 1
+            print(_jira_text)
+            return 0
+        args.task, _text = answer(_root, args.bugs)
+        if not args.task:
+            print(_text)
+            return 1 if _text.startswith("There is no bug report ") and args.bugs else 0
+
     # TASK-36: Optional --parallel timestamped git worktree isolation
     _parallel_session = None
     _effective_workdir = args.workdir

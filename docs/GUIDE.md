@@ -661,6 +661,21 @@ answer and does not count as a failure. `"on_failure": "undo"` in the user `conf
 all work that failed its checks. `ticket-loop` always works that way, because every attempt has
 to start clean.
 
+### Bug reports
+
+When a test is right and the product is wrong, a run may end with a bug report instead of a
+fix. The report is written in `.codingAgent/bugs/`: `3.md` is the report itself — steps,
+expected, seen, proof, the smallest example, where in the code, and how bad it is; `3.json`
+is the same for programs.
+
+- `codingagent --bugs` lists the bug reports of the project.
+- `codingagent --bugs 3` goes on with one as a new task: repair the product, run the proof again.
+- `codingagent --bugs "3 done"` closes one without a run.
+- `codingagent --bugs 3 --jira` prints the report in the format of Jira.
+
+A report with a missing field is not a result: recording it is refused. Secrets are left out
+of every field.
+
 ### Sandbox
 
 `"sandbox"` in the user `config.json` says what a computer without a sandbox may do.
