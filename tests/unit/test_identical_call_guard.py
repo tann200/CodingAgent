@@ -16,6 +16,145 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from src.core.orchestration.progress import note_progress, repeat_or_stuck
 
+# ---------------------------------------------------------------------------
+# Idea (b): one last answer without tools when the turns run out
+# ---------------------------------------------------------------------------
+
+
+def _summary_orch() -> Any:
+    from types import SimpleNamespace as _SN
+
+    return _SN(_session_modified_files={"src/calc.py"}, _current_task_id="task-1")
+
+
+_SUMMARY_HISTORY: List[Dict[str, Any]] = [
+    {"role": "user", "content": "Fix the parser so it accepts tabs"},
+    {"role": "assistant", "tool_calls": [
+        {"id": "c1", "function": {"name": "read_file", "arguments": json.dumps({"path": "parser.py"})}}]},
+    {"role": "tool", "tool_call_id": "c1", "content": json.dumps({"ok": True, "text": "def parse(s): ..."})},
+]
+
+
+def test_turns_out_summary_asks_what_was_done_and_what_is_open() -> None:
+    import asyncio
+
+    from src.core.orchestration.graph.nodes.frontier_exit import maybe_turns_out_summary
+
+    captured: Dict[str, Any] = {}
+
+    async def fake(messages: Any = None, **kwargs: Any) -> Dict[str, Any]:
+        captured["messages"] = messages
+        captured["kwargs"] = kwargs
+        return {"choices": [{"message": {"content": "Done: the parser accepts tabs. Open: the test suite."}}]}
+
+    text = asyncio.run(maybe_turns_out_summary(True, _summary_orch(), _SUMMARY_HISTORY, fake))
+    assert text == "Done: the parser accepts tabs. Open: the test suite."
+    assert len(captured["messages"]) == 1, "a digest, not a replay: a partial tool-call window can break provider validation"
+    prompt = str(captured["messages"][0].get("content"))
+    assert "what was done" in prompt and "still open" in prompt
+    assert "Fix the parser so it accepts tabs" in prompt, "the original task"
+    assert "src/calc.py" in prompt, "the changed files are listed"
+    assert captured["kwargs"].get("tools") is None, "the last answer has no tools"
+
+
+def test_a_failed_summary_call_leaves_the_exit_unchanged() -> None:
+    import asyncio
+
+    from src.core.orchestration.graph.nodes.frontier_exit import maybe_turns_out_summary
+
+    async def broken(messages: Any = None, **kwargs: Any) -> Dict[str, Any]:
+        raise RuntimeError("the model is gone")
+
+    assert asyncio.run(maybe_turns_out_summary(True, _summary_orch(), _SUMMARY_HISTORY, broken)) is None
+
+
+def test_no_summary_when_the_turns_do_not_run_out() -> None:
+    import asyncio
+
+    from src.core.orchestration.graph.nodes.frontier_exit import maybe_turns_out_summary
+
+    called: List[int] = []
+
+    async def fake(messages: Any = None, **kwargs: Any) -> Dict[str, Any]:
+        called.append(1)
+        return {"choices": [{"message": {"content": "x"}}]}
+
+    assert asyncio.run(maybe_turns_out_summary(False, _summary_orch(), _SUMMARY_HISTORY, fake)) is None
+    assert not called, "the model is not called when turns remain"
+
+
+def _finalize(**over: Any) -> Dict[str, Any]:
+    from src.core.orchestration.graph.nodes.frontier_exit import finalize_frontier_exit
+
+    kw: Dict[str, Any] = dict(
+        state={"modified_files": ["src/calc.py"]},
+        orchestrator=None, history=[], tool_call_count=1, last_result=None,
+        last_tool_name=None, errors=[], turns_taken=1, inline_verifications=None,
+        replan_required=None, turn_budget_exhausted=True,
+    )
+    kw.update(over)
+    return finalize_frontier_exit(**kw)
+
+
+def test_the_turns_out_summary_never_counts_as_success() -> None:
+    without = _finalize()
+    with_summary = _finalize(turns_out_summary="Done: the parser accepts tabs. Open: the test suite.")
+    assert without["run"]["status"] == with_summary["run"]["status"] == "failed"
+    assert without["run"]["outcome"] == with_summary["run"]["outcome"] == "failed"
+    assert without["run"]["stopped_at"] == with_summary["run"]["stopped_at"]
+    assert "turns_out_summary" not in without
+    assert with_summary["turns_out_summary"] == "Done: the parser accepts tabs. Open: the test suite."
+    assert with_summary["history"][-1] == {
+        "role": "assistant",
+        "content": "Done: the parser accepts tabs. Open: the test suite.",
+    }, "the last answer is visible in the transcript"
+
+
+def test_the_node_asks_for_one_last_answer_when_turns_run_out() -> None:
+    import asyncio
+    from unittest.mock import AsyncMock, patch
+
+    from src.core.orchestration.graph.nodes.frontier_loop_node import frontier_loop_node
+
+    orch = SimpleNamespace(
+        working_dir=None,
+        llm_client=None,
+        tool_registry=SimpleNamespace(get_openai_functions=lambda: []),
+        event_bus=None,
+        _session_modified_files={"src/calc.py"},
+    )
+    state = {
+        "task": "fix the parser",
+        "history": [],
+        "tool_call_count": 0,
+        "max_tool_calls": 5,
+        "max_turns": 1,
+        "model_tier": "frontier",
+    }
+    responses = [
+        # The one turn makes a tool call, so the loop cannot complete on words.
+        {"choices": [{"message": {"content": "", "tool_calls": [
+            {"id": "c1", "function": {"name": "read_file", "arguments": "{\"path\": \"a.py\"}"}}]}}]},
+        # The summary call: one last answer without tools.
+        {"choices": [{"message": {"content": "Done: read the file. Open: the fix."}}]},
+    ]
+    with (
+        patch(
+            "src.core.orchestration.graph.nodes.frontier_loop_node._resolve_orchestrator",
+            return_value=orch,
+        ),
+        patch(
+            "src.core.orchestration.graph.nodes.frontier_loop_node.call_model",
+            new=AsyncMock(side_effect=responses),
+        ) as mock_call,
+    ):
+        result = asyncio.run(frontier_loop_node(state, config={}))
+
+    assert result["run"]["status"] == "failed", "never counted as success"
+    assert result["turns_out_summary"] == "Done: read the file. Open: the fix."
+    assert mock_call.await_count == 2, "one turn plus one summary call"
+    assert result["history"][-1]["role"] == "assistant"
+
 
 class _Run:
     """The harness of test_effort_and_progress.py, reused as is."""

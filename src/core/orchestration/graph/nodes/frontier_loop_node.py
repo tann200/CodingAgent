@@ -28,7 +28,7 @@ from src.core.orchestration.graph.nodes.frontier_dispatch import (
     execute_raw_tool,
     normalize_tool_calls_with_ids,
 )
-from src.core.orchestration.graph.nodes.frontier_exit import finalize_frontier_exit
+from src.core.orchestration.graph.nodes.frontier_exit import finalize_frontier_exit, maybe_turns_out_summary
 from src.core.orchestration.graph.nodes.frontier_messages import (
     _extract_content_text,
     _extract_tool_call_from_text,
@@ -592,7 +592,7 @@ async def frontier_loop_node(
         inline_verifications=inline_verifications, replan_required=replan_required,
         retrieved_snippets=retrieved_snippets, last_tool_args=last_tool_args or None,
         verified_file_hashes=verified_hashes or None, cancelled=cancelled,
-        budget_exhausted=budget_exhausted, llm_error=llm_error, turn_budget_exhausted=turn_budget_exhausted,
+        budget_exhausted=budget_exhausted, llm_error=llm_error, turn_budget_exhausted=turn_budget_exhausted, turns_out_summary=await maybe_turns_out_summary(turn_budget_exhausted, orchestrator, history, call_model, provider_name=provider_name, model_name=model_name),
     )
 
 

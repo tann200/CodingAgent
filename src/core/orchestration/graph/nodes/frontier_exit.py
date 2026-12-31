@@ -15,12 +15,17 @@ thing that outranks the budget branch is a *declared* completion
 (``plan_completed`` / ``completed_without_tool`` / ``_completion_detected``);
 if that guard ever fires, the run falls through to the ordinary
 verification/completion branches instead of being settled failed.
+
+FA26-28 (idea b): ``turns_out_summary`` carries the last answer without
+tools that the node requests when the turns run out.  It is attached
+after every branch decision, so it can never change the settled status --
+a summary is never a success.
 """
 
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence
 
 from src.core.orchestration.graph.nodes.frontier_completion import (
     build_exit_result,
@@ -28,6 +33,7 @@ from src.core.orchestration.graph.nodes.frontier_completion import (
     persist_plan_progress,
     plan_completion_patch,
 )
+from src.core.orchestration.graph.nodes.frontier_messages import _extract_content_text
 from src.core.orchestration.graph.state import replace_state_list
 from src.core.orchestration.progress import NO_PROGRESS
 
@@ -53,6 +59,7 @@ def finalize_frontier_exit(
     budget_exhausted: bool = False,
     llm_error: Optional[str] = None,
     turn_budget_exhausted: bool = False,
+    turns_out_summary: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Assemble final exit state for frontier_loop_node."""
     mod_files = set()
@@ -194,4 +201,80 @@ def finalize_frontier_exit(
             side_effects=sorted(mod_files) if mod_files else [], modified_files=sorted(mod_files),
         )
 
+    if turns_out_summary:
+        # FA26-28: attached after every branch decision -- the summary
+        # is words on the exit, never a reason for it.
+        result["turns_out_summary"] = turns_out_summary
+        result["history"] = replace_state_list(
+            [*list(result.get("history") or []), {"role": "assistant", "content": turns_out_summary}])
+
     return result
+
+
+def compose_turns_out_messages(
+        orchestrator: Any, history: Sequence[Mapping[str, Any]]) -> List[Dict[str, str]]:
+    """The digest message that asks for the last answer (FA26-28).
+
+    A digest, not a replay: a partial window of a tool-call history can
+    break provider validation (assistant tool_calls whose tool results
+    fall outside the window); plain text cannot.
+    """
+    task = ""
+    for message in history or []:
+        if message.get("role") == "user" and str(message.get("content") or "").strip():
+            task = str(message.get("content")).strip()
+            break
+    modified = sorted(str(p) for p in (getattr(orchestrator, "_session_modified_files", None) or ()))
+    lines = [
+        "Your turn budget is exhausted.  Write the final answer now, without any "
+        "tool calls: say what was done and what is still open.  Claim nothing "
+        "the evidence below does not show.",
+    ]
+    if task:
+        lines.append(f"The task was: {task}")
+    lines.append(
+        "Files changed during the run: " + (", ".join(modified) if modified else "none recorded") + "."
+    )
+    lines.append("Recent history, oldest first:")
+    for message in list(history or [])[-8:]:
+        role = str(message.get("role") or "?")
+        text = str(message.get("content") or "")
+        if not text:
+            names = [
+                str((call.get("function") or {}).get("name") or "?")
+                for call in (message.get("tool_calls") or []) if isinstance(call, Mapping)
+            ]
+            text = f"[tool calls: {', '.join(names)}]" if names else ""
+        if text:
+            lines.append(f"{role}: {text[:160]}")
+    return [{"role": "user", "content": "\n".join(lines)}]
+
+
+async def maybe_turns_out_summary(
+        exhausted: bool,
+        orchestrator: Any,
+        history: list,
+        call_model_fn: Callable[..., Awaitable[Any]],
+        *,
+        provider_name: Optional[str] = None,
+        model_name: Optional[str] = None,
+) -> Optional[str]:
+    """FA26-28 (idea b): when the turns run out, one last answer without
+    tools says what was done and what is open.
+
+    Never a success: the caller attaches the text to the budget exit,
+    which stands unchanged (see :func:`finalize_frontier_exit`).  A
+    failed summary call is swallowed -- the exit is unchanged.
+    """
+    if not exhausted:
+        return None
+    try:
+        messages = compose_turns_out_messages(orchestrator, history)
+        response = await call_model_fn(
+            messages=messages, provider=provider_name, model=model_name,
+            tools=None, timeout=120,
+        )
+        return _extract_content_text(response).strip() or None
+    except Exception:
+        logger.info("turns-out summary failed; the exit is unchanged")
+        return None
