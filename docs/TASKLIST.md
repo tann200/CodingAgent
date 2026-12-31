@@ -743,9 +743,9 @@ OpenCode downloaded the upstream fix in all four cells and CodingAgent did in on
 | FA26-F3 / P1 / done (49979f97, b390f72a; on `feat/night-4`, unmerged — review of night 4, 2026-12-31) | GAP: lint-only failures are not repaired. For qwen4: D4 of the [work order](plans/night/NIGHT-4.md). | `tests/unit/test_lint_only_repair_gate.py` | FA26-2, FA26-5 |
 | FA26-F2 / P1 / done (fe190ff4, 4502f598; on `feat/night-4`, unmerged — review of night 4, 2026-12-31) | BUG: read-before-write credits files that only a bash command changed; the exit reason hides budget exhaustion. For qwen4: D2 of the [work order](plans/night/NIGHT-4.md). | `tests/unit/test_authored_content_credit.py` | — |
 | FA26-F6 / P2 / done, see FE30-7 | GAP: a killed run leaves no receipt. | `tests/integration/test_progress_receipt_survives_kill.py` | — |
-| FA26-F7 / P2 / open | OWNER DECISION 2026-12-26: score final disk state, keep timeouts in the total, add a second pre-rollback score. | `tests/unit/test_bench_real_issues.py` (new cases) | — |
+| FA26-F7 / P2 / done (`050d0de0`) | OWNER DECISION 2026-12-26: score final disk state, keep timeouts in the total, add a second pre-rollback score. | `tests/unit/test_bench_real_issues.py` (new cases) | — |
 | FA26-F1 / P2 / done | GAP: no nudge to finish as the turn budget runs out. | `tests/unit/test_turn_budget_convergence_nudge.py` | FA26-F4 |
-| FA26-F8 / P3 / open | BUG: the `write_file` diff shows the text before formatting. | `tests/unit/test_write_receipt_matches_disk.py` | — |
+| FA26-F8 / P3 / done (`3a151d91`) | BUG: the `write_file` diff shows the text before formatting. | `tests/unit/test_write_receipt_matches_disk.py` | — |
 | FA26-10 / P3 / done, reviewed 2026-12-29 | BUG: `FileDeleted` is never published; the delete branch is unreachable. | `tests/unit/test_file_deleted_event.py` | FA26-5 |
 | FA26-7 / P3 / open, recorded: 69 places read `ok` | BUG: failed tools return `ok: true` around `status: error`. | `tests/unit/test_tool_result_ok_consistency.py` | — |
 | FA26-14 / P3 / done, reviewed 2026-12-29 | BUG: a deleted file stays marked as deleted after it is re-created (FA26-5 follow-up). | new case in `tests/unit/test_verification_after_scratch_cleanup.py` | FA26-5 |
@@ -1305,6 +1305,15 @@ code also has on that host. It was not run on Windows.
   secret paths. Do not change what is restored.
 - **Test:** rollback result is identical with export on, off and failing; both scores are
   reported; a timeout stays in the total.
+- **Done 2026-12-31 on `feat/night-5` (`050d0de0`):** `src/core/orchestration/pre_rollback_export.py`
+  + the hook in `rollback_step_transaction_impl` (`export_and_rollback` performs the unchanged
+  rollback); `CODINGAGENT_PRE_ROLLBACK_EXPORT` off by default, an export error never stops or
+  changes the rollback, secret paths skipped, inside-workspace targets skipped.  The bench grades
+  the export on a fresh workspace (built lazily, only when the cell exported something) and
+  reports `attempted_score`/`attempted_resolved` beside the headline; without an export both
+  report the headline; OC cells carry no attempted score; timeouts stay in the total.  16 new
+  cases in `tests/unit/test_bench_real_issues.py`.  Known limitation: a file the transaction
+  deleted is not exported (the attempted workspace keeps its original state).
 
 ### FA26-F1, F8, 7, 9, 10, 14 — Small tasks
 

@@ -207,7 +207,11 @@ Follow `docs/audit/audit-instructions.md` **in full**. Operational summary:
 * **Timing:** rerun only after Phase 1 (FA26-1..FA26-5) is committed and the
   owner gives the final go. This rerun uses **headline scoring only** — the
   FA26-F7 two-score machinery (pre-rollback export) is deferred to Phase 4,
-  i.e. after this rerun.
+  i.e. after this rerun.  *Resolved 2026-12-31 (`050d0de0` on `feat/night-5`):
+  the machinery shipped — `src/core/orchestration/pre_rollback_export.py`,
+  the bench's `attempted_score`; pinned by the new cases in
+  `tests/unit/test_bench_real_issues.py`.  The owner's next benchmark is the
+  first run that produces the second score.*
 * **Trust env:** the CA-cell env gains `CODINGAGENT_TRUSTED=1` (small dedicated
   commit to `scripts/bench_real_issues.py::run_ca_cell` right before the rerun,
   defaulting via `os.environ.get("CODINGAGENT_TRUSTED", "1")` so it stays
