@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import re
+import sys
 from typing import Any, Mapping
 
 from rich.markup import escape
@@ -128,13 +130,23 @@ def resized(app: Any, width: int) -> None:
     app._settle_timer = app.set_timer(_SETTLED_S, lambda: _settled(app))
 
 
-def _settled(app: Any) -> None:
-    from textual.events import Resize
+def _terminal_size(app: Any) -> Any:
+    """From the terminal itself: ``COLUMNS`` and ``LINES`` in the environment do not follow it."""
     from textual.geometry import Size
 
+    for stream in () if app.is_headless else (sys.__stdout__, sys.__stderr__, sys.__stdin__):
+        try:
+            return Size(*os.get_terminal_size(stream.fileno()))  # type: ignore[union-attr]
+        except (AttributeError, OSError, ValueError):
+            continue
+    return app.size
+
+
+def _settled(app: Any) -> None:
+    from textual.events import Resize
+
     try:
-        ask = getattr(getattr(app, "_driver", None), "_get_terminal_size", None)
-        real = Size(*ask()) if callable(ask) else app.size
+        real = _terminal_size(app)
         if real != app.size:  # the last signal got lost: this goes the usual way, and settles again
             app.post_message(Resize(real, real))
             return

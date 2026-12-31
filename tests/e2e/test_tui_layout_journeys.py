@@ -1,9 +1,11 @@
 """DP-13h: inspect terminal cells and control geometry at supported sizes."""
 import pytest
 from textual.events import Paste
+from textual.geometry import Size
 
 from tests.e2e.test_tui_system_e2e import _bind_scripted_llm, _wait_until
 from tests.e2e.test_tui_user_journeys import screen_text, workspace  # noqa: F401
+from tui.tui_src.ui import calm_view
 from tui.tui_src.ui.app import AgentApp
 
 pytestmark = pytest.mark.asyncio
@@ -79,6 +81,6 @@ async def test_a_lost_size_signal_is_made_good(workspace, monkeypatch):  # noqa:
     app = AgentApp(working_dir=workspace, trusted=True)
     async with app.run_test(size=(120, 36)) as pilot:
         await pilot.press("escape")
-        monkeypatch.setattr(app._driver, "_get_terminal_size", lambda: (130, 40), raising=False)
+        monkeypatch.setattr(calm_view, "_terminal_size", lambda _app: Size(130, 40))
         await pilot.resize_terminal(90, 28)
         assert await _wait_until(pilot, lambda: (app.size.width, app.screen.size.height) == (130, 40), timeout=5), app.size

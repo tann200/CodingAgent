@@ -136,6 +136,8 @@ def _isolated_env(tmp_path: Path, *, theme: Optional[str] = None) -> tuple[dict[
         )
 
     env = os.environ.copy()
+    for name in ("COLUMNS", "LINES"):  # pytest-xdist sets them; a size that never changes
+        env.pop(name, None)
     env["HOME"] = str(home)
     env["TMPDIR"] = str(tmp_path)
     env["XDG_CONFIG_HOME"] = str(home / ".config")
