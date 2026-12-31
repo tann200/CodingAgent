@@ -290,7 +290,8 @@ def closing_words(orchestrator: Any, final_state: Optional[Mapping[str, Any]], f
     noted = getattr(orchestrator, _NOTE, None)
     if isinstance(noted, tuple) and noted[0] == getattr(orchestrator, "_current_task_id", None):
         item = noted[1]
-        failed = ", ".join(entry["check"] for entry in item["failures"])
+        # "run" is no check that a person knows: say what it was instead.
+        failed = "; ".join(entry["details"].strip().rstrip(".") if entry["check"] == "run" else entry["check"] for entry in item["failures"])
         return (
             f"**Not finished.** The changes are kept in {len(item['files'])} file(s): {', '.join(item['files'][:8])}. "
             f"Still wrong: {failed}."

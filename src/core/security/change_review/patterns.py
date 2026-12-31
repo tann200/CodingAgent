@@ -80,7 +80,7 @@ _LOG_CALL = re.compile(
 #: everywhere, so a bare ``token`` near a count or a model word is no auth.
 _LLM_TOKEN = re.compile(
     r"(?i)(?:max|total|input|output|prompt|completion|context|messages?|notes?|grp|usage|num|count"
-    r"|budget|cap|available|remaining|estimator?|text|content|model|review|history|chat|ledger)[\w]*tokens?\b"
+    r"|budget|cap|available|remaining|estimator?|text|content|model|review|history|chat|ledger|median|mean|average|avg)[\w]*tokens?\b"
     r"|\btokens?\s*=\s*(?:0\b|-?\d+\b|int\s*\(|len\s*\(|sum\s*\(|\w*(?:count|estimator|budget)\w*)"
     r"|\btokens?\s*\+=\s*\w"
     r"|\btokens\s*(?:[<>]=?|==|!=|\bis\b|:)"

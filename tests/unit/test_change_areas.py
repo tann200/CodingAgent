@@ -235,6 +235,7 @@ def test_a_token_of_a_model_is_not_a_token_of_a_sign_in() -> None:
         "grp_tokens = _group_token_count(grp, token_estimator)",
         "_MAX_NOTES_TOKENS = 2_500",
         "tokens = 0",
+        '"median_tokens": median([r["output_tokens"] for r in counted]),',
         "if sum(estimate_text_tokens(str(m)) for m in known) <= limit:",
         "from src.core.context.token_truncation import estimate_text_tokens",
         "tokens += loaded[1]",
