@@ -75,6 +75,7 @@ from src.core.orchestration.tool_constants import (
     WRITE_TOOLS_REQUIRING_READ,
     _write_permission_audit,
 )
+from src.core.security.change_review.rules import rule_refusal
 from src.core.security.redaction import redact_data, redact_secrets
 from src.tools._script_input import script_as_argument
 
@@ -135,6 +136,7 @@ def execute_tool_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
     tool_call_id = uuid.uuid4().hex[:8]
 
     for _guard in (
+        rule_refusal(orch, name, args),  # S9: the rules of this project, before the edit
         _check_read_before_write(orch, name, args, WRITE_TOOLS_REQUIRING_READ),
         _check_workspace_scope_guard(orch, name, args, WRITE_TOOLS_REQUIRING_READ),
         _check_plan_mode_guard(orch, name),
@@ -168,6 +170,7 @@ def execute_tool_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
                 pass
             return {"status": "dry_run", "would_call": name, "args": redact_data(dry_args)}
         for _guard in (
+            rule_refusal(orch, name, args),  # S9: the rules of this project, before the edit
             _check_read_before_write(orch, name, args, WRITE_TOOLS_REQUIRING_READ),
             _check_workspace_scope_guard(orch, name, args, WRITE_TOOLS_REQUIRING_READ),
             _check_plan_mode_guard(orch, name),

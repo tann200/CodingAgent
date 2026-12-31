@@ -306,7 +306,7 @@ def _grow_required(entry: Dict[str, Any], pids: List[str]) -> None:
     entry["required"] = merged
 
 
-def choose_profile(root: Any, profile_id: str) -> None:
+def choose_profile(root: Any, profile_id: str, now: Optional[date] = None) -> None:
     """S8: record that the user chose *profile_id* for this project
     (``--profile`` or the settings screen).  Additive: the profile joins the
     ones that count, with the source ``chosen``, and grows the explicit
@@ -315,6 +315,7 @@ def choose_profile(root: Any, profile_id: str) -> None:
     from src.core.user_prefs import update_prefs
 
     pid = str(profile_id)
+    since = (now or date.today()).isoformat()
 
     def _apply(data: Dict[str, Any]) -> Dict[str, Any]:
         entry = dict(_entry_from_data(data, root))
@@ -325,7 +326,7 @@ def choose_profile(root: Any, profile_id: str) -> None:
                 if isinstance(stored, list)
                 else []
             )
-            plist.append({"id": pid, "source": "chosen", "since": date.today().isoformat()})
+            plist.append({"id": pid, "source": "chosen", "since": since})
             entry["profiles"] = plist
         entry["profile"] = pid
         _grow_required(entry, [pid])

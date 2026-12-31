@@ -529,6 +529,50 @@ whole-file: every source file of the folder is read as the change. The command
 writes nothing; `--json` prints the report as data. Only `--security` is
 supported so far. The TUI `/security-review [folder]` shows the same report.
 
+### Project rules
+
+A project can have its own rules, stored for the user beside the profile, in
+the `security` section of the user's preferences — a file in the project
+cannot store or remove them, and the model cannot write the preferences. A
+rule is a sentence and, where possible, a check. The kinds that are enforced:
+a file that must not change; no new package without asking; a command that
+passes before "done"; text or a call not allowed in new lines; a new address
+that needs a test; and most lines of a new file or function. Everything else
+is advice, and the list says which is which.
+
+A sentence becomes a check with one call to the model, and the user sees it
+before it counts: "Never change files below `legacy/`. Enforced before each
+edit." What does not fit a kind stays advice; nothing is forced into a kind.
+
+Enforced means: a file that must not change is refused in
+`Orchestrator.execute_tool` before the edit, with the rule as the reason, and
+shell commands are covered by the check of changed files after them — a
+rename, `git checkout`, a formatter and `..` change files too, and upper and
+lower case on Windows are one project. The other kinds are steps in the
+quality steps: an open one ends as **Not finished**, asked at most twice like
+the other steps, and `"quality_steps": false` turns them off with everything
+else. The user can allow an exception for one task; the model cannot — no
+tool stores an exception — and the receipt names what was excepted.
+
+`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules` and `.clinerules` are
+read for rules: "Found 9 rules, 4 can be enforced. Take them over?" They
+count only after a yes, with a hash of the file. When the file changes, only
+what is new is shown. A rule from such a file can only forbid more: it cannot
+allow a command, turn a check off, or name a command that then runs by
+itself — a command always needs its own yes, shown in full — and taking
+rules over adds, it never removes what the user stored.
+
+A broken rule is open, not silent: a rule whose check cannot run is reported
+as broken and the run does not end as done. A `never_change` rule with a
+broken check fails closed — every edit is refused with "rule is broken"
+until the rule is fixed or removed.
+
+The window command for the rules — the list with the kinds, adding a sentence
+with its check before it counts, removing, and the exception button — is not
+wired yet; the rules are managed through the product API
+(`src/core/security/change_review/rules.py` and `rule_enforcement.py`) until
+the TUI ticket adds the screen.
+
 ### Effort
 
 `"effort"` in the user `config.json` says how much time a run may spend on quality:

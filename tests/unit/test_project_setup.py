@@ -266,7 +266,7 @@ def test_moved_or_copied_folder_is_a_new_project(prefs: Path, tmp_path: Path) ->
 def test_the_profile_flag_sets_the_project_profile(prefs: Path, tmp_path: Path) -> None:
     project = tmp_path / "shop"
     project.mkdir()
-    profiles.choose_profile(project, "payment")
+    profiles.choose_profile(project, "payment", now=DAY)
     entry = profiles.project_entry(project)
     assert entry.get("profile") == "payment"
     stored = [one for one in entry.get("profiles", []) if isinstance(one, dict)]
