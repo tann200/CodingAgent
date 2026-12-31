@@ -207,13 +207,17 @@ def build_workspace(inst: Dict[str, Any], cache: Path, ws: Path,
     staged.rmdir()
 
     venv_py = ws / ".venv" / "Scripts" / "python.exe"
+    # encoding="utf-8": the Windows locale codec (cp1252) cannot decode some
+    # build output; errors="replace" keeps the tail in error messages usable.
     p = subprocess.run(["uv", "venv", str(ws / ".venv")],
-                       capture_output=True, text=True, timeout=180)
+                       capture_output=True, text=True, timeout=180,
+                       encoding="utf-8", errors="replace")
     if p.returncode != 0:
         raise RuntimeError(f"uv venv failed: {((p.stdout or '') + (p.stderr or ''))[-300:]}")
     p = subprocess.run(
         ["uv", "pip", "install", "--python", str(venv_py), "-e", "."],
         cwd=str(ws), capture_output=True, text=True, timeout=timeout,
+        encoding="utf-8", errors="replace",
     )
     if p.returncode != 0:
         raise RuntimeError(
@@ -224,6 +228,7 @@ def build_workspace(inst: Dict[str, Any], cache: Path, ws: Path,
         p = subprocess.run(
             ["uv", "pip", "install", "--python", str(venv_py), *extras],
             capture_output=True, text=True, timeout=300,
+            encoding="utf-8", errors="replace",
         )
         if p.returncode != 0:
             raise RuntimeError(
@@ -447,6 +452,13 @@ def grade_instance(ws: Path, inst: Dict[str, Any], cache: Path, *,
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
     args = [str(venv_py), "-m", "pytest", *inst["test_paths"],
             "-v", "--tb=no", "-p", "no:cacheprovider"]
+    per_test_timeout = inst.get("pytest_timeout_seconds")
+    if per_test_timeout:
+        # An instance whose bug is a hang (e.g. an infinite loop in a
+        # tokenizer) gets a per-test timeout, so one hung test becomes a
+        # failure instead of consuming the whole grading budget.  Needs
+        # pytest-timeout in venv_extra_pkgs.
+        args += ["--timeout", str(per_test_timeout)]
     if artifacts_dir is not None:
         out_path = artifacts_dir / "grading_stdout.log"
         err_path = artifacts_dir / "grading_stderr.log"
@@ -460,7 +472,8 @@ def grade_instance(ws: Path, inst: Dict[str, Any], cache: Path, *,
     else:
         try:
             p = subprocess.run(args, cwd=str(ws), env=env,
-                               capture_output=True, text=True, timeout=timeout)
+                               capture_output=True, text=True, timeout=timeout,
+                               encoding="utf-8", errors="replace")
             text = p.stdout or ""
             if p.returncode not in (0, 1):
                 grading["grade_error"] = f"grading pytest rc={p.returncode}"

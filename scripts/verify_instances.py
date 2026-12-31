@@ -159,6 +159,8 @@ def _reinstall(ws: Path, timeout: int) -> None:
     p = subprocess.run(
         ["uv", "pip", "install", "--python", str(venv_py), "-e", ".", "--no-deps"],
         cwd=str(ws), capture_output=True, text=True, timeout=timeout,
+        # the Windows locale codec (cp1252) cannot decode some build output
+        encoding="utf-8", errors="replace",
     )
     if p.returncode != 0:
         raise VerificationError(
@@ -178,6 +180,7 @@ def _apply_gold_fix(
     p = subprocess.run(
         [_GIT, "apply", str(diff_path)],
         cwd=str(ws), capture_output=True, text=True, timeout=timeout,
+        encoding="utf-8", errors="replace",
     )
     if p.returncode != 0:
         raise VerificationError(f"git apply refused the gold fix: {p.stderr[-300:]}")
@@ -216,6 +219,12 @@ def _run_state(
     err_path = artifacts / f"state_{state}_stderr.log"
     args = [str(venv_py), "-m", "pytest", *inst["test_paths"],
             "-v", "--tb=no", "-p", "no:cacheprovider"]
+    per_test_timeout = inst.get("pytest_timeout_seconds")
+    if per_test_timeout:
+        # hang-class instances: a per-test timeout (pytest-timeout) turns a
+        # hung test into a failure instead of consuming the state timeout;
+        # parity with the runner's grading path.
+        args += ["--timeout", str(per_test_timeout)]
     rc, timed_out = faceoff._run_process_tree(
         args, cwd=ws, env=env, timeout=timeout,
         stdout_path=out_path, stderr_path=err_path,

@@ -270,6 +270,46 @@ def test_a_test_that_flips_between_passes_is_left_out(tmp_path: Path) -> None:
     assert block["unstable"] == ["tests/test_core.py::test_label"]
 
 
+# --- hang-class instances: a per-test timeout, not a state timeout ---------
+
+
+def test_a_hang_class_instance_gets_a_per_test_timeout(tmp_path: Path) -> None:
+    """An instance whose bug is a hang (the real one: rich-pr4006, an
+    infinite loop in cell chopping) carries ``pytest_timeout_seconds``: the
+    hung test becomes a failure in state A — a fail-to-pass — instead of
+    consuming the whole state budget.  Without the per-test timeout the same
+    pairing burns the state timeout and parses no outcomes at all (the
+    2026-12-31 C2 evidence on the real instance); the invented pairing here
+    is the same shape: at base ``total`` is off by one, so the guard loop
+    never ends; the merged fix makes the loop run zero times."""
+    made = _seeded(tmp_path)
+    made["inst"]["venv_extra_pkgs"] = ["pytest", "pytest-timeout"]
+    made["inst"]["pytest_timeout_seconds"] = 2
+    tests = made["cache"] / "test_files" / "tests" / "test_core.py"
+    text = tests.read_text(encoding="utf-8")
+    tests.write_text(
+        text
+        + """
+
+def test_hangs_without_the_fix():
+    import time
+    while total([{"amount": 1}]) == 0:  # base: 1 - OFFSET(1) stays 0
+        time.sleep(0.05)
+""",
+        encoding="utf-8",
+        newline="\n",
+    )
+    block = verify.verify_instance(
+        made["inst"], made["cache"].parent, made["ws"], passes=1, timeout=120
+    )
+    assert block["status"] == "verified"
+    assert block["f2p"] == [
+        "tests/test_core.py::test_total_off_by_one",
+        "tests/test_core.py::test_hangs_without_the_fix",
+    ]
+    assert block["p2p"] == ["tests/test_core.py::test_label"]
+
+
 # --- the diff filter is byte-safe and drops only the test paths (bug 3) ----
 
 
