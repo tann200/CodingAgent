@@ -17,8 +17,16 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
+from src.core.ci.failure_groups import group_failures
+from src.core.ci.history import (
+    BuildSnapshot,
+    compare_builds,
+    compare_with_allure_history,
+    load_history_builds,
+)
+from src.core.ci.report_files import read_report
 from src.core.orchestration.graph.nodes.preexisting_failures import _CACHE_DIRS
 from src.core.orchestration.graph.untried_conditions import is_scratch, is_test
 from src.core.quality.weak_tests import KINDS, weak_test_findings
@@ -178,12 +186,175 @@ def test_file_health(folder: Any) -> Dict[str, Any]:
 #: rest are counted, so the page stays one page.
 _MOST_LISTED = 12
 
+#: The slowest tests the page names.
+_MOST_SLOW = 3
 
-def _first_three(health: Dict[str, Any]) -> List[str]:
-    """The things to do first, worst first: the weakest proofs, then the
-    oldest skip.  At most three — the card's "three things to do first".
+
+def _team_of(case: Any) -> str:
+    """The team a case belongs to: its ``team`` label, else its suite."""
+    teams = case.labels.get("team") or []
+    if teams:
+        return str(teams[0])
+    return str(case.suite or "")
+
+
+def report_health(source: Any, history: Any = None) -> Dict[str, Any]:
+    """What a CI report says about the tests, read only — the Q7 report side:
+    which tests change their result (the CI-6 comparison), which are slow,
+    and which causes come back, per team.
+
+    ``source`` is a local report — a folder, a file or a zip.  ``history`` is
+    an optional folder whose subfolders are earlier builds, oldest first; when
+    it is absent, the report's own Allure history is used when it keeps one.
+    """
+    text = str(source)
+    if text.lower().startswith(("http://", "https://")):
+        return {
+            "status": "error",
+            "source": text,
+            "changing": [],
+            "slow": [],
+            "recurring": [],
+            "next": (
+                "An address is read as a Jenkins build; point source at the "
+                "report folder it caches, or use codingagent ci report ADDRESS."
+            ),
+        }
+    try:
+        report = read_report(text)
+    except Exception as exc:
+        return {
+            "status": "error",
+            "source": text,
+            "changing": [],
+            "slow": [],
+            "recurring": [],
+            "next": f"The report could not be read: {type(exc).__name__}.",
+        }
+    result: Dict[str, Any] = {
+        "status": "ok",
+        "source": text,
+        "history": None,
+        "builds_compared": 0,
+        "changing": [],
+        "slow": [],
+        "recurring": [],
+    }
+    if not report.cases:
+        result["status"] = "no-report"
+        result["next"] = "The report at this source holds no test cases."
+        return result
+
+    # Which tests change their result: the CI-6 comparison, from a history
+    # folder of earlier builds, else from the report's own Allure history.
+    comparison: Optional[Dict[str, Any]] = None
+    history_text = str(history or "").strip()
+    if history_text:
+        past = load_history_builds(Path(history_text))
+        current = BuildSnapshot("current", tuple(report.cases))
+        if not past:
+            comparison = compare_builds([current])
+            comparison["note"] = (
+                "No earlier build could be read in the history folder, so the "
+                "failures are new against this single build."
+            )
+        else:
+            comparison = compare_builds([*past, current])
+        result["history"] = "builds"
+    else:
+        comparison = compare_with_allure_history(report)
+        if comparison is not None:
+            result["history"] = "allure-history"
+    if comparison is not None:
+        result["builds_compared"] = int(comparison.get("builds_compared") or 0)
+        result["changing"] = list(comparison.get("failures") or [])
+
+    # Which are slow: the longest tests of the report.
+    timed = [case for case in report.cases if case.duration_ms is not None]
+    timed.sort(key=lambda case: (-(case.duration_ms or 0), case.name))
+    result["slow"] = [
+        {"name": case.name, "suite": case.suite, "duration_ms": case.duration_ms}
+        for case in timed[:_MOST_SLOW]
+    ]
+
+    result["recurring"] = _recurring_causes(report, comparison)
+    result["next"] = _report_next(result)
+    return result
+
+
+def _recurring_causes(
+    report: Any, comparison: Optional[Dict[str, Any]]
+) -> List[Dict[str, Any]]:
+    """The causes that come back, per team: a cause whose failures failed in
+    an earlier build too (CI-6: not ``new``).  Without a comparison there is
+    nothing to say about coming back.
+    """
+    if comparison is None:
+        return []
+    not_new: set = set()
+    for entry in comparison.get("failures") or []:
+        if str(entry.get("kind")) != "new":
+            not_new.add(str(entry.get("full_name") or ""))
+            not_new.add(str(entry.get("name") or ""))
+    if not not_new:
+        return []
+    counts: Dict[Tuple[str, str], int] = {}
+    for group in group_failures(report.cases):
+        for case in group.cases:
+            if str(case.full_name or "") in not_new or str(case.name or "") in not_new:
+                key = (_team_of(case), group.cause)
+                counts[key] = counts.get(key, 0) + 1
+    return [
+        {"team": team or "—", "cause": cause, "tests": count}
+        for (team, cause), count in sorted(counts.items())
+    ]
+
+
+def _report_next(result: Dict[str, Any]) -> str:
+    if result.get("history") is None:
+        return (
+            "One build, no history: point history at a folder of earlier "
+            "builds to see which tests change their result and which causes "
+            "come back."
+        )
+    parts: List[str] = []
+    changing = result.get("changing") or []
+    new = [entry for entry in changing if str(entry.get("kind")) == "new"]
+    flapping = [entry for entry in changing if str(entry.get("kind")) == "flapping"]
+    if new:
+        parts.append(f"{len(new)} new failure(s): the first to repair.")
+    if flapping:
+        parts.append(
+            f"{len(flapping)} test(s) change their result: unstable, not a clean regression."
+        )
+    return " ".join(parts) or "The failing tests are clean regressions."
+
+
+def _first_three(
+    health: Dict[str, Any], report_health_data: Optional[Dict[str, Any]] = None
+) -> List[str]:
+    """The things to do first, worst first, at most three — the card's "three
+    things to do first".  With a report the CI-6 order rules: a new
+    regression is the first to repair, then a test whose result changes; the
+    test-file side (the weakest proofs, the oldest skip) follows.
     """
     things: List[str] = []
+    if report_health_data is not None and report_health_data.get("status") == "ok":
+        changing = report_health_data.get("changing") or []
+        for entry in changing:
+            if str(entry.get("kind")) == "new":
+                things.append(
+                    f"Repair the newest regression first: {entry.get('name')} — "
+                    "its failure began in the newest build."
+                )
+                break
+        for entry in changing:
+            if str(entry.get("kind")) == "flapping":
+                things.append(
+                    f"Stabilise {entry.get('name')}: it changed its result — it "
+                    "failed, passed, and failed again."
+                )
+                break
     weak = list(health.get("weak") or [])
     used: List[int] = []
     if weak:
@@ -227,13 +398,48 @@ def _first_three(health: Dict[str, Any]) -> List[str]:
     return things[:3]
 
 
-def quality_page(folder: Any) -> str:
-    """The one page of Q7: what the test files say, and the things to do
-    first.  Read only — nothing is written and no test is run.
+def _report_lines(rh: Dict[str, Any]) -> List[str]:
+    """The report side of the one page."""
+    source = str(rh.get("source") or "")
+    if rh.get("status") != "ok":
+        return ["", f"CI report at {source}: {rh.get('next') or rh.get('status')}."]
+    lines: List[str] = ["", f"CI report at {source}:"]
+    changing = rh.get("changing") or []
+    if changing:
+        lines.append(
+            f"Tests whose result changes ({rh.get('builds_compared', 0)} build(s) compared):"
+        )
+        for entry in changing[:_MOST_LISTED]:
+            since = entry.get("since_build")
+            where = f", since {since}" if since else ""
+            lines.append(f"  - {entry.get('name')}: {entry.get('kind')}{where}.")
+        if len(changing) > _MOST_LISTED:
+            lines.append(f"  - … and {len(changing) - _MOST_LISTED} more.")
+    slow = rh.get("slow") or []
+    if slow:
+        lines.append("Slow tests:")
+        for item in slow:
+            lines.append(
+                f"  - {item['name']} ({item['suite']}): {(item['duration_ms'] or 0) / 1000:.1f} s."
+            )
+    recurring = rh.get("recurring") or []
+    if recurring:
+        lines.append("Causes that come back, per team:")
+        for item in recurring:
+            lines.append(f"  - {item['team']}: {item['cause']} — {item['tests']} test(s).")
+    if not changing and not slow and not recurring:
+        lines.append("  Nothing failing, nothing slow, no cause to name.")
+    return lines
+
+
+def quality_page(folder: Any, report: Any = None, history: Any = None) -> str:
+    """The one page of Q7: what the test files and the report say, and the
+    things to do first.  Read only — nothing is written and no test is run.
     """
     health = test_file_health(folder)
     weak = health["weak"]
     skips = health["skipped"]
+    report_side = report_health(report, history) if report is not None else None
     lines = [f"Test health of {Path(str(folder))} — read only.", ""]
     lines.append(f"{health['files']} test file(s) scanned.")
     if skips:
@@ -249,8 +455,10 @@ def quality_page(folder: Any) -> str:
             lines.append(f"  - {item['path']}:{item['line']} {item['kind']}: {item['detail']}")
         if len(weak) > _MOST_LISTED:
             lines.append(f"  - … and {len(weak) - _MOST_LISTED} more.")
+    if report_side is not None:
+        lines += _report_lines(report_side)
     lines.append("")
-    things = _first_three(health)
+    things = _first_three(health, report_side)
     if not things:
         lines.append("Nothing to do first: no weak proofs, no skipped tests.")
     else:
@@ -263,7 +471,7 @@ def quality_page(folder: Any) -> str:
     return "\n".join(lines)
 
 
-__all__ = ["quality_page", "test_file_health"]
+__all__ = ["quality_page", "report_health", "test_file_health"]
 
 # The name starts with ``test``, so pytest would collect an importing test
 # module's reference to it as a test of its own; it is the API, not a test.

@@ -262,3 +262,175 @@ def test_the_parser_accepts_the_quality_command() -> None:
     assert args.subcommand == "quality"
     assert args.target == "some/folder"
     assert _parse_args(["quality"]).target is None
+
+
+# --------------------------------------------------------------------------
+# The report side: CI-6 history — results that change, slow tests, and the
+# causes that come back, per team.
+# --------------------------------------------------------------------------
+
+
+def _junit(folder: Path, suites) -> Path:
+    """A JUnit report; *suites* maps a suite (the team) name to its cases,
+    ``(name, status, time_seconds)`` or ``(name, status, time_seconds, message)``.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    parts = []
+    for suite_name, cases in suites.items():
+        for case in cases:
+            name, status, time_s = case[0], case[1], case[2]
+            message = case[3] if len(case) > 3 else "boom"
+            if status == "passed":
+                body = ""
+            elif status == "skipped":
+                body = "<skipped/>"
+            else:
+                body = f'<failure message="{message}">the trace</failure>'
+            parts.append(
+                f'<testsuite name="{suite_name}">'
+                f'<testcase name="{name}" classname="{suite_name}" time="{time_s}">{body}</testcase>'
+                "</testsuite>"
+            )
+    path = folder / "junit.xml"
+    path.write_text('<testsuites>' + "".join(parts) + "</testsuites>", encoding="utf-8")
+    return path
+
+
+def test_the_three_slowest_tests_are_named(tmp_path: Path) -> None:
+    from src.core.quality.health import report_health
+
+    report = _junit(
+        tmp_path / "ci",
+        {
+            "team-a": [
+                ("test_fast", "passed", "0.01"),
+                ("test_slow_one", "passed", "5.0"),
+                ("test_slow_two", "passed", "9.0"),
+                ("test_slow_three", "passed", "7.0"),
+            ]
+        },
+    )
+    health = report_health(report)
+    assert health["status"] == "ok"
+    assert [item["name"] for item in health["slow"]] == [
+        "test_slow_two",
+        "test_slow_three",
+        "test_slow_one",
+    ]
+    assert health["slow"][0]["duration_ms"] == 9000
+    assert health["slow"][0]["suite"] == "team-a"
+
+
+def test_a_flapping_test_is_named_as_changing_its_result(tmp_path: Path) -> None:
+    from src.core.quality.health import report_health
+
+    current = _junit(tmp_path / "current", {"team-a": [("test_busy", "failed", "1.0")]})
+    history = tmp_path / "history"
+    # The test passed, failed, passed — and fails again: its result changes.
+    _junit(history / "build-1", {"team-a": [("test_busy", "passed", "1.0")]})
+    _junit(history / "build-2", {"team-a": [("test_busy", "failed", "1.0")]})
+    _junit(history / "build-3", {"team-a": [("test_busy", "passed", "1.0")]})
+
+    health = report_health(current, history=history)
+    assert health["history"] == "builds"
+    changing = [item for item in health["changing"] if item["name"] == "test_busy"]
+    assert len(changing) == 1
+    assert changing[0]["kind"] == "flapping"
+
+
+def test_a_cause_that_comes_back_is_named_per_team(tmp_path: Path) -> None:
+    from src.core.quality.health import report_health
+
+    # team-a's failure failed since an earlier build: its cause comes back.
+    # team-b's failure is new: its cause does not come back.
+    current = _junit(
+        tmp_path / "current",
+        {
+            "team-a": [("test_regression", "failed", "1.0", "db locked")],
+            "team-b": [("test_new", "failed", "1.0", "timeout")],
+        },
+    )
+    history = tmp_path / "history"
+    _junit(history / "build-1", {"team-a": [("test_regression", "passed", "1.0")]})
+    _junit(
+        history / "build-2",
+        {
+            "team-a": [("test_regression", "failed", "1.0", "db locked")],
+            "team-b": [("test_new", "passed", "1.0")],
+        },
+    )
+
+    health = report_health(current, history=history)
+    teams = {item["team"] for item in health["recurring"]}
+    assert "team-a" in teams
+    assert "team-b" not in teams
+    entry = next(item for item in health["recurring"] if item["team"] == "team-a")
+    assert "db" in entry["cause"].lower()
+    assert entry["tests"] >= 1
+
+
+def test_a_single_report_says_history_is_needed(tmp_path: Path) -> None:
+    from src.core.quality.health import report_health
+
+    report = _junit(tmp_path / "ci", {"team-a": [("test_one", "failed", "1.0")]})
+    health = report_health(report)
+    assert health["status"] == "ok"
+    assert health["changing"] == []
+    assert health["recurring"] == []
+    assert health["history"] is None
+    assert "history" in health["next"]
+
+
+def test_a_report_with_no_cases_says_so(tmp_path: Path) -> None:
+    from src.core.quality.health import report_health
+
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    health = report_health(empty)
+    assert health["status"] == "no-report"
+    assert health["source"] == str(empty)
+
+
+# --------------------------------------------------------------------------
+# The one page carries the report side when a report is given, and the
+# newest regression comes before the weak tests.
+# --------------------------------------------------------------------------
+
+
+def test_the_page_carries_the_report_side(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    _thin_and_slow(repo)
+    current = _junit(tmp_path / "ci", {"team-a": [("test_busy", "failed", "1.0")]})
+    history = tmp_path / "history"
+    _junit(history / "build-1", {"team-a": [("test_busy", "passed", "1.0")]})
+    _junit(history / "build-2", {"team-a": [("test_busy", "failed", "1.0")]})
+    _junit(history / "build-3", {"team-a": [("test_busy", "passed", "1.0")]})
+
+    from src.core.quality.health import quality_page
+
+    page = quality_page(repo, report=current, history=history)
+    assert "Tests whose result changes" in page
+    assert "test_busy" in page
+    assert "Slow tests" in page
+    assert "Three things to do first:" in page
+
+
+def test_a_new_regression_comes_before_the_weak_tests(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    (repo / "tests" / "test_thin.py").write_text(
+        "def test_thin():\n    value = 1\n", encoding="utf-8"
+    )
+    current = _junit(tmp_path / "ci", {"team-a": [("test_broke", "failed", "1.0")]})
+    history = tmp_path / "history"
+    _junit(history / "build-1", {"team-a": [("test_broke", "passed", "1.0")]})
+
+    from src.core.quality.health import quality_page
+
+    page = quality_page(repo, report=current, history=history)
+    things = page.split("to do first:", 1)[1]
+    lines = [line.strip() for line in things.splitlines() if line.strip()]
+    assert lines, "the page names the things to do first"
+    first = lines[0]
+    assert first.startswith("1.")
+    assert "test_broke" in first
+    assert "regression" in first.lower()
