@@ -1,0 +1,90 @@
+# Work order 5, 2026-12-31
+
+Written by the night-4 agent at the owner's request: the tasks left after
+night 4, sent to be solved. The review of night 4 is pending — the owner
+will review it later with behaviour. The TASKLIST statuses (FA26-F2 and
+FA26-F3 are done on `feat/night-4`, unmerged) are set by that review, not
+by this file.
+
+## Rules
+
+1. Branch from `origin/main`, unless the review says to build on
+   `feat/night-4` (night 4's work — D2–D7 and the regression fix `4502f598`
+   — is pushed but unmerged). Push after every ticket. Never `main`.
+2. The rules of `AGENTS.md`, SEC-3 and SEC-4 hold: a program is started by
+   `trusted_program(name)` or in the sandbox. No file-size limit raised, no
+   linter rule switched off, no existing test changed to make it pass, no
+   timeout made longer, nothing skipped.
+3. Test-first: the named test fails for the right reason, then the code,
+   then five inputs of your own that a real user would type. A ticket that
+   does not work after three honest tries, or 90 minutes without progress,
+   is left with a note, and the next one starts.
+4. Per commit: the tests of the changed area plus `python scripts/gates.py
+   lint`, `types`, and the four invariant suites (module sizes, dead code,
+   documentation and CI contracts, hygiene). One full run at the end,
+   nothing else running:
+   `python -m pytest tests/unit tests/integration tests/acceptance tests/e2e
+   -q -n auto --dist loadfile -p no:cacheprovider -p no:logging
+   --timeout=180 -m "not real_llm and not strata and not basalt and not
+   quarantine"`. A test failing only in parallel runs alone three times and
+   both results are written down.
+5. Windows machine: `PYTHONIOENCODING=utf-8` for python output; the sandbox
+   falls back to plain subprocess with a warning — tests tolerate it.
+
+## N1 — The long command shown whole: the race deferred twice — P1
+
+`tests/unit/test_review_of_night_3.py::test_a_long_command_is_shown_whole_before_the_yes`
+fails 3/3 alone on this machine — at `origin/main` (`d0fe71f8`, recorded in
+the D3 entry of REPORT-4) and at `feat/night-4` (`4502f598`, ~4.5 s each
+run). It is not a flake and not a night-4 regression. The D3 entry names
+the cause: the test reads `harness.app.permissions` right after `say` while
+its sibling tests wait with `_wait_until`. Decide which is wrong — the
+test's race or the code's ordering — fix it so a long command is shown
+whole before the yes, and the test is green on three consecutive runs. It
+touches the TUI/ACP window (`tui/`, `tests/e2e/`) — coordinate with the
+owner about who owns that window.
+
+## N2 — FA26-F8: the write_file diff shows the text before formatting — P3
+
+TASKLIST, FA26-F8 / P3 / open: the receipt's diff for a `write_file` shows
+the text before the project's formatting ran. Test:
+`tests/unit/test_write_receipt_matches_disk.py`. The TASKLIST entry holds
+the implementation instructions and closure evidence; this work order only
+sends it.
+
+## N3 — The SM sequence — P0 then P1
+
+The TASKLIST's "small-model goal" working order: SM-1 (P0), SM-2 (P0),
+then SM-4 … SM-8 (P1). The work order is `docs/plans/tui/WORK-ORDERS.md`.
+One note before SM-1: its first step — D1 of work order 4 — was done
+elsewhere and never landed on `main`; re-land it or redo it before the
+bench work. SM-3, SM-9 and SM-10 say "owner starts the run" — they are not
+sendable without the owner.
+
+## N4 — The parallel full run flakes — P2
+
+The canonical parallel full run flakes tests that pass alone on this
+machine (REPORT-3 and REPORT-4 record the practice):
+
+- `tests/unit/test_bash_relative_executable_resolution.py::test_real_spawn_relative_resolves_against_parent_cwd_absolute_does_not`
+  — failed in both of night 4's full runs, 3/3 pass alone in ~0.3 s.
+- `tests/e2e/test_tui_served_model.py::test_the_saved_model_is_there_nothing_happens`
+  and `tests/unit/test_provider_settings_retry.py::test_connect_dialog_keeps_draft_until_saved[True]`
+  and `tests/e2e/test_tui_one_question.py::test_one_question_and_one_line[alt+n-Denied-size0]`
+  — flaked in one of night 4's full runs, passed in the next.
+- The two recorded CPU-contention tests:
+  `test_display_settings_failure_keeps_dialog_open` and
+  `test_hello_creates_no_project_and_asks_nothing`.
+
+Give the timing-sensitive waits a stable form (wait on the event, not the
+clock) or record why each must stay a flake. Most are in `tests/e2e/` and
+`tui/` — the other agent's window. (N1's test is a race, not a flake; it is
+not in this list.)
+
+## What is not a ticket
+
+- The D2 lifetime regression: found by the full run, fixed on
+  `feat/night-4` (`4502f598`), pinned by
+  `tests/unit/test_authored_content_credit.py::test_write_knowledge_outlives_one_message`.
+  Nothing to send.
+- The TASKLIST statuses: set by the review of night 4, not by this file.
