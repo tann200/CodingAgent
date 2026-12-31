@@ -25,6 +25,12 @@ def add_mcp_subcommands(subparsers: Any) -> None:
     mcp_status.add_argument("--json", action="store_true")
     mcp_status.add_argument("--live", action="store_true", help="Include live manager state when available.")
 
+    mcp_search = mcp_sub.add_parser(
+        "search", help="Search the official MCP registry (registry.modelcontextprotocol.io) by name."
+    )
+    mcp_search.add_argument("query", help="At least 3 characters: the registry searches server names by substring.")
+    mcp_search.add_argument("--json", action="store_true")
+
     mcp_add = mcp_sub.add_parser("add", help="Add an MCP server with optional policy hints.")
     mcp_add.add_argument("name")
     mcp_add.add_argument("cmd", nargs=argparse.REMAINDER)

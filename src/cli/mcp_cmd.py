@@ -29,6 +29,8 @@ def run_mcp(args: Any) -> int:
         return _list_servers(workdir, as_json)
     if sub == "status":
         return _status_servers(workdir, as_json, bool(getattr(args, "live", False)))
+    if sub == "search":
+        return _search_registry(args, as_json)
     if sub == "add":
         return _add_server(workdir, args)
     if sub == "init":
@@ -174,6 +176,52 @@ def _status_servers(workdir: str, as_json: bool, live: bool) -> int:
     for server in servers:
         suffix = " [disabled]" if not server["enabled"] else ""
         print(f"  - {server['name']} ({server['transport']}, {server['exposure']}){suffix}")
+    return 0
+
+
+def _search_registry(args: Any, as_json: bool) -> int:
+    """MCP-5: ``codingagent mcp search NAME`` — the official registry, by name.
+
+    The search happens only because the user asked.  Every result names the
+    maker, the source and the command of the server: being listed says
+    nothing about safety.  No connection to the registry is an ordinary
+    message (exit 0), not an error; a too-short query is a usage error.
+    """
+    from src.core.mcp.registry_search import search_registry
+
+    query = str(getattr(args, "query", "") or "")
+    result = search_registry(query)
+    status = str(result.get("status") or "error")
+    if as_json:
+        print_json(result)
+        if status == "short-query":
+            return 2
+        return 0 if status in ("ok", "unreachable") else 1
+    if status == "short-query":
+        print(str(result.get("message") or ""), file=sys.stderr)
+        return 2
+    if status in ("unreachable", "error"):
+        print(str(result.get("message") or "The registry could not be read."))
+        return 0 if status == "unreachable" else 1
+    results = list(result.get("results") or [])
+    if not results:
+        print(str(result.get("message") or f"No server in the registry matches {query!r}."))
+        return 0
+    print(f"{len(results)} of {result.get('total', len(results))} registry match(es) for {query!r}:")
+    for entry in results:
+        deprecated = " [deprecated]" if entry.get("status") == "deprecated" else ""
+        print(f"  - {entry.get('name')} {entry.get('version')}{deprecated}")
+        if entry.get("description"):
+            print(f"    {entry['description']}")
+        print(f"    maker:   {entry.get('maker')} ({entry.get('source')})")
+        if entry.get("command"):
+            print(f"    command: {entry['command']}")
+        if entry.get("env"):
+            print(f"    needs:   {', '.join(entry['env'])} (environment variable names)")
+        print(f"    add:     {entry.get('add')}")
+    if result.get("truncated"):
+        print("The registry holds more matches; the search stopped at the page limit.")
+    print("Being listed says nothing about safety: check the maker and the command before adding.")
     return 0
 
 

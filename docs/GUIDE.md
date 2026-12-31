@@ -348,6 +348,21 @@ An imported server gets the same policy and the same asking before a change
 as one added by hand. The `/mcp` screen has no import flow yet; the command
 above is the way in.
 
+Servers the makers publish to the official MCP registry can be found by name
+instead of retyped. The search goes to `registry.modelcontextprotocol.io`
+only when you ask, and every result shows the maker, the source and the
+command the server would run under, with its required environment names and
+the exact line that adds it:
+
+```bash
+codingagent mcp search filesystem
+codingagent mcp search filesystem --json
+```
+
+A search name needs at least three characters. Being listed says nothing
+about safety — check the maker and the command before adding. No connection
+to the registry is an ordinary message, not an error.
+
 An added server does not flood the model. It becomes a tool group without a
 pack: its own name is one line in `load_tool_group`, and its tools arrive
 only when the model asks for that group — read-only tools first, decided at
