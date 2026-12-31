@@ -488,16 +488,25 @@ def _is_context_overflow(error_msg: str) -> bool:
     return sum(1 for p in partial_patterns if p in low) >= 2
 
 
-def _plan_mode_blocks(orchestrator: Any, tool_name: str) -> bool:
-    """Return True when plan-mode is active and the tool is blocked pending approval."""
+def _plan_mode_blocks(orchestrator: Any, tool_name: str, tool_args: Optional[dict] = None) -> bool:
+    """Return True when plan-mode is active and the tool is blocked pending approval.
+
+    TUI-9: a write that only touches a plan document is not blocked.
+    """
     try:
         pm = getattr(orchestrator, "plan_mode", None)
         if pm and getattr(pm, "enabled", False):
             approved = getattr(orchestrator, "_plan_mode_approved", None)
             if approved is not True:
-                from src.core.orchestration.plan_mode import PlanMode
+                from src.core.orchestration.plan_mode import (
+                    PlanMode,
+                    writes_only_plan_document,
+                )
 
-                return tool_name in PlanMode.BLOCKED_TOOLS
+                return (
+                    tool_name in PlanMode.BLOCKED_TOOLS
+                    and not writes_only_plan_document(tool_name, tool_args)
+                )
     except Exception:
         pass
     return False

@@ -413,7 +413,7 @@ async def frontier_loop_node(
             if tool_calls and orchestrator:
                 for tc in tool_calls:
                     tool_name, tool_args = _normalize_tool_call(tc)
-                    if tool_name and _plan_mode_blocks(orchestrator, tool_name):
+                    if tool_name and _plan_mode_blocks(orchestrator, tool_name, tool_args):
                         logger.info("frontier_loop_node: plan-mode blocked '%s' — suspending", tool_name)
                         return build_plan_mode_blocked_exit(
                             tool_name=tool_name, tool_args=tool_args, history=history,

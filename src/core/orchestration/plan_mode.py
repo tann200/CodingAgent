@@ -1,11 +1,43 @@
 """
 Plan Mode for blocking write tools until plan approval.
+
+TUI-9: plan mode may write plan documents, and only those -- a write
+whose path is a markdown file under a ``plans`` directory is not held
+back; everything else waits for approval.  Both gates (the loop gate
+and the pipeline gate) take the rule from this module.
 """
 
 import logging
-from typing import Optional, Dict, Any
+from pathlib import PurePosixPath
+from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
+
+#: Tools whose ``path`` argument decides what they write (TUI-9).
+_PATH_WRITE_TOOLS = frozenset({
+    "write_file", "create_file", "edit_file_atomic",
+    "edit_by_line_range", "multiedit",
+})
+
+#: Plan documents are markdown files under a ``plans`` directory.
+_PLAN_DOCUMENT_SUFFIXES = (".md", ".markdown")
+
+
+def is_plan_document(path: str) -> bool:
+    """Whether *path* is a markdown file under a ``plans`` directory."""
+    if not path:
+        return False
+    parts = PurePosixPath(str(path).replace("\\", "/")).parts
+    if not parts or not parts[-1].lower().endswith(_PLAN_DOCUMENT_SUFFIXES):
+        return False
+    return "plans" in parts[:-1]
+
+
+def writes_only_plan_document(tool_name: str, args: Optional[Dict[str, Any]]) -> bool:
+    """TUI-9: whether this write touches only a plan document."""
+    if tool_name not in _PATH_WRITE_TOOLS or not isinstance(args, dict):
+        return False
+    return is_plan_document(str(args.get("path") or ""))
 
 
 class PlanMode:
@@ -56,9 +88,12 @@ class PlanMode:
         """Set the pending plan for approval."""
         self.pending_plan = plan
 
-    def is_blocked(self, tool_name: str) -> bool:
-        """Check if tool is blocked in plan mode."""
-        return self.enabled and tool_name in self.BLOCKED_TOOLS
+    def is_blocked(self, tool_name: str, args: Optional[Dict[str, Any]] = None) -> bool:
+        """Check if tool is blocked in plan mode.  A write that only
+        touches a plan document is not blocked (TUI-9)."""
+        if not self.enabled or tool_name not in self.BLOCKED_TOOLS:
+            return False
+        return not writes_only_plan_document(tool_name, args)
 
     def get_status(self) -> Dict[str, Any]:
         """Get current plan mode status."""

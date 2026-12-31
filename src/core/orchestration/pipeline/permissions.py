@@ -67,10 +67,16 @@ _ACTIVE_AGENT_CTX: ContextVar[Optional[Any]] = ContextVar(
 )
 
 
-def _check_plan_mode_guard(orch: Any, name: str) -> Optional[Dict[str, Any]]:
-    """Block write tools when plan mode is active and not yet approved."""
+def _check_plan_mode_guard(orch: Any, name: str, args: Optional[dict] = None) -> Optional[Dict[str, Any]]:
+    """Block write tools when plan mode is active and not yet approved.
+
+    TUI-9: a write that only touches a plan document is not blocked.
+    """
     try:
-        from src.core.orchestration.plan_mode import PlanMode
+        from src.core.orchestration.plan_mode import (
+            PlanMode,
+            writes_only_plan_document,
+        )
 
         plan_mode = getattr(orch, "plan_mode", None)
         if (
@@ -79,6 +85,8 @@ def _check_plan_mode_guard(orch: Any, name: str) -> Optional[Dict[str, Any]]:
             and name in PlanMode.BLOCKED_TOOLS
         ):
             if getattr(orch, "_plan_mode_approved", None) is not True:
+                if writes_only_plan_document(name, args):
+                    return None
                 return {
                     "ok": False,
                     "error": (

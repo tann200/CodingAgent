@@ -158,7 +158,7 @@ def execute_tool_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
         rule_refusal(orch, name, args),  # S9: the rules of this project, before the edit
         _check_read_before_write(orch, name, args, WRITE_TOOLS_REQUIRING_READ),
         _check_workspace_scope_guard(orch, name, args, WRITE_TOOLS_REQUIRING_READ),
-        _check_plan_mode_guard(orch, name),
+        _check_plan_mode_guard(orch, name, args),
         _check_explore_mode_guard(orch, name),
         _check_permission_mode_guard(orch, name, args),
     ):
@@ -192,7 +192,7 @@ def execute_tool_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
             rule_refusal(orch, name, args),  # S9: the rules of this project, before the edit
             _check_read_before_write(orch, name, args, WRITE_TOOLS_REQUIRING_READ),
             _check_workspace_scope_guard(orch, name, args, WRITE_TOOLS_REQUIRING_READ),
-            _check_plan_mode_guard(orch, name),
+            _check_plan_mode_guard(orch, name, args),
             _check_explore_mode_guard(orch, name),
             _check_permission_mode_guard(orch, name, args),
         ):
