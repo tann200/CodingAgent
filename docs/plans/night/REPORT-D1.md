@@ -108,3 +108,33 @@ Written by CodingAgent with qwen4 without a window: 8.6 minutes, 74 turns, no he
 - What a file does not say was printed as 0 ("claimed-wrong" of CodingAgent in pack files, timeouts of the old form). It is a dash now.
 
 What the run showed about CodingAgent itself: HL-9, HL-10 and HL-11 in the [task list](../../TASKLIST.md).
+
+## Re-landed on `feat/night-5` (2026-12-31)
+
+NIGHT-5's N3 named this commit as SM-1's prerequisite — "re-land it or redo
+it before the bench work". Re-landed as `0b98c4ff`: `git cherry-pick -x
+1d05d088` from `origin/review/night` onto `origin/main` (`d0fe71f8`). It
+applied clean — the intervening `75fe6d4d` touches only
+`tests/e2e/test_tui_menu_focus.py`, which this commit does not touch.
+
+Verified on the new branch, nothing else running:
+
+- `test_bench_summary_metrics.py`, `test_unfinished_closing_words.py`,
+  `test_change_areas.py`: **67 passed**.
+- `test_change_questions.py`, `test_change_scenarios.py` (the change-review
+  patterns, including the `median_tokens` fix): **46 passed**.
+- `scripts/gates.py lint` and `types`: all gates passed. Module sizes, dead
+  code, documentation and CI contracts, hygiene invariants: **42 passed**.
+
+The TASKLIST lines that landed with the commit were accurate on the branch
+at the time: SM-1 done (written by CodingAgent with qwen4 as D1, reviewed
+by Claude, re-landed here), and HL-9, HL-10, HL-11 open.
+
+Update (2026-12-31, later the same day): `main` was fast-forwarded to
+`origin/review/night` (`4b1c6d20`) once its GitHub checks went green — the
+owner directed the update. SM-1 (`1d05d088`) is on main natively now, so
+the re-land cherry-pick is no longer needed: `feat/night-5` was reset to
+the new main and carries only this record. HL-9, HL-10 and HL-11 were
+closed on `review/night` by `f8dca6fd` and are done on main. The one full
+run of the branch follows at the end of its next ticket batch, per the
+night rules.
