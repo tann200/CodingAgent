@@ -124,6 +124,16 @@ def parse_args(argv: list) -> argparse.Namespace:
     status_parser.add_argument("--untrusted", action="store_false", dest="trusted")
     status_parser.add_argument("--json", action="store_true")
 
+    # FA26-21: `trace` subcommand — read a run's journal: what it did, why, and what came of it.
+    trace_parser = subparsers.add_parser(
+        "trace", help="Print a run's journal: what it did, why, and what came of it."
+    )
+    trace_parser.add_argument("run", metavar="RUN", nargs="?", default=None)
+    trace_parser.add_argument("--workdir", metavar="DIR", default=None)
+    trace_parser.add_argument("--file", metavar="PATH", default=None, help="Show only the steps that touched PATH.")
+    trace_parser.add_argument("--failed", action="store_true", help="Show only what failed or was refused.")
+    trace_parser.add_argument("--json", action="store_true")
+
     # Deliverable 3: `setup` subcommand — guided first-run local setup
     setup_parser = subparsers.add_parser(
         "setup",

@@ -766,3 +766,157 @@ def test_record_model_call_survives_a_broken_response() -> None:
     orch.working_dir = ""  # no journal possible; the call must still be safe
     assert rj.record_model_call(orch, turn=1, response=None) is False
     assert rj.record_model_call(orch, turn=1, response={"usage": "garbage"}) is False
+
+
+# ---------------------------------------------------------------------------
+# Part B: `codingagent trace [RUN]`
+# ---------------------------------------------------------------------------
+
+
+def _step_events(out: str) -> list:
+    """The event column of every step line, in order."""
+    return [
+        line[21:39].strip()
+        for line in out.splitlines()
+        if line.startswith("2")  # timestamped step lines start with the year
+    ]
+
+
+def _journal_with(tmp_path: Path) -> str:
+    """A small finished run: start, an allowed call, a change, end."""
+    orch = _FakeOrch(tmp_path)
+    run_id = rj.begin_run(orch, task="work")
+    rj.record_tool_call(
+        orch, tool="read_file", args={"path": "b.py"}, decision="allow",
+        result_ok=True, tool_call_id="c1",
+    )
+    rj.record_file_change(
+        orch,
+        {"path": "a.py", "change": "modified", "digest_before": "d1",
+         "digest_after": "d2", "tool": "write_file"},
+        tool_call_id="c1",
+    )
+    rj.end_run(orch, "completed", reason="all good")
+    return run_id
+
+
+def test_trace_prints_the_steps_in_order(
+    tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    from src.cli.arg_parser import parse_args
+    from src.cli.trace_cmd import run_trace
+
+    run_id = _journal_with(tmp_path)
+    args = parse_args(["trace", "--workdir", str(tmp_path)])
+    assert run_trace(args) == 0
+
+    out = capsys.readouterr().out
+    assert _step_events(out) == ["start", "tool_call", "file_change", "end"]
+    assert run_id in out
+    assert "a.py" in out and "b.py" in out
+    assert "completed" in out
+
+
+def test_trace_file_filter_shows_only_what_touched_the_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    from src.cli.arg_parser import parse_args
+    from src.cli.trace_cmd import run_trace
+
+    _journal_with(tmp_path)
+    args = parse_args(["trace", "--file", "a.py", "--workdir", str(tmp_path)])
+    assert run_trace(args) == 0
+
+    out = capsys.readouterr().out
+    assert _step_events(out) == ["file_change"]
+    assert "b.py" not in out
+
+
+def test_trace_failed_filter_shows_only_what_failed_or_was_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    from src.cli.arg_parser import parse_args
+    from src.cli.trace_cmd import run_trace
+
+    orch = _FakeOrch(tmp_path)
+    rj.begin_run(orch, task="work")
+    rj.record_tool_call(
+        orch, tool="read_file", args={"path": "ok.py"}, decision="allow",
+        result_ok=True, tool_call_id="c1",
+    )
+    rj.record_tool_call(
+        orch, tool="write_file", args={"path": "bad.py"}, decision="refused",
+        reason="never read it", result_ok=False, tool_call_id="c2",
+    )
+    rj.record_verification(
+        orch,
+        {"tool": "pytest", "status": "failed", "checked": ["bad.py"],
+         "failures": ["test_x"]},
+    )
+    rj.end_run(orch, "completed", reason="done")
+
+    args = parse_args(["trace", "--failed", "--workdir", str(tmp_path)])
+    assert run_trace(args) == 0
+
+    out = capsys.readouterr().out
+    assert _step_events(out) == ["tool_call", "verification"]
+    assert "never read it" in out
+    assert "ok.py" not in out
+
+
+def test_trace_json_is_for_scripts(
+    tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    import json
+
+    from src.cli.arg_parser import parse_args
+    from src.cli.trace_cmd import run_trace
+
+    run_id = _journal_with(tmp_path)
+    args = parse_args(["trace", "--json", "--workdir", str(tmp_path)])
+    assert run_trace(args) == 0
+
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["run"] == run_id
+    assert payload["stopped"] is False
+    assert [e["event"] for e in payload["entries"]] == [
+        "start", "tool_call", "file_change", "end",
+    ]
+
+
+def test_trace_marks_a_stopped_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    from src.cli.arg_parser import parse_args
+    from src.cli.trace_cmd import run_trace
+
+    orch = _FakeOrch(tmp_path)
+    rj.begin_run(orch, task="work")
+    rj.record_tool_call(
+        orch, tool="bash", args={"command": "ls"}, decision="allow",
+        result_ok=True, tool_call_id="c1",
+    )
+    # The run is killed here: no end event.
+
+    args = parse_args(["trace", "--workdir", str(tmp_path)])
+    assert run_trace(args) == 0
+    out = capsys.readouterr().out
+    assert "(stopped: no end event)" in out
+
+
+def test_trace_without_a_journal_says_so(
+    tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    from src.cli.arg_parser import parse_args
+    from src.cli.trace_cmd import run_trace
+
+    args = parse_args(["trace", "--workdir", str(tmp_path)])
+    assert run_trace(args) == 1
+    assert "No runs recorded" in capsys.readouterr().err
+
+    run_id = _journal_with(tmp_path)
+    args = parse_args(["trace", "20200101-000000-zz9999", "--workdir", str(tmp_path)])
+    assert run_trace(args) == 1
+    err = capsys.readouterr().err
+    assert "No journal for run" in err
+    assert run_id in err  # the hint lists the runs that do exist
