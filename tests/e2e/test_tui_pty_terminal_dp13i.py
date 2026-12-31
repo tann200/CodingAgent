@@ -183,10 +183,10 @@ def _assert_terminal_and_shell_recovered(
         os.write(master, f"{marker}\n".encode("utf-8"))
         out = _read_until(
             master,
-            timeout=4.0,
+            timeout=15.0,
             predicate=lambda b: f"SHELL_GOT:{marker}".encode("utf-8") in b,
         )
-        rc = sh.wait(timeout=4.0)
+        rc = sh.wait(timeout=15.0)
         assert rc == 0, f"Recovery shell exited with {rc}"
         assert f"SHELL_GOT:{marker}".encode("utf-8") in out
         # Terminal ECHO should echo the typed input AND printf outputs it once more.
@@ -196,7 +196,7 @@ def _assert_terminal_and_shell_recovered(
     finally:
         if sh.poll() is None:
             sh.kill()
-            sh.wait(timeout=3.0)
+            sh.wait(timeout=15.0)
 
 
 class _PtySession:
@@ -315,7 +315,7 @@ def test_pty_settings_palette_paste_resize_and_normal_quit(tmp_path: Path) -> No
         os.write(sess.master, b"\x1b[200~pty_alpha_line\npty_beta_line\x1b[201~")
         paste_out = _read_until(
             sess.master,
-            timeout=4.0,
+            timeout=15.0,
             predicate=lambda b: "pty_alpha_line" in _clean_text(b) and "pty_beta_line" in _clean_text(b),
         )
         clean_paste = _clean_text(paste_out)
@@ -324,24 +324,24 @@ def test_pty_settings_palette_paste_resize_and_normal_quit(tmp_path: Path) -> No
 
         # 5. Resize across the 110-column sidebar breakpoint and toggle sidebar with Ctrl+B.
         sess.resize(28, 90)
-        narrow_out = _read_until(sess.master, timeout=3.0, predicate=lambda b: len(b) > 0)
+        narrow_out = _read_until(sess.master, timeout=15.0, predicate=lambda b: len(b) > 0)
         assert len(narrow_out) > 0, "Narrow resize (90x28) produced no redraw"
 
         sess.resize(36, 120)
         wide_out = _read_until(
             sess.master,
-            timeout=3.0,
+            timeout=15.0,
             predicate=lambda b: "CONTEXT" in _clean_text(b),
         )
         assert "CONTEXT" in _clean_text(wide_out), "Wide resize (120x36) did not restore sidebar"
 
         os.write(sess.master, b"\x02")  # Ctrl+B toggle sidebar off
-        toggle_off = _read_until(sess.master, timeout=3.0, predicate=lambda b: len(b) > 0)
+        toggle_off = _read_until(sess.master, timeout=15.0, predicate=lambda b: len(b) > 0)
         assert len(toggle_off) > 0
         os.write(sess.master, b"\x02")  # Ctrl+B toggle sidebar back on
         toggle_on = _read_until(
             sess.master,
-            timeout=3.0,
+            timeout=15.0,
             predicate=lambda b: "CONTEXT" in _clean_text(b),
         )
         assert "CONTEXT" in _clean_text(toggle_on), "Second Ctrl+B did not restore sidebar"

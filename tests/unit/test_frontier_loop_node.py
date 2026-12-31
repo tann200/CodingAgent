@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import tempfile
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -32,6 +33,10 @@ from src.core.orchestration.graph.nodes.frontier_loop_node import (
 # Helpers
 # ---------------------------------------------------------------------------
 
+#: Not the whole /tmp: the node indexes its project.
+_EMPTY_PROJECT = tempfile.mkdtemp(prefix="empty_project_")
+
+
 def _make_state(**kwargs) -> dict:
     defaults = {
         "task": "Write hello.py",
@@ -43,7 +48,7 @@ def _make_state(**kwargs) -> dict:
         "next_action": None,
         "files_read": {},
         "tool_last_used": {},
-        "working_dir": "/tmp",
+        "working_dir": _EMPTY_PROJECT,
         "analyst_findings": "",
     }
     defaults.update(kwargs)
@@ -73,7 +78,7 @@ def _make_orchestrator(tool_result: dict | None = None) -> MagicMock:
     orch = MagicMock()
     orch.event_bus = MagicMock()
     orch.plan_mode = None
-    orch.working_dir = "/tmp"
+    orch.working_dir = _EMPTY_PROJECT
     orch.tool_registry = MagicMock()
     orch.tool_registry.get_openai_functions.return_value = []
     orch.execute_tool = MagicMock(return_value=tool_result or {"ok": True, "output": "done"})

@@ -20,6 +20,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import threading
 from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
@@ -161,7 +162,8 @@ def test_a_read_that_keeps_failing_writes_nothing(
     stored = json.loads(prefs_file.read_bytes())  # read_text is blocked here
     assert "new_key" not in stored  # the change was not written over the file
     assert stored["selected_model_provider"] == "desk"
-    failures = [r for r in caplog.records if "could not be read" in r.getMessage()]
+    # A thread that an earlier test left may read too; it is not this call.
+    failures = [r for r in caplog.records if "could not be read" in r.getMessage() and r.thread == threading.get_ident()]
     assert len(failures) == 1, "one line tells the user about the failed read"
 
 
