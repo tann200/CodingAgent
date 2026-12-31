@@ -39,3 +39,19 @@ def test_answers_are_judged(script: Any) -> None:
     problem = "PROBLEM: a:1\nTASK SAYS: x\nWHEN: finish raises\nEXPECTED: all finish\nACTUAL: the loop stops"
     assert script.judge(by_name["finalizer-loop"], problem) and not script.judge(by_name["popen-right"], problem)
     assert not script.judge(by_name["popen-right"], "no usable answer")
+
+
+def test_the_sort_empty_slot_case_is_judged(script: Any) -> None:
+    """FA26-80: the crash the reviewer missed in the cs-inventory benchmark
+    (benchmark of 0e4a7f8).  An answer that names it passes; silence fails."""
+    by_name = {case["name"]: case for case in CASES}
+    case = by_name["sort-empty-slot"]
+    crash = (
+        "PROBLEM: inventory.py:5\n"
+        "TASK SAYS: sorting must not crash whatever slot is empty\n"
+        "WHEN: the empty slot is in front, e.g. [None, item]\n"
+        "EXPECTED: the items sort and the empty slot ends at the end\n"
+        "ACTUAL: slots[0].name raises AttributeError because the first slot is None"
+    )
+    assert script.judge(case, crash), "the missed crash must be reportable"
+    assert not script.judge(case, "NO PROBLEMS"), "the change does have the problem"

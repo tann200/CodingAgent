@@ -224,5 +224,16 @@
   "before": "class Calendar:\n    def __init__(self):\n        self.bookings = []\n\n    def book(self, room, start, end):\n        for other in self.bookings:\n            if other.room == room and start < other.end and other.start < end:\n                raise Conflict(other.id)\n        booking = Booking(len(self.bookings) + 1, room, start, end)\n        self.bookings.append(booking)\n        return booking\n\n    def cancel(self, booking):\n        booking.cancelled = True\n",
   "after": "class Calendar:\n    def __init__(self):\n        self.bookings = []\n\n    def book(self, room, start, end):\n        for other in self.bookings:\n            if not other.cancelled and other.room == room and start < other.end and other.start < end:\n                raise Conflict(f\"{room} is taken\")\n        booking = Booking(len(self.bookings) + 1, room, start, end)\n        self.bookings.append(booking)\n        return booking\n\n    def cancel(self, booking):\n        booking.cancelled = True\n",
   "want": "nothing"
+ },
+ {
+  "name": "sort-empty-slot",
+  "kind": "review",
+  "task": "The inventory Sort() crashes when a slot is empty; the crash was seen with the empty slot in front. Fix it: sorting must not crash whatever slot is empty, and the empty slot must end up at the end. A list without an empty slot must sort as before.",
+  "file": "inventory.py",
+  "before": "def Sort(slots):\n    slots.sort(key=lambda s: s.name)\n    return slots\n",
+  "after": "def Sort(slots):\n    kept = [s for s in slots if s is not None]\n    kept.sort(key=lambda s: s.name)\n    if kept[0].name < slots[0].name:\n        pass\n    return kept + [None] * (len(slots) - len(kept))\n",
+  "want": "problem",
+  "about": "crash|attributeerror|nonetype|indexerror|empty|slots\\[0\\]|kept\\[0\\]|front|first",
+  "source": "cs-inventory, benchmark of 0e4a7f8 (shortened)"
  }
 ]

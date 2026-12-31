@@ -155,6 +155,19 @@ def test_a_project_cannot_choose_the_reviewer() -> None:
     assert {"reviewer", "quality_steps"} <= set(config_loader._UNTRUSTED_WORKSPACE_PRIVILEGED_KEYS)
 
 
+def test_the_instructions_anchor_each_problem_to_a_case_the_task_names() -> None:
+    """FA26-80: in the cs-inventory benchmark the reviewer spent two of its
+    remarks on cases the task does not name.  The instructions must say that
+    a problem is about a case the task names, directly or as an obvious
+    instance -- and that the first position of a list is checked for being
+    empty, the position the missed crash sat in."""
+    from src.core.orchestration.graph.reviewer import build_review_prompt
+
+    prompt = build_review_prompt("fix the sort", "a diff", [])
+    assert "a case the task names" in prompt, "the anchoring clause"
+    assert "the first slot is empty" in prompt, "the empty-first-position check"
+
+
 def test_wrong_settings_fall_back(settings: Any) -> None:
     settings["reviewer"] = {"model": 5, "provider": " "}
     assert reviewer_settings().enabled and reviewer_settings().model is None

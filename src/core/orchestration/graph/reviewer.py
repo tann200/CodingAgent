@@ -62,6 +62,9 @@ a case that a new condition skips, a step that fails halfway, an input that is e
 missing, repeated or of another kind, or existing behavior that the change breaks.
 For each loop and each call that can fail, ask what is left undone when it fails in the
 middle, and whether the task still holds then.
+Then check the positions the task can name: for each access to the first element, ask
+what happens when the first slot is empty, and follow every empty or missing input to
+the line where the code crashes.
 Do not report a problem that rests on a guess about code that you cannot see.
 Be certain. Follow the code around the change before you call something a bug: what looks
 wrong alone can be right there. Do not invent hypothetical problems and do not report code
@@ -69,6 +72,9 @@ that the change did not touch. A wrong report does more harm than a missed one.
 Do not report style, naming, missing comments, missing tests, or anything you are unsure about.
 The task decides what is right. If the task asks for a behavior, the change is right to
 replace the old one: never ask for the old behavior back.
+Each problem must be about a case the task names, directly or as an obvious instance of
+one it names.  A wrong behaviour in a case the task does not name is not a problem,
+however real: do not spend a report on it.
 
 Report at most {most} problems, the most likely first, each in exactly this form:
 PROBLEM: <file>:<line>
