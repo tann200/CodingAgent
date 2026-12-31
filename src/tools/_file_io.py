@@ -418,6 +418,12 @@ def write_file(
         try:
             if format_after_edit(str(p), original_content)["status"] == "ok" if original_content else _run_formatter(str(p)):
                 result["formatted"] = True
+                # FA26-F8: the formatter may have rewritten the file after the
+                # diff was computed; the receipt shows the disk, not the intent.
+                on_disk = text_of(p)
+                if on_disk != content.replace("\r\n", "\n"):
+                    diff, lines_added, lines_removed = _generate_write_diff(p, original_content, on_disk, existed=existed)
+                    result.update(diff=diff, lines_added=lines_added, lines_removed=lines_removed)
         except Exception:
             pass  # Never block an unreviewed write on formatter failure
 

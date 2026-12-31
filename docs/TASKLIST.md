@@ -1294,6 +1294,12 @@ code also has on that host. It was not run on Windows.
 - **F1:** at 80% of the turn budget, send one reminder: finish, verify, declare. Send it once,
   through the append-only path from FA26-F4.
 - **F8:** in `src/tools/_file_io.py`, build the diff from the file **after** formatting.
+  Fixed on `feat/night-5`: after a successful format the receipt's diff and
+  line counts are rebuilt from the formatted file (the quiet cases — no
+  formatter, file not formatted before, formatter cannot run — keep the
+  receipt they already had). Pinned by
+  `tests/unit/test_write_receipt_matches_disk.py`, red first: the diff
+  showed the pre-format text on the added lines.
 - **10:** `delete_file` has `side_effects=["write"]`, so the write branch in `post_hooks.py`
   catches it first. Publish `FileDeleted` for deletions there and remove the dead branch.
   The TUI already listens for this event.
