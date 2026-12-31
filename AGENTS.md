@@ -15,6 +15,7 @@
 - Install development dependencies with `python -m pip install -e '.[dev]'`.
 - The installed command is `codingagent` and maps to `src.main:main`.
 - Use `python -m pytest`, `python -m ruff`, and `python -m mypy` so the active environment is explicit.
+- Run the related tests while you work, and one full run at the end: `python -m pytest tests/unit tests/e2e -n auto --dist loadfile` takes about a quarter of the time. A test uses `tmp_path` as its project, never `/tmp` itself.
 - `pyproject.toml` is the dependency source of truth. `requirements.txt` supports a legacy startup script and may differ.
 
 ## Development Commands

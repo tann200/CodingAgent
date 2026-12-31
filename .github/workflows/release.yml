@@ -27,7 +27,7 @@ jobs:
           pip install -e .[dev]
           python scripts/gates.py lint
           python scripts/gates.py types
-          python -m pytest tests/unit tests/e2e -q -p no:logging --timeout=120 -m "not real_llm and not strata and not basalt and not quarantine"
+          python -m pytest tests/unit tests/e2e -q -n auto --dist loadfile -p no:logging --timeout=120 -m "not real_llm and not strata and not basalt and not quarantine"
       - name: Build, and start what was built
         run: |
           python -m build

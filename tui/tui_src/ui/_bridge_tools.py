@@ -413,3 +413,18 @@ class BridgeToolsMixin(AgentBridgeProtocol):
         from src.core.messaging.event_types import PreviewRejected
 
         self._bus.publish_typed(PreviewRejected(preview_id=preview_id or path, path=path))
+
+
+# ── Files of the project for the ``@`` list (TUI-35) ──────────────────────
+
+
+def project_files(workdir: Any) -> list[str]:
+    from src.core.indexing.project_files import project_files as read_names
+
+    return read_names(workdir)
+
+
+def best_matches(names: list[str], words: str, most: int) -> list[str]:
+    from src.core.indexing.project_files import best_matches as rank
+
+    return rank(names, words, most)

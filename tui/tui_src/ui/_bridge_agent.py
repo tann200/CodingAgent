@@ -6,9 +6,7 @@ pop_pending_injections, get_turn_count, get_usage_totals.
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 import os
-import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -82,17 +80,7 @@ class BridgeAgentMixin(AgentBridgeProtocol):
                 self._pending_injections.append(text)
                 self._sent_during_run += (text,)
                 return False
-            # A copied worker context may still hold the previous turn's fence.
-            self._cancel_event = threading.Event()
-            self._agent_running = True
-            next_seq = int(getattr(self, "_run_seq", 0) or 0) + 1
-            self._run_seq = next_seq
-            self._pending_injections.clear()
-            self._sent_during_run = ()
-            pool = getattr(self, "_thread_pool", None)
-            if pool is None:
-                pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="bridge")
-                self._thread_pool = pool
+            pool, next_seq = self._ready_for_a_run()
             self.drop_undone()
             with self._history_lock:
                 self.history.append(("user", text))
@@ -306,21 +294,27 @@ class BridgeAgentMixin(AgentBridgeProtocol):
                     reset_active_event_bus(_bus_token)
             except Exception:
                 pass
-            with self._agent_lock:
-                self._agent_running = False
-                left = () if getattr(self, "_closed", False) else self._sent_during_run
-                self._sent_during_run = ()
-                self._pending_injections.clear()
-                self.finish_undoable_turn()
-                stopped = self._cancel_event.is_set()
-            self._post(AgentRunningEvent(running=False, left=left, stopped=stopped))
-            # TASK-05: persist session snapshot after each agent run so headless /
-            # autonomous runs are captured even without a UI quit event.
-            # FRAG-8: this runs on the background worker thread, so marshal the
-            # write onto the Textual event loop via _schedule_callback rather
-            # than touching self.app state directly (avoids use-after-shutdown
-            # and races with the UI thread).
-            self._schedule_callback(self.app._save_session_snapshot)
+            self._run_ended()
+
+    def _run_ended(self) -> None:
+        """The last thing on the thread of a run: say so, with the messages that nobody took."""
+        from tui.tui_src.ui.bus import AgentRunningEvent
+
+        with self._agent_lock:
+            self._agent_running = False
+            left = () if getattr(self, "_closed", False) else self._sent_during_run
+            self._sent_during_run = ()
+            self._pending_injections.clear()
+            self.finish_undoable_turn()
+            stopped = self._cancel_event.is_set()
+        self._post(AgentRunningEvent(running=False, left=left, stopped=stopped))
+        # TASK-05: persist session snapshot after each agent run so headless /
+        # autonomous runs are captured even without a UI quit event.
+        # FRAG-8: this runs on the background worker thread, so marshal the
+        # write onto the Textual event loop via _schedule_callback rather
+        # than touching self.app state directly (avoids use-after-shutdown
+        # and races with the UI thread).
+        self._schedule_callback(self.app._save_session_snapshot)
 
     def interrupt(self) -> None:
         """Single Escape — set cancel event (§9.4)."""

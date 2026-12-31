@@ -20,6 +20,7 @@ from textual.widgets import TextArea
 from textual import events
 
 from ..logging import get_logger
+from .pasted import PastedTexts
 
 logger = get_logger("chat_input")
 
@@ -179,6 +180,36 @@ class ChatTextArea(TextArea):
         self._tab_index: int = -1
         self._placeholder = placeholder
         self._last_esc_time: float = 0.0
+        self.pasted = PastedTexts()
+
+    def on_paste(self, event: events.Paste) -> None:
+        text = event.text.replace("\r\n", "\n").replace("\r", "\n")
+        if mark := self.pasted.mark_for(text):
+            self.replace(mark, *self.selection)
+            event.prevent_default()
+            event.stop()
+
+    def action_delete_left(self) -> None:
+        if not self._removes_a_mark("backspace"):
+            super().action_delete_left()
+
+    def action_delete_right(self) -> None:
+        if not self._removes_a_mark("delete"):
+            super().action_delete_right()
+
+    def _removes_a_mark(self, key: str) -> bool:
+        """A mark goes as a whole, with one key."""
+        row, column = self.cursor_location
+        line = self.document.get_line(row)
+        if not self.selection.is_empty:
+            return False
+        if key == "backspace" and (length := self.pasted.ends_with_mark(line[:column])):
+            self.replace("", (row, column - length), (row, column))
+            return True
+        if key == "delete" and (length := self.pasted.starts_with_mark(line[column:])):
+            self.replace("", (row, column), (row, column + length))
+            return True
+        return False
 
     # ── Relay TextArea.Changed so the app can update palette / picker ─────
 

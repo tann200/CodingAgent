@@ -413,7 +413,8 @@ class AgentRunningEvent(Message):
     *left*: what the user sent during the run and the model never got.
     *stopped*: the user ended the run, so nothing starts by itself."""
 
-    def __init__(self, running: bool, left: tuple[str, ...] = (), stopped: bool = False) -> None:
+    def __init__(self, running: bool, left: tuple[str, ...] = (), stopped: bool = False, command: bool = False) -> None:
+        self.command = command  # not a prompt, but a command that the user typed
         self.running = running
         self.left = left
         self.stopped = stopped

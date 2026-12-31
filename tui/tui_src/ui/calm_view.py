@@ -114,7 +114,36 @@ def refresh(app: Any) -> None:
             continue
 
 
+_SETTLED_S = 0.3
+
+
 def resized(app: Any, width: int) -> None:
+    """Fit the window to its size, and once more when the size has settled.
+
+    While the edge is dragged, sizes come faster than they are drawn, and the last one can get lost.
+    """
+    _fit(app, width)
+    if (waiting := getattr(app, "_settle_timer", None)) is not None:
+        waiting.stop()
+    app._settle_timer = app.set_timer(_SETTLED_S, lambda: _settled(app))
+
+
+def _settled(app: Any) -> None:
+    from textual.events import Resize
+    from textual.geometry import Size
+
+    try:
+        ask = getattr(getattr(app, "_driver", None), "_get_terminal_size", None)
+        real = Size(*ask()) if callable(ask) else app.size
+        if real != app.size:  # the last signal got lost: this goes the usual way, and settles again
+            app.post_message(Resize(real, real))
+            return
+    except Exception:  # noqa: BLE001, S110 -- while the window closes, or a terminal that cannot say
+        pass
+    _fit(app, int(app.size.width))
+
+
+def _fit(app: Any, width: int) -> None:
     """Fit the sidebar, and draw all again: the Windows console leaves parts of the old size on the screen."""
     try:
         app._apply_responsive_sidebar(width)

@@ -80,8 +80,12 @@ def without_asking(orch: Any, name: str, args: dict, *, asked_by_rule: bool) -> 
     """
     from src.core.orchestration.pipeline.permissions import _has_external_workdir
     from src.tools import session_approvals
+    from src.tools.typed_command import is_typed
 
     command = str(args.get("command", "")) if name == "bash" else ""
+    if is_typed(command):  # TUI-35: the one who would be asked has typed it
+        _record_approved(orch, args)
+        return True
     if _has_external_workdir(orch, args) and not session_approvals.turbo():
         return False
     if session_approvals.allowed(name, command):

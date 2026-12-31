@@ -28,6 +28,7 @@ from .bus import (
     WorkerError,
 )
 from .components import ChatTextArea
+from .components.pasted import PastedTexts
 from .components.try_view import TryView
 from .events import AgentInterrupt, SlashCommand, ToolPermissionApproved
 from .logging import get_logger
@@ -77,7 +78,8 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         if event.running:
             # A new run starts: allow a fresh stream widget to be created.
             self._stream_finalized = False
-            self._mark_the_turn()
+            if not getattr(event, "command", False):
+                self._mark_the_turn()
         self._update_status_bar()
         try:
             inp = self.query_one("#user_input")
@@ -128,7 +130,7 @@ class AppMessageHandlersMixin(AgentAppProtocol):
                     if remove:
                         row.remove()
                     else:
-                        row.update(escape(_short(text)))
+                        row.update(escape(getattr(row, "shown_text", _short(text))))
                     break
 
     def _take_over_what_is_left(self: AgentAppProtocol, left: tuple[str, ...], stopped: bool) -> None:
@@ -147,6 +149,18 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         box.load_text(f"{words}\n\n{box.text}" if box.text.strip() else words)
         box.move_cursor(box.document.end)
         self.notify("Your message was not sent. It is back in the box.")
+
+    def _run_typed_command(self: AgentAppProtocol, typed: str) -> None:
+        """``!npm test``: the command runs here, and the model reads its output with the next message."""
+        if self.agent_running or not self._bridge.run_command(typed[1:].strip()):
+            box = self.query_one("#user_input", ChatTextArea)
+            box.load_text(typed)
+            box.move_cursor(box.document.end)
+            self.notify("Something is still running. Wait for it, or stop it with Esc twice.", severity="warning")
+            return
+        self._bridge.update_prompt_history(typed)
+        self.query_one("#user_input", ChatTextArea)._prompt_history = self._bridge.load_prompt_history()
+        self._run_clock(True)
 
     def _drain_message_queue(self: AgentAppProtocol) -> None:
         # TASK-37: Dispatch strictly ONE queued message at a time and wait for
@@ -315,6 +329,9 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         if not raw_val:
             return
 
+        pasted = event.text_area.pasted
+        event.text_area.pasted = PastedTexts()
+        whole = pasted.whole(raw_val)  # raw_val has marks in place of long pasted texts
         event.text_area.clear()
         event.text_area.history_index = -1
         self._palette_active = False
@@ -324,33 +341,40 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         self._dismiss_project_notice()  # S8 item 1: the first message ends the line
 
         if raw_val.startswith("/"):
-            parts = raw_val[1:].split(" ", 1)
+            parts = whole[1:].split(" ", 1)
             # Dispatch normalizes known names; unknown commands are literal prompts.
             cmd = parts[0]
             args = parts[1] if len(parts) > 1 else ""
             self.post_message(SlashCommand(command=cmd, args=args))
             return
 
+        if raw_val.startswith("!") and raw_val[1:].strip():
+            self._run_typed_command(whole)
+            return
+
         if self.agent_running:
-            words = self._expand_at_tokens(raw_val)
+            words = pasted.whole(self._expand_at_tokens(raw_val))  # an @ in a pasted text is no file
             row = Static(
-                f"{escape(_short(words))}  [bold #a78bfa reverse] waits [/]",
+                f"{escape(_short(raw_val))}  [bold #a78bfa reverse] waits [/]",
                 classes="user_msg waiting_msg",
                 markup=True,
             )
             row.waiting_text = words  # type: ignore[attr-defined]
-            row.typed_text = raw_val  # type: ignore[attr-defined]
+            row.shown_text = _short(raw_val)  # type: ignore[attr-defined]
+            row.typed_text = whole  # type: ignore[attr-defined]
             await self._mount_chat_widget(row)
             if self._bridge.send_prompt(words):  # the run ended just now: this is a new one
                 self._no_longer_waiting((words,))
             return
 
-        val = self._expand_at_tokens(raw_val)
+        val = pasted.whole(self._expand_at_tokens(raw_val))
+        if said := self._bridge.take_command_outputs():
+            val = f"{val}\n\n{said}"
 
-        display_val = val if len(val) <= 200 else val[:200] + f"… ({len(val)} chars)"
+        display_val = _short(raw_val)
         logger.info(f"User prompt submitted ({len(val)} chars)")
 
-        self._bridge.update_prompt_history(raw_val)
+        self._bridge.update_prompt_history(whole)
         try:
             inp = self.query_one("#user_input")
             inp._prompt_history = self._bridge.load_prompt_history()
@@ -366,7 +390,7 @@ class AppMessageHandlersMixin(AgentAppProtocol):
         widget = Label(
             f"{escape(display_val)}", classes="user_msg", markup=True
         )
-        widget.typed_text = raw_val  # type: ignore[attr-defined]
+        widget.typed_text = whole  # type: ignore[attr-defined]
         await self._mount_chat_widget(widget)
         self._topic, self._end_line = self._topic or topic_of(raw_val), None
         refresh(self)

@@ -57,7 +57,11 @@ jobs:
             tests/unit/test_acp_stdio.py \
             tests/unit/test_programs_of_the_project.py \
             tests/e2e/test_tui_message_during_work.py \
-            -v -p no:logging --timeout=180 -rf 2>&1 | tee result.txt; code=${PIPESTATUS[0]}
+            tests/e2e/test_tui_undo.py \
+            tests/unit/test_turn_undo.py \
+            tests/e2e/test_tui_message_box.py \
+            tests/unit/test_project_files.py \
+            -v -n auto --dist loadfile -p no:logging --timeout=180 -rf 2>&1 | tee result.txt; code=${PIPESTATUS[0]}
           if [ "$code" != 0 ]; then
             # Annotations can be read without an account. A test that hangs ends the run without a summary.
             grep -aE '^(FAILED|ERROR|E  )' result.txt | head -7 | sed 's/^/::error::/' || true

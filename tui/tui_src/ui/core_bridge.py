@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from ._bridge_subscriptions import BridgeSubscriptionsMixin
+from ._bridge_box import BridgeBoxMixin
 from ._bridge_undo import BridgeUndoMixin
 from ._bridge_provider import BridgeProviderMixin
 from ._bridge_tools import BridgeToolsMixin
@@ -149,6 +150,7 @@ class AgentBridge(
     BridgeContextMixin,
     BridgeSessionMixin,
     BridgeUndoMixin,
+    BridgeBoxMixin,
     BridgeAgentMixin,
     BridgeUiServicesMixin,
     BridgeSecurityMixin,

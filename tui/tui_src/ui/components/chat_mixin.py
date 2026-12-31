@@ -247,7 +247,7 @@ class ChatDisplayMixin(AgentAppProtocol):
 
         def read() -> None:
             try:
-                from .._bridge_box import project_files
+                from .._bridge_tools import project_files
 
                 self._at_file_cache = project_files(workdir)
                 self._at_file_cache_ts = time.monotonic()
@@ -268,7 +268,7 @@ class ChatDisplayMixin(AgentAppProtocol):
 
     def _list_workspace_files(self: AgentAppProtocol, query: str = "", max_results: int = 30) -> list[str]:
         """The files that fit *query*, the best first. Never waits for the disk."""
-        from .._bridge_box import best_matches
+        from .._bridge_tools import best_matches
 
         self._warm_the_files()
         names = self._at_file_cache

@@ -71,3 +71,14 @@ async def test_scroll_anchor_and_jump(workspace, monkeypatch):  # noqa: F811
         assert await pilot.click("#jump_to_latest_btn")
         assert await _wait_until(pilot, lambda: log.is_vertical_scroll_end and "Copy answer" in screen_text(app), timeout=3)
         assert "Jump to latest" not in screen_text(app)
+
+
+@pytest.mark.asyncio
+async def test_a_lost_size_signal_is_made_good(workspace, monkeypatch):  # noqa: F811
+    """While the edge is dragged the last signal can get lost: the terminal is asked when it has settled."""
+    app = AgentApp(working_dir=workspace, trusted=True)
+    async with app.run_test(size=(120, 36)) as pilot:
+        await pilot.press("escape")
+        monkeypatch.setattr(app._driver, "_get_terminal_size", lambda: (130, 40), raising=False)
+        await pilot.resize_terminal(90, 28)
+        assert await _wait_until(pilot, lambda: (app.size.width, app.screen.size.height) == (130, 40), timeout=5), app.size

@@ -281,6 +281,12 @@ of lines per step of the mouse wheel, 1 to 10. "Context" can limit what a run ta
 credentials, query strings and fragments. Failed saves keep the form open
 for retry. Provider preferences are saved separately from display settings.
 Changing the setup endpoint requires fresh discovery and verification.
+In the message box, `@` lists the files and folders of the project (in a git project
+without what git ignores); the text of a chosen file goes with the message, up to 8,000
+characters. A name with spaces is written as `@"my notes.md"`. `!npm test` runs a command
+without a question, because you typed it; the blocked commands, secret files and the
+sandbox stay as they are. The model reads its output with your next message. A pasted text
+of 6 lines or 1,000 characters and more is shown as `[Pasted 30 lines #1]` and sent whole.
 `/undo` takes the last prompt back: its text is in the message box again, and the
 files that it changed are as before. `/redo` brings it again, until the next prompt.
 A file that somebody changed since then is not touched, and is named. So is a file

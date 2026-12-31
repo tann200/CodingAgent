@@ -5,8 +5,8 @@ import subprocess
 
 import pytest
 
-from src.tools import project_files as files
-from src.tools.project_files import best_matches, project_files
+from src.core.indexing import project_files as files
+from src.core.indexing.project_files import best_matches, project_files
 from tui.tui_src.ui.components.file_mentions import MENTION, as_mention, being_typed, candidates
 
 
