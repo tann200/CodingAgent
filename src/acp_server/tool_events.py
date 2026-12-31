@@ -398,6 +398,14 @@ async def ask_trust(server: Any) -> None:
                 orchestrator.trusted = True
             except Exception:
                 pass
+        # D5 item 1: a yes to the folder brings the project settings — the
+        # trusted project's permissionMode and settings now count.
+        from src.core.orchestration.project_settings import apply_project_settings
+
+        try:
+            apply_project_settings(server._session_dir, trusted=True)
+        except Exception:
+            pass
 
 
 __all__ = [

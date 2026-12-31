@@ -98,6 +98,9 @@ class SessionManager:
         self._task_id: Optional[str] = None
         self._read_files: Set[str] = set()
         self._modified_files: Set[str] = set()
+        # D2: only paths a successful file tool wrote — the knowledge set.
+        # A command's touch of a file is in _modified_files, not here.
+        self._authored_files: Set[str] = set()
 
     # ------------------------------------------------------------------
     # Properties — expose state under both the new and legacy names
@@ -122,6 +125,11 @@ class SessionManager:
         """Set of file paths modified during the current task."""
         return self._modified_files
 
+    @property
+    def authored_files(self) -> Set[str]:
+        """Set of file paths the session's own file tools wrote (D2)."""
+        return self._authored_files
+
     # ------------------------------------------------------------------
     # Task lifecycle
     # ------------------------------------------------------------------
@@ -138,6 +146,7 @@ class SessionManager:
         self._task_id = str(uuid.uuid4())[:8]
         self._read_files = set()
         self._modified_files = set()
+        self._authored_files = set()
         guilogger.info(f"[SessionManager] New task started: {self._task_id}")
         return self._task_id
 

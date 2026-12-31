@@ -28,7 +28,10 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from src.core.io_utils import is_private_mode
 from src.core.orchestration.graph.untried_conditions import files_of_the_run, is_source, is_test
+from src.core.quality.mistakes import _CACHE as _MISTAKES_CACHE
 from src.core.quality.proof import _CACHE as _PROOF_CACHE
+from src.core.quality.scanners import _CACHE as _SCANNERS_CACHE
+from src.core.quality.stable import _CACHE as _STABLE_CACHE
 from src.core.security.change_review.areas import areas_of_the_run
 from src.core.security.change_review.scenarios import scenarios_of_the_run
 from src.core.security.redaction import redact_secrets
@@ -257,6 +260,68 @@ def build_test_notes(orchestrator: Any, *, task: str = "", history: Sequence[Map
             not_tested.append(
                 f"- The proof of this change was not checked ({status}): "
                 f"{why or 'the reason was not recorded'} — the change stands without proof."
+            )
+    # D3: the stability of the new tests — what it found, or why it was not
+    # checked.  Never a request: the model cannot repair a copy that is too
+    # big or a run that was cancelled.
+    known_stable = getattr(orchestrator, _STABLE_CACHE, None)
+    if isinstance(known_stable, tuple) and len(known_stable) == 3 and known_stable[0] == getattr(orchestrator, "_step_snapshot_id", None):
+        verdict = known_stable[2]
+        stable_status = str(getattr(verdict, "status", "") or "")
+        if stable_status == "stable":
+            tested.append(
+                f"- The new tests ran {int(getattr(verdict, 'runs', 0) or 0)} times, "
+                "always the same — a different hash seed, test order and time zone each time."
+            )
+        elif stable_status in ("not_checked", "cancelled", "error"):
+            why = redact_secrets(str(getattr(verdict, "reason", "") or ""))[:300]
+            not_tested.append(
+                f"- The stability of the new tests was not checked: "
+                f"{why or 'the reason was not recorded'}."
+            )
+    # D6: the installed scanners — what they found, or why they did not run.
+    # Never "no findings" for a program that did not run.
+    known_scanners = getattr(orchestrator, _SCANNERS_CACHE, None)
+    if isinstance(known_scanners, tuple) and len(known_scanners) == 3 and known_scanners[0] == getattr(orchestrator, "_step_snapshot_id", None):
+        report = known_scanners[2]
+        scanners_status = str(getattr(report, "status", "") or "")
+        if scanners_status not in ("off", "idle"):
+            scanners_ran = int(getattr(report, "ran", 0) or 0)
+            if scanners_ran:
+                tested.append(
+                    f"- The installed scanners ran: {len(getattr(report, 'new', ()) or ())} "
+                    f"new finding(s), {int(getattr(report, 'old', 0) or 0)} old."
+                )
+            unchecked_items = [
+                redact_secrets(str(item))[:200]
+                for item in list(getattr(report, "unchecked", ()) or ())[:5]
+            ]
+            if not scanners_ran and not unchecked_items:
+                why = redact_secrets(str(getattr(report, "reason", "") or ""))[:300]
+                not_tested.append(
+                    f"- Not checked: the installed scanners — {why or 'they did not run'}."
+                )
+            for item in unchecked_items:
+                not_tested.append(f"- Not checked: the installed scanners — {item}.")
+    # D7: small mistakes on purpose — how many were tried and how many a test
+    # noticed, or why the check did not run.  Never "every test notices" for
+    # a check that did not run.
+    known_mistakes = getattr(orchestrator, _MISTAKES_CACHE, None)
+    if isinstance(known_mistakes, tuple) and len(known_mistakes) == 3 and known_mistakes[0] == getattr(orchestrator, "_step_snapshot_id", None):
+        verdict = known_mistakes[2]
+        mistakes_ran = int(getattr(verdict, "ran", 0) or 0)
+        if mistakes_ran:
+            why = redact_secrets(str(getattr(verdict, "reason", "") or ""))
+            tested.append(
+                f"- The small-mistake check tried {mistakes_ran} mistake(s): "
+                f"{int(getattr(verdict, 'noticed', 0) or 0)} noticed by a test, "
+                f"{len(list(getattr(verdict, 'unnoticed', ()) or ()))} that every test passed."
+                + (f" {why}." if why else "")
+            )
+        elif str(getattr(verdict, "status", "") or "") not in ("off", "idle"):
+            why = redact_secrets(str(getattr(verdict, "reason", "") or ""))[:300]
+            not_tested.append(
+                f"- Not checked: the small mistakes — {why or 'the check did not run'}."
             )
     if not not_tested:
         not_tested.append("- (none)")

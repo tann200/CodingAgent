@@ -9,7 +9,7 @@ import re
 import shlex
 import shutil
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Set, Tuple
+from typing import AbstractSet, Any, Callable, Dict, Iterable, List, Mapping, Set, Tuple
 
 import yaml
 
@@ -337,6 +337,42 @@ def run_custom_verify_yaml(
         if proc.returncode != 0:
             break
     return results or None
+
+
+def apply_forced_failure(
+    results: Dict[str, Any],
+    last_result: Any,
+    last_tool_name: str,
+    session_modified: Set[str],
+    write_tools: AbstractSet[str],
+) -> bool:
+    """A failed command or a failed mutation forces verification failure.
+
+    Returns True when verification must fail, and records the failed
+    ``command`` or ``mutation`` in *results* so the receipt says which
+    failed.  Moved out of ``verification_node.py`` unchanged (D4).
+    """
+    if not isinstance(last_result, dict):
+        return False
+    r = last_result.get("result") or last_result
+    if not isinstance(r, dict):
+        return False
+    if "returncode" in r and r["returncode"] != 0:
+        results["command"] = {
+            "status": "fail",
+            "error": f"Command failed with exit code {r['returncode']}",
+            "details": r.get("stderr") or r.get("stdout") or "",
+        }
+        return True
+    if (r.get("status") in ("error", "failed") or last_result.get("ok") is False) and (
+        last_tool_name in write_tools or session_modified
+    ):
+        results["mutation"] = {
+            "status": "fail",
+            "error": str(r.get("error") or last_result.get("error") or "Mutation action failed"),
+        }
+        return True
+    return False
 
 
 def build_deferred_rollback_feedback(

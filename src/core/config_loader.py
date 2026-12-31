@@ -258,7 +258,7 @@ _UNTRUSTED_WORKSPACE_PRIVILEGED_KEYS: frozenset[str] = frozenset(
         "remote_skills",
         "skills",
         "packs",
-        "effort", "update_check",
+        "effort", "update_check", "scanners",  # D6: the scanners are the user's, not the project's.
         "quality_steps",
         "sandbox",
         "on_failure", "security",  # S7: the security profile is the user's, not the project's.

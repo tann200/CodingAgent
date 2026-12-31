@@ -260,9 +260,56 @@ present before the edit is reported without blocking. Secrets always block.
 `src/core/quality/proof.py` proves a change the same way: the project is
 copied, the pre-run source is put back from the journal, and only the new or
 changed tests run in the copy; when none fails, the `proof` quality step
-names them and asks for one that fails on the old code. Over 2,000 files or
-200 MB is not checked and is reported as such. The package is called from
-`quality_steps.py`; the graph file holds no proof logic.
+names them and asks for one that fails on the old code. The copy itself —
+its limits, the skipped folders, the linked `node_modules` and the removal
+however the check ends — lives in `src/core/quality/project_copy.py`, which
+both quality checks use. Over 2,000 files or 200 MB is not checked and is
+reported as such. The package is called from `quality_steps.py`; the graph
+file holds no proof logic.
+
+`src/core/quality/stable.py` asks whether a new test is stable: when the
+proof has run and its tests pass with the change, the same tests run three
+times — five when the task names flakiness — in a fresh copy, a different
+hash seed (`PYTHONHASHSEED`), test-file order and time zone (`TZ`) each
+time, and what a run leaves behind is removed between the runs. Results
+that differ are the `stable` quality step: it names the file, the run in
+which it failed (order, time zone, hash seed) and at most 20 lines of that
+run with secrets removed, and asks for the cause to be repaired, not for a
+longer wait or a retry. The first run is measured: over 60 seconds nothing
+more starts and the test notes say so; a test that always fails or needs
+the network is not unstable. The test notes carry "ran 3 times, always the
+same" or the reason it was not checked.
+
+`src/core/quality/scanners.py` runs the security scanners that are installed
+on the computer — Bandit, Semgrep, Trivy, `npm audit`, pip-audit,
+osv-scanner, govulncheck, one table line each — over the files the run
+changed, and the same scanners over the texts before (a temporary folder
+from the step journal). Only new findings count; the old ones are one number
+in the test notes. New high/medium findings are the `scanners` step: at most
+five, worst first. The user's `scanners` setting (`local`, `online`, `off`)
+decides which run: the online ones send the package list away. 120 seconds
+for all together; a scanner that did not run, is not readable or is not
+there is "not checked" in the notes, never "no findings". The answer of a
+scanner is outside text: cut, stripped of control characters, redacted; an
+exit code other than 0 is read as the JSON says, not as the code. An
+untrusted project brings no Semgrep rules of its own; tests are left out.
+Called from `quality_steps.py`; the graph file holds no scanner logic.
+
+`src/core/quality/mistakes.py` asks whether the tests would notice a mistake
+(D7): the lines the run added — in source files, not in tests, comments or
+texts — each offer one sign turned into its neighbour (`>=` into `>`, `==`
+into `!=`, `and` into `or`, `true` into `false`, a return into `None`), at
+most eight, condition lines first. Python signs are read with `ast` and
+`tokenize`, so a sign in a text stays; other languages leave out lines with
+a quote or a comment sign. One mistake at a time, each beginning with the
+original text byte for byte, in a copy; a Python file that no longer
+compiles throws the mistake away. The tests of the run and the tests that
+ran green in it run with the mistake; a mistake every test passes is a line
+no test tries, and the `mistakes` step names at most three of them. Only
+with `"effort": "thorough"`; five minutes for all, 60 seconds for one run —
+over, the check stops and the notes say how many were tried; an endless
+loop is killed by the limit and counts as noticed. Called from
+`quality_steps.py`; the graph file holds no mistake logic.
 
 `src/core/quality/weak_tests.py` reads the tests a run added for the six ways
 a test can pass and still prove little — no check, a mock of the code under

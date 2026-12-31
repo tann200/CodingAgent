@@ -438,49 +438,22 @@ def main(argv: Optional[list] = None) -> int:
             _dbg(f"[src.main] Could not apply reasoning effort: {_re_err}")
 
     # CP-13 / CP-8: Load per-project settings and apply them (project settings
-    # are applied *before* CLI flags so that CLI always wins).
+    # are applied *before* CLI flags so that CLI always wins).  D5 item 1: the
+    # block is now one call, shared with new_session and the folder yes.  An
+    # untrusted folder holds nothing of the project; its stricter permissionMode
+    # still counts, a more permissive one only when trusted.
     try:
         from src.core.orchestration.deferred_init import is_trusted as _is_ws_trusted
-        from src.core.orchestration.project_settings import load_project_settings
+        from src.core.orchestration.project_settings import apply_project_settings
 
         _workdir_for_ps = getattr(args, "workdir", None)
         _explicit_trust = getattr(args, "trusted", None)
         _ws_trusted = _explicit_trust if _explicit_trust is not None else _is_ws_trusted()
-        _ps = load_project_settings(_workdir_for_ps, trusted=_ws_trusted)
-
-        # CP-8: apply permissionMode from project settings ONLY in trusted workspaces
-        # (CLI flag overrides below; untrusted repos must never escalate permissions).
-        if _ps.permission_mode and not getattr(args, "permission_mode", None):
-            if not _ws_trusted:
-                _dbg(
-                    "[src.main] Ignoring project permissionMode override from untrusted workspace"
-                )
-            else:
-                from src.tools.tools_config import (
-                    PermissionLevel,
-                    set_active_permission_mode,
-                )
-
-                try:
-                    set_active_permission_mode(PermissionLevel(_ps.permission_mode))
-                    _dbg(
-                        f"[src.main] Project permissionMode applied: {_ps.permission_mode}"
-                    )
-                except ValueError:
-                    _dbg(
-                        f"[src.main] Unknown project permissionMode: {_ps.permission_mode}"
-                    )
-
-        # CP-13: stash active settings for orchestrator / perception_node
-        import src.core.orchestration.project_settings as _psmod
-
-        _psmod._ACTIVE_SETTINGS = _ps  # type: ignore[attr-defined]
-        if _ps.model:
-            _dbg(f"[src.main] Project model override: {_ps.model}")
-        if _ps.max_turns is not None:
-            _dbg(f"[src.main] Project maxTurns override: {_ps.max_turns}")
-        if _ps.budget_ceiling_usd is not None:
-            _dbg(f"[src.main] Project budgetCeiling: ${_ps.budget_ceiling_usd:.4f}")
+        apply_project_settings(
+            _workdir_for_ps,
+            trusted=_ws_trusted,
+            permission_mode=getattr(args, "permission_mode", None),
+        )
     except Exception as _ps_err:
         _dbg(f"[src.main] Could not load project settings: {_ps_err}")
 

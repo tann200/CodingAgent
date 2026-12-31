@@ -391,8 +391,10 @@ def test_a_csharp_test_that_proves_nothing_is_named(tmp_path, monkeypatch):
     assert "CalcTests.cs" in request
     assert "passes with the change put back" in request
     assert _fingerprints(tmp_path) == before
-    # The test ran twice: once with the change, once with the old source.
-    assert len(seen) == 2
+    # The test ran twice for the proof — once with the change, once with the
+    # old source — and three times for the stability check (D3), which all
+    # answer with the last outcome: the same every run, so the step is quiet.
+    assert len(seen) == 5
     assert seen[0][0] == "dotnet"
 
 

@@ -208,9 +208,111 @@ def load_project_settings(
     return settings
 
 
+def apply_project_settings(
+    workdir: str | Path | None = None,
+    trusted: Optional[bool] = None,
+    permission_mode: Optional[str] = None,
+) -> Optional[ProjectSettings]:
+    """The CP-13 / CP-8 block as one call (D5 item 1).
+
+    ``main.py``, ``new_session`` and a yes to the folder question all call
+    this.  ``permission_mode`` is the mode already in force (the CLI flag):
+    when it is set the project never overrides it, so the CLI always wins.
+
+    An **untrusted** folder holds nothing of the project in
+    ``_ACTIVE_SETTINGS``; its ``permissionMode`` counts only when it is
+    *stricter* than the mode in force, and a more permissive one counts only
+    when trusted (the D5 trap).  A trusted folder applies its
+    ``permissionMode`` (unless the CLI wins) and stashes the settings for the
+    orchestrator and ``perception_node``.
+    """
+    global _ACTIVE_SETTINGS
+    effective = bool(trusted) if trusted is not None else _resolve_trusted()
+
+    if not effective:
+        # An untrusted folder holds nothing of the project (D5 item 1).
+        _ACTIVE_SETTINGS = None
+        # A stricter permissionMode still counts (the D5 trap): load strips
+        # it, so read the raw value and apply it only when it is stricter.
+        raw_mode = _raw_permission_mode(workdir)
+        if raw_mode and not permission_mode and _is_stricter(raw_mode):
+            _apply_permission_mode(raw_mode)
+        return None
+
+    settings = load_project_settings(workdir, trusted=True)
+    # CP-8: apply permissionMode from project settings (the CLI wins).
+    if settings.permission_mode and not permission_mode:
+        _apply_permission_mode(settings.permission_mode)
+    if settings.model:
+        logger.debug("project_settings: project model override: %s", settings.model)
+    if settings.max_turns is not None:
+        logger.debug("project_settings: project maxTurns override: %s", settings.max_turns)
+    if settings.budget_ceiling_usd is not None:
+        logger.debug("project_settings: project budgetCeiling: $%.4f", settings.budget_ceiling_usd)
+    return settings
+
+
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
+
+
+def _resolve_trusted() -> bool:
+    """The trust resolution ``load_project_settings`` uses when *trusted* is None."""
+    try:
+        from src.core.config_loader import _workspace_config_is_trusted
+
+        return _workspace_config_is_trusted()
+    except Exception:
+        return False
+
+
+def _raw_permission_mode(workdir: str | Path | None = None) -> Optional[str]:
+    """The project's ``permissionMode`` as written, mapped, ignoring trust.
+
+    ``load_project_settings`` strips it when untrusted; this reads it anyway
+    so a *stricter* mode can still count (the D5 trap).  Later files win, as
+    the merge does.
+    """
+    base = Path(workdir) if workdir else Path.cwd()
+    raw_value: Optional[str] = None
+    for path in _candidate_settings_files_for_workdir(base):
+        if not path.exists():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(data, dict):
+            continue
+        candidate = data.get("permissionMode") or data.get("permission_mode")
+        if isinstance(candidate, str) and candidate.strip():
+            raw_value = candidate
+    if raw_value is None:
+        return None
+    return _PERMISSION_MODE_MAP.get(raw_value.strip())
+
+
+def _is_stricter(raw_mode: str) -> bool:
+    """Whether *raw_mode* restricts more than the mode in force (the D5 trap)."""
+    from src.tools.constants import PERM_ORDER
+    from src.tools.tools_config import get_active_permission_mode
+
+    current = get_active_permission_mode()
+    current_val = current.value if current is not None else "workspace_write"
+    try:
+        return PERM_ORDER.get(raw_mode, 4) < PERM_ORDER.get(current_val, 1)
+    except Exception:
+        return False
+
+
+def _apply_permission_mode(mode_value: str) -> None:
+    from src.tools.tools_config import PermissionLevel, set_active_permission_mode
+
+    try:
+        set_active_permission_mode(PermissionLevel(mode_value))
+    except ValueError:
+        logger.debug("project_settings: unknown permissionMode %r, ignoring", mode_value)
 
 
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> None:

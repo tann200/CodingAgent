@@ -70,7 +70,15 @@ def remember_file_version(orch: Any, path: str, *, written: bool = False) -> Non
     """Tie session knowledge to the version seen at a successful read or mutation.
 
     A write into a file with changes the model has not seen does not make them known.
+    A successful write also credits the file as authored (D2): the pipeline
+    calls this with ``written=True`` at the one place it records a
+    successful file-tool write, and only those paths count as known
+    content — a command's touch of a file does not.
     """
+    if written:
+        authored = getattr(orch, "_session_authored_files", None)
+        if isinstance(authored, set):
+            authored.add(path)
     unseen = getattr(orch, "_unseen_changes", None)
     if isinstance(unseen, set) and path in unseen:
         if written and Path(path).exists():
@@ -107,8 +115,19 @@ def note_unseen_change(orch: Any, path: str) -> None:
 
 
 def known_in_session(orch: Any, path: str) -> bool:
-    """The session read or wrote *path*, whatever happened to the file since."""
-    return any(path in (getattr(orch, name, None) or ()) for name in ("_session_read_files", "_session_modified_files"))
+    """The session read or made *path*, whatever happened to the file since.
+
+    Made means a successful file tool wrote it (D2): a command's touch of
+    the file is in ``_session_modified_files`` but not here.  An
+    orchestrator without the authored set (old state, stubs) falls back to
+    the modified set, as before.
+    """
+    if path in (getattr(orch, "_session_read_files", None) or ()):
+        return True
+    authored = getattr(orch, "_session_authored_files", None)
+    if authored is None:
+        authored = getattr(orch, "_session_modified_files", None)
+    return path in (authored or ())
 
 
 def mark_file_read(path: str) -> None:
@@ -139,10 +158,11 @@ def check_read_before_write(path: str, workdir: Optional[str] = None) -> Dict[st
 
     When running inside an Orchestrator, checks only that orchestrator's
     ``_session_read_files`` (no cross-session bleed).  Files the session
-    itself wrote (``_session_modified_files``) count as known content — the
-    agent produced the current bytes, so a prior read cannot add knowledge
-    (faceoff evidence 2026-12-26, click-3362 CA cell).  Otherwise checks
-    the ContextVar and global sets under ``_global_lock``.
+    itself made — its file tools wrote them (``_session_authored_files``,
+    D2) — count as known content: the agent produced the current bytes, so
+    a prior read cannot add knowledge (faceoff evidence 2026-12-26,
+    click-3362 CA cell).  Otherwise checks the ContextVar and global sets
+    under ``_global_lock``.
 
     A folder is known by its files: every file inside it must have been
     read or made by the session, under the same knowledge and version
@@ -166,10 +186,14 @@ def check_read_before_write(path: str, workdir: Optional[str] = None) -> Dict[st
     active_orch = _ACTIVE_ORCHESTRATOR_VAR.get(None)
     orch_reads = getattr(active_orch, "_session_read_files", None) if active_orch is not None else None
     orch_writes = (
-        getattr(active_orch, "_session_modified_files", None)
+        getattr(active_orch, "_session_authored_files", None)
         if active_orch is not None
         else None
     )
+    if active_orch is not None and orch_writes is None:
+        # An orchestrator without the authored set (old state, stubs) keeps
+        # the old behaviour: every modified file counts.
+        orch_writes = getattr(active_orch, "_session_modified_files", None)
     # Perform existence check and set membership together inside _global_lock.
     with _global_lock:
         if isinstance(orch_reads, set):

@@ -83,10 +83,16 @@ def _check_read_before_write(
 
         # The session's own writes are known content (module docstring): the
         # agent produced the current bytes, so a fresh read cannot add
-        # knowledge it does not already have.
-        session_written = resolved_path in (
-            getattr(orch, "_session_modified_files", None) or ()
+        # knowledge it does not already have.  Only the files a file tool
+        # wrote count (D2): a command's touch of the file (a formatter, a
+        # generator, git checkout) is in _session_modified_files, not here.
+        authored = getattr(orch, "_session_authored_files", None)
+        written_set = (
+            authored
+            if authored is not None
+            else (getattr(orch, "_session_modified_files", None) or ())
         )
+        session_written = resolved_path in written_set
 
         known = resolved_path in orch._session_read_files or session_written
         # An edit by exact text compares that text with the file as it is now, so it cannot

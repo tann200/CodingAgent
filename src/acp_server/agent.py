@@ -101,10 +101,16 @@ class CodingAgentServer:
         from src.cli._helpers import cli_version
 
         self._loop = asyncio.get_running_loop()
-        # Announce only what works: text prompts, nothing more in N1.
+        # Announce what works: text prompts, and the sessions of D5 — a saved
+        # session can be listed and loaded, as the terminal's are.
         return schema.InitializeResponse(
             protocol_version=1,
-            agent_capabilities=schema.AgentCapabilities(),
+            agent_capabilities=schema.AgentCapabilities(
+                load_session=True,
+                session_capabilities=schema.SessionCapabilities(
+                    list=schema.SessionListCapabilities()
+                ),
+            ),
             agent_info=schema.Implementation(
                 name="codingagent",
                 title="CodingAgent",
@@ -132,6 +138,15 @@ class CodingAgentServer:
             cwd = self._workdir
         folder = _validated_folder(cwd)
         resolved = str(Path(folder).resolve())
+
+        # D5 item 1: the ACP window reads the project settings too — the acp
+        # branch of main.py returns before the CP-13 / CP-8 block ever runs.
+        from src.core.orchestration.project_settings import apply_project_settings
+
+        try:
+            apply_project_settings(folder, trusted=self._trusted)
+        except Exception:
+            pass
 
         old: Any = None
         if self._running and self._session_dir == resolved:
@@ -209,6 +224,91 @@ class CodingAgentServer:
         session_approvals.set_turbo(mode == "turbo")
         return schema.SetSessionModeResponse()
 
+    # -- the saved sessions of D5 ---------------------------------------------
+    def _folder_for(self, cwd: Any) -> str:
+        """The project folder of a list/load request: *cwd*, or the window's folder."""
+        from acp import RequestError
+
+        if cwd is None:
+            cwd = self._session_dir or self._workdir
+        if cwd is None:
+            raise RequestError(-32602, "Name the session folder.")
+        return _validated_folder(cwd)
+
+    async def list_sessions(self, cwd: Any = None, cursor: Any = None, **_: Any) -> Any:
+        """This project's saved sessions, newest first, 50 at a time (D5 item 3).
+
+        A private run lists nothing; the cursor is a number as text.
+        """
+        from acp import schema
+
+        from src.acp_server import sessions
+
+        folder = self._folder_for(cwd)
+        page, next_cursor = sessions.list_project_sessions(folder, cursor)
+        return schema.ListSessionsResponse(sessions=page, next_cursor=next_cursor)
+
+    async def load_session(self, cwd: Any = None, session_id: Any = None, **_: Any) -> Any:
+        """Take up a saved session and send its conversation out (D5 item 4).
+
+        The terminal's ``saved_messages`` rules: the same folder, a valid id —
+        checked before any path is built from it — and not while a run works.
+        The messages go into the engine, then out to the app with secrets
+        removed: the words of the user and the answers, never a tool result.
+        The session starts without approvals, in build mode, also loaded (5).
+        """
+        from acp import schema
+
+        from src.acp_server import sessions
+
+        folder = self._folder_for(cwd)
+        safe_id = sessions.validate_id(session_id)
+        projection = sessions.saved_projection(safe_id)
+        sessions.check_saved_folder(projection, folder)  # the sentence that is there already
+        if self._running:
+            await self._stop_the_run()
+        orchestrator = self._ensure_folder_orchestrator(folder)
+        messages = sessions.load_messages(orchestrator, safe_id, projection)
+        sessions.hydrate(orchestrator, safe_id, messages)
+
+        from src.tools import session_approvals
+
+        session_approvals.forget()
+        with self._lock:
+            self._mode = "build"
+            self._session_id = safe_id
+            self._session_dir = folder
+            self._tool_calls.clear()
+
+        sessions.emit_conversation(self, safe_id, messages)
+        await self._drain_pending()  # the whole conversation goes out before the answer
+        return schema.LoadSessionResponse(modes=_modes_state("build"))
+
+    def _ensure_folder_orchestrator(self, folder: str) -> Any:
+        """The orchestrator of *folder*, made when the window has none there."""
+        resolved = str(Path(folder).resolve())
+        with self._lock:
+            if self._orchestrator is not None and self._session_dir == resolved:
+                return self._orchestrator
+        from src.core.orchestration.orchestrator import Orchestrator
+
+        old = self._orchestrator
+        if old is not None:
+            try:
+                old.close()
+            except Exception:
+                pass
+        orchestrator = Orchestrator(
+            working_dir=folder,
+            trusted=self._trusted,
+            answers_possible=True,
+            defer_provider_probe=True,
+        )
+        with self._lock:
+            self._orchestrator = orchestrator
+            self._session_dir = resolved
+        return orchestrator
+
     # -- the run -------------------------------------------------------------
     async def prompt(self, session_id: Any, prompt: Any = None, **_: Any) -> Any:
         from acp import RequestError
@@ -228,6 +328,15 @@ class CodingAgentServer:
             return await self._run_prompt(str(session_id), list(prompt or []))
         finally:
             self._running = False
+            # D5 item 2: after each run the session is saved as the terminal
+            # does it, named from the first words of the first prompt, so the
+            # terminal's /sessions and `codingagent session list` show it.
+            try:
+                from src.acp_server import sessions
+
+                sessions.save_after_run(self)
+            except Exception:
+                pass
 
     async def _run_prompt(self, session_id: str, blocks: list) -> Any:
         try:

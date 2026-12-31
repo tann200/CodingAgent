@@ -10,7 +10,9 @@ from src.core.orchestration.graph.nodes.standalone_js import standalone_checks
 from src.core.orchestration.graph.nodes.preexisting_failures import run_targeted_tests
 from src.core.orchestration.graph.nodes.node_utils import _resolve_orchestrator, cancellation_requested
 from src.core.orchestration.graph.nodes.new_findings import lint_of_the_project, only_new_findings
+from src.core.orchestration.graph.nodes.lint_repair import repair_lint_only
 from src.core.orchestration.graph.nodes.verification_helpers import (
+    apply_forced_failure,
     build_deferred_rollback_feedback,
     check_targeted_python_syntax,
     discover_targeted_pytest_files,
@@ -381,6 +383,10 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                     sec_targets, wd, require_complete=is_autonomous(), preimages=preimage_texts(orch, sec_targets),
                     confirmed_deletions=set(getattr(orch, "_session_deleted_files", None) or ()) | ({_dv_path} if _dv_path else set()),
                 )
+            # D4 (FA26-F3): a linter-only failure is repaired without a model.
+            repair_lint_only(
+                results, orch, wd, task_words, all_mod_paths, session_modified, _is_cancelled
+            )
         except Exception as e:
             results["error"] = str(e)
 
@@ -398,26 +404,10 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
             break
 
     # Failed command or failed mutation forces verification failure
-    if isinstance(last_result, dict):
-        r = last_result.get("result") or last_result
-        if isinstance(r, dict):
-            if "returncode" in r and r["returncode"] != 0:
-                verification_passed = False
-                results["command"] = {
-                    "status": "fail",
-                    "error": f"Command failed with exit code {r['returncode']}",
-                    "details": r.get("stderr") or r.get("stdout") or "",
-                }
-            elif (r.get("status") in ("error", "failed") or last_result.get("ok") is False) and (
-                last_tool_name in _WRITE_TOOLS_ALWAYS_VERIFY or session_modified
-            ):
-                verification_passed = False
-                results["mutation"] = {
-                    "status": "fail",
-                    "error": str(
-                        r.get("error") or last_result.get("error") or "Mutation action failed"
-                    ),
-                }
+    if apply_forced_failure(
+        results, last_result, last_tool_name, session_modified, _WRITE_TOOLS_ALWAYS_VERIFY
+    ):
+        verification_passed = False
 
     debt_status = "not_checked"
     if orch is not None:
