@@ -256,3 +256,48 @@ the causes, found and fixed, each with a test:
   commit; no step names are enumerated in README or GUIDE.
 
 **Open.** None for N5.
+
+## N6 — Changed lines without a test — DONE
+
+**Done.** Commit `dab81b04`, pushed to `origin/feat/night-3`.
+`src/core/quality/coverage_files.py` reads what is there and is newer than
+the changed files: lcov (`lcov.info`), Cobertura (`coverage.xml`), JaCoCo
+(`jacoco.xml`), Go (`coverage.out`), `coverage.json` — in the project root
+and the folders where tools put them (`coverage/`, `.coverage/`, `cover/`,
+`htmlcov/`, `target/site/jacoco/`). The answer is lines counted and never
+reached, per file, compared with the lines this run changed (`added_lines`).
+The step `uncovered` is asked once, names at most five places, those with a
+condition first (`untried_conditions` knows them: the condition's own
+`describe()` line is used). Never starts a coverage run (proved: the test
+makes `subprocess.run`/`Popen` raise), never names a percentage.
+
+**Traps, each a test.** Paths: absolute with drive letter and `\`, relative
+to another folder (`app.py` for `src/app.py`), a package name instead of a
+path (JaCoCo `com/example` + `App.java`) — all find their file by path tail.
+Not found is "no answer", never "not covered": a changed file the report
+does not name is never claimed. JaCoCo and Cobertura DOCTYPE: the plain one
+(`SYSTEM` or `PUBLIC`) is cut, then read; `<!ENTITY` or `[` inside the
+DOCTYPE refuses the file — `_read_xml_file` is not called, as the ticket
+says, because it refuses every DOCTYPE. Over 20 MB: left. An old report:
+says nothing, no step (test: report one hour older than the change).
+
+**Done-when met.** Five small real examples in `tests/fixtures/coverage/`
+(one per format, real shapes: `TN:`/`SF:`/`DA:` records, Cobertura
+`line-rate` document, JaCoCo `sessioninfo`/`sourcefile`/`line nr/ci`,
+`mode: set` blocks, coverage.py `missing_lines`), each tested through
+`quality_steps.missing_steps`; an old report causes no step.
+
+**Proof.**
+- `tests/unit/test_coverage_files.py` → `13 passed in 0.67s` (test-first:
+  the collection error named the missing module; the one red test after the
+  module existed was the backslash path — `_matches` compared the raw entry;
+  fixed, in the module, for the right reason).
+- Changed area (the eleven suites: every `missing_steps` caller + N5 + N6):
+  `296 passed in 18.60s`.
+- `scripts/gates.py lint` → `all gates passed`; `types` → `all gates
+  passed`; module sizes / dead code / doc contracts → `38 passed`.
+
+**Open.** None for N6. One note: a report newer than some changed files but
+older than others is treated by the strict reading — newer than all of them
+or not read at all; the looser per-file reading would need per-file report
+timestamps, which no format carries.
