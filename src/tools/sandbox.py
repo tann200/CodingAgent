@@ -333,22 +333,22 @@ def _bwrap_available() -> bool:
 
 
 # Emit a startup warning (stderr + logger + EventBus) when the environment
-# requests sandboxing but neither bwrap nor sandbox-exec is available.
+# requests sandboxing but no backend that confines is present; the text is
+# true of this machine's backends (_sandbox_warning).
 if _DEFAULT_LEVEL != "off" and not _BWRAP_AVAILABLE and not _sandbox_exec_available():
     import sys as _sys
-    _warn = (
-        "WARNING: CodingAgent sandbox requested but neither bwrap (Linux) nor "
-        "sandbox-exec (macOS) is available. Shell commands will run with FULL "
-        "USER PRIVILEGES. Set CODINGAGENT_SANDBOX_LEVEL=off to suppress this "
-        "warning, or install bwrap to enable sandboxing."
-    )
-    print(_warn, file=_sys.stderr, flush=True)
-    logger.warning("sandbox: %s", _warn)
-    try:
-        from src.core.orchestration.event_bus import get_event_bus
-        get_event_bus().publish("system.warning", {"message": _warn})
-    except Exception:
-        pass
+
+    from src.tools._sandbox_warning import unenforced_sandbox_warning
+
+    _warn = unenforced_sandbox_warning()
+    if _warn:
+        print(_warn, file=_sys.stderr, flush=True)
+        logger.warning("sandbox: %s", _warn)
+        try:
+            from src.core.orchestration.event_bus import get_event_bus
+            get_event_bus().publish("system.warning", {"message": _warn})
+        except Exception:
+            pass
 
 
 def _build_bwrap_args(
