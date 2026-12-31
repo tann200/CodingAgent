@@ -56,6 +56,32 @@ def _run_git(args: list[str], workdir: Path, timeout: int = 30) -> Dict[str, Any
         return {"status": "error", "error": str(e)}
 
 
+def _agent_folder_exclude(workdir: Path) -> Optional[str]:
+    """Return the git pathspec that leaves the agent's own folder out of ``git add``.
+
+    N4/TG-1: the agent keeps its state in the context folder (``.codingAgent``
+    by default, or whatever ``configure(context_dir=...)`` set).  The name is
+    read from the tool configuration, below *workdir*.  ``None`` when the
+    folder is not below *workdir* — then there is nothing to leave out.
+    """
+    try:
+        from src.tools.tools_config import agent_context_path
+
+        rel = agent_context_path(Path(workdir)).relative_to(Path(workdir))
+    except (ValueError, OSError):
+        return None
+    if not rel.parts:
+        return None
+    return f":(exclude){rel.as_posix()}"
+
+
+def _under_agent_folder(rel: str, exclude: str) -> bool:
+    """True when the status path *rel* is the agent folder or something below it."""
+    folder = exclude[len(":(exclude)") :]
+    normalized = rel.replace("\\", "/")
+    return normalized == folder or normalized.startswith(folder + "/")
+
+
 @tool(tags=["coding"], permission_kind=PermissionKind.GIT_READ)
 def git_read(
     action: Literal["status", "diff", "log"] = "status",
@@ -186,18 +212,47 @@ def git_commit(
     if add_all:
         from src.core.security.redaction import is_secret_path
 
+        # N4/TG-1: the agent folder is left out of the staging; a file there
+        # that the user committed before stays as it is.
+        exclude = _agent_folder_exclude(workdir)
+
         pre_status = _run_git(["status", "--porcelain"], workdir)
         if pre_status["status"] == "ok":
             for ln in pre_status["output"].splitlines():
                 rel = ln[3:].strip().strip('"') if len(ln) > 3 else ""
-                if rel and is_secret_path(rel):
+                if not rel:
+                    continue
+                if exclude is not None and _under_agent_folder(rel, exclude):
+                    # Left out of the staging, so it cannot enter the commit.
+                    continue
+                if is_secret_path(rel):
                     return {
                         "status": "error",
                         "error": f"Refusing git_commit(add_all=True): would stage protected secret path '{rel}'.",
                     }
-        add_result = _run_git(["add", "-A"], workdir)
+        add_args = ["add", "-A", "--", "."]
+        # git refuses to be given a path that it ignores, even to leave it out.
+        folder = exclude[len(":(exclude)") :] if exclude is not None else ""
+        if folder and _run_git(["check-ignore", "-q", "--no-index", "--", folder], workdir)["status"] != "ok":
+            add_args.append(f":(exclude){folder}")
+            folder = ""
+        add_result = _run_git(add_args, workdir)
         if add_result["status"] != "ok":
             return add_result
+        if folder and _run_git(["ls-files", "--", folder], workdir)["output"].strip():
+            _run_git(["reset", "-q", "--", folder], workdir)  # ignored, but a file of it is in the repository
+
+        # N4/TG-1: nothing outside the agent folder changed — say so; do not
+        # make an empty commit.
+        staged = _run_git(["diff", "--cached", "--name-only"], workdir)
+        if staged["status"] == "ok" and not staged["output"].strip():
+            dirty = _run_git(["status", "--porcelain"], workdir)
+            message = (
+                "Nothing to commit outside the agent folder."
+                if dirty["status"] == "ok" and dirty["output"].strip()
+                else "Nothing to commit, working tree clean."
+            )
+            return {"status": "no_change", "output": message}
 
     # D-04: Idempotency guard — abort early if the tree is already clean
     status_result = _run_git(["status", "--porcelain"], workdir)

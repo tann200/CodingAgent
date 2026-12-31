@@ -77,6 +77,13 @@ TOOL_PERMISSIONS: Dict[str, PermissionLevel] = {
     "load_tool_group": PermissionLevel.READ_ONLY,
     "list_skills": PermissionLevel.READ_ONLY,
     "summarize_structure": PermissionLevel.READ_ONLY,
+    # N4/TG-2: verified to change nothing in the workspace — security_scan
+    # only reads files; check_background_task only polls process state and
+    # reaps its own bookkeeping; test_report only reads CI reports (its
+    # Jenkins cache lives in the data directory, outside the project).
+    "security_scan": PermissionLevel.READ_ONLY,
+    "check_background_task": PermissionLevel.READ_ONLY,
+    "test_report": PermissionLevel.READ_ONLY,
     # --- workspace write (default) ---
     "write_file": PermissionLevel.WORKSPACE_WRITE,
     "edit_file": PermissionLevel.WORKSPACE_WRITE,

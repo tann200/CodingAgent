@@ -34,6 +34,16 @@ def parse_args(argv: list) -> argparse.Namespace:
 
     subparsers = parser.add_subparsers(dest="subcommand")
 
+    # APP-1/N1: `acp` subcommand — the agent speaks ACP over stdio; apps are
+    # its window. main() dispatches it before parsing, after take_stdio().
+    acp_parser = subparsers.add_parser(
+        "acp",
+        help="Run as an ACP agent over stdio (apps and editors are the window).",
+    )
+    acp_parser.add_argument("--workdir", metavar="DIR", default=None)
+    acp_parser.add_argument("--trusted", action="store_true", default=None)
+    acp_parser.add_argument("--untrusted", action="store_false", dest="trusted")
+
     # TASK-10: `init` subcommand — scaffold .codingAgent/ workspace
     init_parser = subparsers.add_parser(
         "init",

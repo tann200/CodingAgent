@@ -192,6 +192,7 @@ _INHERITED_EVENT_FIELDS = frozenset({"_correlation_id", "correlation_id"})
 _EVENT_IMPORT_PATHS: Dict[str, Tuple[str, str, Optional[Dict[str, str]]]] = {
     "agent.start": ("src.core.messaging.event_types", "AgentStart", None),
     "agent.end": ("src.core.messaging.event_types", "AgentEnd", None),
+    "agent.goes_on": ("src.core.messaging.event_types", "AgentGoesOn", None),
     "agent.status": ("src.core.messaging.event_types", "AgentStatus", None),
     "agent.mode_changed": ("src.core.messaging.event_types", "AgentModeChanged", None),
     "agent.plan_committed": ("src.core.messaging.event_types", "AgentPlanCommitted", None),

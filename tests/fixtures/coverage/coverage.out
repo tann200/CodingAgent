@@ -1,0 +1,4 @@
+mode: set
+example.com/demo/app.go:3.24,5.2 1 1
+example.com/demo/app.go:8.26,9.12 1 0
+example.com/demo/app.go:11.24,12.2 1 0

@@ -18,13 +18,22 @@ Fail closed -- the original failing result is kept -- whenever:
 Accepted failures are reported as ``skipped``, never ``ok``: a skipped check
 pays no red->green validation debt and is not shown as a passed check.
 
+The same check on the same files runs once per run (N3): while every file in
+the workspace, the journal, the modified set and the task are unchanged, the
+test run and the pre-edit comparison are answered from a cache keyed on
+content hashes; the decision is made on every call.  Without an orchestrator
+there is no cache.
+
 Known limit: the journal covers the current step.  A failure introduced by an
-earlier, already committed step in the same file counts as old.
+earlier, already committed step in the same file counts as old.  The cache
+covers the workspace files, the journal and the task, and ends with every
+command of the model, because a command can install a package.
 """
 
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import os
@@ -96,6 +105,99 @@ print("\n" + marker + json.dumps({"code": code, "fails": fails, "leaked": leaked
 '''
 
 
+def _cache_store(orch: Any) -> Optional[Dict[str, Any]]:
+    """The per-run cache of the expensive check pair; None without an orch."""
+    if orch is None:
+        return None
+    store = getattr(orch, "_targeted_test_cache", None)
+    if isinstance(store, dict):
+        return store
+    store = {}
+    try:
+        orch._targeted_test_cache = store
+    except Exception:
+        return None
+    return store
+
+
+def _what_commands_can_change(orch: Any) -> str:
+    """The run, and how many commands it has run: ``pip install`` changes no file that is hashed here."""
+    trace = getattr(orch, "_execution_trace_buffer", None)
+    entries = trace if isinstance(trace, list) else []
+    commands = sum(1 for entry in entries if isinstance(entry, dict) and "bash" in str(entry.get("tool")))
+    return f"{getattr(orch, '_lifecycle_run_seq', 0)}|{commands}|"
+
+
+def _verdict_fingerprint(
+    orch: Any, workdir: Path, targeted: Sequence[str], modified: List[str], task: str,
+) -> Optional[str]:
+    """Content hash of everything the check pair reads; None means run always.
+
+    N3: a cache that can answer for changed files is not allowed, so the key
+    covers every file's content in the workspace, the journal, the task, the
+    targeted and the modified sets.  A symlink, an unreadable file or a
+    workspace over the copy limits refuses the cache — the check runs as before.
+    """
+    digest = hashlib.sha256()
+    digest.update(_what_commands_can_change(orch).encode())
+    digest.update(task.encode("utf-8", "replace"))
+    digest.update(b"\x00")
+    for item in sorted({str(p) for p in targeted} | {str(p) for p in modified}):
+        digest.update(item.encode("utf-8", "replace"))
+        digest.update(b"\x00")
+    try:
+        journal = journal_entries_for_session(orch)
+    except Exception:
+        journal = {}
+    for key in sorted(journal):
+        entry = journal[key]
+        content = str(entry.get("content") or "")
+        digest.update(
+            f"{key}|{entry.get('exists')}|{entry.get('encoding')}|{len(content)}".encode(
+                "utf-8", "replace"
+            )
+        )
+        digest.update(hashlib.sha256(content.encode("utf-8", "replace")).digest())
+    # The last-failed cache decides which tests run only in last-failed mode;
+    # in targeted mode the first run writes it and the fingerprint must not
+    # move because of that write.
+    if not targeted:
+        lastfailed = workdir / ".pytest_cache" / "v" / "cache" / "lastfailed"
+        try:
+            if lastfailed.is_file():
+                digest.update(b"lastfailed|")
+                digest.update(lastfailed.read_bytes())
+        except OSError:
+            return None
+    count = total = 0
+    try:
+        for current, dirs, names in os.walk(workdir):
+            dirs[:] = [name for name in dirs if name not in _NOT_COPIED]
+            for name in [*dirs, *names]:
+                if (Path(current) / name).is_symlink():
+                    return None
+            for name in names:
+                source = Path(current) / name
+                try:
+                    if not source.is_file():
+                        continue
+                    raw = source.read_bytes()
+                except OSError:
+                    return None
+                count += 1
+                total += len(raw)
+                if count > _MAX_FILES or total > _MAX_BYTES:
+                    return None
+                digest.update(
+                    source.relative_to(workdir).as_posix().encode("utf-8", "replace")
+                )
+                digest.update(b"\x00")
+                digest.update(hashlib.sha256(raw).digest())
+    except OSError:
+        return None
+    return digest.hexdigest()
+
+
 def run_targeted_tests(
     orch: Any,
     workdir: Path,
@@ -106,21 +208,54 @@ def run_targeted_tests(
     recoveries: int,
     cancelled: Callable[[], bool],
 ) -> Dict[str, Any]:
-    """Run the targeted (or last-failed) tests, comparing failures with the pre-edit code."""
-    if targeted:
-        result = verification_tools.run_tests(str(workdir), test_files=list(targeted))
+    """Run the targeted (or last-failed) tests, comparing failures with the pre-edit code.
+
+    The expensive pair — the test run and the pre-edit comparison — is answered
+    from the per-run cache while every file, the journal, the modified set and
+    the task are unchanged (N3).  The decision below is made on every call.
+    """
+    store = _cache_store(orch)
+    modified = list(session_modified)
+    fingerprint = _verdict_fingerprint(orch, workdir, targeted, modified, task)
+    cached = store.get(fingerprint) if store is not None and fingerprint else None
+    result: Dict[str, Any]
+    old: Optional[Dict[str, List[str]]]
+    if cached is not None:
+        result = dict(cached[0])
+        cached_old = cached[1]
+        old = cached_old if isinstance(cached_old, dict) else {}
     else:
-        result = verification_tools.run_tests(str(workdir), use_last_failed=True)
+        if targeted:
+            result = verification_tools.run_tests(str(workdir), test_files=list(targeted))
+        else:
+            result = verification_tools.run_tests(str(workdir), use_last_failed=True)
+        old = {}
+        comparison_done = False
+        if (
+            result.get("status") == "fail"
+            and result.get("returncode") in (1, 2)
+            and not cancelled()
+        ):
+            try:
+                old = _old_failures(
+                    orch, workdir.resolve(), targeted, modified, task,
+                    int(result.get("failed") or 0), cancelled,
+                )
+                comparison_done = True
+            except Exception as exc:
+                logger.warning(
+                    "pre-edit test comparison unavailable (failures block): %s",
+                    type(exc).__name__,
+                )
+        worth_caching = (
+            result.get("status") != "fail"
+            or result.get("returncode") not in (1, 2)
+            or comparison_done
+        )
+        if store is not None and fingerprint and worth_caching:
+            store[fingerprint] = (dict(result), old)
     # 1 = tests failed, 2 = collection errors.  Anything else is not comparable.
     if result.get("status") != "fail" or result.get("returncode") not in (1, 2) or cancelled():
-        return result
-    try:
-        old = _old_failures(
-            orch, workdir.resolve(), targeted, list(session_modified), task,
-            int(result.get("failed") or 0), cancelled,
-        )
-    except Exception as exc:
-        logger.warning("pre-edit test comparison unavailable (failures block): %s", type(exc).__name__)
         return result
     if not old:
         return result

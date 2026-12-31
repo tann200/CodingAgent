@@ -22,6 +22,8 @@ WORDS = {
     "conditions": "new special cases were not tried",
     "tests": "no test covers the change yet",
     "scenarios": "a case from the security review has no test",
+    "packages": "a new package needs a look",
+    "uncovered": "changed lines that no test reaches",
     "code": "the review of the code found places to improve",
     "scratch": "scratch files are left",
     "proof": "the new test has not been proven yet",

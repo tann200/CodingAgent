@@ -474,61 +474,34 @@ def run_headless(
 
         # P3-1: Headless streaming — subscribe to response.stream_chunk events
         # before run_agent_once() so tokens are printed incrementally.
+        # N1: the secret-hold logic moved to src/cli/stream_redaction.py and is
+        # shared with the ACP agent (src/acp_server/agent.py); behaviour is the
+        # same as the former inline _flush_stream_buffer.
         _streaming_active = output_format == "stream"
         _stream_json_active = output_format == "stream-json"
-        _stream_had_output = False
         _ndjson_emitter: Optional[StreamJsonEmitter] = None
 
         if _stream_json_active:
             _ndjson_emitter = StreamJsonEmitter(_sys.stdout)
             _ndjson_emitter.attach(orch.event_bus)
 
-        import re as _re_stream
+        from src.cli.stream_redaction import StreamRedactor
 
-        _stream_buf = ""
-        _STREAM_OVERLAP = 96
-        _SECRET_HOLD_RE = _re_stream.compile(
-            r"(?:sk-|gh[pousr]_|github_pat_|AKIA|ASIA|AIza|xox[a-zA-Z]-|nvapi-|gsk_|hf_|glpat-|npm_|pypi-|pplx-|eyJ|Bearer\s|Basic\s|-----BEGIN|\b(?:password|passwd|secret|api[_-]?key|token)\s*[:=])\S*$",
-            _re_stream.IGNORECASE,
-        )
-        _redact_stream_fn: Optional[Callable[[str], str]] = None
-
-        def _flush_stream_buffer(*, final: bool = False) -> None:
-            nonlocal _stream_buf, _stream_had_output
-            if not _stream_buf or _redact_stream_fn is None:
-                return
-            redacted = _redact_stream_fn(_stream_buf)
-            if final:
-                _sys.stdout.write(redacted)
-                _sys.stdout.flush()
-                _stream_had_output = True
-                _stream_buf = ""
-                return
-            m = _SECRET_HOLD_RE.search(redacted)
-            if m is not None and len(redacted) - m.start() < _STREAM_OVERLAP:
-                emit, _stream_buf = redacted[: m.start()], redacted[m.start() :]
-                if emit:
-                    _sys.stdout.write(emit)
-                    _sys.stdout.flush()
-                    _stream_had_output = True
-                return
-            _sys.stdout.write(redacted)
-            _sys.stdout.flush()
-            _stream_had_output = True
-            _stream_buf = ""
-
+        _redactor: Optional[StreamRedactor] = None
         if _streaming_active:
             from src.core.security.redaction import redact_secrets as _redact_stream
 
-            _redact_stream_fn = _redact_stream
+            _redactor = StreamRedactor(_redact_stream)
+            _live_redactor = _redactor
 
             def _on_stream_chunk(payload: dict) -> None:
-                nonlocal _stream_buf
                 chunk = payload.get("chunk", "") if isinstance(payload, dict) else str(payload)
                 is_reasoning = payload.get("is_reasoning", False) if isinstance(payload, dict) else False
                 if chunk and not is_reasoning:
-                    _stream_buf += str(chunk)
-                    _flush_stream_buffer(final=False)
+                    emit = _live_redactor.feed(str(chunk))
+                    if emit:
+                        _sys.stdout.write(emit)
+                        _sys.stdout.flush()
 
             orch.event_bus.subscribe("response.stream_chunk", _on_stream_chunk)
 
@@ -556,7 +529,11 @@ def run_headless(
             )
         finally:
             _restore_headless_stop_handlers(_stop_handlers)
-            _flush_stream_buffer(final=True)
+            if _redactor is not None:
+                _tail = _redactor.flush()
+                if _tail:
+                    _sys.stdout.write(_tail)
+                    _sys.stdout.flush()
             try:
                 if hasattr(orch, "_model_escalation_run_override"):
                     delattr(orch, "_model_escalation_run_override")
@@ -731,7 +708,7 @@ def run_headless(
         elif output_format == "stream":
             # Chunks already printed incrementally; ensure trailing newline if
             # any output was written and the last chunk didn't end with one.
-            if _stream_had_output:
+            if _redactor is not None and _redactor.had_output:
                 _sys.stdout.write("\n")
                 _sys.stdout.flush()
             else:
