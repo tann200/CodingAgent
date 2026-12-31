@@ -416,3 +416,24 @@ def _nothing_is_allowed_for_the_session():
     session_approvals.forget()
     yield
     session_approvals.forget()
+
+
+@pytest.fixture(autouse=True)
+def _no_app_exe_rule_leaks_into_the_next_test():
+    """SEC-4/N4: ``main()`` sets ``NoDefaultCurrentDirectoryInExePath`` with a
+    bare ``os.environ`` write and never restores it -- the rule is the app
+    process's.  A test that called ``main()`` would otherwise leave it to
+    every later test of the same worker, and Windows then stops resolving a
+    relative executable against the current folder: the relative-spawn test
+    of test_bash_relative_executable_resolution.py failed with WinError 2 in
+    the parallel full runs.  Every test starts with the environment the
+    session started with, whatever an earlier test left behind."""
+    from src.tools.windows_programs import ONLY_FROM_PATH
+
+    had = ONLY_FROM_PATH in os.environ
+    value = os.environ.get(ONLY_FROM_PATH)
+    yield
+    if had:
+        os.environ[ONLY_FROM_PATH] = value
+    else:
+        os.environ.pop(ONLY_FROM_PATH, None)

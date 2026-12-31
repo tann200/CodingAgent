@@ -192,6 +192,16 @@ def test_real_spawn_relative_resolves_against_parent_cwd_absolute_does_not(
         roots[name] = root
     ws_root, pa_root = roots["ws"], roots["pa"]
 
+    # N4: the app's SEC-4 rule (NoDefaultCurrentDirectoryInExePath, set by
+    # main() with a bare os.environ write and never restored) changes the
+    # very rule this test proves: with it set, Windows stops looking in the
+    # current folder and the relative spawn fails with WinError 2.  A test
+    # that called main() earlier on this worker leaked it into os.environ.
+    # The test establishes its own premise.
+    from src.tools.windows_programs import ONLY_FROM_PATH
+
+    monkeypatch.delenv(ONLY_FROM_PATH, raising=False)
+
     monkeypatch.chdir(pa_root)
     code = "import sys;print(sys.executable)"
     rel = subprocess.run(
