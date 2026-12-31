@@ -54,6 +54,7 @@ jobs:
             tests/e2e/test_tui_menu_focus.py \
             tests/unit/test_speed_of_the_first_answer.py \
             tests/unit/test_startup_scripts.py \
+            tests/unit/test_acp_stdio.py \
             tests/unit/test_programs_of_the_project.py \
             tests/e2e/test_tui_message_during_work.py \
             -v -p no:logging --timeout=180 -rf 2>&1 | tee result.txt; code=${PIPESTATUS[0]}

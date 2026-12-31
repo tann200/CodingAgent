@@ -305,7 +305,8 @@ async def test_model_menu_empty_and_missing_provider(workspace, tmp_path, monkey
         # keypresses; wait with the same predicates instead of bare assertions.
         assert await _wait_until(pilot, lambda: "Which model" in screen_text(app), timeout=20)
         await pilot.press("escape")
-        await pilot.pause()
+        # The dialog has to be gone, else it gets the first keys (Windows on GitHub, 2026-12-31).
+        assert await _wait_until(pilot, lambda: app.focused is app.query_one("#user_input"), timeout=20)
         await pilot.press("slash", *"provider", "space", *"missing", "enter")
         assert await _wait_until(
             pilot, lambda: any("Provider not found" in text for text in notices), timeout=20
