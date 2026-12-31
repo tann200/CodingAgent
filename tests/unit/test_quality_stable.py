@@ -425,6 +425,10 @@ def test_the_copy_skips_what_it_should_and_is_always_removed(tmp_path, monkeypat
         assert not (copy / ".git").exists(), "the repository is left out"
         assert (copy / "node_modules" / "pkg" / "index.js").is_file(), "packages are linked in"
     assert created and not created[0].exists(), "the copy is gone however the block ends"
+    assert (tmp_path / "node_modules" / "pkg" / "index.js").is_file(), (
+        "the removal does not go through the junction: the real project is "
+        "never touched, not even for a second"
+    )
 
 
 def test_a_project_over_the_limit_says_so_and_checks_nothing(tmp_path, monkeypatch):
