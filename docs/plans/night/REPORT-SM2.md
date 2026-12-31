@@ -286,3 +286,31 @@ no patch; recorded as the most prescriptive body in the pack (§9.5).
 ## 10. Stop condition
 
 The task list is shown to the owner before SM-3 begins.
+
+## 11. Full-run record (2026-12-31, end of the ticket batch)
+
+Command (the night convention, NIGHT-4.md):
+`python -m pytest tests/unit tests/integration tests/acceptance tests/e2e -q
+-n auto --dist loadfile -p no:cacheprovider -p no:logging --timeout=180
+-m "not real_llm and not strata and not basalt and not quarantine"` —
+nothing else running. Result: two failures, both pre-existing flakes, both
+run alone per the flake rule (results recorded below):
+
+1. `test_bash_relative_executable_resolution.py::test_real_spawn_relative_resolves_against_parent_cwd_absolute_does_not`
+   — `FileNotFoundError: [WinError 2]` from `_winapi.CreateProcess` (a real
+   spawn under `-n auto` contention). Alone: 3/3 passed. Known N4 flake.
+2. `test_provider_settings_retry.py::test_connect_dialog_keeps_draft_until_saved[True]`
+   — reproduced alone as a race, not the CreateProcess error (that one
+   belongs to the test above): a background `ProviderStatusChangeEvent`
+   reaches `answer_is_known` (`tui/tui_src/ui/calm_view.py:72`) before
+   `#sb_provider` is mounted — `NoMatches`. The sibling `is_in_use` swallows
+   the same race with a broad except; `answer_is_known` does not. Alone on
+   HEAD (`ff28dfab`): 3 failures / 16 runs; alone on the base
+   (`915a847d`): 2 failures / 15 runs — pre-existing and timing-dependent,
+   with no causal path from this ticket (the test imports only `src/` and
+   `tui/`; both commits touch `scripts/`, `tests/unit/`, `docs/` and the
+   pack). The fix site is `tui/` (out of tonight's scope); the test is left
+   untouched rather than weakened.
+
+Everything else in the four offline suites passed. The full-run verdict for
+SM-2: green modulo the two recorded pre-existing flakes.
