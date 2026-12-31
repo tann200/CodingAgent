@@ -11,6 +11,7 @@ from src.core.orchestration.graph.nodes.preexisting_failures import run_targeted
 from src.core.orchestration.graph.nodes.node_utils import _resolve_orchestrator, cancellation_requested
 from src.core.orchestration.graph.nodes.new_findings import lint_of_the_project, only_new_findings
 from src.core.orchestration.graph.nodes.verification_helpers import (
+    apply_forced_failure,
     build_deferred_rollback_feedback,
     check_targeted_python_syntax,
     discover_targeted_pytest_files,
@@ -398,26 +399,10 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
             break
 
     # Failed command or failed mutation forces verification failure
-    if isinstance(last_result, dict):
-        r = last_result.get("result") or last_result
-        if isinstance(r, dict):
-            if "returncode" in r and r["returncode"] != 0:
-                verification_passed = False
-                results["command"] = {
-                    "status": "fail",
-                    "error": f"Command failed with exit code {r['returncode']}",
-                    "details": r.get("stderr") or r.get("stdout") or "",
-                }
-            elif (r.get("status") in ("error", "failed") or last_result.get("ok") is False) and (
-                last_tool_name in _WRITE_TOOLS_ALWAYS_VERIFY or session_modified
-            ):
-                verification_passed = False
-                results["mutation"] = {
-                    "status": "fail",
-                    "error": str(
-                        r.get("error") or last_result.get("error") or "Mutation action failed"
-                    ),
-                }
+    if apply_forced_failure(
+        results, last_result, last_tool_name, session_modified, _WRITE_TOOLS_ALWAYS_VERIFY
+    ):
+        verification_passed = False
 
     debt_status = "not_checked"
     if orch is not None:
