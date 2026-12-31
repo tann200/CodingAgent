@@ -42,9 +42,31 @@ def _safe_exception_text(exc: BaseException) -> str:
         return f"{type(exc).__name__} (details redacted)"
 
 
+# The session modes (N2 item 4): build is the default, plan is the terminal's
+# planning role, turbo answers nothing any more.
+_MODES = (
+    ("build", "Build", "Works on the project; asks before the risky things."),
+    ("plan", "Plan", "Reads and plans; the changes wait for a yes."),
+    ("turbo", "Turbo", "Runs without asking; nothing is a question."),
+)
+
+def _modes_state(current: str = "build") -> Any:
+    """The modes a session offers, and the one it is in."""
+    from acp import schema
+
+    return schema.SessionModeState(
+        current_mode_id=current,
+        available_modes=[
+            schema.SessionMode(id=mid, name=name, description=description)
+            for mid, name, description in _MODES
+        ],
+    )
+
+
 class CodingAgentServer:
-    """The agent side of the protocol: ``initialize``, ``new_session``, ``prompt``,
-    ``cancel`` and ``on_connect``, all taking ``**_`` because fields are added later."""
+    """The agent side of the protocol: ``initialize``, ``new_session``,
+    ``set_session_mode``, ``prompt``, ``cancel`` and ``on_connect``, all taking
+    ``**_`` because fields are added later."""
 
     def __init__(self, workdir: Optional[str] = None, trusted: Optional[bool] = None) -> None:
         self._workdir = workdir
@@ -62,6 +84,11 @@ class CodingAgentServer:
         self._msg_redactor: Any = None
         self._thought_redactor: Any = None
         self._pending: list[Any] = []
+        # N2: tool calls and approvals.
+        self._tool_handlers: list[tuple[str, Callable[[Any], None]]] = []
+        self._tool_calls: dict[str, dict] = {}
+        self._mode = "build"  # build | plan | turbo (the session mode)
+        self._trust_asked = False  # the untrusted-folder question is asked once
 
     # -- the connection ----------------------------------------------------
     def on_connect(self, conn: Any, **_: Any) -> None:
@@ -118,14 +145,20 @@ class CodingAgentServer:
             self._session_dir = resolved
 
         if old is not None:
-            # A second session in the same folder: close the first, clear approvals.
+            # A second session in the same folder: close the first.
             try:
                 old.close()
             except Exception:
                 pass
-            from src.tools import session_approvals
 
-            session_approvals.forget()
+        # The new session starts clean (N2 item 4): no approvals, no turbo,
+        # build mode, no remembered tool calls.
+        from src.tools import session_approvals
+
+        session_approvals.forget()
+        with self._lock:
+            self._mode = "build"
+            self._tool_calls.clear()
 
         orchestrator = Orchestrator(
             working_dir=folder,
@@ -138,7 +171,29 @@ class CodingAgentServer:
         with self._lock:
             self._orchestrator = orchestrator
             self._session_id = session_id
-        return schema.NewSessionResponse(session_id=session_id)
+        return schema.NewSessionResponse(session_id=session_id, modes=_modes_state())
+
+    async def set_session_mode(self, session_id: Any = None, mode_id: Any = None, **_: Any) -> Any:
+        """Switch the session mode (N2 item 4).
+
+        ``plan`` is the terminal's planning switch: the next run uses the
+        planning role, as ``action_toggle_plan_mode`` does.  ``turbo`` answers
+        nothing any more, through ``session_approvals.set_turbo``.
+        """
+        from acp import RequestError, schema
+
+        if self._orchestrator is None or session_id != self._session_id:
+            raise RequestError(-32602, "No such session. Start one with new_session.")
+        mode = str(mode_id or "")
+        if mode not in ("build", "plan", "turbo"):
+            raise RequestError(
+                -32602, f"No such mode: {mode_id!r}. The modes are build, plan and turbo."
+            )
+        self._mode = mode
+        from src.tools import session_approvals
+
+        session_approvals.set_turbo(mode == "turbo")
+        return schema.SetSessionModeResponse()
 
     # -- the run -------------------------------------------------------------
     async def prompt(self, session_id: Any, prompt: Any = None, **_: Any) -> Any:
@@ -167,7 +222,13 @@ class CodingAgentServer:
 
     async def _run_prompt_inner(self, session_id: str, blocks: list) -> Any:
         from acp import schema
+        from src.acp_server import tool_events
         from src.core.security.redaction import redact_secrets
+
+        # N2 item 5: an untrusted folder is asked once, on the first prompt.
+        if self._trusted is not True and not self._trust_asked:
+            self._trust_asked = True
+            await tool_events.ask_trust(self)
 
         texts: list[str] = []
         others: list[str] = []
@@ -201,6 +262,7 @@ class CodingAgentServer:
             messages = [{"role": "user", "content": task}]
 
         self._stream_setup(session_id)
+        tool_events.setup_tool_events(self, session_id)
         self._cancel.clear()
         orchestrator.stream_responses = "auto"
         result: Any = None
@@ -213,6 +275,7 @@ class CodingAgentServer:
             error_text = _safe_exception_text(exc)
         finally:
             self._stream_teardown()
+            tool_events.teardown_tool_events(self)
             self._flush_streams(session_id)
 
         if error_text is not None:
@@ -246,8 +309,11 @@ class CodingAgentServer:
         # The run publishes on this orchestrator's bus, as the terminal window
         # does; the context copy of this thread keeps it scoped to this run.
         set_active_event_bus(orchestrator.event_bus)
+        # N2 item 4: plan mode is the terminal's planning role — the next run
+        # uses the planning prompt, exactly as the Shift+Tab switch does.
+        prompt_name = "strategic" if self._mode == "plan" else "operational"
         return orchestrator.run_agent_once(
-            system_prompt_name="operational",
+            system_prompt_name=prompt_name,
             messages=messages,
             tools=None,
             cancel_event=self._cancel,
