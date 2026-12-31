@@ -56,6 +56,12 @@ Without the window, such as in a script:
 codingagent --task "Fix the parser" --workdir /path/to/project
 ```
 
+Every run also leaves a journal. `codingagent trace` prints it step by step — also for a run that was stopped at the time limit:
+
+```bash
+codingagent trace            # the newest run; --help for the filters
+```
+
 It works on Windows, macOS and Linux, and needs no special terminal or font.
 
 ## More

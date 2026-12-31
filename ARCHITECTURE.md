@@ -448,8 +448,8 @@ LSP subprocesses are trust-gated and environment-scrubbed.
 `step_dispositions`, `action_revisions`, and `verification_evidence`) with
 redacted JSON projections for listing/resume and portable JSONL import/export.
 `--private` selects `NullSessionStore` (keeping durable step/revision/evidence
-state in memory only) and disables SQLite/index/snapshot/trace/timing disk
-persistence; requested workspace edits remain permitted. On restart,
+state in memory only) and disables SQLite/index/snapshot/trace/timing/journal
+disk persistence; requested workspace edits remain permitted. On restart,
 `inspect_session_recovery()` surfaces unresolved or `rollback_failed`
 dispositions and rejects stale verification evidence or receipts when workspace
 revisions or file fingerprints no longer match.
@@ -562,7 +562,15 @@ shell, and results without a sandbox still confirm nothing.
 
 Logs are redacted; execution traces are a bounded JSON array rewritten atomically,
 and timing diagnostics are bounded sidecars. Do not describe them as append-only
-JSONL telemetry. The stdlib root handler installed by `main()` and the TUI
+JSONL telemetry. The run journal (``src/core/orchestration/run_journal.py``) is
+the separate append-only exception: one JSONL file per run under
+``.codingAgent/runs/``, every event appended and flushed at once, so a run
+stopped at the time limit keeps its finished steps and the missing ``end``
+event is itself the evidence. ``codingagent trace [RUN]`` reads it back
+(``--file``, ``--failed``, ``--json``); private runs write none, redaction
+fails closed to tool and time, and receipts, traces and session data stay
+exactly as they are. The benchmark leak check reads the journal as evidence.
+The stdlib root handler installed by `main()` and the TUI
 file/memory handlers run redacting filters that fail closed with a placeholder;
 TUI presentation code reaches redaction only through the bridge-owned loader,
 never `importlib` directly. Shutdown/reload ownership remains an explicit open

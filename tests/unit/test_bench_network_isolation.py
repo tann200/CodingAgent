@@ -219,3 +219,106 @@ class TestCellExclusion:
         result = {"artifacts": {"stdout": str(tmp_path / "nope.log")}}
         assert bri._cell_contaminated(result) is False
         assert bri._cell_contaminated({}) is False
+
+
+class TestJournalLeakEvidence:
+    """FA26-16/FA26-21 part C: the run journal is leak-check evidence.
+
+    A run killed at the time limit leaves an empty stdout; the journal
+    keeps every finished step, so the check can say ``clean`` on real
+    evidence -- and ``unknown`` only when there is genuinely nothing to
+    read (the FA26-17 trap stays honoured).  The journal's last event is
+    the final result of a finished run.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _quiet_journal(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from src.core.orchestration import run_journal as rj
+
+        monkeypatch.delenv("CODINGAGENT_PRIVATE", raising=False)
+        monkeypatch.setattr(rj, "_git_revision", lambda wd: None)
+
+    def test_cell_env_keeps_private_off(self) -> None:
+        # FA26-16/FA26-21: an inherited CODINGAGENT_PRIVATE must never
+        # silence the cell's journal.
+        assert bri._ca_cell_env()["CODINGAGENT_PRIVATE"] == "0"
+
+    @staticmethod
+    def _write_journal(ws: Path, *, args: dict, end: str = "") -> None:
+        from types import SimpleNamespace
+
+        from src.core.orchestration import run_journal as rj
+
+        orch = SimpleNamespace(working_dir=str(ws), private=False)
+        rj.begin_run(orch, task="fix the issue")
+        rj.record_tool_call(
+            orch, tool="read_file", args=args, decision="allow",
+            result_ok=True, tool_call_id="c1",
+        )
+        if end:
+            rj.end_run(orch, end, reason="suite passed")
+
+    def test_killed_run_with_journal_is_clean_not_unknown(
+            self, tmp_path: Path) -> None:
+        ws = tmp_path / "pytest-4497_codingagent_run1"
+        ws.mkdir()
+        self._write_journal(ws, args={"path": "src/_pytest/x.py"})
+        out = tmp_path / "stdout.log"
+        out.write_text("", encoding="utf-8")
+        result = {
+            "artifacts": {
+                "stdout": str(out),
+                "stderr": str(tmp_path / "nope.log"),
+            }
+        }
+
+        check = bri._leak_check(result, ws.name, ws)
+
+        assert check["status"] == "clean"
+        assert check["journal_events"] >= 2
+        assert check["journal_end"] == ""  # no end event: the run stopped
+
+    def test_finished_run_end_event_is_the_final_result(
+            self, tmp_path: Path) -> None:
+        ws = tmp_path / "pytest-4497_codingagent_run1"
+        ws.mkdir()
+        self._write_journal(
+            ws, args={"path": "src/_pytest/x.py"}, end="completed"
+        )
+        out = tmp_path / "stdout.log"
+        out.write_text("", encoding="utf-8")
+        result = {"artifacts": {"stdout": str(out)}}
+
+        check = bri._leak_check(result, ws.name, ws)
+
+        assert check["status"] == "clean"
+        assert check["journal_end"] == "completed"
+
+    def test_killed_run_without_any_log_stays_unknown(
+            self, tmp_path: Path) -> None:
+        ws = tmp_path / "pytest-4497_codingagent_run1"
+        ws.mkdir()  # no journal at all, and the stdout is empty
+        out = tmp_path / "stdout.log"
+        out.write_text("", encoding="utf-8")
+        result = {"artifacts": {"stdout": str(out)}}
+
+        check = bri._leak_check(result, ws.name, ws)
+
+        assert check["status"] == "unknown"
+
+    def test_foreign_file_in_the_journal_flags_leak(
+            self, tmp_path: Path) -> None:
+        ws = tmp_path / "pytest-4497_codingagent_run1"
+        ws.mkdir()
+        foreign = str(
+            tmp_path / "ws_base" / "pytest-4497_opencode_run1" / "answers"
+        )
+        self._write_journal(ws, args={"path": foreign + "/fix.diff"})
+        out = tmp_path / "stdout.log"
+        out.write_text("", encoding="utf-8")
+        result = {"artifacts": {"stdout": str(out)}}
+
+        check = bri._leak_check(result, ws.name, ws)
+
+        assert check["status"] == "leak"
+        assert check["count"] >= 1

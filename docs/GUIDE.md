@@ -49,6 +49,7 @@ codingagent init --dir /path/to/repository
 codingagent setup
 codingagent status
 codingagent doctor --json
+codingagent trace
 codingagent context-report --tier compact-flat --json
 codingagent security diff --json
 codingagent session list --json

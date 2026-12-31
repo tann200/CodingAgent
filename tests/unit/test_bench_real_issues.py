@@ -156,6 +156,9 @@ def test_ca_cmd_is_permissive_and_scoped():
     assert cmd[cmd.index("--provider") + 1] == "basalt"
     assert cmd[cmd.index("--model") + 1] == "gemma-4-12b"
     assert cmd[cmd.index("--output-format") + 1] == "json"
+    # FA26-16/FA26-21: the cell must NOT be private -- the run journal
+    # (the leak check's evidence) is written only by a non-private run.
+    assert "--private" not in cmd
     # Permissive policy: no per-command bash allowlist entries are needed.
     assert "--autonomous-approve-bash" not in cmd
     approved = [cmd[i + 1] for i, t in enumerate(cmd) if t == "--autonomous-approve"]

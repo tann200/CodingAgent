@@ -74,7 +74,7 @@ import tempfile
 import time
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 try:
     import bench_agent_faceoff as faceoff
@@ -317,7 +317,13 @@ def build_prompt(inst: Dict[str, Any]) -> str:
 
 def build_ca_cmd(ws: Path, prompt: str, provider: str, model: str) -> List[str]:
     """CA cell command.  ``--autonomous-permissive``: see module docstring
-    (parity with OC's ``--auto``; safety layers remain in force)."""
+    (parity with OC's ``--auto``; safety layers remain in force).
+
+    FA26-16/FA26-21: no ``--private`` -- the run journal is the leak
+    check's evidence, and a private run writes none.  Isolation does not
+    depend on it: every run gets a fresh workspace, the vault packs the
+    finished ones, and the model fallback stays off via ``_ca_cell_env``.
+    """
     cmd = [
         sys.executable, "-m", "src.main",
         "--task", prompt,
@@ -327,7 +333,6 @@ def build_ca_cmd(ws: Path, prompt: str, provider: str, model: str) -> List[str]:
         "--autonomous",
         "--autonomous-permissive",
         "--output-format", "json",
-        "--private",
     ]
     for tool in faceoff.APPROVED_TOOLS:
         cmd += ["--autonomous-approve", tool]
@@ -350,6 +355,9 @@ def _ca_cell_env() -> Dict[str, str]:
         # default -- without this the fix is a no-op in every cell.
         # Overridable from the outside.
         "CODINGAGENT_TRUSTED": os.environ.get("CODINGAGENT_TRUSTED", "1"),
+        # FA26-16/FA26-21: the cell writes a run journal (the leak check's
+        # evidence); an inherited CODINGAGENT_PRIVATE must never silence it.
+        "CODINGAGENT_PRIVATE": "0",
         "LLM_MANAGER_ENABLE_MODEL_FALLBACK": "0",
         "LLM_PROVIDER_FALLBACK_ENABLED": "0",
         # FA26-12: network isolation block, same constants as the OC side;
@@ -563,11 +571,54 @@ def _workspace_delta(before: Dict[str, Any],
 # ---------------------------------------------------------------------------
 
 
-def _leak_check(result: Dict[str, Any], own_cell: str) -> Dict[str, Any]:
+def _journal_evidence(workspace: Optional[Path]) -> Tuple[str, int, str]:
+    """FA26-16/FA26-21: the run journal as leak-check evidence.
+
+    Returns the journal text, the number of events, and the outcome of
+    the last event -- the final result of a finished run; empty when the
+    run was stopped (the missing ``end`` event is itself the evidence).
+    """
+    if workspace is None:
+        return "", 0, ""
+    try:
+        from src.core.orchestration.run_journal import list_runs, read_journal
+    except Exception:
+        return "", 0, ""
+    try:
+        runs = list_runs(workspace)
+    except Exception:
+        runs = []
+    text_parts: List[str] = []
+    count = 0
+    last_outcome = ""
+    for rid in runs[-3:]:  # a fresh workspace holds one run; this is belt
+        try:
+            entries = read_journal(workspace, rid)
+        except Exception:
+            entries = []
+        if not entries:
+            continue
+        count += len(entries)
+        text_parts.append(
+            "\n".join(json.dumps(e, ensure_ascii=False) for e in entries)
+        )
+        last = entries[-1]
+        if last.get("event") == "end":
+            last_outcome = str(last.get("outcome") or "")
+    return "\n".join(text_parts), count, last_outcome
+
+
+def _leak_check(result: Dict[str, Any], own_cell: str,
+                workspace: Optional[Path] = None) -> Dict[str, Any]:
     """FA26-17: did this run open another run's files or the answers?
 
     ``unknown`` (not ``clean``) when the agent left no output to check, for
     example a CodingAgent run that was stopped at the time limit.
+
+    FA26-16/FA26-21: the run journal is evidence too.  A stopped run leaves
+    an empty stdout, but the journal keeps every tool call it finished --
+    so the check reads the journal as well, and says ``clean`` only when
+    there is something to have checked.
     """
     arts = result.get("artifacts") or {}
     texts: Dict[str, str] = {}
@@ -576,9 +627,20 @@ def _leak_check(result: Dict[str, Any], own_cell: str) -> Dict[str, Any]:
             texts[key] = Path(arts[key]).read_text(encoding="utf-8", errors="replace")
         except (KeyError, TypeError, OSError):
             texts[key] = ""
-    hits = bench_vault.scan_log_for_foreign_files("\n".join(texts.values()), own_cell)
-    status = "leak" if hits else "clean" if texts["stdout"].strip() else "unknown"
-    return {"status": status, "evidence": hits[:10], "count": len(hits)}
+    journal_text, journal_events, journal_end = _journal_evidence(workspace)
+    combined = "\n".join(texts.values())
+    if journal_text:
+        combined = combined + "\n" + journal_text
+    hits = bench_vault.scan_log_for_foreign_files(combined, own_cell)
+    has_evidence = bool(texts["stdout"].strip()) or bool(journal_text.strip())
+    status = "leak" if hits else "clean" if has_evidence else "unknown"
+    record: Dict[str, Any] = {
+        "status": status, "evidence": hits[:10], "count": len(hits),
+    }
+    if workspace is not None:
+        record["journal_events"] = journal_events
+        record["journal_end"] = journal_end
+    return record
 
 
 def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
@@ -635,7 +697,7 @@ def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
             )
         files_after = faceoff._list_workspace_files(
             ws, cap=_DELTA_LISTING_CAP, skip_dir_parts=_INFRA_DIR_PARTS)
-        leak_check = _leak_check(result, ws.name)
+        leak_check = _leak_check(result, ws.name, ws)
         with vault.opened(cache):
             grading = grade_instance(ws, inst, cache, artifacts_dir=art_dir,
                                      timeout=args.grade_timeout)
