@@ -70,11 +70,28 @@ class _Run:
 
 
 def test_the_same_call_with_the_same_result_ends_the_run() -> None:
+    # FA26-28 contract change: the identical-call guard stops at the
+    # third identical call whatever the result, so the old hint-at-4 /
+    # stop-at-7 path is preempted for identical calls.  It still serves
+    # calls that change but bring nothing new (the tests below).
     run = _Run()
     stops = [run.call("read_file", {"path": "a.py"}, {"ok": True, "text": "x", "duration_ms": n}) for n in range(7)]
-    assert run.hints == [4], "a hint first"
-    assert stops[:6] == [None] * 6 and "No progress" in str(stops[6])
+    assert stops[:2] == [None] * 2 and "identical calls" in str(stops[2])
+    assert run.hints == [], "the stop replaces the hint for identical calls"
     assert run.call("read_file", {"path": "a.py"}, {"ok": True, "text": "x"}) is None, "the new attempt starts at zero"
+
+
+def test_failing_calls_whose_results_differ_only_in_noise_are_no_progress() -> None:
+    """Keeps the FA26-52 noise contract alive after FA26-28 moved the
+    identical-call stop: a failed call's key excludes the arguments, so
+    results that differ only in times and ids still say nothing new --
+    the old idle path must still stop them."""
+    run = _Run()
+    stops = [run.call("edit_file_atomic", {"old": n},
+                      {"ok": False, "error": "old_string not found", "duration_ms": n})
+             for n in range(17)]
+    assert run.hints == [7], "the idle hint still comes"
+    assert stops[:15] == [None] * 15 and "No progress" in str(stops[15])
 
 
 def test_calls_that_change_but_bring_nothing_new_get_more_room() -> None:

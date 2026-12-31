@@ -4,6 +4,10 @@ A turn makes progress when a tool call brings something new: a call with a resul
 this run has not seen, or an error that it has not seen.  Reading the same file again,
 repeating a check without an edit, undoing and redoing one edit, and failing in the same
 way with other arguments bring nothing new.
+
+Three identical calls in a row stop the run whatever their results (FA26-28): an append
+succeeds every turn with a new result, so the nothing-new counters alone never see it;
+the identical-call streak counts the call lists alone.
 """
 
 from __future__ import annotations
@@ -26,6 +30,10 @@ _STOP_AFTER = 15
 #: The same for the very same call again: there is nothing to wait for, and each turn of a local model is long.
 _HINT_AFTER_SAME = 3
 _STOP_AFTER_SAME = 6
+#: FA26-28: three identical calls in a row stop the run whatever their
+#: results.  The streak counts the call lists alone -- results included
+#: would miss an append, which succeeds every turn with a new result.
+_STOP_AFTER_IDENT = 3
 #: Turns without a new edit after which the model is asked to take stock.
 _TAKE_STOCK_EVERY = 60
 
@@ -48,9 +56,11 @@ class _Progress:
         self.seen: Set[str] = set()
         self.idle = 0
         self.same = 0
+        self.ident = 0
         self.last: List[tuple[str, str]] = []
         self.since_edit = 0
         self.stuck = False
+        self.stuck_ident = False
         self.turns = 0
 
 
@@ -108,7 +118,15 @@ def note_progress(orchestrator: Any, history: List[Dict[str, Any]]) -> List[Dict
     progress.since_edit = 0 if edited else progress.since_edit + 1
     now = [(tool, arguments) for tool, arguments, _result in calls]
     progress.same = progress.same + 1 if not new and now == progress.last else 0
+    # FA26-28: the streak counts the call lists alone, results included
+    # would miss an append (a new result every turn).
+    progress.ident = progress.ident + 1 if now == progress.last else 1
     progress.last = now
+    if progress.ident >= _STOP_AFTER_IDENT:
+        logger.info("progress: identical calls for %d turns", progress.ident)
+        progress.stuck_ident, progress.turns = True, progress.ident
+        progress.ident, progress.same, progress.idle = 0, 0, 0
+        return history
     if progress.idle >= _STOP_AFTER or progress.same >= _STOP_AFTER_SAME:
         logger.info("progress: nothing new for %d turns", progress.idle)
         progress.stuck, progress.turns, progress.idle, progress.same = True, progress.idle, 0, 0
@@ -136,6 +154,12 @@ def repeat_or_stuck(orchestrator: Any, last_failed_sig: Optional[List[str]], las
     if isinstance(progress, _Progress) and progress.stuck:
         progress.stuck = False
         return f"{NO_PROGRESS}: {progress.turns} turns in a row repeated calls whose results were already known"
+    if isinstance(progress, _Progress) and progress.stuck_ident:
+        progress.stuck_ident = False
+        return (
+            f"{NO_PROGRESS}: {progress.turns} turns in a row ran identical calls, "
+            "whatever their results"
+        )
     return repeat_replan_trigger(last_failed_sig, last_tool_name)
 
 
