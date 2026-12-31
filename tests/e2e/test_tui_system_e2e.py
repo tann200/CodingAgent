@@ -871,7 +871,7 @@ async def test_tui_e2e_keyboard_approval_bar_alt_y_and_alt_n_without_mouse(
         _submit_chat(app, "Create kb_denied.txt via bash")
         bar_shown = await _wait_until(pilot, lambda: bar.has_class("visible"), timeout=20.0)
         assert bar_shown, "Docked ApprovalBar did not become visible for gated bash tool"
-        assert "Approvals: 1" in str(app.query_one("#sb_session").render())
+        assert app._pending_perm_count == 1  # the bar shows it; the sidebar does not repeat it (TUI-33)
 
         await pilot.press("alt+n")
         bar_hidden = await _wait_until(pilot, lambda: not bar.has_class("visible"), timeout=5.0)
@@ -898,7 +898,7 @@ async def test_tui_e2e_keyboard_approval_bar_alt_y_and_alt_n_without_mouse(
         _submit_chat(app, "Create kb_allowed.txt via bash")
         bar_shown2 = await _wait_until(pilot, lambda: bar.has_class("visible"), timeout=20.0)
         assert bar_shown2, "Docked ApprovalBar did not become visible for second gated bash tool"
-        assert "Approvals: 1" in str(app.query_one("#sb_session").render())
+        assert app._pending_perm_count == 1  # the bar shows it; the sidebar does not repeat it (TUI-33)
 
         await pilot.press("alt+y")
         finished_allow = await _wait_until(

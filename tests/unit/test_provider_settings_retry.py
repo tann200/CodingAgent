@@ -88,7 +88,9 @@ async def test_connect_dialog_keeps_draft_until_saved(
         assert not any("saved" in str(c).lower() for c in seen.call_args_list)
         lookup.assert_not_called()
         probe.assert_not_called()
-        assert dest.read_bytes() == original
+        # What the start stores about the project (S8) may arrive in between; the choice of the user must not change.
+        now = {key: value for key, value in json.loads(dest.read_bytes()).items() if key != "security"}
+        assert now == json.loads(original)
         assert app._bridge._orchestrator.adapter is original_adapter
 
         seen.reset_mock()
