@@ -179,6 +179,111 @@ def test_a_mistake_in_one_file_does_not_leak_into_another(tmp_path, monkeypatch)
     assert len(result.unnoticed) == 2
 
 
+def test_a_triple_equals_is_not_a_double_equals_with_a_stray():
+    """Review of night 4: ``===`` is one sign, not ``==`` with a stray ``=``.
+    The pattern must not match the second ``=`` of ``===`` (nor the second
+    ``!`` of ``!==``) and offer ``=!=`` — a description that misstates the
+    line.  A standalone ``==`` / ``!=`` still offers its neighbour, and the
+    description names the sign that is really there."""
+    before = "const done = false;\n"
+    after = (
+        "const done = false;\n"
+        "if (x === y) { keep(x); }\n"
+        "if (x !== y) { keep(y); }\n"
+        "if (x == y) { keep(x); }\n"
+        "if (x != y) { keep(y); }\n"
+    )
+    found = mistakes._candidate_mistakes("app.js", before, after)
+    by_line: Dict[int, List[Any]] = {}
+    for item in found:
+        by_line.setdefault(item.line, []).append(item)
+    assert not by_line.get(2), "=== offers no broken ==/!= swap"
+    assert not by_line.get(3), "!== offers no broken !=/== swap"
+    assert [(m.replacement, m.description) for m in by_line.get(4, [])] == [
+        ("!=", "with != instead of ==")
+    ], "a standalone == still offers its neighbour"
+    assert [(m.replacement, m.description) for m in by_line.get(5, [])] == [
+        ("==", "with == instead of !=")
+    ]
+
+
+def test_a_file_that_cannot_be_read_back_is_still_put_back(tmp_path, monkeypatch):
+    """Review of night 4: when a touched file can no longer be read from the
+    real project, the put-back must not leave its earlier mistake in the copy —
+    every other file is the original text, however the read ends.  (Before the
+    review fix, the failed read left the first file's last mistake in the copy,
+    and the second file's attempts were judged with two mistakes at once.)"""
+    before_a = "def is_ok(value, limit):\n    return True\n"
+    after_a = "def is_ok(value, limit):\n    return value >= limit\n"
+    before_b = "def other(value, limit):\n    return True\n"
+    after_b = "def other(value, limit):\n    return value >= limit\n"
+    test_text = "from calc import is_ok\n\n\ndef test_is_ok():\n    assert is_ok(3, 3) is True\n"
+    (tmp_path / "calc.py").write_text(after_a, encoding="utf-8")
+    (tmp_path / "other.py").write_text(after_b, encoding="utf-8")
+    (tmp_path / "tests").mkdir(exist_ok=True)
+    (tmp_path / "tests" / "test_calc.py").write_text(test_text, encoding="utf-8")
+    orch = _orch(
+        tmp_path,
+        _snap("calc.py", before_a),
+        _snap("other.py", before_b),
+        _snap("tests/test_calc.py", None, False),
+    )
+    _thorough(monkeypatch)
+    history = [
+        {"role": "user", "content": "add the two borders"},
+        _call("c1", "edit_file", path="calc.py", old_string="return True", new_string="return value >= limit"),
+        _reply("c1", {"ok": True}),
+        _call("c2", "edit_file", path="other.py", old_string="return True", new_string="return value >= limit"),
+        _reply("c2", {"ok": True}),
+        _call("c3", "write_file", path="tests/test_calc.py", content=test_text),
+        _reply("c3", {"ok": True}),
+        _call("c4", "run_tests", test_files=["tests/test_calc.py"]),
+        _reply("c4", {"status": "ok"}),
+    ]
+
+    # Once a mistake is in the copy, reading calc.py back from the real
+    # project fails — the put-back has no text to work with.
+    real_read_text = Path.read_text
+    copy_dirs: List[Path] = []
+    real_project_copy = mistakes.project_copy
+
+    def recording_project_copy(root: Path):
+        stack = real_project_copy(root)
+        entered: List[Any] = []
+
+        class _Recording:
+            def __enter__(self) -> Path:
+                entered.append(stack.__enter__())
+                copy_dirs.append(entered[-1])
+                return entered[-1]
+
+            def __exit__(self, *exc: Any) -> None:
+                stack.__exit__(*exc)
+
+        return _Recording()
+
+    def guarded_read_text(self: Path, *args: Any, **kwargs: Any) -> str:
+        if self.name == "calc.py" and copy_dirs:
+            copy = copy_dirs[-1]
+            copied = copy / "calc.py"
+            real = self
+            if copied.is_file() and real.is_file():
+                if copied.read_bytes() != real.read_bytes():
+                    raise OSError(44, "No space left on device")  # simulated read failure
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(mistakes, "project_copy", recording_project_copy)
+    monkeypatch.setattr(Path, "read_text", guarded_read_text)
+    result = mistakes.check_mistakes(orch, history, "add the two borders")
+    assert result.status == "checked"
+    assert result.ran == 4, "every mistake is tried, however the read ends"
+    assert result.noticed == 2, "the test for calc.py notices both of its mistakes"
+    assert {item.path for item in result.unnoticed} == {"other.py"}, (
+        "other.py is judged on its own: no test calls it"
+    )
+    assert len(result.unnoticed) == 2
+
+
 def test_a_sign_in_a_text_stays():
     """The only ``>=`` of a line sits inside a text: it is no candidate, and
     applying the real candidate of another line leaves the text alone."""

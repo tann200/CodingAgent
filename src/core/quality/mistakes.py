@@ -76,11 +76,13 @@ _PY_NAME_SWAPS = {"and": "or", "or": "and", "True": "False", "False": "True"}
 #: The signs of another language, in the order they are offered: a compound
 #: sign before its parts, so ``>=`` is one mistake and never two.  A line
 #: with a quote or a comment sign is left out before any of these is read.
+#: ``===`` and ``!==`` are signs of their own: the ``==``/``!=`` patterns
+#: look past them, so they never offer ``=!=`` at the second ``=``.
 _OTHER_SIGNS = (
     (re.compile(r">="), ">"),
     (re.compile(r"<="), "<"),
-    (re.compile(r"==(?!=)"), "!="),
-    (re.compile(r"!=(?!=)"), "=="),
+    (re.compile(r"(?<![=!])==(?!=)"), "!="),
+    (re.compile(r"(?<!!)!=(?!=)"), "=="),
     (re.compile(r">(?![=>])"), ">="),
     (re.compile(r"<(?![=<])"), "<="),
     (re.compile(r"&&"), "||"),
@@ -421,6 +423,7 @@ def check_mistakes(
     ran = 0
     reason = ""
     touched: List[str] = []
+    originals: Dict[str, str] = {}
     try:
         with project_copy(root) as copy:
             shapes = _stable._shapes(copy)
@@ -434,20 +437,20 @@ def check_mistakes(
                     reason = "the run was cancelled — the check stopped after the current mistake"
                     break
                 # Every earlier mistake is put back first: one attempt holds
-                # one mistake, and every other file is the original text.
+                # one mistake, and every other file is the original text.  The
+                # text put back is the one read when that file was given its
+                # mistake — a later read of the real project cannot leave a
+                # stale sign in the copy.
                 for name in touched:
-                    try:
-                        earlier_text = (root / name).read_text(encoding="utf-8", errors="replace")
-                    except OSError:
-                        continue
                     earlier = copy / name
-                    earlier.write_text(earlier_text, encoding="utf-8")
+                    earlier.write_text(originals[name], encoding="utf-8")
                     _clear_pyc(earlier)
                 path = root / mistake.path
                 try:
                     original = path.read_text(encoding="utf-8", errors="replace")
                 except OSError:
                     continue
+                originals[mistake.path] = original
                 modified = _apply(original, mistake)
                 if mistake.path.endswith(".py"):
                     try:
