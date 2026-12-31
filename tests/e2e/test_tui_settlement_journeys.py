@@ -26,11 +26,13 @@ async def test_failed_edit_receipt_matches_disk(workspace, monkeypatch, failure)
     snapshots = []
     rollback = orch.rollback_manager.rollback
 
-    def restore(snapshot):
+    # FA26-21: the step-rollback chokepoint passes a ``reason`` keyword;
+    # the fake accepts it and forwards it to the real rollback.
+    def restore(snapshot, reason=""):
         snapshots.append((snapshot, path.read_text()))
         if failure:
             return {"ok": False, "failed_files": ["calc.py"]}
-        return rollback(snapshot)
+        return rollback(snapshot, reason=reason)
 
     monkeypatch.setattr(orch.rollback_manager, "rollback", restore)
     async with app.run_test(size=(155, 60)) as pilot:

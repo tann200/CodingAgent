@@ -159,7 +159,8 @@ def _rollback_failed(orch: Orchestrator, session_id: str, workdir: str) -> None:
     _seed(orch, "residual.py", "C = 1")
     step_id = orch.begin_step_transaction()
     _edit(orch, "residual.py", "C = 1", "C = 2")
-    orch.rollback_manager.rollback = lambda _sid: {
+    # FA26-21: the chokepoint passes a ``reason`` keyword; accept it.
+    orch.rollback_manager.rollback = lambda _sid, **_kw: {
         "ok": False,
         "failed_files": ["residual.py", f"dir/{SECRET}.txt"],
     }

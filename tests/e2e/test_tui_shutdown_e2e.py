@@ -58,7 +58,8 @@ async def test_quit_during_turn(tmp_path, monkeypatch, stage):
 
         monkeypatch.setattr(pipeline, "_dispatch_tool_call", delayed)
     if stage == "rollback_failure":
-        monkeypatch.setattr(orch.rollback_manager, "rollback", lambda _: {"ok": False, "failed_files": ["example.py"]})
+        # FA26-21: the chokepoint passes a ``reason`` keyword; accept it.
+        monkeypatch.setattr(orch.rollback_manager, "rollback", lambda _sid, **_kw: {"ok": False, "failed_files": ["example.py"]})
     rollback = Mock(wraps=orch.rollback_step_transaction)
     monkeypatch.setattr(orch, "rollback_step_transaction", rollback)
     async with app.run_test(size=(120, 40)) as pilot:

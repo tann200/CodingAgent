@@ -34,7 +34,8 @@ async def test_verifier_exception_settles_without_reentering_runner(tmp_path, mo
         verify_calls.append(path.read_text(encoding="utf-8"))
         raise RuntimeError("synthetic verifier failure")
 
-    def deny_rollback(snapshot_id):
+    def deny_rollback(snapshot_id, **_kw):
+        # FA26-21: the chokepoint passes a ``reason`` keyword; accept it.
         return {"ok": False, "failed_files": ["example.py"]}
 
     monkeypatch.setattr("src.core.orchestration.graph.nodes.frontier_loop_node.call_model", scripted)
