@@ -1856,13 +1856,28 @@ The three skills of the plan, each under 60 lines
   `OPEN | what is missing`).  The `_STEP_OF` table of `skill.py` is updated
   with it, and the excerpt tests keep the 30-line cap.
 
+## Q10(1) — The folder-deletion leftover — done (2027-01-01)
+
+The D11 finding, closed with its candidate fix: `delete_file` on a folder
+audits the folder path only, so the files inside it counted `missing` and
+the run's note said "N file(s) could not be read" although the deletion was
+audited.  `scan_files_for_verification` (`src/core/security/static_scanner.py`)
+now counts a vanished file under an audited, still-absent deleted path as a
+confirmed deletion; a recreated folder does not explain its files' absence
+(fail closed).  Two named tests APPENDED to
+`tests/unit/test_verification_after_scratch_cleanup.py` (the audited case
+red at HEAD first, `status` was `error`); the FA26-5 trap (an unaudited
+vanish still fails `missing`) holds.  The module stays within its 800-line
+ceiling at 798.  Q10(2) — the `/mcp` screen — remains, the other agent's
+window.
+
 ## Open items and the queue after R1 — 2026-12-30
 
 - **Queue — updated 2027-01-01.** S8 and S9 are done (their sections
-  above). Q4 and Q9 are done (their sections above). The remaining
-  quality rows: Q7 (`codingagent quality`) and Q10 (two leftovers; its
-  `/mcp` screen is the other agent's window) — QA-3. Q8 needs the
-  owner's benchmark. The TUI reflection of Q4 is TUI-39.
+  above). Q4, Q9 and Q10(1) are done (their sections above). The remaining
+  quality rows: Q7 (`codingagent quality`) and Q10(2) (the `/mcp` screen;
+  the other agent's window) — QA-3. Q8 needs the owner's benchmark. The
+  TUI reflection of Q4 is TUI-39.
 - **TUI tickets (owner, 2026-12-30).** Division: qwen4 finishes R1 first;
   the owner takes TUI-21 (approval shown twice, fills half of a small
   window), TUI-22 (typing `/` shows no list of commands) and TUI-23 (the

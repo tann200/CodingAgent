@@ -1434,6 +1434,19 @@ deletion. Evidence: the real flow traced end to end (post_hooks records
 the folder; `scan_files_for_verification` answers
 `excluded={'confirmed_deletion': 1}, unverified={'missing': 1}`).
 
+ **Resolution — quality Q10(1), 2027-01-01.** The candidate fix is
+ implemented as stated: `scan_files_for_verification`
+ (`src/core/security/static_scanner.py`) counts a vanished file under an
+ audited, still-absent deleted path as `confirmed_deletion` (the
+ ancestor rule; the folder audit records the folder path only, so its
+ files were the ones counted `missing`). A folder that was recreated
+ does not explain its files' absence — fail closed. The two named tests
+ APPENDED to `tests/unit/test_verification_after_scratch_cleanup.py`:
+ the audited-folder case passes verification under `require_complete=True`
+ (red at HEAD first — `status` was `error`); the unaudited case still
+ fails `missing` (the FA26-5 trap holds). The file now holds 8 tests;
+ the module stays within its 800-line ceiling at 798.
+
 **Proof.**
 
 ```

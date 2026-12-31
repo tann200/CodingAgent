@@ -190,6 +190,54 @@ def test_re_creation_clears_the_deleted_mark(tmp_path: Path) -> None:
     assert strict.get("unverified", {}).get("missing") == 1
 
 
+def test_files_under_an_audited_deleted_folder_pass_verification(tmp_path: Path) -> None:
+    """Q10(1)/D11: ``delete_file`` on a folder audits the FOLDER path only; the
+    files inside it vanish with it and count as confirmed deletions, not
+    ``missing`` -- the run's note must not say "N file(s) could not be read".
+    """
+    import shutil
+
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    (scratch / "a.py").write_text("A = 1\n", encoding="utf-8")
+    (scratch / "b.py").write_text("B = 2\n", encoding="utf-8")
+    (tmp_path / "keep.py").write_text("K = 3\n", encoding="utf-8")
+
+    orch = _make_orch(tmp_path)
+    shutil.rmtree(scratch)
+    _delete_file_hook(orch, "scratch")  # the folder is gone -> audited
+    assert str((tmp_path / "scratch").resolve()) in orch._session_deleted_files
+
+    result = scan_files_for_verification(
+        ["scratch/a.py", "scratch/b.py", "keep.py"],
+        tmp_path,
+        require_complete=True,
+        confirmed_deletions=orch._session_deleted_files,
+    )
+    assert result["status"] == "ok", result
+    assert result["checked_files"] == 1  # only keep.py was scanned
+    assert result["excluded"].get("confirmed_deletion") == 2
+    assert not result.get("unverified")
+
+
+def test_files_under_an_unaudited_deleted_folder_still_fail(tmp_path: Path) -> None:
+    """The FA26-5 trap holds under the Q10(1) rule: a folder removed WITHOUT
+    ``delete_file`` is not audited, so its files still count as missing.
+    """
+    import shutil
+
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    (scratch / "a.py").write_text("A = 1\n", encoding="utf-8")
+    shutil.rmtree(scratch)  # removed via bash -- never audited
+
+    strict = scan_files_for_verification(
+        ["scratch/a.py"], tmp_path, require_complete=True, confirmed_deletions=()
+    )
+    assert strict["status"] == "error", strict
+    assert strict.get("unverified", {}).get("missing") == 1
+
+
 def test_rename_over_a_deleted_path_clears_the_mark(tmp_path: Path) -> None:
     """FA26-14 edge: renaming onto a deleted path re-creates it; the mark goes."""
     (tmp_path / "x.py").write_text("X = 1\n", encoding="utf-8")

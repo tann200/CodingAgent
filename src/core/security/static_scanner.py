@@ -679,7 +679,9 @@ def scan_files_for_verification(
     """
     root = workdir.resolve()
     # FA26-5: audited delete_file paths (resolved, as post_hooks records
-    # them).  A vanished file NOT in this set still lands in gaps["missing"].
+    # them).  A vanished file NOT in this set (or under one of them) still
+    # lands in gaps["missing"].  Q10(1)/D11: delete_file on a folder audits
+    # the folder only; its files count as confirmed deletions while it is gone.
     deleted_paths: set[Path] = set()
     for raw_del in confirmed_deletions:
         if not raw_del:
@@ -716,7 +718,9 @@ def scan_files_for_verification(
             continue
         text, reason = _read_verification_text(resolved)
         if text is None:
-            if reason == "missing" and resolved in deleted_paths:
+            if reason == "missing" and any(
+                not d.exists() and resolved.is_relative_to(d) for d in deleted_paths
+            ):
                 excluded["confirmed_deletion"] += 1
             else:
                 (excluded if reason in SCAN_EXCLUSIONS else gaps)[reason] += 1
