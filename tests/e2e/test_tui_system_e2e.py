@@ -399,8 +399,7 @@ async def test_tui_e2e_slash_commands_diff_status_doctor_share_redaction_and_new
 
         # 1. /diff displays real git diff against workspace
         _submit_chat(app, "/diff")
-        await pilot.pause(0.25)
-        assert "app.py" in _collect_chat_text(app)
+        assert await _wait_until(pilot, lambda: "app.py" in _collect_chat_text(app), timeout=10.0)
 
         # 2. /doctor renders via BridgeUiServicesMixin -> _doctor_markup
         _submit_chat(app, "/doctor")

@@ -311,6 +311,9 @@ async def test_model_menu_empty_and_missing_provider(workspace, tmp_path, monkey
         assert await _wait_until(
             pilot, lambda: any("Provider not found" in text for text in notices), timeout=20
         )
+        # The keys of the next command go into an empty box that has the focus.
+        box = app.query_one("#user_input")
+        assert await _wait_until(pilot, lambda: box.has_focus and not box.text, timeout=20)
         await pilot.press("slash", *"fast", "enter")
         assert await _wait_until(
             pilot, lambda: any("No fast model configured" in text for text in notices), timeout=20
