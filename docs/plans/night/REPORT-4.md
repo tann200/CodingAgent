@@ -227,3 +227,73 @@ interleave. No change needed; the test pins it.
 **Open.** None for D5. The pre-existing flake list is unchanged
 (`test_review_of_night_3.py::test_a_long_command_is_shown_whole_before_the_yes`
 — left for the ACP/TUI ticket per the D3 entry).
+
+## D6 — Scanners that are installed — DONE
+
+**Done.** Commit `1cd4ba3a`, pushed to `origin/feat/night-4`.
+
+`src/core/quality/scanners.py` (773/800) owns the step: one table line for
+each of the seven scanners — program, files it is for, network, sends, how
+to read the answer. The installed ones run over the files the run changed
+through `run_sandboxed` with `trusted_program` (SEC-4), and the same
+scanners run over the texts before — a temporary folder written from the
+`files_of_the_run` texts. Only new findings count, compared by rule and text
+without numbers as `new_findings._key`; the old are one number in the notes.
+New high/medium findings are the `scanners` step: asked once, at most five,
+worst first. The user's `scanners` setting (`local` default, `online`,
+`off`; the key is privileged in `config_loader.py` on an existing line)
+decides which run — local never starts what sends the package list away.
+120 seconds for all together; a scanner not finished, not readable or not
+there is "not checked: …" in the notes, never "no findings". An exit code
+other than 0 is read as the JSON says (Bandit 1, npm 1). An untrusted
+project brings no Semgrep rules of its own (never `--config auto`); tests
+are left out, so a test file with `assert` is no finding. Scanner answers
+are outside text: cut to 200 chars, control characters stripped, secrets
+redacted. `scanners_step` never raises, cached once per run and per set of
+facts. Wiring: `quality_steps.py` (`_MOST_REQUESTS`, `_FACTS`, `_missing`),
+`goes_on.py` (`WORDS["scanners"]`, the e2e pin stays green untouched),
+`test_notes.py` (ran → counts; not checked → why). `ARCHITECTURE.md`
+describes the step where `stable.py` already was.
+
+**Proof.**
+- `tests/unit/test_scanners.py` → 18 tests (test-first: the red run failed
+  for the right reason — `ImportError: cannot import name 'scanners'`).
+- Changed area (the new suite + every suite importing the touched modules,
+  incl. the e2e pin + the five invariant suites): `499 passed, 7 skipped` —
+  the skips are pre-existing (Windows link/symlink rights ×3, macOS/Linux
+  script ×3, needs Go ×1).
+- `scripts/gates.py lint` → `all gates passed`; `types` → `all gates
+  passed`; module sizes / dead code / doc contracts / hygiene invariants →
+  green. No existing test was changed for D6.
+- `git status --short --ignored tests/` → only `__pycache__`.
+
+**Done-when: real runs over this repository.** bandit and pip-audit were
+installed (`pip install bandit pip-audit`); the run's "before" texts are the
+files at `origin/main`, the step ran over the files this branch changed.
+
+| scanner | seconds | findings | of the first five new, real |
+|---|---|---|---|
+| bandit | 1.0 | 77 over 22 files — 8 new, 69 old, all LOW | 5 of 5 |
+| pip-audit | 2.2 | 322 vulnerabilities over 268 dependencies — 0 new | none new |
+| npm audit | 0.7 | ENOLOCK — no lockfile at the root | none |
+
+The whole step took 7.2 s. The 8 new bandit findings were each checked
+against the current files and are real patterns: `try/except/continue` in
+`project_settings.py` (D5 code), the `subprocess` import in the new
+`stable.py` (D3), and `try/except/pass` gained by `agent.py` (+3),
+`tool_events.py` (+1) and the new `sessions.py` (+2). One honest note on
+reading the output: `_key` is rule+message **without the file**, so when a
+rule repeats across files the comparison's iteration order decides which
+instance is shown — the six B110s appear next to `main.py`, whose own B110
+count did not change; the ones genuinely gained are the three files named.
+None of the eight is high or medium, so the ask is correctly empty. Not
+installed or not applicable, each said rather than hidden: osv-scanner not
+installed; semgrep (no `.semgrep` rules in the project), trivy (no database
+on this computer) and govulncheck (no `go.mod`) do not apply to this change.
+
+**Found and fixed on the way.** `npm audit` without a lockfile answers
+`{"error": {...}}` with exit code 1 — the first parser read that as "ran,
+zero findings". Fixed: the error object is an answer that could not be
+read, and the test pins it (`test_npm_without_a_lockfile_says_not_checked`).
+
+**Open.** None for D6.
