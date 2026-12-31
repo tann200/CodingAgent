@@ -28,7 +28,7 @@ APP-5 depend on the standard only. If Panda stops, another app takes its place w
 ## Rules for all tickets
 
 - ACP version 1, with the official Python package `agent-client-protocol` (Apache-2.0, needs only pydantic, which we have). An optional extra: `pip install codingagent[app]`.
-- The code is in `src/acp/`. `src/core` does not import it. It uses the event bus and the approval gate that exist, and `Orchestrator.execute_tool()` stays the only way to a tool.
+- The code is in `src/acp_server/`. `src/core` does not import it. It uses the event bus and the approval gate that exist, and `Orchestrator.execute_tool()` stays the only way to a tool.
 - **One process is one project.** Turbo, the approvals of a session, the settings of a project and the provider are kept once for the whole process. Two projects in one process would share a yes.
 - What the app sends is data of a user, but not proof: the folder, the MCP servers and the mode in a request never widen a right by themselves.
 - No answer, a closed app or a broken connection is a no.

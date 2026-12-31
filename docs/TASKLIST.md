@@ -836,12 +836,12 @@ OpenCode downloaded the upstream fix in all four cells and CodingAgent did in on
 | TUI-35 / P2 / open | Message box: `@` works at once and leaves out caches, `!command` runs a command, long pasted text is one line ([plan](plans/tui/PLAN.md)). | `tui/tui_src/ui/components/` | — |
 | TUI-36 / P2 / open | `/diff` opens a view with files and changes ([plan](plans/tui/PLAN.md)). | `tui/tui_src/ui/screens/` | — |
 | TUI-37 / P2 / open | Keys can be changed, first and last message, own editor, a message of the system when the work is finished or a question waits ([plan](plans/tui/PLAN.md)). | `tui/tui_src/ui/` | TUI-32 |
-| APP-1 / P2 / open | CodingAgent speaks the open standard ACP, so that apps and editors that exist can be its window: `codingagent acp`, handshake, answers, stop, a question about trust ([plan](plans/app/PLAN.md)). | `src/acp/` | — |
-| APP-2 / P2 / open | ACP: tools, changes and approvals; no answer is a no ([plan](plans/app/PLAN.md)). | `src/acp/`, `src/core/orchestration/approval_gate.py` | APP-1 |
-| APP-3 / P2 / open | ACP: sessions shared with the terminal, models, context; one process for each project ([plan](plans/app/PLAN.md)). | `src/acp/` | APP-2 |
-| APP-4 / P2 / open | ACP: questions of the agent, receipt, unfinished work ([plan](plans/app/PLAN.md)). | `src/acp/` | APP-2 |
+| APP-1 / P2 / open, for qwen4 | CodingAgent speaks the open standard ACP, so that apps and editors that exist can be its window: `codingagent acp`, handshake, answers, stop, a question about trust ([plan](plans/app/PLAN.md), [work order](plans/night/NIGHT-3.md)). | `src/acp_server/` | — |
+| APP-2 / P2 / open, for qwen4 | ACP: tools, changes and approvals; no answer is a no ([plan](plans/app/PLAN.md), [work order](plans/night/NIGHT-3.md)). | `src/acp_server/`, `src/core/orchestration/approval_gate.py` | APP-1 |
+| APP-3 / P2 / open | ACP: sessions shared with the terminal, models, context; one process for each project ([plan](plans/app/PLAN.md)). | `src/acp_server/` | APP-2 |
+| APP-4 / P2 / open, for qwen4 | ACP: questions of the agent, receipt, unfinished work ([plan](plans/app/PLAN.md), [work order](plans/night/NIGHT-3.md)). | `src/acp_server/` | APP-2 |
 | APP-5 / P2 / open | ACP: contract tests, guide for Panda, Zed and JetBrains, one task by hand; then the owner decides about an own app ([plan](plans/app/PLAN.md)). | `docs/GUIDE.md` | APP-4 |
-| APP-6 / P3 / waits for the decision | `codingagent web`: the app in the browser of this computer, with a secret and a check of the origin ([plan](plans/app/PLAN.md)). | `src/acp/` | decision after APP-5 |
+| APP-6 / P3 / waits for the decision | `codingagent web`: the app in the browser of this computer, with a secret and a check of the origin ([plan](plans/app/PLAN.md)). | `src/acp_server/` | decision after APP-5 |
 | APP-7 / P3 / waits for the decision | Our own app as a small copy of Panda (Apache-2.0) ([plan](plans/app/PLAN.md)). | own repository | APP-6 |
 | APP-8 / P3 / waits for the decision | Desktop app with installers ([plan](plans/app/PLAN.md)). | own repository | APP-7, TUI-19 |
 | APP-9 / P3 / open | CodingAgent in the ACP registry ([plan](plans/app/PLAN.md)). | — | APP-5, TUI-19 |

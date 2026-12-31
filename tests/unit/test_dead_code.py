@@ -90,6 +90,8 @@ _SKIP_DIRS = {
 # Phase 4 removed all dead cognitive nodes and compilers; the reachability walk
 # reports zero unreachable modules.  Any new entry is a regression.
 _KNOWN_DEAD: dict[str, str] = {
+    "src.acp_server": "not wired yet: `codingagent acp` (APP-1) removes both lines",
+    "src.acp_server.stdio": "not wired yet: `codingagent acp` (APP-1) removes both lines",
     "src.config.packs.godot.scripts.godot_check": "a script of the Godot pack: started as a program by a check, never imported",
     "src.config.packs.web.scripts.check_page": "a script of the web pack: started as a program by a check, never imported",
     "src.config.packs.java.scripts.java_check": "a script of the java pack: started as a program by a check, never imported",
