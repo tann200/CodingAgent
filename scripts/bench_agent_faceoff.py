@@ -96,10 +96,12 @@ SCHEMA_VERSION = 4
 # Schema-3: realigned to the live OpenCode config (~/.config/opencode/
 # opencode.jsonc defines only the "basalt" provider) and to the CodingAgent
 # side (basalt/qwen4-35b-a3b) so both harnesses hit the same local server.
-DEFAULT_OPENCODE_MODEL = "basalt/qwen4-35b-a3b"
-DEFAULT_CA_PROVIDER = "basalt"
-DEFAULT_CA_MODEL = "qwen4-35b-a3b"
-DEFAULT_SERVER_URL = "http://127.0.0.1:8080/v1"
+# 2027-01-01 (owner): Basalt moved to port 8081 and serves the abliterated
+# Qwen4; both sides align to that live server and model again.
+DEFAULT_OPENCODE_MODEL = "basalt/qwen4-35b-a3b-abliterated"
+DEFAULT_CA_PROVIDER = "basalt_qwen4_abliterated_(local)"
+DEFAULT_CA_MODEL = "qwen4-35b-a3b-abliterated"
+DEFAULT_SERVER_URL = "http://127.0.0.1:8081/v1"
 
 # FA26-12: network isolation for bench cells.  Both agents get the same
 # block env: a dead-end proxy (port 9 = discard) blocks web tools and curl
@@ -128,6 +130,7 @@ def _net_block_vars() -> Dict[str, str]:
 OC_MODEL_CONTEXT_LIMITS = {
     "gemma-4-12b": 98304,
     "qwen4-35b-a3b": 300000,
+    "qwen4-35b-a3b-abliterated": 300000,
 }
 OC_COMPACTION_BUFFER = 8192
 OC_FAKE_HOME_DIRNAME = "oc_bench_fake_home"
