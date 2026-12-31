@@ -750,12 +750,12 @@ OpenCode downloaded the upstream fix in all four cells and CodingAgent did in on
 | FA26-7 / P3 / open, recorded: 69 places read `ok` | BUG: failed tools return `ok: true` around `status: error`. | `tests/unit/test_tool_result_ok_consistency.py` | — |
 | FA26-14 / P3 / done, reviewed 2026-12-29 | BUG: a deleted file stays marked as deleted after it is re-created (FA26-5 follow-up). | new case in `tests/unit/test_verification_after_scratch_cleanup.py` | FA26-5 |
 | FA26-15 / P0 / done (455bf94) | BUG: tests that already failed before the edit make verification fail and roll back a good fix. | `tests/unit/test_preexisting_test_failures.py` | FA26-11 |
-| FA26-16 / P2 / open, part of FA26-21 | BENCH: a CodingAgent run that hits the time limit leaves no record of what it did. | new test in `tests/unit/test_bench_network_isolation.py` | FA26-12 |
+| FA26-16 / P2 / done (`f583c595`, part of FA26-21) | BENCH: a CodingAgent run that hits the time limit leaves no record of what it did. | new test in `tests/unit/test_bench_network_isolation.py` | FA26-12 |
 | FA26-17 / P0 / done (de005d3; Windows fix: verify there) | BENCH: an agent can read the answers in another run's files. | `tests/unit/test_bench_run_isolation.py` | FA26-12 |
 | FA26-18 / P1 / done (3f2b003) | BUG: the history limit counts reasoning that is never sent. | `tests/unit/test_quota_counts_sent_tokens.py` | FA26-4 |
 | FA26-19 / P2 / done (109c11d), **off by default** | GAP: `&&`, `;`, `2>&1` and `\| tail` are refused on Windows. The owner decides whether to turn it on. | `tests/unit/test_bash_steps_without_shell.py` | — |
 | FA26-20 / P2 / open, **after the next benchmark** | GAP: file tools refuse every path outside the project, even one the user names. | `tests/unit/test_user_named_folders.py` | FA26-17 |
-| FA26-21 / P1 / open | GAP: a run cannot be traced step by step, and a stopped run leaves almost nothing. Includes FA26-16. | `tests/unit/test_run_journal.py` | FA26-17 |
+| FA26-21 / P1 / done (`ec76aa59`, `fbe14b76`, `f583c595`) | GAP: a run cannot be traced step by step, and a stopped run leaves almost nothing. Includes FA26-16. | `tests/unit/test_run_journal.py` | FA26-17 |
 | FA26-22 / P1 / done (verify on Windows) | BUG: the TUI hid answer options, had no way to copy text, and `Ctrl+M` acted as Enter. | `tests/unit/test_tui_answers_and_choices.py` | — |
 | FA26-23 / P1 / done (verify on Windows) | BUG: `doctor`, `diff`, `skill validate` and `system-prompt` crashed when piped on a non-UTF-8 Windows; color codes in pipes; no `--version`; unclear error without a model server. | `tests/unit/test_cli_output_everywhere.py` | — |
 | FA26-24 / P2 / done | TEST: three TUI e2e journey tests make bare assertions on UI state right after a state flip; under load the cleanup lags and the gate goes red (gates #3 and #4, 2026-12-26). Each test passes in isolation and in the runs the others failed. — DELIVERED on `feat/tui-night`: the same checks wait now. | the three named tests pass in repeated runs under load, with the same checks | — |
@@ -1078,6 +1078,12 @@ code also has on that host. It was not run on Windows.
 - **Fix:** record tool calls while the run is going, for example with `stream-json`, and read the
   final result from its last event. Check that the scores and the leak check still work.
 - **Trap:** a leak check without any log must say "unknown", not "clean" (done in FA26-17).
+- **Done 2026-12-31 on `feat/night-5` (`f583c595`, part of FA26-21):** the bench leak check reads the run
+  journal as evidence — a cell stopped at the time limit leaves an empty stdout, but the journal keeps
+  every tool call it finished, and its last event is the final result.  The CA cell drops `--private` (a
+  private run writes no journal); isolation does not depend on it — fresh workspace per run, the vault
+  packs finished ones, and the model fallback stays off via the cell env.  Five acceptance tests in
+  `tests/unit/test_bench_network_isolation.py`; the "unknown, not clean" trap still holds.
 
 ### FA26-17 — Keep answers away from the agents
 
@@ -1181,6 +1187,17 @@ code also has on that host. It was not run on Windows.
 - **Test:** kill a run halfway, then every finished step is readable; a refused command shows its reason;
   a changed file leads back to its tool call; a secret never reaches the file; a private run writes nothing.
 - **Docs:** update the trace paragraph in `ARCHITECTURE.md` and the command list in `README.md`.
+- **Done 2026-12-31 on `feat/night-5` (`ec76aa59` journal + wiring, `fbe14b76` trace CLI, `f583c595`
+  bench evidence):** `src/core/orchestration/run_journal.py` appends one JSONL event per run under
+  `.codingAgent/runs/`, flushed at once — a stopped run keeps its finished steps, and the missing `end`
+  event is the evidence.  All seven card events are wired at the chokepoints: start, model_call (timing
+  from the lifecycle clock), tool_call (allow/refused/timeout/error/cancelled), file_change (linked to
+  its tool call id), verification, rollback_or_commit (with the caller's reason), end (both settlement
+  sites).  The card's five scenarios and all seven traps are pinned by 33 tests in
+  `tests/unit/test_run_journal.py`; `codingagent trace [RUN]` (`--file`, `--failed`, `--json`) reads it
+  back; the bench leak check uses the journal (FA26-16 closed).  Private runs write nothing; redaction
+  fails closed to tool and time; the last 50 runs are kept and the current one survives; a journal error
+  is reported once; `.codingAgent` is already excluded from snapshots and from the file listings.
 
 ### FA26-24 — Harden the load-flaky TUI e2e journey tests
 
