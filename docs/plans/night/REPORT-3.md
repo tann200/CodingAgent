@@ -304,7 +304,8 @@ timestamps, which no format carries.
 
 ## N7 — Questions and the receipt over ACP — DONE
 
-**Done.** Commit `f6914049`, pushed to `origin/feat/night-3`.
+**Done.** Commits `f6914049` + `1881b2f7` (the fix the full run caught,
+below), pushed to `origin/feat/night-3`.
 `src/tools/interaction_tools.py` already published `agent.waiting_for_user`
 and waited for `user.response`; the window's side was missing and is now
 `src/acp_server/questions.py` (the module the ticket names): with choices,
@@ -316,9 +317,13 @@ Yes/No gate is granted at once in `tool_events.py` — the ticket did not
 mention it, but `ask_user` is PROMPT level and the gate asked before the
 question; asking twice is wrong, so the question IS the interaction.
 The end of a run: the receipt as short text after the answer, in the words
-of the terminal — the terminal's own `short_receipt`
-(`tui/.../components/task_receipt.py`, a hard dependency) renders it, so
-Changed/Checked/Not run/Not finished cannot drift — and the same data in
+of the terminal — the terminal's wording (`Changed`, `Checked`, `Not run`,
+`Not finished`) copied verbatim into `src/acp_server/receipt.py`, because
+the hygiene invariant (`test_no_reverse_tui_imports_inside_src`) forbids
+`src/` importing `tui.*` except the dispatch boundary `src/main.py`, and
+pinned to `tui/.../components/task_receipt.py`'s own `short_receipt` by a
+parity test over four representative receipts, so the words cannot drift —
+and the same data in
 the `PromptResponse`'s `_meta` under `codingagent/receipt`
 (`src/acp_server/receipt.py`): secrets redacted, a path inside the project
 relative, a path outside keeps its name only. After each model call
@@ -330,16 +335,18 @@ makes. Never a percentage; a model call that cannot be measured says
 nothing.
 
 **Proof.**
-- `tests/unit/test_acp_receipt.py` → `11 passed in 38.14s` (test-first: the
+- `tests/unit/test_acp_receipt.py` → `12 passed in 38.41s` (test-first: the
   red run named `No module named 'src.acp_server.receipt'`; the named cases
   pass — a run with a failing check says "Not finished" and names the
   failing check, three choices come back as the chosen one, a closed app
   cancels; plus five real-user inputs: no-choices question, Skip, two
-  questions in one run, a run that changes nothing, stopping a run).
+  questions in one run, a run that changes nothing, stopping a run; plus
+  the parity test pinning the receipt words to the terminal's own).
 - Changed area (the three ACP suites + the four ask_user suites):
   `73 passed in 100.65s`.
 - `scripts/gates.py lint` → `all gates passed`; `types` → `all gates
-  passed`; module sizes / dead code / doc contracts → `38 passed`.
+  passed`; module sizes / dead code / doc contracts / hygiene invariants →
+  `42 passed`.
 
 **Open.** None for N7. Two honest notes: (1) the `used` count is read from
 the token budget when the event fires; on a non-streaming reply the budget
