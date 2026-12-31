@@ -1,7 +1,11 @@
-"""Basalt gets the model's earlier thinking back (FA26-35).
+"""Basalt gets the model's earlier thinking back (FA26-35, FA26-86).
 
 Without it, Basalt's Qwen template writes an empty ``<think></think>`` for every
 earlier step, so conclusions that were only thought were lost one turn later.
+
+FA26-86: the thoughts must also survive the task boundary.  The earlier task's
+last request included them, so the next task's request that drops them diverges
+at the first dropped thought and the server reads everything after it again.
 """
 
 from __future__ import annotations
@@ -65,3 +69,80 @@ def test_it_can_be_turned_off() -> None:
     assert sends_thinking_back({"name": "Basalt"}, {"policy_tier": "standard"})
     assert not sends_thinking_back({"name": "basalt", "keep_thinking": False}, {"policy_tier": "standard"})
     assert not sends_thinking_back(None, {})
+
+
+# ---------------------------------------------------------------------------
+# FA26-86: the thoughts survive the task boundary
+# ---------------------------------------------------------------------------
+#
+# The earlier task's last request included its thoughts (FA26-35 sends them
+# back on Basalt; the Anthropic adapter replays signed thinking blocks).  The
+# task-boundary sync wrote the final history back into the MessageManager
+# carrying only tool_calls/tool_call_id/name, so the next task's request
+# dropped them: the prefix diverged at the first dropped thought and the
+# server read everything after it again.
+
+
+def test_the_thought_of_the_earlier_task_survives_the_task_boundary() -> None:
+    from types import SimpleNamespace
+
+    from src.core.orchestration.inference_loop_responses import (
+        _sync_msg_mgr_with_final_history,
+    )
+    from src.core.orchestration.message_manager import MessageManager
+
+    mgr = MessageManager()
+    mgr.append("user", "Fix it")
+    orch = SimpleNamespace(msg_mgr=mgr)
+
+    final_history = [
+        dict(HISTORY[0]),  # user "Fix it"
+        dict(HISTORY[1]),  # assistant with reasoning_content + thinking_blocks
+        dict(HISTORY[2]),  # tool result
+        {"role": "assistant", "content": "Fixed."},
+    ]
+    _sync_msg_mgr_with_final_history(orch, {"history": final_history})
+
+    kept = [m for m in mgr.messages if m.get("tool_calls")]
+    assert len(kept) == 1, "the new turns were appended"
+    assert kept[0].get("reasoning_content") == "The cause is skipping.py:240.", (
+        "the thought was left out at the boundary"
+    )
+    assert kept[0].get("thinking_blocks") == [{"type": "thinking", "thinking": "x"}], (
+        "the signed blocks were left out at the boundary"
+    )
+    # The next task builds its history from the MessageManager: the earlier
+    # task's turns are all there, thoughts included.
+    assert [m.get("role") for m in mgr.messages] == ["user", "assistant", "tool", "assistant"]
+
+
+def test_the_compaction_branch_carries_the_thoughts_too() -> None:
+    from types import SimpleNamespace
+
+    from src.core.memory.compaction_marker import (
+        is_compaction_summary,
+        serialize_compaction_summary,
+    )
+    from src.core.orchestration.inference_loop_responses import (
+        _sync_msg_mgr_with_final_history,
+    )
+    from src.core.orchestration.message_manager import MessageManager
+
+    mgr = MessageManager()
+    mgr.append("user", "Fix it")
+    mgr.append("assistant", "First answer")  # a previous message of the same task
+    orch = SimpleNamespace(msg_mgr=mgr)
+
+    # A compacted history: the summary replaces the older turns, the newest
+    # turns stay.  migrate_history keeps a non-marker turn with its fields.
+    final_history = [
+        serialize_compaction_summary("the plan so far", source="test"),
+        dict(HISTORY[1]),
+    ]
+    _sync_msg_mgr_with_final_history(orch, {"history": final_history})
+
+    assert any(is_compaction_summary(m) for m in mgr.messages), "the summary replaced the history"
+    kept = [m for m in mgr.messages if m.get("tool_calls")]
+    assert len(kept) == 1
+    assert kept[0].get("reasoning_content") == "The cause is skipping.py:240."
+    assert kept[0].get("thinking_blocks") == [{"type": "thinking", "thinking": "x"}]

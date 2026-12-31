@@ -57,6 +57,22 @@ def _build_assistant_message(
     return last_assistant
 
 
+#: FA26-86: the fields the task-boundary sync carries besides role and content.
+#: The thought fields must survive the boundary: the earlier task's last
+#: request included them (FA26-35 sends thinking back on Basalt; the Anthropic
+#: adapter replays signed thinking blocks), so a request that drops them
+#: diverges at the first dropped thought and the server reads everything
+#: after it again.  What a provider refuses is stripped at send time by the
+#: adapter, never here.
+_CARRIED_MESSAGE_FIELDS = (
+    "tool_calls",
+    "tool_call_id",
+    "name",
+    "reasoning_content",
+    "thinking_blocks",
+)
+
+
 def _sync_msg_mgr_with_final_history(orch: Any, final_state: Dict[str, Any]) -> None:
     """Sync graph-produced history (including compactions and tool call metadata) into MessageManager."""
     if not final_state or "history" not in final_state:
@@ -103,7 +119,7 @@ def _sync_msg_mgr_with_final_history(orch: Any, final_state: Dict[str, Any]) -> 
                 else:
                     orch.msg_mgr.messages.clear()
                 for turn in normalized_history:
-                    extras = {k: turn[k] for k in ("tool_calls", "tool_call_id", "name") if k in turn and turn[k] is not None}
+                    extras = {k: turn[k] for k in _CARRIED_MESSAGE_FIELDS if k in turn and turn[k] is not None}
                     orch.msg_mgr.append(turn.get("role", "user"), turn.get("content", ""), **extras)
                 return
 
@@ -112,7 +128,7 @@ def _sync_msg_mgr_with_final_history(orch: Any, final_state: Dict[str, Any]) -> 
 
             new_turns = normalized_history[msg_count_before:]
             for turn in new_turns:
-                extras = {k: turn[k] for k in ("tool_calls", "tool_call_id", "name") if k in turn and turn[k] is not None}
+                extras = {k: turn[k] for k in _CARRIED_MESSAGE_FIELDS if k in turn and turn[k] is not None}
                 orch.msg_mgr.append(turn.get("role", "user"), turn.get("content", ""), **extras)
         finally:
             if has_compact_cb:
