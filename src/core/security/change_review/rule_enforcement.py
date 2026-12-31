@@ -233,13 +233,18 @@ def _check_for(kind: str, sentence: str) -> Dict[str, Any]:
         commands = [one for one in quoted if _looks_like_command(one)]
         return {"command": commands[0]} if commands else {}
     if kind == NO_NEW_TEXT:
-        return {"pattern": quoted[0]} if quoted else {}
+        return {"pattern": re.escape(quoted[0])} if quoted else {}
     return {}
 
 
 def _classify(sentence: str) -> Dict[str, Any]:
+    """A sentence that names no path, text or command cannot be checked: it is
+    advice.  As a broken rule it would refuse each edit of the project."""
     kind = fit_kind(sentence)
-    return {"text": sentence.strip()[:400], "kind": kind, "check": _check_for(kind, sentence)}
+    check = _check_for(kind, sentence)
+    if validate_check(kind, check):
+        kind, check = ADVICE, {}
+    return {"text": sentence.strip()[:400], "kind": kind, "check": check}
 
 
 def _parse_rule_lines(text: str) -> List[Dict[str, Any]]:
@@ -293,11 +298,12 @@ def import_prompt(found: Optional[Dict[str, Any]]) -> str:
     return f"Found {len(found['rules'])} rules, {found['enforceable']} can be enforced. Take them over?"
 
 
-def import_rules(root: Any, accept: bool = True) -> Dict[str, Any]:
+def import_rules(root: Any, accept: bool = True, commands: Sequence[str] = ()) -> Dict[str, Any]:
     """The rules of the instruction files count only after a yes, with the
     hash of the file.  A rule whose text is already stored is not stored
     twice; import adds, it never removes — a file in the project cannot
-    take away what the user stored."""
+    take away what the user stored.  A command needs its own yes: a rule with
+    a command that is not in *commands* (whole, as shown) comes in as advice."""
     found = found_rules(root)
     prompt = import_prompt(found)
     if found is None or not accept:
@@ -306,7 +312,11 @@ def import_rules(root: Any, accept: bool = True) -> Dict[str, Any]:
     from src.core.user_prefs import update_prefs
 
     have = {str(one.get("text") or "") for one in rules_of(root)}
-    fresh = [rule for rule in found["rules"] if str(rule.get("text") or "") not in have]
+    fresh = [
+        {**rule, "kind": ADVICE, "check": {}}
+        if rule["kind"] == COMMAND_PASSES and str(rule["check"].get("command")) not in commands else rule
+        for rule in found["rules"] if str(rule.get("text") or "") not in have
+    ]
 
     def _apply(data: Dict[str, Any]) -> Dict[str, Any]:
         entry = dict(profiles._entry_from_data(data, root))
@@ -383,14 +393,8 @@ def _open_for(rule: Mapping[str, Any], orchestrator: Any, history: Sequence[Mapp
         found = _new_packages(changed, root, history)
         return [f'Rule "{text}" — this run added: {", ".join(found[:5])}. Ask the user, or take the exception for this task.'] if found else []
     if kind == COMMAND_PASSES:
-        from src.core.orchestration.graph.quality_steps import _passed, _tool_calls
-
         command = str(check.get("command") or "").strip()
-        wanted = " ".join(command.split()).casefold()
-        ran = any(
-            _passed(name, arguments, reply) and wanted and wanted in " ".join(str(arguments.get("command") or "").split()).casefold()
-            for name, arguments, reply in _tool_calls(history)
-        )
+        ran = _passed_since_the_last_edit(command, history)
         return [] if ran else [f'Rule "{text}" — "{command}" must pass before the run ends. Run it now.']
     if kind == NO_NEW_TEXT:
         pattern = re.compile(str(check.get("pattern")))
@@ -401,6 +405,26 @@ def _open_for(rule: Mapping[str, Any], orchestrator: Any, history: Sequence[Mapp
     if kind == SIZE:
         return _size_violations(changed, root, check)
     return []
+
+
+def _passed_since_the_last_edit(command: str, history: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether exactly this command ran with success after the last edit.  It
+    may stand behind a ``cd``, but not inside of an ``echo`` or before ``|| true``."""
+    from src.core.orchestration.graph.quality_steps import _EDITS, _SHELLS, _tool_calls
+
+    wanted = " ".join(command.split()).casefold()
+    ran = False
+    for name, arguments, reply in _tool_calls(history):
+        if name in _EDITS:
+            ran = False
+        elif name in _SHELLS and wanted:
+            inner = reply.get("result")
+            result = inner if isinstance(inner, Mapping) else reply
+            said = " ".join(str(arguments.get("command") or "").split()).casefold()
+            said = re.sub(r"^cd [^&|;]+ && ", "", said)
+            if said == wanted or said.startswith(wanted + " && "):
+                ran = reply.get("ok") is not False and result.get("returncode") == 0
+    return ran
 
 
 def _new_packages(changed: List[Tuple[str, Optional[str]]], root: Path, history: Sequence[Mapping[str, Any]]) -> List[str]:
@@ -428,9 +452,24 @@ def _new_packages(changed: List[Tuple[str, Optional[str]]], root: Path, history:
             command = str(arguments.get("command") or "")
             match = _INSTALL_RE.search(command)
             if match:
-                rest = command[match.end():].strip().split()
-                found.append(f"{rest[0] if rest else command} (via {match.group(0).strip()})")
+                rest = re.split(r"[;&|\n]", command[match.end():])[0]
+                named = _named_packages(rest.split())
+                if named:  # without a name it installs what the project has already
+                    found.append(f"{named[0]} (via {match.group(0).strip()})")
     return found
+
+
+def _named_packages(words: Sequence[str]) -> List[str]:
+    named: List[str] = []
+    skip = False
+    for word in words:
+        if skip:
+            skip = False
+        elif word in ("-r", "--requirement", "-c", "--constraint", "-e", "--editable", "--prefix", "--index-url", "-i"):
+            skip = True
+        elif not word.startswith("-") and word not in (".", "./") and not word.startswith(".["):
+            named.append(word)
+    return named
 
 
 def _added_text_hit(changed: List[Tuple[str, Optional[str]]], root: Path, pattern: "re.Pattern[str]") -> str:
@@ -454,10 +493,10 @@ def _added_text_hit(changed: List[Tuple[str, Optional[str]]], root: Path, patter
 
 
 def _addresses_needing_tests(changed: List[Tuple[str, Optional[str]]], root: Path) -> List[str]:
-    from src.core.orchestration.graph.untried_conditions import is_source, is_test
+    from src.core.orchestration.graph.untried_conditions import added_lines, is_source, is_test
 
     found: List[Tuple[str, str]] = []
-    for name, _before in changed:
+    for name, before in changed:
         if not is_source(name):
             continue
         path = root / name
@@ -465,7 +504,10 @@ def _addresses_needing_tests(changed: List[Tuple[str, Optional[str]]], root: Pat
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
+        new = added_lines(before or "", text)
         for match in _ADDRESS_IN_LINE.finditer(text):
+            if text.count("\n", 0, match.start()) + 1 not in new:
+                continue  # it was there before the run
             address = next((group for group in match.groups() if group), match.group(0))
             if address:
                 found.append((name, address))
@@ -482,7 +524,7 @@ def _addresses_needing_tests(changed: List[Tuple[str, Optional[str]]], root: Pat
 
 
 def _size_violations(changed: List[Tuple[str, Optional[str]]], root: Path, check: Mapping[str, Any]) -> List[str]:
-    from src.core.orchestration.graph.untried_conditions import is_source
+    from src.core.orchestration.graph.untried_conditions import added_lines, is_source
 
     raw_file = check.get("max_file_lines")
     file_limit = raw_file if isinstance(raw_file, int) else 200
@@ -501,11 +543,12 @@ def _size_violations(changed: List[Tuple[str, Optional[str]]], root: Path, check
         if before is None and len(lines) > file_limit:
             opened.append(f"{name} is new with {len(lines)} lines (at most {file_limit})")
             continue
-        opened += _function_sizes(name, lines, function_limit)
+        opened += _function_sizes(name, lines, function_limit, added_lines(before or "", text))
     return opened
 
 
-def _function_sizes(name: str, lines: List[str], limit: int) -> List[str]:
+def _function_sizes(name: str, lines: List[str], limit: int, new: Any) -> List[str]:
+    """Only a function whose first line is new: an old long one is not the work of this run."""
     out: List[str] = []
     stack: List[Tuple[int, str, int]] = []
     for index, line in enumerate(lines):
@@ -523,11 +566,11 @@ def _function_sizes(name: str, lines: List[str], limit: int) -> List[str]:
             continue
         while stack and stack[-1][0] >= indent:
             _start, previous, begin = stack.pop()
-            if index - begin > limit:
+            if index - begin > limit and begin + 1 in new:
                 out.append(f"{name}: function {previous} is {index - begin} lines (at most {limit})")
         stack.append((indent, label, index))
     for _indent, label, begin in stack:
-        if len(lines) - begin > limit:
+        if len(lines) - begin > limit and begin + 1 in new:
             out.append(f"{name}: function {label} is {len(lines) - begin} lines (at most {limit})")
     return out
 
