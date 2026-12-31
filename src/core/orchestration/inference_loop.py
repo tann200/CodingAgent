@@ -118,7 +118,14 @@ def run_agent_once_impl(
     # F16: Reset session read-file tracking at the start of each new task so reads
     # from a previous task cannot bypass the read-before-edit guard in a new task.
     orch._session_read_files = set()
-    orch._session_authored_files = set()  # D2: same reset, the knowledge set
+    # The knowledge set (_session_authored_files, D2) is NOT reset here: it
+    # lives as long as the task, like the set it replaced
+    # (_session_modified_files, cleared in task_lifecycle.py only) — a file
+    # the session's file tools wrote in one message must still be known in
+    # the next message of the same task (tests/e2e/test_tui_says_what_is_true.py
+    # pins the journey; tests/unit/test_authored_content_credit.py pins the
+    # lifetime).  A file the project changed since is refused by
+    # version_matches, not by the lifetime of the set.
     try:
         from src.tools.guardrails import reset_guardrail_state
 

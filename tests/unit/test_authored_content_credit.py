@@ -389,3 +389,69 @@ def test_turn_budget_exhaustion_alone_is_unchanged() -> None:
         "ok": False,
         "error": "Turn budget exhausted before task completion.",
     }
+
+
+# ---------------------------------------------------------------------------
+# The lifetime of the knowledge set (a regression the full run found)
+# ---------------------------------------------------------------------------
+
+
+def test_write_knowledge_outlives_one_message(tmp_path: Path, monkeypatch: Any) -> None:
+    """The TUI-20 journey at the pipeline level.
+
+    Message 1: a file tool writes notes.txt — the pipeline records it as an
+    authored write.  Message 3 of the same conversation: notes.txt is
+    written again.  The per-run reset (``run_agent_once_impl``, F16) clears
+    the read set, but the knowledge of a write lives as long as the task —
+    the lifetime of ``_session_modified_files``, the set it replaced — and
+    not of the read set: the rewrite must not be refused, while a file the
+    project changed between the two messages is still refused for the
+    whole-file write.
+    """
+    import threading
+    from unittest.mock import MagicMock
+
+    from src.core.orchestration.inference_loop import run_agent_once_impl
+    from src.tools.guardrails import remember_file_version
+
+    target = tmp_path / "notes.txt"
+    target.write_text("one", encoding="utf-8")
+    orch = _make_orch(tmp_path, monkeypatch)
+    resolved = str(target.resolve())
+
+    # Message 1 — what post_hooks.py records for a successful write:
+    # the path in the modified set, and the version + authorship credit.
+    orch._session_modified_files.add(resolved)
+    remember_file_version(orch, resolved, written=True)
+    assert resolved in orch._session_authored_files
+
+    # Message 3 begins — the real per-run reset inside run_agent_once_impl
+    # (cancelled immediately; the reset happens before the cancelled return).
+    cancel = MagicMock()
+    cancel.is_set.return_value = True
+    run_agent_once_impl(
+        orch,
+        "operational",
+        [{"role": "user", "content": "add two"}],
+        {},
+        cancel_event=cancel,
+    )
+
+    # The read set is cleared (F16, as before); the knowledge of a write
+    # survives — it lives per task, like the modified set it replaced:
+    assert orch._session_read_files == set()
+    assert resolved in orch._session_modified_files
+    assert resolved in orch._session_authored_files, (
+        "the per-run reset cleared the knowledge set: a file written in one "
+        "message is unknown in the next message of the same task"
+    )
+
+    # The pipeline does not refuse the rewrite:
+    refusal = _pipeline_guard(orch, "write_file", {"path": "notes.txt", "content": "one and two"})
+    assert refusal is None, refusal
+
+    # The trap still holds: a file the project changed between the two
+    # messages is refused for the whole-file write — the model must read it.
+    target.write_text("one and two, reformatted by the project", encoding="utf-8")
+    refusal = _pipeline_guard(orch, "write_file", {"path": "notes.txt", "content": "x"})
+    assert refusal is not None and "must read" in str(refusal.get("error"))
