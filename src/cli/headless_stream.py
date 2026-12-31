@@ -32,7 +32,8 @@ def classify_headless_status(result: Dict[str, Any]) -> str:
 
     Delegates to the shared fail-closed terminal outcome classifier so CLI
     and Textual runs agree on ``success``, ``blocked``, ``cancelled``, and
-    ``recovery-required``.
+    ``recovery-required``.  A verified bug report (Q4) is a result, not a
+    failure: it classifies as ``complete``.
     """
     from src.core.orchestration.task_receipt import classify_terminal_outcome
 
@@ -44,6 +45,8 @@ def classify_headless_status(result: Dict[str, Any]) -> str:
         return "failed"
     if receipt_outcome == "cancelled" or outcome == "cancelled":
         return "aborted"
+    if outcome == "bug-found" or receipt_outcome == "bug-found":
+        return "complete"
     if outcome == "success":
         return "complete"
     return "failed"

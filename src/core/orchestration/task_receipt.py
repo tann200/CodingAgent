@@ -31,7 +31,7 @@ from typing import Any, Awaitable, Dict, List, Literal, Mapping, Optional
 from src.core.orchestration.graph.untried_conditions import is_own_note
 from src.core.security.redaction import redact_secrets
 
-TerminalOutcome = Literal["success", "blocked", "cancelled", "recovery-required"]
+TerminalOutcome = Literal["success", "blocked", "cancelled", "recovery-required", "bug-found"]
 
 _CANCEL_FLAGS = ("cancelled", "canceled", "aborted", "interrupted")
 _CANCEL_STATUSES = frozenset(_CANCEL_FLAGS)
@@ -269,6 +269,20 @@ class TaskLifecycleClock:
         }
 
 
+def _verified_bug_report(result: Mapping[str, Any], state: Mapping[str, Any]) -> Optional[Mapping[str, Any]]:
+    """The verified bug report of this run (Q4), or None.
+
+    The settlement records it after the claim check: a test that existed
+    before the run or follows from the task fails with the unchanged product.
+    A marker without a number and a file path is no report.
+    """
+    for source in (state, result):
+        raw = source.get("bug_report")
+        if isinstance(raw, Mapping) and isinstance(raw.get("number"), int) and str(raw.get("path") or "").strip():
+            return raw
+    return None
+
+
 def action_hint_for_phase(phase: str, outcome: str = "") -> str:
     """Return one concise operator action hint for the live status line."""
     if outcome == "recovery-required":
@@ -277,6 +291,8 @@ def action_hint_for_phase(phase: str, outcome: str = "") -> str:
         return "Cancelled — ready"
     if outcome == "blocked":
         return "Review receipt and retry"
+    if outcome == "bug-found":
+        return "Repair the reported bug"
     if outcome == "success":
         return "Ready"
     norm = (phase or "").strip().lower()
@@ -309,13 +325,15 @@ def classify_terminal_outcome(
     quality_report: Optional[Mapping[str, Any]] = None,
     final_state: Optional[Mapping[str, Any]] = None,
 ) -> TerminalOutcome:
-    """Classify a run result into ``success|blocked|cancelled|recovery-required``.
+    """Classify a run result into ``success|blocked|cancelled|recovery-required|bug-found``.
 
     Fail-closed invariants:
     - Rollback failure or residual files -> ``"recovery-required"`` (never success).
     - Cancellation flag/status -> ``"cancelled"`` (unless rollback failed).
     - Stale tests, unpaid validation debt, missing required checks on modified
       files, unconfirmed settlement, or explicit failure -> ``"blocked"``.
+    - A verified bug report (Q4) -> ``"bug-found"``: a result, not a failure.
+      It excuses the red test that proves the bug and nothing else.
     """
     if not isinstance(result, Mapping):
         return "blocked"
@@ -373,13 +391,19 @@ def classify_terminal_outcome(
     # 3. Explicit failures / errors / blocked states
     if result.get("ok") is False or bool(err_str) or bool(errors):
         return "blocked"
-    if status and status not in _SUCCESS_STATUSES:
-        return "blocked"
-    if run_status and run_status not in _SUCCESS_STATUSES:
-        return "blocked"
+    # A verified bug report is a result, not a failure (Q4): the red test
+    # that proves the bug no longer blocks the run.  It excuses that red
+    # family only — the explicit failures above, the unconfirmed settlement,
+    # the stale tests and the missing checks below still do.
+    bug = _verified_bug_report(result, state)
+    if bug is None:
+        if status and status not in _SUCCESS_STATUSES:
+            return "blocked"
+        if run_status and run_status not in _SUCCESS_STATUSES:
+            return "blocked"
 
     # 4. Verification / stale-test / missing-check / unconfirmed-settlement fail-closed checks
-    if state.get("verification_passed") is False:
+    if bug is None and state.get("verification_passed") is False:
         return "blocked"
     if settlement in ("rollback_unconfirmed", "commit_unconfirmed", "deferred"):
         return "blocked"
@@ -394,12 +418,13 @@ def classify_terminal_outcome(
     raw_checks = qr.get("checks")
     checks_map: Mapping[str, Any] = raw_checks if isinstance(raw_checks, Mapping) else {}
 
-    if debt in ("outstanding", "unavailable"):
-        return "blocked"
-    if ver_cov in ("failed", "interrupted"):
-        return "blocked"
-    if any(str(v).lower() in ("failed", "error") for v in checks_map.values()):
-        return "blocked"
+    if bug is None:
+        if debt in ("outstanding", "unavailable"):
+            return "blocked"
+        if ver_cov in ("failed", "interrupted"):
+            return "blocked"
+        if any(str(v).lower() in ("failed", "error") for v in checks_map.values()):
+            return "blocked"
 
     # Stale tests check: if explicit revision tracking shows proven_revision < edit_revision
     edit_rev = state.get("edit_revision")
@@ -426,6 +451,8 @@ def classify_terminal_outcome(
         if qr and not checks_map and ver_cov not in ("skipped", "disabled", "passed"):
             return "blocked"
 
+    if bug is not None:
+        return "bug-found"
     if status in _SUCCESS_STATUSES or (not status and result.get("ok") is True):
         return "success"
     return "blocked"
@@ -623,6 +650,9 @@ def build_task_receipt(
     }
     if notes_part is not None:
         receipt["test_notes"] = notes_part
+    bug = _verified_bug_report(result, state)
+    if bug is not None:
+        receipt["bug_report"] = {"number": bug["number"], "path": str(bug["path"])}
     if security_note:
         receipt["security"] = security_note
     if security_setup:

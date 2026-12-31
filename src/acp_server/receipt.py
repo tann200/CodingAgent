@@ -35,6 +35,7 @@ _SETTLEMENTS = {
 
 _OUTCOMES = {
     "success": "✓ Done", "cancelled": "✗ Stopped", "blocked": "✗ Not finished", "recovery-required": "✗ Needs your attention",
+    "bug-found": "✓ Bug found",
 }
 
 #: Codes of the engine, as words for a user.
@@ -58,9 +59,16 @@ def short_receipt(receipt: Mapping[str, Any], end: str = "") -> str:
     lines = [_OUTCOMES.get(outcome, f"✗ {outcome}") + (f"  ·  {end}" if end else "")]
     kept = {"commit_requested", "committed", "no_open_snapshot"}
     settlement = str(receipt.get("settlement") or "no_open_snapshot")
+    bug = receipt.get("bug_report")
+    bug_row = (
+        f"#{bug.get('number')}  {bug.get('path')}"
+        if outcome == "bug-found" and isinstance(bug, Mapping) and bug.get("number") and bug.get("path")
+        else None
+    )
     rows = (
         ("Changed", receipt.get("files")), ("Checked", receipt.get("checks_passed")), ("Failed", receipt.get("checks_failed")),
         ("Not run", [name for name in receipt.get("tests_not_run") or [] if "test" in str(name).lower()]), ("Left behind", receipt.get("residual_files")),
+        ("Bug", [bug_row] if bug_row else None),
         ("Files", [_SETTLEMENTS.get(settlement, settlement)] if settlement not in kept and not receipt.get("changed_nothing") else None),
         ("Reason", [_reason(receipt)] if _reason(receipt) else None),
     )

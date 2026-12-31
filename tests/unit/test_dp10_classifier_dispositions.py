@@ -51,7 +51,7 @@ _TERMINAL_OUTCOMES = frozenset(get_args(TerminalOutcome))
 def test_core_cause_codes_and_terminal_outcomes_are_disjoint() -> None:
     """Consolidation evidence: the two value spaces share zero members."""
     assert _TERMINAL_OUTCOMES == frozenset(
-        {"success", "blocked", "cancelled", "recovery-required"}
+        {"success", "blocked", "cancelled", "recovery-required", "bug-found"}
     )
     cause_values = {member.value for member in ErrorCode}
     for value in cause_values:
