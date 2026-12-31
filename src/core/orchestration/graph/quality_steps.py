@@ -26,6 +26,7 @@ from src.core.orchestration.graph.untried_conditions import (
     is_test,
 )
 from src.core.orchestration.run_log import log_event
+from src.core.quality.new_packages import packages_request
 from src.core.quality.proof import proof_step
 from src.core.security.change_review.questions import _ANSWERS_ATTR, _ATTR as _REVIEW_AREAS, ask_about_the_change
 from src.core.security.change_review.rule_enforcement import rule_steps
@@ -37,9 +38,9 @@ ERROR_CODE = "quality_steps_missing"
 _ATTR = "_quality_steps_asked"
 _REVIEWED = "_quality_steps_reviewed"
 #: How often one run is asked for a step.  An unchecked edit may happen again.
-_MOST_REQUESTS = {"check": 2, "weaker": 1, "conditions": 1, "tests": 1, "scenarios": 1, "proof": 1, "code": 1, "scratch": 1, "rules": 2}
+_MOST_REQUESTS = {"check": 2, "weaker": 1, "conditions": 1, "tests": 1, "scenarios": 1, "packages": 1, "proof": 1, "code": 1, "scratch": 1, "rules": 2}
 #: Facts that need no model.  "conditions" is only asked when the reviewer cannot answer.
-_FACTS = ("check", "weaker", "tests", "scenarios", "code", "scratch", "proof", "rules")
+_FACTS = ("check", "weaker", "tests", "scenarios", "packages", "code", "scratch", "proof", "rules")
 _TINY_LINES = 3
 _NO_NEW_TESTS = re.compile(
     r"\b(?:do not|don't|never|no need to|without)\b[^.\n]{0,40}\btests?\b|\bnot the (?:unit |existing )?tests?\b"
@@ -230,6 +231,10 @@ def _missing(orchestrator: Any, history: Sequence[Mapping[str, Any]], task: str)
     scenarios = [] if _NO_NEW_TESTS.search(task) else scenarios_of_the_run(orchestrator)
     if scenarios:
         missing["scenarios"] = scenarios_request(scenarios)
+    # N5: a new package is looked at, without network; no finding, no words.
+    packages = packages_request(_root(orchestrator), files_of_the_run(orchestrator))
+    if packages:
+        missing["packages"] = packages
     proof = proof_step(orchestrator, history)  # never raises; cached once per run and per set of facts
     if proof is not None:
         missing["proof"] = proof
