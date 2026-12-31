@@ -120,6 +120,17 @@ else. "Build this plan" changes to build mode and starts with that file.
 
 **Test:** `tests/unit/test_plan_mode_documents.py`
 
+**Delivered 2026-12-31 (`4c9315ff`), link-following check 2027-01-01:** the rule sits in
+`src/core/orchestration/plan_mode.py` and both gates (the loop gate and the pipeline gate)
+take it from there — a write whose path is a markdown file under a `plans` directory is not
+held back; bash, git and every other path stay blocked pending approval. The path is checked
+after links are followed: a link out of a `plans` directory cannot hide a file that is not a
+plan document, and a path that cannot be resolved fails closed. Tests:
+`tests/unit/test_plan_mode_writes.py` (the card's name above was never used). Open, narrower
+than the card: the folder is not a user setting — any directory named `plans` qualifies, and
+only that; and plan approval continues the run in build mode, but nothing seeds the work from
+the plan file itself.
+
 ## TUI-10 — A test suite that works as a user does
 
 Size M. Today many tests set the inner state first, and so nobody saw that a fresh start could not edit.

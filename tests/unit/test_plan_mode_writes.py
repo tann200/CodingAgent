@@ -12,6 +12,7 @@ write can never pass one gate and be refused by the other.
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Dict, List
@@ -46,6 +47,88 @@ def test_a_plan_document_is_a_markdown_file_under_a_plans_directory() -> None:
     assert not is_plan_document("myplans.md"), "the file name is not a directory"
     assert not is_plan_document("")
     assert not is_plan_document("plans")
+
+
+def _require_symlink_support(tmp_path: Path) -> None:
+    """Skip when the platform cannot create symlinks (the repo's pattern).
+
+    Windows needs SeCreateSymbolicLinkPrivilege (admin or Developer Mode);
+    without it the file-symlink coverage is not exercisable.
+    """
+    import os
+
+    probe = tmp_path / "_symlink_probe"
+    try:
+        os.symlink(tmp_path, probe)
+    except OSError as exc:
+        pytest.skip(f"symlink creation unsupported on this platform: {exc}")
+    finally:
+        try:
+            probe.unlink()
+        except OSError:
+            pass
+
+
+def _directory_link(source: Path, link: Path) -> None:
+    """A directory link: a symlink where allowed, a junction on Windows,
+    which needs no rights (the ``project_copy`` pattern)."""
+    try:
+        link.symlink_to(source, target_is_directory=True)
+        return
+    except OSError:
+        if os.name != "nt":
+            raise
+    import _winapi
+
+    _winapi.CreateJunction(str(source), str(link))  # type: ignore[attr-defined,unused-ignore]
+
+
+def test_a_directory_link_out_of_a_plans_directory_is_checked_after_the_links(
+    tmp_path: Path,
+) -> None:
+    """The TUI-9 card's trap: a link out of a ``plans`` directory cannot
+    hide a file that does not live under a ``plans`` directory once the
+    links are followed."""
+    import os
+
+    from src.core.orchestration.plan_mode import is_plan_document
+
+    plans = tmp_path / "plans"
+    other = tmp_path / "other"
+    plans.mkdir()
+    other.mkdir()
+    _directory_link(other, plans / "link")
+
+    # A real plan document stays a plan document.
+    real = plans / "real.md"
+    real.write_text("# Plan\n", encoding="utf-8")
+    assert is_plan_document(str(real))
+
+    # Through the link, the file lives in ``other``, not under ``plans``.
+    hidden = plans / "link" / "notes.md"
+    assert not is_plan_document(str(hidden)), "after links: other/notes.md, not a plan document"
+
+
+def test_a_file_link_out_of_a_plans_directory_is_checked_after_the_links(
+    tmp_path: Path,
+) -> None:
+    from src.core.orchestration.plan_mode import is_plan_document
+
+    _require_symlink_support(tmp_path)
+    plans = tmp_path / "plans"
+    plans.mkdir()
+
+    # A file link that points out of the plans directory is not a plan document.
+    outside = tmp_path / "outside.md"
+    outside.write_text("# Elsewhere\n", encoding="utf-8")
+    alias = plans / "alias.md"
+    alias.symlink_to(outside)
+    assert not is_plan_document(str(alias)), "after links: outside.md, not under plans"
+
+    # A link that leads nowhere fails closed: it is not a plan document.
+    dangling = plans / "dangling.md"
+    dangling.symlink_to(tmp_path / "gone.md")
+    assert not is_plan_document(str(dangling))
 
 
 def test_only_the_path_writing_tools_take_the_exception() -> None:

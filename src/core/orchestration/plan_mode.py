@@ -4,11 +4,13 @@ Plan Mode for blocking write tools until plan approval.
 TUI-9: plan mode may write plan documents, and only those -- a write
 whose path is a markdown file under a ``plans`` directory is not held
 back; everything else waits for approval.  Both gates (the loop gate
-and the pipeline gate) take the rule from this module.
+and the pipeline gate) take the rule from this module.  The check is
+made after links are followed (the card's trap): a link out of a
+``plans`` directory cannot hide a file that is not a plan document.
 """
 
 import logging
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
@@ -24,13 +26,26 @@ _PLAN_DOCUMENT_SUFFIXES = (".md", ".markdown")
 
 
 def is_plan_document(path: str) -> bool:
-    """Whether *path* is a markdown file under a ``plans`` directory."""
+    """Whether *path* is a markdown file under a ``plans`` directory.
+
+    The TUI-9 card's trap: the check is made after links are followed — a
+    link out of a ``plans`` directory cannot hide a file that does not live
+    under a ``plans`` directory once the links are followed.  A path that
+    cannot be resolved fails closed.
+    """
     if not path:
         return False
-    parts = PurePosixPath(str(path).replace("\\", "/")).parts
+    text = str(path).replace("\\", "/")
+    parts = PurePosixPath(text).parts
     if not parts or not parts[-1].lower().endswith(_PLAN_DOCUMENT_SUFFIXES):
         return False
-    return "plans" in parts[:-1]
+    if "plans" not in parts[:-1]:
+        return False
+    try:
+        resolved = Path(text).resolve()
+    except OSError:
+        return False
+    return "plans" in resolved.parts[:-1]
 
 
 def writes_only_plan_document(tool_name: str, args: Optional[Dict[str, Any]]) -> bool:
