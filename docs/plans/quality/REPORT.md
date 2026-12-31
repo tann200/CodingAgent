@@ -1871,13 +1871,40 @@ vanish still fails `missing`) holds.  The module stays within its 800-line
 ceiling at 798.  Q10(2) — the `/mcp` screen — remains, the other agent's
 window.
 
+## Q7 — How healthy are the tests? — done (2027-01-01)
+
+`codingagent quality [folder|address]` answers in one page, read only
+(`tests/unit/test_quality_health.py`, 22 named tests, in three commits:
+`4e751a55`, `b0c8c93a`, and the CLI commit):
+
+- **From the test files** (`src/core/quality/health.py`): the tests that
+  prove little (the Q2 weak-test findings, worst first) and the tests that
+  are skipped — with the day each skip marker line came, from git blame of
+  the line and the commit date; "day unknown" when git cannot say.  The git
+  reads go through the shared sandbox path (SEC-3).
+- **From the report with history (CI-6)**: which tests change their result
+  (the CI-6 comparison — a history folder of earlier builds, else the
+  report's own Allure history), which are slow (the three longest), and
+  which causes come back, per team (the failure groups whose failures failed
+  in an earlier build too — not new).
+- **The three things to do first**: with a report the CI-6 order rules — a
+  new regression first, then a test whose result changes; the weakest
+  proofs and the oldest skip follow.
+
+`--report PATH` and `--history PATH` point the report side; an address
+target reads the Jenkins build and its cached report.  arg_parser.py grew
+past its ratchet ceiling, so the three self-contained parser groups
+(local-launch, hooks, ticket-loop) moved to `arg_parser_groups.py`
+unchanged — the split lowers the ceiling, recorded in the pin test in the
+same commit.
+
 ## Open items and the queue after R1 — 2026-12-30
 
 - **Queue — updated 2027-01-01.** S8 and S9 are done (their sections
-  above). Q4, Q9 and Q10(1) are done (their sections above). The remaining
-  quality rows: Q7 (`codingagent quality`) and Q10(2) (the `/mcp` screen;
-  the other agent's window) — QA-3. Q8 needs the owner's benchmark. The
-  TUI reflection of Q4 is TUI-39.
+  above). Q4, Q9, Q10(1) and Q7 are done (their sections above). The
+  remaining quality rows: Q10(2) (the `/mcp` screen; the other agent's
+  window) — QA-3. Q8 needs the owner's benchmark. The TUI reflection of Q4
+  is TUI-39.
 - **TUI tickets (owner, 2026-12-30).** Division: qwen4 finishes R1 first;
   the owner takes TUI-21 (approval shown twice, fills half of a small
   window), TUI-22 (typing `/` shows no list of commands) and TUI-23 (the

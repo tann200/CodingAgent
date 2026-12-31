@@ -685,11 +685,18 @@ a task that asks for the repair is not finished with a report — the run says s
 
 ### Test health
 
-`codingagent quality [folder]` answers how healthy the tests of a project are, in one page.
-It reads only: it scans the test files, writes nothing and runs no test. It names the tests
-that prove little (the weak-test findings, worst first) and the tests that are skipped —
-with the day each skip marker line came, from git; when git cannot say, "day unknown". At
-the end of the page, at most three things to do first.
+`codingagent quality [folder|address]` answers how healthy the tests of a project are, in one
+page. It reads only: it scans the test files and reads the report, writes nothing and runs no
+test. From the test files it names the tests that prove little (the weak-test findings, worst
+first) and the tests that are skipped — with the day each skip marker line came, from git; when
+git cannot say, "day unknown".
+
+`--report PATH` reads a CI report with the page — a folder, a junit*.xml file, a zip, or the
+address of one Jenkins build — and `--history PATH` compares it with a folder of earlier builds
+(CI-6): which tests change their result, which are slow, and which causes come back, per team.
+At the end of the page, at most three things to do first: with a report the CI-6 order rules —
+a new regression is the first to repair, then a test whose result changes; the weakest proofs
+and the oldest skip follow.
 
 ### Sandbox
 

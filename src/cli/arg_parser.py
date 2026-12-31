@@ -370,7 +370,19 @@ def parse_args(argv: list) -> argparse.Namespace:
         "target",
         nargs="?",
         default=None,
-        help="The project folder to scan (default: the current folder).",
+        help="The project folder to scan (default: the current folder), or the address of one Jenkins build.",
+    )
+    quality_parser.add_argument(
+        "--report",
+        metavar="PATH",
+        default=None,
+        help="Read a CI report with the health page: a folder, a junit*.xml file, a zip, or a Jenkins build address.",
+    )
+    quality_parser.add_argument(
+        "--history",
+        metavar="PATH",
+        default=None,
+        help="Compare the report with a folder of earlier builds (one subfolder each, oldest first; CI-6).",
     )
 
     # Evaluation harness subcommand (delegates to src.core.evaluation.cli)

@@ -434,3 +434,91 @@ def test_a_new_regression_comes_before_the_weak_tests(tmp_path: Path) -> None:
     assert first.startswith("1.")
     assert "test_broke" in first
     assert "regression" in first.lower()
+
+
+# --------------------------------------------------------------------------
+# The CLI wiring: --report and --history, and the address of a Jenkins build.
+# --------------------------------------------------------------------------
+
+
+def test_the_cli_reads_a_report_flag(
+    tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    from types import SimpleNamespace
+
+    from src.cli.quality_cmd import run_quality
+
+    repo = _repo(tmp_path)
+    report = _junit(tmp_path / "ci", {"team-a": [("test_slow", "passed", "4.0")]})
+    code = run_quality(
+        SimpleNamespace(target=str(repo), report=str(report), history=None)
+    )
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "CI report at" in out
+    assert "test_slow" in out
+    assert "Slow tests" in out
+
+
+def test_the_cli_of_an_address_without_a_server_says_so(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    from types import SimpleNamespace
+
+    import src.core.ci.jenkins_reader as jenkins_reader
+    from src.cli.quality_cmd import run_quality
+
+    monkeypatch.setattr(
+        jenkins_reader, "load_jenkins_settings", lambda: jenkins_reader.JenkinsSettings()
+    )
+    code = run_quality(
+        SimpleNamespace(target="http://jenkins.invalid/job/x/1/", report=None, history=None)
+    )
+    assert code == 1
+    assert "No Jenkins server is saved" in capsys.readouterr().err
+
+
+def test_the_cli_reads_a_jenkins_address(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    from types import SimpleNamespace
+
+    import src.core.ci.jenkins_reader as jenkins_reader
+    from src.cli.quality_cmd import run_quality
+
+    monkeypatch.chdir(tmp_path)
+    cache = tmp_path / "cache"
+    _junit(cache, {"team-a": [("test_busy", "failed", "2.0")]})
+    monkeypatch.setattr(
+        jenkins_reader,
+        "load_jenkins_settings",
+        lambda: jenkins_reader.JenkinsSettings(
+            address="http://jenkins.invalid", user="u", token="t"
+        ),
+    )
+
+    def fake_read_build(url, settings, *args, **kwargs):
+        assert url == "http://jenkins.invalid/job/x/1/"
+        return {"status": "ok", "cache_dir": str(cache), "build": {"number": 1}}
+
+    monkeypatch.setattr(jenkins_reader, "read_build", fake_read_build)
+    code = run_quality(
+        SimpleNamespace(target="http://jenkins.invalid/job/x/1/", report=None, history=None)
+    )
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "CI report at" in out
+    assert "test_busy" in out
+
+
+def test_the_parser_accepts_the_report_and_history_flags() -> None:
+    from src.main import _parse_args
+
+    args = _parse_args(["quality", "--report", "r.xml", "--history", "hist", "folder"])
+    assert args.target == "folder"
+    assert args.report == "r.xml"
+    assert args.history == "hist"
