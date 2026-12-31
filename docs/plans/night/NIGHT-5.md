@@ -116,7 +116,15 @@ machine (REPORT-3 and REPORT-4 record the practice):
 - `tests/e2e/test_tui_served_model.py::test_the_saved_model_is_there_nothing_happens`
   and `tests/unit/test_provider_settings_retry.py::test_connect_dialog_keeps_draft_until_saved[True]`
   and `tests/e2e/test_tui_one_question.py::test_one_question_and_one_line[alt+n-Denied-size0]`
-  — flaked in one of night 4's full runs, passed in the next.
+  — flaked in one of night 4's full runs, passed in the next. The
+  served-model test flaked again 2026-12-31 in `feat/night-5`'s review
+  full run (`assert server.hits == 1` saw `0`: the check's done flag
+  defaults to False until the app's mount schedules it, so the wait can
+  observe "done" around the mount/pool-worker race); 3/3 pass alone.
+  None of the branch's commits touch the test's path: it never calls
+  `write_file`, `answer_is_known` only guards the provider status
+  widgets, and the exe-path fixture only affects Windows name-based
+  program resolution.
 - `tests/e2e/test_tui_every_option.py::test_the_context_limit_reaches_the_agent_and_the_window`
   — flaked in night 4's final full run at the 5 s wait for the settings
   screen to close after Save; 3/3 pass alone (~14 s). Flaked again
