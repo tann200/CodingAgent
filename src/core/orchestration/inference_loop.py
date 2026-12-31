@@ -118,6 +118,7 @@ def run_agent_once_impl(
     # F16: Reset session read-file tracking at the start of each new task so reads
     # from a previous task cannot bypass the read-before-edit guard in a new task.
     orch._session_read_files = set()
+    orch._session_authored_files = set()  # D2: same reset, the knowledge set
     try:
         from src.tools.guardrails import reset_guardrail_state
 

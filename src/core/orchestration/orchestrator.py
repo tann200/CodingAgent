@@ -310,6 +310,26 @@ class Orchestrator:
             self.__dict__["_session_modified_files_fallback"] = value
 
     @property
+    def _session_authored_files(self) -> set:  # type: ignore[override]
+        """Files the session's own file tools wrote (delegated to session_mgr).
+
+        D2: the knowledge set.  ``_session_modified_files`` keeps every
+        changed file (checks, receipt, /undo); this one keeps only what a
+        successful file tool wrote — a command's touch is not authorship.
+        """
+        try:
+            return self.session_mgr.authored_files
+        except AttributeError:
+            return self.__dict__.get("_session_authored_files_fallback", set())
+
+    @_session_authored_files.setter
+    def _session_authored_files(self, value: set) -> None:
+        try:
+            self.session_mgr._authored_files = value  # type: ignore[attr-defined]
+        except AttributeError:
+            self.__dict__["_session_authored_files_fallback"] = value
+
+    @property
     def _current_task_id(self) -> "Optional[str]":  # type: ignore[override]
         """Current task identifier (delegated to session_mgr)."""
         try:

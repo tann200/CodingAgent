@@ -55,6 +55,7 @@ def start_new_task_impl(orch) -> str:
     # Reset per-task session tracking
     orch._session_read_files = set()
     orch._session_modified_files = set()
+    orch._session_authored_files = set()  # D2: the knowledge set, per task
     orch._known_file_versions = {}
     orch._unseen_changes = set()
     orch._session_deleted_files = set()  # FA26-5: audited delete_file paths, per task
@@ -307,6 +308,10 @@ def restore_continue_state_impl(orch, state: dict) -> None:
                 orch.msg_mgr.messages = list(history)
         if "session_read_files" in state:
             orch._session_read_files = set(state["session_read_files"])
+        if "session_authored_files" in state:
+            # D2: a restored session without the new set knows only what
+            # was read — the attribute keeps its empty start-of-task set.
+            orch._session_authored_files = set(state["session_authored_files"])
         # Restore AgentState fields used for mid-plan resume (U6)
         last_state = getattr(orch, "_last_agent_state", None) or {}
         for key in (

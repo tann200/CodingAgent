@@ -123,11 +123,24 @@ def finalize_frontier_exit(
         # FU23-H2: settle failed *before* recovery or the modified-files
         # branch.  Recovery re-entry with an exhausted cumulative budget is
         # futile, and modified files must not launder the exit into
-        # verifying -> completed -> exit 0.  An honest earlier failure
-        # message is kept rather than overwritten.
-        if not isinstance(result.get("last_result"), dict) or result["last_result"].get("ok") is not False:
-            msg = "Tool budget exhausted before task completion." if budget_exhausted else "Turn budget exhausted before task completion."
-            result["last_result"] = {"ok": False, "error": msg}
+        # verifying -> completed -> exit 0.  D2 item 5: the budget message
+        # comes first and the last tool error after it — an old error of a
+        # tool no longer hides the exhaustion, and neither is lost.
+        budget_msg = (
+            "Tool budget exhausted before task completion."
+            if budget_exhausted
+            else "Turn budget exhausted before task completion."
+        )
+        _prev = result.get("last_result")
+        _prev_error = (
+            str(_prev.get("error") or "")
+            if isinstance(_prev, dict) and _prev.get("ok") is False
+            else ""
+        )
+        result["last_result"] = {
+            "ok": False,
+            "error": budget_msg + (("\n" + _prev_error) if _prev_error else ""),
+        }
         run_state["budget_exhausted"] = True
         run_state["stopped_at"] = (
             f"tool call limit reached ({tool_call_count} calls)" if budget_exhausted

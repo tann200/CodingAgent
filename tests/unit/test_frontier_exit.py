@@ -9,7 +9,8 @@ loop treated the run as done.  These tests pin the branch-order invariant of
 * budget exhaustion (tool or turn) settles ``failed`` even when files were
   modified, and even when the failure would otherwise trigger recovery
   re-entry — re-entry with an exhausted cumulative budget is futile;
-* an honest earlier failure message is never overwritten;
+* the budget message comes first and an honest earlier failure message is
+  kept after it, never lost and never hiding the exhaustion (D2 item 5);
 * a *declared* completion (``completed_without_tool`` /
   ``_completion_detected``) still outranks the budget flag (defence in
   depth); such a run falls through to the ordinary verifying/completion
@@ -83,8 +84,11 @@ class TestBudgetExhaustionSettlesFailed:
         )
         assert result["run"]["outcome"] == "failed"
         assert result["run"].get("recoveries", 0) == 0
-        # The honest earlier failure message is kept, not overwritten.
-        assert result["last_result"] == {"ok": False, "error": "last tool failed"}
+        # D2 item 5: the budget message comes first, the honest earlier
+        # failure after it — kept, not lost.
+        error = str(result["last_result"]["error"])
+        assert error.startswith("Tool budget exhausted before task completion.")
+        assert "last tool failed" in error
 
     def test_honest_failure_message_is_not_overwritten(self):
         result = _finalize(
@@ -92,7 +96,11 @@ class TestBudgetExhaustionSettlesFailed:
             turn_budget_exhausted=True,
         )
         assert result["run"]["outcome"] == "failed"
-        assert result["last_result"]["error"] == "specific tool failure"
+        # D2 item 5: the budget message comes first, the honest failure is
+        # kept after it.
+        error = str(result["last_result"]["error"])
+        assert error.startswith("Turn budget exhausted before task completion.")
+        assert error.endswith("specific tool failure")
 
 
 # ---------------------------------------------------------------------------
