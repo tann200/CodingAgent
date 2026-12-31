@@ -554,6 +554,11 @@ def build_task_receipt(
             reason = "Required final-revision verification checks were not run."
         else:
             reason = "Completion contract not satisfied."
+        # Q4: a bug claim the check refused is said here — the run must say
+        # so rather than pass it off as a result.
+        claim_note = str(state.get("bug_claim_note") or "")
+        if claim_note:
+            reason = f"{reason}; {claim_note}"[:400]
 
     live_clock = clock if isinstance(clock, TaskLifecycleClock) else None
     timings = (

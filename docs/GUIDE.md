@@ -676,6 +676,13 @@ is the same for programs.
 A report with a missing field is not a result: recording it is refused. Secrets are left out
 of every field.
 
+A run ends with a bug report when its answer carries the report and the claim survives the
+evidence check: a test that existed before the run or follows from the task must fail with
+the unchanged product. The check fails closed — a claim it cannot verify is labelled
+**unverified** in the receipt, not accepted. The receipt of a reported run says
+**Bug found**, not "Not finished", and the CLI does not count the run as failed. The trap:
+a task that asks for the repair is not finished with a report — the run says so.
+
 ### Sandbox
 
 `"sandbox"` in the user `config.json` says what a computer without a sandbox may do.

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from src.core.memory.session_ids import resolve_session_id
 from src.core.orchestration.graph.nodes.node_utils import _resolve_orchestrator
@@ -294,6 +294,24 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
     snap_id = getattr(orchestrator, "_step_snapshot_id", None) if orchestrator else None
     settlement = (state.get("verification") or {}).get("settlement", "no_open_snapshot")
     residual_files: List[str] = []
+
+    # Q4: a bug report is a result, not a failure.  The claim check reads
+    # the final answer and records the report only when a test that existed
+    # before the run or follows from the task fails with the unchanged
+    # product.  A refused claim leaves a note for the user.
+    bug_marker: Optional[Dict[str, Any]] = None
+    bug_note = ""
+    if orchestrator is not None and run_state.get("status") not in ("failed", "cancelled"):
+        try:
+            from src.core.orchestration.bug_claim import settle_bug_claim
+
+            bug_marker, bug_note = settle_bug_claim(orchestrator, state)
+        except Exception as exc:
+            logger.warning("finalize_node: bug claim check failed: %s", type(exc).__name__)
+    if bug_marker is not None:
+        run_state["status"] = "completed"
+        run_state["outcome"] = "complete"
+
     if isinstance(snap_id, str) and snap_id:
         is_cancelled_or_failed = (
             run_state.get("status") in ("failed", "cancelled")
@@ -317,6 +335,7 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
             state.get("verification_passed") is True
             or state.get("use_verification") is False
             or untouched
+            or bug_marker is not None
         ) and not open_required
         if can_commit and getattr(orchestrator, "_closed", False) is True:
             run_state.update(status="cancelled", outcome="cancelled")
@@ -396,6 +415,10 @@ async def _finalize_node_impl(state: StateLike, config: RunnerConfig) -> Dict[st
 
     res = _finalize_memory_sync(mem_state)
     res["run"] = run_state
+    if bug_marker is not None:
+        res["bug_report"] = bug_marker
+    if bug_note:
+        res["bug_claim_note"] = bug_note
     if settlement == "rollback_failed":
         res["errors"] = list(res.get("errors") or []) + _settlement_failure_errors(residual_files)
         res["settlement_residual_files"] = residual_files

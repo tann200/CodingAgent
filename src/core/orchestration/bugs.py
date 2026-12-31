@@ -169,6 +169,11 @@ def jira_of(root: Path, number: str) -> Optional[str]:
     return jira_text(report_markdown(item)) if item is not None else None
 
 
+def report_path(number: int) -> str:
+    """The workspace-relative path of the report of *number*."""
+    return f"{_FOLDER.as_posix()}/{number}.md"
+
+
 def close(root: Path, number: int) -> bool:
     """Move the report to ``bugs/done``."""
     folder = root / _FOLDER
@@ -194,4 +199,4 @@ def answer(root: Path, words: str) -> Tuple[Optional[str], str]:
     return None, (f"There is no bug report {words.strip()}.\n" if number else "") + overview(root)
 
 
-__all__ = ["answer", "close", "jira_of", "list_bugs", "overview", "record_bug", "task_of"]
+__all__ = ["answer", "close", "jira_of", "list_bugs", "overview", "record_bug", "report_path", "task_of"]
