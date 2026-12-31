@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
 
 from ._bridge_protocol import AgentBridgeProtocol
 from ._bridge_ui_services import _load_backend_module
