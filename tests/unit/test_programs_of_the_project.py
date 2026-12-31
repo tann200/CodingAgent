@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from src.core.quality import proof
+from src.core.quality import proof, project_copy
 from src.tools.sandbox import _scrub_sandbox_env
 from src.tools.windows_programs import ONLY_FROM_PATH, never_from_the_current_folder
 
@@ -35,7 +35,7 @@ def test_a_folder_with_a_sign_of_the_shell_in_its_name_is_only_a_folder(tmp_path
     source = tmp_path / "a&mkdir made"
     source.mkdir()
     (source / "inside.txt").write_text("x")
-    proof._junction(source, tmp_path / "link")
+    project_copy._junction(source, tmp_path / "link")
     assert (tmp_path / "link" / "inside.txt").is_file()
     assert sorted(p.name for p in tmp_path.iterdir()) == sorted([source.name, "link"])
 
