@@ -196,3 +196,63 @@ table_coverage.py` checks — a new tool without a row fails with its name.
   passed`; module sizes / dead code / doc contracts → `38 passed`.
 
 **Open.** None.
+
+## N5 — New packages, looked at without network — DONE
+
+**Done.** Commit `4939b9b5`, pushed to `origin/feat/night-3`.
+`src/core/quality/new_packages.py`: pure `added_packages(name, before, after)`
+for package.json, requirements*.txt, pyproject.toml, pom.xml,
+build.gradle(.kts), *.csproj, go.mod, Cargo.toml; a changed version is not a
+new package; a lock file alone is no finding. The `packages` step
+(`quality_steps.py`, asked once, a fact — no model) names each new package
+and what to look at: one letter from a known name (Damerau-Levenshtein 1
+against `src/config/quality/known_packages.json`, 852 sure names across npm,
+PyPI, NuGet, Maven, crates), a missing/`*`/`latest`/outside version, an npm
+install script when `node_modules` is present, and a second package for a
+purpose the project already has one for (nine rows, ≤10). No finding, no
+words; no network; the step never raises.
+
+**Proof.**
+- `tests/unit/test_new_packages.py` → `34 passed in 0.78s` (test-first: the
+  file was written before the module; the first run against the finished
+  module was 32/33 — the one failure was a bug in my own test's XML string
+  concatenation, fixed in the test, the module untouched for it).
+- Changed area (the ten quality-step suites + N5): `283 passed in 17.97s`.
+- `scripts/gates.py lint` → `all gates passed`; `types` → `all gates
+  passed`; module sizes / dead code / doc contracts → `38 passed`.
+
+**The done-when history run** (temp script, not committed): 33 commits
+touched `pyproject.toml` or `requirements.txt`; each was run through
+`packages_request` with its real before/after from git. **4 findings, 0
+wrong**, each verified against `git show`: `wheel` and `hatchling` named
+with no version (`[build-system].requires`, where omitting one is
+conventional — the ticket's rule says name it, so it is named; noted here,
+not hidden), and `aiohttp` named twice against the `httpx` the project
+already had. The first pass over history found 9 — 5 of them wrong or noisy;
+the causes, found and fixed, each with a test:
+- the table form `[project.dependencies]` (this repository used it once)
+  was not parsed, so a migration commit looked like it added packages it
+  already had;
+- "the project already has" read the current disk state, so two packages
+  arriving in the same change named each other — it now means names *kept*
+  across the change, plus untouched root manifests;
+- an unreadable *before* made everything look new (this repository's real
+  history: an invalid TOML 1.0 multi-line inline table at `efeabcb4^`) — it
+  now says so once and guesses nothing; an empty file is readable, not
+  unreadable.
+
+**Decisions taken and written down (not guesses).**
+- go has no known-name list (the ticket names five ecosystems), so the
+  typo check is skipped there — tested: a clean new require is no finding
+  and never a crash.
+- Maven `dependencyManagement` is a version pin, not a package the build
+  uses: skipped. NuGet no-version is suppressed when
+  `Directory.Packages.props` exists or the version is a `$(...)` property.
+- XML (pom, csproj) refuses `<!DOCTYPE`/`<!ENTITY` before parsing, the way
+  `report_files.py` does — no `defusedxml` (that would be a second new
+  package, and the ticket allows exactly one).
+- The docs stay factual: the conceptual list of what the harness checks in
+  `docs/TASKLIST.md` gained "new packages the change added" in the report
+  commit; no step names are enumerated in README or GUIDE.
+
+**Open.** None for N5.
