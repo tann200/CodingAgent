@@ -115,3 +115,58 @@ fails consistently on this machine — 3/3 alone, and at `origin/main`
 (`d0fe71f8`) — a pre-existing race, not a night-4 regression: it reads
 `harness.app.permissions` right after `say` while its sibling tests wait
 with `_wait_until`. Left for the ACP/TUI ticket.
+
+## D4 — Repair what only the linter complains about — DONE
+
+**Done.** Commits `49979f97` (move, no behaviour change) and `b390f72a`
+(the mechanism), pushed to `origin/feat/night-4`. The move: the
+`Failed command or failed mutation` block out of `verification_node.py`
+into `verification_helpers.py` as `apply_forced_failure(...)` — node
+584→589 lines, helper 577/600, the node file stays under 600.
+
+`src/core/orchestration/graph/nodes/lint_repair.py` (299/600) owns the
+mechanism: `repair_lint_only(...)` runs once per verification, after all
+results are in. It repairs only when the linter is the **only** failed
+check (a string `results["error"]` or any other failure disqualifies),
+security is `ok` with nothing left unread, the run is not cancelled, and
+`.py` targets exist. Files the user changed by hand since the session saw
+them are left alone (`version_matches`, raw and resolved form).
+`ruff check --fix` — safe fixes only, never `--unsafe-fixes`, 45s, same
+subprocess path as `run_targeted_ruff`, with the program-visibility and
+returncode guards. Every changed file's bytes are snapshotted first.
+Afterwards all checks run again and only the new results count: when a
+check that was green (or absent-but-run) is now red, the repaired files
+are put back byte for byte and the results stand as before. Green:
+results updated, repaired files known to the model
+(`remember_file_version(..., written=True)`), receipt
+`lint_repair: ruff repaired N file(s)` on the terminal receipt. Item 5
+applies even when nothing was repaired: leftover findings demote to a
+note only when every leftover file was run-made (`preimage_texts` → None)
+and the task does not name it; in a pre-existing file it still fails.
+
+**Proof.**
+- `tests/unit/test_lint_only_repair_gate.py` → 7 tests through the real
+  verification node over a real project with the real ruff (test-first:
+  the red run failed because no repair existed — `verification_passed
+  is False` on the import test).
+- Changed area (the new suite + every suite driving `verification_node`
+  + the four pinned keep/undo suites + the five invariant suites):
+  `208 passed, 2 skipped in 23.49s` (skips pre-existing Windows link
+  rights). Re-run after the lint fix: `83 passed, 1 skipped`.
+- `scripts/gates.py lint` → `all gates passed`; `types` → `all gates
+  passed`; module sizes / dead code / doc contracts / hygiene invariants
+  → green.
+- Done-when met: `test_unfinished_work.py`, `test_kept_work_review.py`,
+  `test_dp7a_rollback_revision.py`, `test_turn_undo.py` green without a
+  change.
+- `git status --short --ignored tests/` → only `__pycache__`.
+
+**Design note (scenario 3).** The ticket's trap — a fix that removes an
+import the tests need — was first built with `eval("json.dumps(...)")`;
+`eval` fails the security scan, so the gate never opened. Verified
+empirically and rebuilt as the honest side-effect case: a test relies on
+`app.os` existing, ruff removes the "unused" import, the test breaks, the
+repair is undone byte for byte. CRLF verified empirically: ruff leaves
+line endings alone.
+
+**Open.** None for D4.
