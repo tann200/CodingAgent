@@ -522,7 +522,7 @@ Plan, rules and tickets: [packs plan](plans/packs/PLAN.md). Not while a benchmar
 | MCP-2 / P2 / done, reviewed 2026-12-29 | [MCP plan](plans/mcp/PLAN.md): Paste or import a configuration. Review before the merge. | `tests/unit/test_mcp_import.py` | MCP-1 |
 | MCP-3 / P1 / partly done: OAuth is open | [MCP plan](plans/mcp/PLAN.md): Sign-in: key, Basic, OAuth. Review before the merge. | `tests/unit/test_mcp_sign_in.py` | TUI-8 |
 | MCP-4 / P1 / done, reviewed 2026-12-29 | [MCP plan](plans/mcp/PLAN.md): Choose tools; many servers do not make a small model slow. Review before the merge. | `tests/unit/test_mcp_tool_choice.py` | PK-13 |
-| MCP-5 / P2 / open | [MCP plan](plans/mcp/PLAN.md): Search the official registry. Review before the merge. | `tests/unit/test_mcp_registry_search.py` | MCP-1 |
+| MCP-5 / P2 / done (`a342f982`) | [MCP plan](plans/mcp/PLAN.md): Search the official registry. Review before the merge. Delivered: `codingagent mcp search NAME [--json]` — `src/core/mcp/registry_search.py` reads `GET /v0.1/servers?search=NAME&version=latest`, follows the cursor with the same filters, and each result fills the MCP-1 form with the maker, the source, the command (npx/uvx/address), the required env names and the `mcp add` line; a short query (<3 chars) is answered without a connection, no connection is an ordinary message, the final address must stay HTTPS. The `/mcp` screen wiring is Q10(2), the other agent's window. | `tests/unit/test_mcp_registry_search.py` | MCP-1 |
 | MCP-6 / P2 / open | [MCP plan](plans/mcp/PLAN.md): Tried with the servers people use. | `tests/integration/test_mcp_servers_people_use.py` | MCP-1, MCP-2, MCP-3, MCP-4 |
 
 ## Headless tasks (HL) — proposed 2026-12-26
