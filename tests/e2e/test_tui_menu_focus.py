@@ -101,6 +101,9 @@ async def test_palette_keyboard_selection_and_drawers(app):
         assert await _wait_until(pilot, lambda: "Toggle Console" in screen_text(app), timeout=3)
         await pilot.press("enter")
         assert app.query_one("#console_panel").display
+        # A click before the console has its place hits something else.
+        out = app.query_one("#console_output")
+        assert await _wait_until(pilot, lambda: len(app.screen_stack) == 1 and out.region.height > 1, timeout=12)
         await pilot.click("#console_output", offset=(1, 1))
         # click->focus is processed asynchronously; an immediate assert can
         # race under load (flake observed in the full gate run).  The 3 s
