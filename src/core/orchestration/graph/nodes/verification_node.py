@@ -10,6 +10,7 @@ from src.core.orchestration.graph.nodes.standalone_js import standalone_checks
 from src.core.orchestration.graph.nodes.preexisting_failures import run_targeted_tests
 from src.core.orchestration.graph.nodes.node_utils import _resolve_orchestrator, cancellation_requested
 from src.core.orchestration.graph.nodes.new_findings import lint_of_the_project, only_new_findings
+from src.core.orchestration.graph.nodes.lint_repair import repair_lint_only
 from src.core.orchestration.graph.nodes.verification_helpers import (
     apply_forced_failure,
     build_deferred_rollback_feedback,
@@ -382,6 +383,10 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                     sec_targets, wd, require_complete=is_autonomous(), preimages=preimage_texts(orch, sec_targets),
                     confirmed_deletions=set(getattr(orch, "_session_deleted_files", None) or ()) | ({_dv_path} if _dv_path else set()),
                 )
+            # D4 (FA26-F3): a linter-only failure is repaired without a model.
+            repair_lint_only(
+                results, orch, wd, task_words, all_mod_paths, session_modified, _is_cancelled
+            )
         except Exception as e:
             results["error"] = str(e)
 
