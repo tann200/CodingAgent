@@ -1842,17 +1842,27 @@ A run may end with a bug report instead of a fix, and the receipt says
 parity test `test_the_receipt_words_are_the_terminal_s_own` pins the two
 wordings together.
 
+## Q9 — Skills — done (2027-01-01)
+
+The three skills of the plan, each under 60 lines
+(`tests/unit/test_quality_skills.py`, 12 named tests):
+
+- `test_design.md` — which level, which cases, how to name; the proof gate
+  of Q1 is pinned in it (a new test fails without the change).
+- `bug_report.md` — the seven fields of Q4 and `.codingAgent/bugs/`.
+- `security_review.md` — replaced, not doubled: the old skill's content is
+  the short security-review skill — the OWASP Top 10:2025 as steps, with
+  the questions of S2 and their proof form (`SAFE | file:line | code`,
+  `OPEN | what is missing`).  The `_STEP_OF` table of `skill.py` is updated
+  with it, and the excerpt tests keep the 30-line cap.
+
 ## Open items and the queue after R1 — 2026-12-30
 
 - **Queue — updated 2027-01-01.** S8 and S9 are done (their sections
-  above). The remaining quality rows: Q7 (`codingagent quality`), Q9 (the
-  three skills — `test-design`, `security-review`, `bug-report`; the old
-  `security_review` skill is replaced, not doubled), Q10 (two leftovers;
-  its `/mcp` screen is the other agent's window) — QA-3. Q4 is done (the
-  section above); its TUI reflection is TUI-39. Q8 needs the owner's
-  benchmark. The Q9 forward reference is built (S7 item 4: the skill
-  excerpt, at most 30 lines); Q9 still owns replacing the skill content and
-  updating the `_STEP_OF` section table with it.
+  above). Q4 and Q9 are done (their sections above). The remaining
+  quality rows: Q7 (`codingagent quality`) and Q10 (two leftovers; its
+  `/mcp` screen is the other agent's window) — QA-3. Q8 needs the
+  owner's benchmark. The TUI reflection of Q4 is TUI-39.
 - **TUI tickets (owner, 2026-12-30).** Division: qwen4 finishes R1 first;
   the owner takes TUI-21 (approval shown twice, fills half of a small
   window), TUI-22 (typing `/` shows no list of commands) and TUI-23 (the

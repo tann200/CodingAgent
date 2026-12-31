@@ -533,8 +533,8 @@ def test_the_skill_excerpt_carries_the_fitting_part_and_caps_at_thirty_lines() -
     from src.core.security.change_review.skill import _MOST_LINES, excerpt_for
 
     rights = excerpt_for(["A01 Broken Access Control"])
-    assert "4. **Authentication, authorization & cryptography.**" in rights
-    assert "2. **Map trust boundaries.**" not in rights  # the other steps do not ride
+    assert "4. **Rights, sign-in and secrets" in rights
+    assert "1. **Supply chain" not in rights  # the other steps do not ride
     everything = excerpt_for(["A01", "A02", "A03", "A04", "A05", "A07", "A08", "A09", "A10"])
     assert len(everything.splitlines()) <= _MOST_LINES == 30
     assert excerpt_for([]) == ""
@@ -550,7 +550,7 @@ async def test_the_request_carries_the_part_of_the_skill_that_fits(
     request = await ask_about_the_change(orch)
     assert request is not None
     assert "The part of the security-review skill that fits:" in request
-    assert "4. **Authentication, authorization & cryptography.**" in request
+    assert "4. **Rights, sign-in and secrets" in request
 
 
 # --- the receipt ---
