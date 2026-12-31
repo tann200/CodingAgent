@@ -52,6 +52,7 @@ import os
 import re
 import threading
 import time
+from itertools import islice
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -61,6 +62,7 @@ from textual.widgets import Button, Static
 
 from ..logging import get_logger
 from .chat_input import SLASH_COMMAND_DESCRIPTIONS, ChatTextArea, commands_for
+from .file_mentions import MENTION, as_mention, being_typed, candidates
 from .status_bar import ROLE_LABELS
 
 from .._app_protocol import AgentAppProtocol
@@ -74,9 +76,6 @@ logger = get_logger("chat_mixin")
 # Duplicated from app.py module-level constants so this module is self-contained
 _AT_FILE_MAX_CHARS: int = 8_000
 _MAX_CHAT_WIDGETS: int = 200
-_AT_SKIP_DIRS: frozenset[str] = frozenset(
-    {".git", "__pycache__", ".venv", "node_modules", ".mypy_cache"}
-)
 
 _STOPPED = "Task canceled by user"
 
@@ -235,64 +234,65 @@ class ChatDisplayMixin(AgentAppProtocol):
     # @file picker helpers
     # ==================================================================
 
-    def _list_workspace_files(
-        self: AgentAppProtocol, query: str = "", max_results: int = 30
-    ) -> list[str]:
-        """Return workspace file paths matching *query*, relative to working_dir.
+    def _warm_the_files(self: AgentAppProtocol) -> None:
+        """Read the names on a thread, at the first letter and then every minute; an open list is drawn again."""
+        workdir = str(self._bridge.working_dir or os.getcwd())
+        other = getattr(self, "_at_file_root", workdir) != workdir
+        old = not self._at_file_cache or time.monotonic() - self._at_file_cache_ts > 60.0
+        if not (old or other) or getattr(self, "_at_file_scanning", False):
+            return
+        if other:
+            self._at_file_cache = []
+        self._at_file_scanning, self._at_file_root = True, workdir
 
-        Results are cached for 60 s to avoid rescanning on every keystroke.
-        Background thread warming prevents blocking the UI event loop.
-        """
-        now = time.monotonic()
-        wd_path = self._bridge.working_dir or os.getcwd()
+        def read() -> None:
+            try:
+                from .._bridge_box import project_files
 
-        def _scan_files(target_wd: str) -> list[str]:
-            wd = Path(target_wd)
-            all_files: list[str] = []
-            for root, dirs, fnames in os.walk(str(wd)):
-                rel_root = os.path.relpath(root, str(wd))
-                if rel_root != "." and rel_root.count(os.sep) >= 6:
-                    dirs[:] = []
-                    continue
-                dirs[:] = [d for d in dirs if d not in _AT_SKIP_DIRS]
-                for fname in fnames:
-                    all_files.append(
-                        os.path.relpath(os.path.join(root, fname), str(wd))
-                    )
-                    if len(all_files) >= 2000:
-                        break
-                if len(all_files) >= 2000:
-                    break
-            return sorted(all_files)
+                self._at_file_cache = project_files(workdir)
+                self._at_file_cache_ts = time.monotonic()
+            except Exception as exc:
+                logger.warning("the files for @ could not be read: %s", type(exc).__name__)
+            finally:
+                self._at_file_scanning = False
+            tell = getattr(self._bridge, "_schedule_callback", None)
+            if callable(tell):
+                tell(self._files_are_known)
 
-        need_refresh = (not self._at_file_cache) or (now - self._at_file_cache_ts > 60.0)
-        if need_refresh and not getattr(self, "_at_file_scanning", False):
-            self._at_file_scanning = True
+        threading.Thread(target=read, daemon=True, name="files-for-at").start()
 
-            def _bg_worker(target_wd: str):
-                try:
-                    res = _scan_files(target_wd)
-                    self._at_file_cache = res
-                    self._at_file_cache_ts = time.monotonic()
-                except Exception:
-                    pass
-                finally:
-                    self._at_file_scanning = False
+    def _files_are_known(self: AgentAppProtocol) -> None:
+        box = self.query_one("#user_input", ChatTextArea)
+        if being_typed(box.text) and box.has_focus:
+            self._show_files_for(box.text)
 
-            if not self._at_file_cache:
-                try:
-                    self._at_file_cache = sorted([
-                        p.name for p in Path(wd_path).iterdir()
-                        if p.name not in _AT_SKIP_DIRS and not p.name.startswith(".")
-                    ])
-                except Exception:
-                    self._at_file_cache = []
-            threading.Thread(target=_bg_worker, args=(wd_path,), daemon=True).start()
+    def _list_workspace_files(self: AgentAppProtocol, query: str = "", max_results: int = 30) -> list[str]:
+        """The files that fit *query*, the best first. Never waits for the disk."""
+        from .._bridge_box import best_matches
 
-        if not query:
-            return self._at_file_cache[:max_results]
-        q = query.lower()
-        return [f for f in self._at_file_cache if q in f.lower()][:max_results]
+        self._warm_the_files()
+        names = self._at_file_cache
+        if not names:  # the thread has just begun: what is on top is quick
+            try:
+                with os.scandir(self._bridge.working_dir or os.getcwd()) as entries:
+                    names = [entry.name + ("/" if entry.is_dir() else "") for entry in islice(entries, 500) if not entry.name.startswith(".")]
+            except OSError:
+                names = []
+        return best_matches(names, query, max_results)
+
+    def _show_files_for(self: AgentAppProtocol, text: str) -> bool:
+        """Draw the list for the ``@`` at the end of *text*; ``False`` when there is nothing to show."""
+        typing = being_typed(text)
+        matches = self._list_workspace_files(typing[1]) if typing else []
+        if not typing or not matches:
+            return False
+        self._at_prefix = "@" + typing[1]
+        before = self._at_picker_matches[self._at_picker_index] if self._at_picker_active and self._at_picker_matches else None
+        self._at_picker_index = matches.index(before) if before in matches else 0
+        self._at_picker_matches, self._at_picker_active = matches, True
+        if self._at_picker_widget is not None:
+            self._at_picker_widget.update_picker(matches, self._at_picker_index)
+        return True
 
     def _at_picker_navigate(self: AgentAppProtocol, direction: str) -> None:
         """Move the file picker selection up or down."""
@@ -320,7 +320,13 @@ class ChatDisplayMixin(AgentAppProtocol):
         try:
             ta = self.query_one("#user_input", ChatTextArea)
             current = ta.text
-            new_text = re.sub(r"@\S*$", lambda _: f"@{chosen} ", current)  # "\\" in a path is no escape
+            typing = being_typed(current)
+            if typing is None:
+                return self._at_picker_hide()
+            mention = as_mention(chosen)
+            if chosen.endswith("/"):  # a folder: go on inside
+                mention = mention.rstrip('"')
+            new_text = current[: typing[0]] + mention + ("" if chosen.endswith("/") else " ")
             ta.load_text(new_text)
             ta.move_cursor(ta.document.end)
         except Exception:
@@ -406,38 +412,47 @@ class ChatDisplayMixin(AgentAppProtocol):
             return ".git" in parts
 
         def _replace(m: re.Match) -> str:
-            rel = m.group(1)
+            for rel in candidates(m.group(1) or m.group(2)):
+                said = _file_of(rel)
+                if said is not None:
+                    return said + (m.group(2) or "")[len(rel):]
+            return m.group(0)
+
+        def _file_of(rel: str) -> str | None:
             try:
                 raw_target = wd / rel
                 target = raw_target.resolve()
                 if not target.is_relative_to(wd):
-                    return m.group(0)
+                    return None
                 if _is_git_internal(target) or _is_secret_path(rel) or _is_secret_path(target):
                     try:
                         self.notify(f"Blocked secret/protected @file reference: {rel}", severity="warning")
                     except Exception:
                         pass
-                    return m.group(0)
+                    return None
                 if target.is_file():
                     try:
                         st = target.stat()
                         if st.st_nlink > 1:
-                            return m.group(0)
+                            return None
                     except OSError:
-                        return m.group(0)
-                    content = target.read_text(errors="replace")[:_AT_FILE_MAX_CHARS]
+                        return None
+                    whole = target.read_text(errors="replace")
+                    content = whole[:_AT_FILE_MAX_CHARS]
                     try:
                         from .._bridge_ui_services import BridgeUiServicesMixin
 
                         content = BridgeUiServicesMixin.redact_secrets(content)
                     except Exception:
-                        return m.group(0)
+                        return None
+                    if len(whole) > len(content) and content:
+                        content += f"\n[The first {_AT_FILE_MAX_CHARS:,} of {len(whole):,} characters. Read the file for the rest.]"
                     return f"<file: {rel}>\n{content}\n</file>"
             except Exception:
                 pass
-            return m.group(0)
+            return None
 
-        return re.sub(r"@(\S+)", _replace, text)
+        return MENTION.sub(_replace, text)
 
     # ==================================================================
     # Chat-display event handler implementations
@@ -709,18 +724,10 @@ class ChatDisplayMixin(AgentAppProtocol):
         """Show the list for `/` or `@`. What is not on the screen catches no keys."""
         text = event.text
         self._palette_active, self._palette_matches, self._palette_index = False, [], 0
-        at_match = re.search(r"@(\S*)$", text)
-        if at_match:
-            query = at_match.group(1)
-            self._at_prefix = "@" + query
-            matches_files = self._list_workspace_files(query)
-            if matches_files:
-                self._at_picker_matches = matches_files
-                self._at_picker_index = 0
-                self._at_picker_active = True
-                if self._at_picker_widget is not None:
-                    self._at_picker_widget.update_picker(matches_files, 0)
-                return
+        if text and not text.startswith("/"):
+            self._warm_the_files()
+        if self._show_files_for(text):
+            return
         self._at_picker_hide()
         commands = commands_for(text)
         if commands and not (area := self.query_one("#user_input", ChatTextArea)).is_from_history():
