@@ -496,7 +496,7 @@ def _restore_after_hard_kill(workdir: str) -> Optional[str]:
     for journal in journals:
         snap_id = journal.stem
         try:
-            outcome = rb.rollback(snapshot_id=snap_id)
+            outcome = rb.rollback(snapshot_id=snap_id, reason="operator")
         except Exception as exc:
             errors.append(f"{journal.name}: {exc}")
             continue

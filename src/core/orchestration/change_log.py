@@ -360,6 +360,7 @@ def record_change(
     tool_name: str,
     tool_args: Mapping[str, Any],
     workdir: Any,
+    tool_call_id: str = "",
 ) -> Optional[Dict[str, Any]]:
     """Record the changes a completed tool call made; return the first entry.
 
@@ -371,6 +372,10 @@ def record_change(
     the trail cannot distinguish "the agent created this file" from "the file
     was already there", and guessing would put a phantom creation in the audit
     record.
+
+    *tool_call_id* links every ``file_change`` journal event (FA26-21) back
+    to the tool call that made it; the run journal stays a separate trail —
+    this module remains the single source for change attribution.
     """
     paths = _modifying_paths(tool_name, tool_args)
     if not paths or not workdir:
@@ -419,6 +424,12 @@ def record_change(
         target = journal_path(workdir)
         if target is not None:
             _append_entry(target, entry)
+        try:
+            from src.core.orchestration.run_journal import record_file_change
+
+            record_file_change(orch, entry, tool_call_id=tool_call_id)
+        except Exception:
+            pass
         try:
             from src.core.messaging.event_types import RepoChangeRecorded
             from src.core.security.redaction import redact_secrets

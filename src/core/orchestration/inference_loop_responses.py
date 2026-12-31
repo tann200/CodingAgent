@@ -457,6 +457,13 @@ def _build_success_response(orch: Any, final_state: Dict[str, Any]) -> Dict[str,
         _clock.mark_result_flush_start()
     orch.cost_tracker.flush(task_id=getattr(orch, "_current_task_id", ""))
     orch.flush_execution_trace()
+    try:
+        from src.core.orchestration.run_journal import end_run
+
+        _rj_status = _derive_run_status(final_state)
+        end_run(orch, outcome=_rj_status[0], reason=str(_rj_status[1] or ""))
+    except Exception:
+        pass
     if _clock is not None:
         _clock.mark_result_flush_end()
 
@@ -578,6 +585,16 @@ def _build_graph_failure_response(
         orch.flush_execution_trace()
     except Exception:
         guilogger.warning("Could not flush diagnostics for interrupted run")
+    try:
+        from src.core.orchestration.run_journal import end_run
+
+        end_run(
+            orch,
+            outcome="cancelled" if cancelled else "graph_failed",
+            reason=str(response.get("error") or ""),
+        )
+    except Exception:
+        pass
     if clock is not None:
         clock.mark_result_flush_start()
         clock.mark_result_flush_end()

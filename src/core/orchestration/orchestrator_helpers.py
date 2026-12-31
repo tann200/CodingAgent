@@ -394,7 +394,7 @@ def rollback_step_transaction_impl(orch: Any) -> dict:
         persist_step_settlement(orch, None, snapshot_id=snap_id, settlement="rolled_back")
         return {"ok": True, "restored_files": [], "restored_count": 0}
 
-    result = orch.rollback_manager.rollback(snap_id)
+    result = orch.rollback_manager.rollback(snap_id, reason="step_settlement")
     if result.get("ok") is True:
         guilogger.info(
             f"rollback_step_transaction: restored {result.get('restored_count', 0)} "

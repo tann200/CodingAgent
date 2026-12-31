@@ -316,7 +316,7 @@ def _run_post_execution(
     try:
         from src.core.orchestration.change_log import record_change
 
-        record_change(orch, name, args, orch.working_dir)
+        record_change(orch, name, args, orch.working_dir, tool_call_id=tool_call_id)
     except Exception as exc:
         guilogger.debug(f"change_log: record_change skipped (non-blocking): {exc}")
 

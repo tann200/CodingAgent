@@ -307,6 +307,8 @@ def run_inline_check(
     tool_result: Any,
     workdir: Any,
     baseline: Optional[Dict[str, set]] = None,
+    *,
+    orchestrator: Any = None,
 ) -> Optional[Dict[str, Any]]:
     """Verify what a *successful* tool call changed; return a record or ``None``.
 
@@ -314,19 +316,32 @@ def run_inline_check(
     checkable path, or a tool call that did not report success.  A returned
     record always carries ``status`` (``"passed"``/``"failed"``), ``tool``,
     ``checked`` and ``failures``.  Never raises.
+
+    With *orchestrator*, every record is also appended to the run journal
+    (FA26-21): the check, its result, and what blocked.
     """
     canonical = _canonical_tool(tool_name)
     if not _is_modifying(canonical):
         return None
     if not _succeeded(tool_result):
         return None
+    record: Optional[Dict[str, Any]] = None
     try:
         if canonical == "delete_file":
-            return _check_deletion(canonical, tool_args, workdir)
-        return _check_syntax(canonical, tool_args, workdir, baseline)
+            record = _check_deletion(canonical, tool_args, workdir)
+        else:
+            record = _check_syntax(canonical, tool_args, workdir, baseline)
     except Exception as exc:  # pragma: no cover - defensive
         logger.debug("in_loop_verification: check failed for %r: %s", canonical, exc)
         return None
+    if record is not None and orchestrator is not None:
+        try:
+            from src.core.orchestration.run_journal import record_verification
+
+            record_verification(orchestrator, record)
+        except Exception:
+            pass
+    return record
 
 
 def build_inline_verification_message(record: Optional[Dict[str, Any]]) -> Dict[str, Any]:

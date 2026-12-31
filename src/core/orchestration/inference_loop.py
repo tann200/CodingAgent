@@ -193,6 +193,27 @@ def run_agent_once_impl(
         except Exception:
             pass
 
+    # FA26-21: open the run journal.  Every event is appended and flushed
+    # at once, so a run stopped at the time limit still keeps what it
+    # finished; the missing "end" event is the evidence of the stop.
+    try:
+        from src.core.orchestration.run_journal import begin_run
+
+        _journal_task = ""
+        for _jm in reversed(messages or []):
+            if isinstance(_jm, dict) and _jm.get("role") == "user":
+                _jc = _jm.get("content")
+                _journal_task = _jc if isinstance(_jc, str) else str(_jc or "")
+                break
+        begin_run(
+            orch,
+            task=_journal_task,
+            model=(f"{_ctx_provider}/{_ctx_model}" if _ctx_provider or _ctx_model else None),
+            settings={"role": getattr(orch, "active_role", None)},
+        )
+    except Exception:
+        pass
+
     _runtime_cm: Any = _contextlib.nullcontext()
     if _ctx_provider or _ctx_model or (
         _ctx_adapter is not None and "MagicMock" not in type(_ctx_adapter).__name__

@@ -464,6 +464,7 @@ class RollbackManager:
         *,
         force: bool = False,
         current_revision: Optional[int] = None,
+        reason: str = "",
     ) -> Dict[str, Any]:
         """
         Rollback to a previous snapshot, optionally restricted to specific file paths (SPEC-P4.1).
@@ -473,6 +474,7 @@ class RollbackManager:
             paths: Optional list of specific paths to roll back; if None, all files in snapshot are restored.
             force: Skip DP-7a conflict preflight (only for explicit operator override).
             current_revision: Current workspace revision for conflict validation.
+            reason: Free-form why; recorded in the run journal (FA26-21).
 
         Returns:
             Status of rollback operation
@@ -719,6 +721,10 @@ class RollbackManager:
             f"Rolled back {len(restored_files)} files from snapshot {snapshot_id}"
             + (f" ({len(failed_files)} failed)" if failed_files else "")
         )
+
+        from src.core.orchestration.run_journal import record_rollback  # FA26-21
+
+        record_rollback(self.workdir, files=restored_files, snapshot_id=snapshot_id, ok=not failed_files, reason=reason or "rollback")
 
         return {
             "ok": len(failed_files) == 0,

@@ -184,7 +184,7 @@ def put_back(turn: TurnFiles, *, again: bool = False) -> PutBack:
     if wanted:
         manager = RollbackManager(str(turn.root), private=True)
         manager.snapshots["turn"] = wanted
-        failed = {str(item.get("path")) for item in manager.rollback("turn", force=True).get("failed_files") or ()}
+        failed = {str(item.get("path")) for item in manager.rollback("turn", force=True, reason="turn_undo").get("failed_files") or ()}
         folders = {name for name, pair in turn.files.items() if any(_is_folder(item) for item in pair)}
         for item in wanted:
             name = Path(item.path).as_posix()

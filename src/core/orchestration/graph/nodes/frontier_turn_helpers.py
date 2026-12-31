@@ -198,6 +198,11 @@ async def call_llm_for_turn_impl(
     )
 
     record_turn_token_usage(orchestrator, response, model_name or provider_name)
+    try:
+        from src.core.orchestration.run_journal import record_model_call
+        record_model_call(orchestrator, turn=turns_taken, response=response, model=model_name or provider_name)
+    except Exception:
+        pass
     failure = failed_call(response, isinstance(response, dict) and bool(response.get("streamed") or _call_kwargs.get("stream")))
     if failure:
         raise RuntimeError(failure)
@@ -405,7 +410,7 @@ async def dispatch_tool_calls_impl(
                 truncate_fn=truncate_fn,
             )
 
-            iv_record = run_inline_check(tool_name, tool_args, tool_result, workdir, iv_baseline)
+            iv_record = run_inline_check(tool_name, tool_args, tool_result, workdir, iv_baseline, orchestrator=orchestrator)
             if iv_record is not None:
                 inline_verifications.append(iv_record)
                 if isinstance(verified_hashes, dict):

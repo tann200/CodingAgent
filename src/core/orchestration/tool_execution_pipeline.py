@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from src.core.mcp.mcp_content import store_pictures
 from src.core.messaging.event_types import ToolExecuteStart, ToolRefused, UiNotification
@@ -87,10 +87,20 @@ except Exception:
     guilogger = logger  # type: ignore[assignment]
 
 
-def _refused(orch: Any, name: str, tool_call_id: str, answer: Dict[str, Any]) -> Dict[str, Any]:
+def _refused(orch: Any, name: str, tool_call_id: str, answer: Dict[str, Any], args: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Tell whoever watches that the call did not start (HL-9), and give the model its answer."""
     try:
         orch.event_bus.publish_typed(ToolRefused(tool=name, tool_call_id=tool_call_id))
+    except Exception:
+        pass
+    try:
+        from src.core.orchestration.run_journal import record_tool_call
+
+        record_tool_call(
+            orch, tool=name, args=args, decision="refused",
+            reason=str(answer.get("error") or answer.get("reason") or ""),
+            result_ok=False, tool_call_id=tool_call_id,
+        )
     except Exception:
         pass
     return answer
@@ -153,14 +163,14 @@ def execute_tool_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
         _check_permission_mode_guard(orch, name, args),
     ):
         if _guard is not None:
-            return _refused(orch, name, tool_call_id, _guard)
+            return _refused(orch, name, tool_call_id, _guard, args)
 
     normalized_call = {**tool_call, "name": name} if isinstance(tool_call, dict) else tool_call
     preflight_err, tool = _run_preflight_and_lookup(
         orch, name, args, normalized_call, tool_call_id
     )
     if preflight_err is not None:
-        return _refused(orch, name, tool_call_id, preflight_err)
+        return _refused(orch, name, tool_call_id, preflight_err, args)
 
     resolved_name = (
         normalized_call.pop("_resolved_name", None)
@@ -187,7 +197,7 @@ def execute_tool_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
             _check_permission_mode_guard(orch, name, args),
         ):
             if _guard is not None:
-                return _refused(orch, name, tool_call_id, _guard)
+                return _refused(orch, name, tool_call_id, _guard, args)
 
     try:
         _write_permission_audit(
@@ -222,7 +232,7 @@ def execute_tool_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
             pass
     permission_gate = _run_permission_gate(orch, name, args, tool_call_id, needs_gate)
     if permission_gate is not None:
-        return _refused(orch, name, tool_call_id, permission_gate)
+        return _refused(orch, name, tool_call_id, permission_gate, args)
 
     try:
         safe_event_args = redact_data({k: str(v)[:200] for k, v in args.items() if k != "content"})
@@ -304,18 +314,71 @@ def execute_tool_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
 
     _dispatch_t0 = _time.monotonic()
     if is_current_tool_cancelled():
+        try:
+            from src.core.orchestration.run_journal import record_tool_call
+
+            record_tool_call(
+                orch, tool=name, args=args, decision="allow", result_ok=False,
+                error="cancelled before dispatch", tool_call_id=tool_call_id,
+            )
+        except Exception:
+            pass
         return {"ok": False, "cancelled": True, "error": "Cancelled before dispatch"}
     try:
         res = _dispatch_tool_call(orch, name, args, tool, tool_call_id, timeout_seconds)
     except TimeoutError:
         guilogger.warning(f"Tool '{name}' timed out after {timeout_seconds}s")
+        try:
+            from src.core.orchestration.run_journal import record_tool_call
+
+            record_tool_call(
+                orch, tool=name, args=args, decision="allow", result_ok=False,
+                error=f"timed out after {timeout_seconds}s",
+                duration_ms=timeout_seconds * 1000, tool_call_id=tool_call_id,
+            )
+        except Exception:
+            pass
         return _timeout_result(name, timeout_seconds)
     except Exception as exc:
-        return _handle_tool_execution_error(orch, name, args, tool_call_id, exc)
+        result = _handle_tool_execution_error(orch, name, args, tool_call_id, exc)
+        try:
+            from src.core.orchestration.run_journal import record_tool_call
+
+            record_tool_call(
+                orch, tool=name, args=args, decision="allow", result_ok=False,
+                error=str(exc), tool_call_id=tool_call_id,
+            )
+        except Exception:
+            pass
+        return result
     res = store_pictures(orch, res)
     if is_current_tool_cancelled():
+        try:
+            from src.core.orchestration.run_journal import record_tool_call
+
+            record_tool_call(
+                orch, tool=name, args=args, decision="allow", result_ok=False,
+                error="cancelled during dispatch", tool_call_id=tool_call_id,
+            )
+        except Exception:
+            pass
         return {"ok": False, "cancelled": True, "outcome_unknown": True, "error": "Cancelled during dispatch"}
     _duration_ms = round((_time.monotonic() - _dispatch_t0) * 1000.0, 2)
+
+    # FA26-21: the allow-path tool_call event.  post_hooks.py sits exactly
+    # at its 400-line ceiling, so the journaling lives here, beside the
+    # timeout and refusal recordings — same raw result, same checks.
+    try:
+        from src.core.orchestration.run_journal import record_tool_call
+
+        _rj_ok = bool(res.get("status") == "ok" or res.get("ok") is True)
+        record_tool_call(
+            orch, tool=name, args=args, decision="allow", result_ok=_rj_ok,
+            duration_ms=_duration_ms, tool_call_id=tool_call_id,
+            error="" if _rj_ok else str(res.get("error") or res.get("error_code") or ""),
+        )
+    except Exception:
+        pass
 
     return _run_post_execution(
         orch,
