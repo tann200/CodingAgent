@@ -12,6 +12,8 @@ import re
 import time
 from pathlib import Path
 
+import pytest
+
 import scripts.bench_real_issues as bri
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -22,20 +24,79 @@ _NODEID_RE = re.compile(r"^\S+::\S+")
 
 
 def test_pack_loads_and_validates():
+    # SM-2 (2026-12-31): the pack grew 4 -> 20; this is the pin moving with
+    # the pack, not a weakened check — every original assertion is kept for
+    # the whole 20, and the new split/size fields are checked for membership.
     instances = bri.load_instance_pack(PACK)
-    assert len(instances) == 4
+    assert len(instances) == 20
     ids = {inst["id"] for inst in instances}
     assert ids == {
+        # the 4 original development instances
         "pytest-4497-runxfail-crash",
         "pytest-15471-pytester-env",
         "click-3362-hyphen-wrap",
         "pytest-440-fixture-finalizer-capture",
+        # the 16 drawn for SM-2 (seed 20261231; REPORT-SM2.md)
+        "markdown-it-py-pr469-nonascii-whitespace",
+        "pytest-pr14931-shared-warning-tracebacks",
+        "pytest-pr14987-param-id-selection",
+        "markdown-it-py-pr480-multiline-ref-title",
+        "rich-pr3953-zwj-fix",
+        "rich-pr3935-table-padding",
+        "rich-pr3938-background-style",
+        "requests-pr7671-bytes-filename-guess",
+        "tqdm-pr1767-disp-trim-paths",
+        "click-pr3582-package-name-resolution",
+        "packaging-pr1674-marker-pickle-extras",
+        "werkzeug-pr3078-debugger-pin-init",
+        "werkzeug-pr3357-null-in-request-args",
+        "werkzeug-pr3129-bearer-trailing-whitespace",
+        "packaging-pr1650-trailing-underscore",
+        "rich-pr4006-grapheme-stuck",
     }
     for inst in instances:
         assert _SHA_RE.match(inst["base_sha"]), inst["id"]
         assert _SHA_RE.match(inst["merge_sha"]), inst["id"]
         assert inst["test_paths"], inst["id"]
         assert inst["issue_title"] and inst["issue_body"], inst["id"]
+        assert inst["split"] in bri.SPLITS, inst["id"]
+        assert inst["size"] in ("small", "medium", "large"), inst["id"]
+
+
+def test_select_by_split_is_pure_and_rejects_unknown_names():
+    instances = [
+        {"id": "a", "split": "development"},
+        {"id": "b", "split": "held_out"},
+        {"id": "c", "split": "development"},
+        {"id": "d"},  # no split field: never selected
+    ]
+    assert bri.select_by_split(instances, "development") == [
+        {"id": "a", "split": "development"},
+        {"id": "c", "split": "development"},
+    ]
+    assert bri.select_by_split(instances, "held_out") == [
+        {"id": "b", "split": "held_out"},
+    ]
+    with pytest.raises(ValueError, match="unknown split"):
+        bri.select_by_split(instances, "holdout")
+
+
+def test_split_filter_leaves_the_pack_untouched():
+    # --split restricts the run; it must never rewrite the pack or reorder
+    # the remaining instances.
+    instances = bri.load_instance_pack(PACK)
+    held = bri.select_by_split(instances, "held_out")
+    assert {i["id"] for i in held} == {
+        "pytest-pr14931-shared-warning-tracebacks",
+        "markdown-it-py-pr480-multiline-ref-title",
+        "rich-pr3935-table-padding",
+        "requests-pr7671-bytes-filename-guess",
+        "click-pr3582-package-name-resolution",
+        "werkzeug-pr3078-debugger-pin-init",
+        "werkzeug-pr3129-bearer-trailing-whitespace",
+        "rich-pr4006-grapheme-stuck",
+    }
+    assert len(bri.load_instance_pack(PACK)) == 20
 
 
 def test_vendor_urls_are_pinned():

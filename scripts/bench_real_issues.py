@@ -126,7 +126,7 @@ _PREFLIGHT_PROMPT = (
 
 _REQUIRED_FIELDS = {
     "id", "repo", "issue", "pr", "base_sha", "merge_sha",
-    "test_paths", "issue_title", "issue_body",
+    "test_paths", "issue_title", "issue_body", "split", "size",
 }
 
 
@@ -143,6 +143,20 @@ def load_instance_pack(path: Path = PACK_PATH) -> List[Dict[str, Any]]:
                 f"instance {inst.get('id', '?')}: missing fields {sorted(missing)}"
             )
     return instances
+
+
+SPLITS = ("development", "held_out")
+
+
+def select_by_split(instances: List[Dict[str, Any]], split: str) -> List[Dict[str, Any]]:
+    """The instances whose ``split`` field equals ``split`` (pure; order kept).
+
+    An instance without a ``split`` field is never selected — the field is
+    required by ``load_instance_pack``, so this only guards hand-made lists.
+    """
+    if split not in SPLITS:
+        raise ValueError(f"unknown split {split!r} (available: {', '.join(SPLITS)})")
+    return [inst for inst in instances if inst.get("split") == split]
 
 
 def vendor_urls(inst: Dict[str, Any]) -> Dict[str, Any]:
@@ -1035,6 +1049,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--instances", default="all",
                         help="comma list of instance ids, or 'all'")
+    parser.add_argument("--split", default=None, choices=list(SPLITS),
+                        help="restrict the run to one pack split "
+                             "(development / held_out); combined with "
+                             "--instances, the explicit ids must be in it")
     parser.add_argument("--harnesses", default="codingagent,opencode",
                         help="comma list: codingagent,opencode")
     parser.add_argument("--timeout", type=int, default=900,
@@ -1070,6 +1088,8 @@ def main() -> int:
         return 1 if failed else 0
 
     pack = load_instance_pack()
+    if args.split:
+        pack = select_by_split(pack, args.split)
     by_id = {inst["id"]: inst for inst in pack}
     ids = (list(by_id) if args.instances == "all"
            else [i.strip() for i in args.instances.split(",") if i.strip()])

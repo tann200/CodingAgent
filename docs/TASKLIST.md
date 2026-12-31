@@ -1339,7 +1339,7 @@ benchmark is running. Finish them before SM-9, so that the code does not change 
 | ID / priority / state | Scope | Acceptance | Depends on |
 | --- | --- | --- | --- |
 | SM-1 / P0 / done, written by CodingAgent with qwen4 (D1) | Bench reports solved runs, false success, time and tokens for both agents; a tie is no longer counted as a win. [Work order](plans/tui/WORK-ORDERS.md). For qwen4: D1 of the [work order](plans/night/NIGHT-4.md). | `tests/unit/test_bench_summary_metrics.py` | FA26-12 |
-| SM-2 / P0 / open | Benchmark pack grows from 4 to 20 verified tasks, split into 12 development and 8 held-out. [Work order](plans/tui/WORK-ORDERS.md). | `tests/unit/test_bench_instance_pack.py` | FA26-12 |
+| SM-2 / P0 / done, written by CodingAgent (night shift 2026-12-31) | Benchmark pack grows from 4 to 20 verified tasks, split into 12 development and 8 held-out. [Work order](plans/tui/WORK-ORDERS.md). [Report](plans/night/REPORT-SM2.md). | `tests/unit/test_bench_instance_pack.py` | FA26-12 |
 | SM-3 / P0 / open, **owner starts the run** | Fair offline baseline, CA against OC, three models. | Record in `docs/measurements/` | SM-1, SM-2, FA26-11, FA26-13 |
 | SM-4 / P0 / open | Give every failed baseline run one cause; rank the causes. | Record in `docs/analysis/` | SM-3 |
 | SM-5 / P1 / open | Block success when a numbered requirement was not done. Implements TG-34. | `tests/unit/test_requirement_completion_audit.py` | SM-3 |
