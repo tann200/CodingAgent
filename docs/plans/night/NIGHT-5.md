@@ -135,7 +135,17 @@ machine (REPORT-3 and REPORT-4 record the practice):
   `write_file`.
 - The two recorded CPU-contention tests:
   `test_display_settings_failure_keeps_dialog_open` and
-  `test_hello_creates_no_project_and_asks_nothing`.
+  `test_hello_creates_no_project_and_asks_nothing`. The latter flaked
+  again 2026-12-31 in `feat/night-5`'s fifth full run (after FA26-80,
+  TUI-9 and FA26-86): failed in parallel, 3/3 pass alone.
+- `tests/e2e/test_tui_message_during_work.py::test_a_message_during_the_last_call_is_the_next_prompt`
+  — flaked in `feat/night-5`'s fifth full run (2026-12-31): the first
+  scripted answer did not reach the fake server within the 20 s wait
+  (`len(server.turns) > before` stayed false; a transient network retry
+  is visible in the captured stderr). Not in the earlier lists: a
+  parallel-only failure. 3/3 pass alone (~7 s each). The fifth full
+  run's other failure is the CPU-contention test above; both results
+  are recorded per the rule.
 
 Give the timing-sensitive waits a stable form (wait on the event, not the
 clock) or record why each must stay a flake. Most are in `tests/e2e/` and
