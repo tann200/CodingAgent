@@ -1347,9 +1347,9 @@ benchmark is running. Finish them before SM-9, so that the code does not change 
 | SM-1 / P0 / done, written by CodingAgent with qwen4 (D1) | Bench reports solved runs, false success, time and tokens for both agents; a tie is no longer counted as a win. [Work order](plans/tui/WORK-ORDERS.md). For qwen4: D1 of the [work order](plans/night/NIGHT-4.md). | `tests/unit/test_bench_summary_metrics.py` | FA26-12 |
 | SM-2 / P0 / done, written by CodingAgent (night shift 2026-12-31) | Benchmark pack grows from 4 to 20 verified tasks, split into 12 development and 8 held-out. [Work order](plans/tui/WORK-ORDERS.md). [Report](plans/night/REPORT-SM2.md). | `tests/unit/test_bench_instance_pack.py` | FA26-12 |
 | SM-3 / P0 / open, **owner starts the run** | Fair offline baseline, CA against OC, three models. | Record in `docs/measurements/` | SM-1, SM-2, FA26-11, FA26-13 |
-| SM-4 / P0 / open | Give every failed baseline run one cause; rank the causes. | Record in `docs/analysis/` | SM-3 |
+| SM-4 / P0 / done for the data that exists (`a09d3f58`): known case + every failed CA-vs-OC run, ranked; the fair-baseline per-model table extends when SM-3 runs | Give every failed baseline run one cause; rank the causes. | Record in `docs/analysis/` | SM-3 |
 | SM-5 / P1 / open | Block success when a numbered requirement was not done. Implements TG-34. | `tests/unit/test_requirement_completion_audit.py` | SM-3 |
-| SM-6 / P1 / open | One "what else does this affect?" check before finishing. Experiment, off by default. | `tests/unit/test_finish_check.py` | SM-4, FA26-F1 |
+| SM-6 / P1 / done (`07c1c5a7`) | One "what else does this affect?" check before finishing. Experiment, off by default. | `tests/unit/test_finish_check.py` | SM-4, FA26-F1 |
 | SM-7 / P1 / open | Write less output per task. Implements TG-35. | Named prompt test plus record | SM-4 |
 | SM-8 / P1 / open | Tune the compact tier for 9B and 12B, one setting at a time. | Record per experiment | SM-4, FA26-F4 |
 | SM-9 / P2 / open, **owner starts the run** | Repeat the development set after the kept changes. | Record in `docs/measurements/` | SM-5 to SM-8 |
@@ -1494,6 +1494,13 @@ With this few runs, small differences are noise. Write down the numbers, not onl
   test is open, send nothing.
 - **Test:** sent once; not sent for read-only tasks, without source changes or with few turns left;
   finishing again is accepted.
+- **Done 2026-12-31 on `feat/night-5` (`07c1c5a7`):** `src/core/orchestration/graph/nodes/finish_check.py`
+  + the hook in `frontier_completion.py` after the contract passes; the message rides the existing
+  nudge path (append-only, FA26-F4), so finishing again is accepted and the check is never a failure.
+  "Changed functions" are the changed files' defined functions (ast), an over-approximation kept
+  deliberately to surface sibling call-sites. 12 cases in `tests/unit/test_finish_check.py` (the named
+  ones, the traps, five real-user inputs incl. the click-3362 shape). SM-4 ranked it first: `too_narrow`
+  is the only cause class with no fix in flight.
 
 ### SM-7 — Write less (TG-35)
 
