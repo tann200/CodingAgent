@@ -15,6 +15,7 @@ from .bus import (
     AgentRunningEvent,
     DisplayReasoning,
     DoomLoopEvent,
+    GoesOnEvent,
     McpServerStatusEvent,
     MessagesTakenEvent,
     ModelRoutingEvent,
@@ -27,6 +28,7 @@ from .bus import (
     WorkerError,
 )
 from .components import ChatTextArea
+from .components.try_view import TryView
 from .events import AgentInterrupt, SlashCommand, ToolPermissionApproved
 from .logging import get_logger
 
@@ -98,6 +100,18 @@ class AppMessageHandlersMixin(AgentAppProtocol):
             self._take_over_what_is_left(event.left, event.stopped)
             if self._queued_messages and not event.stopped:
                 self.call_later(self._drain_message_queue)
+
+    @on(GoesOnEvent)
+    def handle_goes_on(self: AgentAppProtocol, event) -> None:
+        """TUI-30: what a check sent back is one line; only the last answer stays whole."""
+        view = getattr(self, "_active_stream_view", None)
+        self._end_stream_part()
+        self._active_stream_view = None
+        self._stream_finalized = False
+        text = str(getattr(view, "_raw", "") or "")
+        if view is not None:
+            view.remove()
+        self._sched_chat_widget(TryView(text, event.reason))
 
     # ── Messages sent while the agent works (TUI-29) ──────────────────────
 

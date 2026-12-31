@@ -40,6 +40,7 @@ from .components import SideBySideDiff
 from .calm_view import answer_is_known, end_words, is_in_use, learn_from_the_run, refresh, show_mcp_servers
 from .components.approval_bar import ApprovalBar
 from .components.task_receipt import TaskReceiptCard, settlement_words, went_quietly
+from .components.try_view import open_the_last_try
 from .logging import get_logger
 
 from ._app_protocol import AgentAppProtocol
@@ -678,6 +679,8 @@ class AppStatusHandlersMixin(AgentAppProtocol):
         if receipt.get("outcome") in {"blocked", "cancelled", "recovery-required"}:
             self._finalize_stream(detach=True)
         self._latest_receipt = receipt
+        if receipt.get("outcome") != "success":
+            open_the_last_try(self.query_one("#chat_log").children)
         learn_from_the_run(self, receipt)
         if receipt.get("settlement"):
             self.query_one("#sb_status", Static).update(f"Settlement: {escape(settlement_words(receipt['settlement']))}")

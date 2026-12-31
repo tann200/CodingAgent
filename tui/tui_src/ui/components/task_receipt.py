@@ -5,6 +5,7 @@ Presentation-only Textual component — zero direct ``src.*`` imports.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Mapping
 
 from textual.containers import Vertical
@@ -40,6 +41,17 @@ _OUTCOMES = {
 _REASONS = {"llm_call_failed": "the model server did not answer", "context_overflow": "the conversation is too long for the model"}
 
 
+#: A sentence of the engine about its own state. The rows above it say the same in words; the details have it.
+_INNER = re.compile(r"Run ended with status=|Failed checks: |Completion contract|Unpaid red->green|[a-z0-9]+(?:_[a-z0-9]+)+$")
+
+
+def _reason(receipt: Mapping[str, Any]) -> str:
+    said = str(receipt.get("reason") or "")
+    if said in _REASONS or not _INNER.match(said):
+        return _REASONS.get(said, said)
+    return "" if receipt.get("checks_failed") or receipt.get("residual_files") else "the work does not meet the task yet (see Details)"
+
+
 def short_receipt(receipt: Mapping[str, Any], end: str = "") -> str:
     """What a user wants to know at the end: outcome, files, checks, and what needs attention. The rest is in the details."""
     outcome = str(receipt.get("outcome") or "blocked")
@@ -50,7 +62,7 @@ def short_receipt(receipt: Mapping[str, Any], end: str = "") -> str:
         ("Changed", receipt.get("files")), ("Checked", receipt.get("checks_passed")), ("Failed", receipt.get("checks_failed")),
         ("Not run", [name for name in receipt.get("tests_not_run") or [] if "test" in str(name).lower()]), ("Left behind", receipt.get("residual_files")),
         ("Files", [_SETTLEMENTS.get(settlement, settlement)] if settlement not in kept and not receipt.get("changed_nothing") else None),
-        ("Reason", [_REASONS.get(str(receipt["reason"]), receipt["reason"])] if receipt.get("reason") else None),
+        ("Reason", [_reason(receipt)] if _reason(receipt) else None),
     )
     lines += [f"  {name:<12}{', '.join(str(item) for item in items)}" for name, items in rows if items]
     return "\n".join(lines)

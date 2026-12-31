@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from src.core.orchestration.graph.code_findings import code_problems
+from src.core.orchestration.graph.goes_on import say_goes_on
 from src.core.orchestration.graph.second_opinion import after_review, remember_version
 from src.core.orchestration.graph.test_weakening import request_text, weakened_since_the_start
 from src.core.orchestration.graph.untried_conditions import (
@@ -35,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 ERROR_CODE = "quality_steps_missing"
 _ATTR = "_quality_steps_asked"
+_WANTED = "_quality_steps_wanted"
 _REVIEWED = "_quality_steps_reviewed"
 #: How often one run is asked for a step.  An unchecked edit may happen again.
 _MOST_REQUESTS = {"check": 2, "weaker": 1, "conditions": 1, "tests": 1, "scenarios": 1, "proof": 1, "code": 1, "scratch": 1, "rules": 2}
@@ -288,6 +290,7 @@ def missing_steps(
     setattr(orchestrator, _ATTR, (step, asked))
     logger.info("quality_steps: missing: %s", wanted)
     log_event(orchestrator, "quality_step", missing=wanted)
+    setattr(orchestrator, _WANTED, wanted)
     return _not_finished(missing[wanted])
 
 
@@ -406,6 +409,8 @@ async def accept_or_ask(
     """
     if not verdict.get("ok") or verdict.get("task_type") != "mutating" or orchestrator is None:
         return verdict
+    setattr(orchestrator, _WANTED, "")
+    otherwise = "review"
     request = missing_steps(orchestrator, history, turns_taken, turn_limit, task, steps=("check",))
     if request is None and getattr(orchestrator, "_step_snapshot_id", None) and not _too_late(turns_taken, turn_limit):
         try:
@@ -422,8 +427,10 @@ async def accept_or_ask(
             logger.warning("quality_steps: no required gate: %s", type(exc).__name__)
             gate = None
         request = _not_finished(gate) if gate else None
+        otherwise = "security"
     if request is None:
         return verdict
+    say_goes_on(orchestrator, getattr(orchestrator, _WANTED, "") or otherwise)
     return {"ok": False, "error": request, "error_code": ERROR_CODE, "_completion_detected": False}
 
 

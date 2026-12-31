@@ -428,6 +428,14 @@ class MessagesTakenEvent(Message):
         super().__init__()
 
 
+class GoesOnEvent(Message):
+    """The answer so far was not accepted; the model works on, for this reason (TUI-30)."""
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__()
+
+
 class GitBranchEvent(Message):
     """git.branch — current branch name and working-tree state."""
 

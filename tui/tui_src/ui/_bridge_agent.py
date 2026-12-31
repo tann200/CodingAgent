@@ -392,6 +392,11 @@ class BridgeAgentMixin(AgentBridgeProtocol):
         except Exception:
             return (0, 0)
 
+    def _on_agent_goes_on(self, payload: dict) -> None:
+        from tui.tui_src.ui.bus import GoesOnEvent
+
+        self._post(GoesOnEvent(str(payload.get("reason") or "")))
+
     def _on_agent_status(self, payload: dict) -> None:
         """TUI-1: show the reviewer's status in the sidebar status line.
 

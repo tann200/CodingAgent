@@ -50,6 +50,7 @@ _ORDERED_EVENT_CATEGORIES = {
     "AgentThought": "tool",
     # Pieces of one text: swapped or lost ones make another text. In order with thoughts and tools.
     "ResponseStreamChunk": "tool",
+    "AgentGoesOn": "tool",  # closes the text before it
     "FileDiffPreview": "tool",
     "ToolResult": "tool",
     "ToolExecuteStart": "tool",

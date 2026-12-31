@@ -108,6 +108,7 @@ TYPED_EVENT_ROUTING: list[tuple[str, str]] = [
     ("AgentMessage", "_on_agent_message"),
     ("AgentWaitingForUser", "_on_waiting_for_user"),
     ("AgentStatus", "_on_agent_status"),
+    ("AgentGoesOn", "_on_agent_goes_on"),
 ]
 
 

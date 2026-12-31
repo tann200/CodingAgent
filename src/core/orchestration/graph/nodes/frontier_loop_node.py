@@ -13,6 +13,7 @@ from typing import Any, Dict
 from src.core.messaging.event_types import AgentStatus
 from src.core.orchestration.degenerate_governor import append_incomplete_turn_nudge, drain_patch_spiral_notices
 from src.core.orchestration.graph.completion_contract import _FILE_MUTATING_TOOL_NAMES, _MODIFYING_TOOL_NAMES
+from src.core.orchestration.graph.goes_on import note_nudge
 from src.core.orchestration.graph.nodes.frontier_completion import (
     _filter_tools_for_tier,
     _is_context_overflow,
@@ -470,8 +471,7 @@ async def frontier_loop_node(
                 ):
                     incomplete_nudges += 1
                     next_phase = "acceptance"
-                    if orchestrator is not None:
-                        orchestrator._incomplete_nudge_retries = incomplete_nudges
+                    note_nudge(orchestrator, err_code, incomplete_nudges)
                     # TG-15: greeting-regression restarts get the continue-where-you-left-off injection.
                     history = append_incomplete_turn_nudge(history, err_code, last_result, response=response, content_text=content_text, tool_calls_made=tool_call_count > 0)
                     continue

@@ -816,6 +816,13 @@ class RetryFailed(Event):
     reason: str
 
 
+@dataclass
+class AgentGoesOn(Event):
+    """Published when a finished answer was not accepted and the model works on (TUI-30)."""
+    step: str
+    reason: str
+
+
 # ---------------------------------------------------------------------------
 # Task
 # ---------------------------------------------------------------------------

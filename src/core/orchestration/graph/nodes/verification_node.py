@@ -4,6 +4,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, Mapping
 
+from src.core.orchestration.graph.goes_on import say_failed_checks
 from src.core.orchestration.graph.nodes.deletion_verification import verify_deletion
 from src.core.orchestration.graph.nodes.standalone_js import standalone_checks
 from src.core.orchestration.graph.nodes.preexisting_failures import run_targeted_tests
@@ -475,6 +476,7 @@ async def _verification_node_impl(state: StateLike, config: RunnerConfig) -> Dic
                 list(state.get("history") or []) + [{"role": "user", "content": feedback}]
             )
             settlement = "deferred"
+            say_failed_checks(orch, results)
             logger.info(
                 "verification_node: deferring rollback for recovery attempt %d/%d",
                 attempt,

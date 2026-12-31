@@ -29,7 +29,7 @@ from src.core.messaging.bus import (
 from src.core.messaging.metrics import MessageBusMetrics
 from src.core.messaging.event_types import (
     # Agent lifecycle
-    AgentStart, AgentStatus, AgentEnd, AgentModeChanged, AgentPlanCommitted,
+    AgentGoesOn, AgentStart, AgentStatus, AgentEnd, AgentModeChanged, AgentPlanCommitted,
     AgentMessage, AgentThought, AgentWaitingForUser,
     # Tool execution
     ToolExecuteStart, ToolInvoked, ToolExecuteFinish, ToolExecuteError,
@@ -91,7 +91,7 @@ __all__ = [
     "get_typed_bus",
     "reset_typed_bus",
     # Agent lifecycle
-    "AgentStart", "AgentStatus", "AgentEnd", "AgentModeChanged", "AgentPlanCommitted",
+    "AgentGoesOn", "AgentStart", "AgentStatus", "AgentEnd", "AgentModeChanged", "AgentPlanCommitted",
     "AgentMessage", "AgentThought", "AgentWaitingForUser",
     # Tool execution
     "ToolExecuteStart", "ToolInvoked", "ToolExecuteFinish", "ToolExecuteError",
