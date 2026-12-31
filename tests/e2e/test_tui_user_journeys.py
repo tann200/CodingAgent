@@ -311,6 +311,9 @@ async def test_model_menu_empty_and_missing_provider(workspace, tmp_path, monkey
         assert await _wait_until(
             pilot, lambda: any("Provider not found" in text for text in notices), timeout=20
         )
+        # The settings arrive twice at the start; the second time brings the real models back.
+        monkeypatch.setattr(app._settings, "apply_system_settings", lambda *_a, **_k: None)
+        app._settings._available_providers = [{"name": "Local", "type": "openai_compat", "models": []}]
         # The keys of the next command go into an empty box that has the focus.
         box = app.query_one("#user_input")
         assert await _wait_until(pilot, lambda: box.has_focus and not box.text, timeout=20)

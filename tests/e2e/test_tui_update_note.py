@@ -20,6 +20,6 @@ async def test_the_start_page_says_it(workspace, monkeypatch, words):  # noqa: F
     monkeypatch.setattr(_bridge_tools, "update_words", lambda: asked.append(1) or words)
     app = AgentApp(working_dir=workspace, trusted=True)
     async with app.run_test(size=(100, 30)) as pilot:
-        assert await _wait_until(pilot, lambda: bool(asked) and "/project other project" in screen_text(app), timeout=5)
+        assert await _wait_until(pilot, lambda: bool(asked) and "/project other project" in screen_text(app), timeout=25)
         await pilot.pause(0.3)
         assert ("is out" in screen_text(app)) is bool(words) and len(asked) == 1

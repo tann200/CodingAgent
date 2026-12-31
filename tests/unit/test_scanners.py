@@ -263,7 +263,7 @@ def test_online_not_set_sends_nothing(tmp_path: Path, monkeypatch: pytest.Monkey
         targets=False, network=True, sends=True, parse="npm-audit",
     )
     monkeypatch.setattr(scanners, "TABLE", (_fake_bandit_spec(tmp_path), npm_spec))
-    log = tmp_path / "launches.log"
+    log = repo / "launches.log"  # the sandbox of Linux lets nobody write beside the project
     monkeypatch.setenv("FAKE_SCANNER_LOG", str(log))
 
     report = scanners.scan_project(orch, "fix total")  # the default mode

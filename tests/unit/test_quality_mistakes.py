@@ -320,10 +320,15 @@ def test_an_endless_loop_ends_and_counts_as_noticed(tmp_path, monkeypatch):
     orch = _orch(tmp_path, _snap("loop.py", before), _snap("tests/test_loop.py", None, False))
     _thorough(monkeypatch)
 
+    runs: List[int] = []
+
     def stopped(*args: Any, **kwargs: Any):
+        runs.append(1)
+        if len(runs) == 1:
+            return {"tests/test_loop.py": "passed"}, []
         raise subprocess.TimeoutExpired(cmd="pytest", timeout=1)
 
-    # Every test run times out: the loop is endless, the limit kills it.
+    # Without a mistake the test passes; with one the loop is endless and the limit kills it.
     monkeypatch.setattr(proof, "_run_tests", stopped)
     history = [
         {"role": "user", "content": "add the countdown"},

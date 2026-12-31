@@ -50,7 +50,8 @@ async def test_one_question_and_one_line(workspace, first_day_server, monkeypatc
         assert await _wait_until(pilot, lambda: "Done." in visible_text(app), timeout=20), screen_text(app)
         assert not bar.has_class("visible")
         # After a no one line says so; after a yes the row of the command is enough (TUI-33).
-        assert visible_text(app).count("Denied:") == (words == "Denied") and "Allowed:" not in visible_text(app)
+        assert await _wait_until(pilot, lambda: visible_text(app).count("Denied:") == (words == "Denied"), timeout=20), visible_text(app)
+        assert "Allowed:" not in visible_text(app)
 
 
 async def test_a_long_question_can_be_read_with_the_keys(workspace):  # noqa: F811

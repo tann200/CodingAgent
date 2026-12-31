@@ -120,7 +120,7 @@ class CodingAgentServer:
 
     # -- sessions ------------------------------------------------------------
     async def new_session(self, cwd: Any, mcp_servers: Optional[list] = None, **_: Any) -> Any:
-        from acp import RequestError, schema
+        from acp import schema
 
         from src.core.orchestration.orchestrator import Orchestrator
         from src.core.session_snapshot import make_session_id
@@ -139,6 +139,9 @@ class CodingAgentServer:
         folder = _validated_folder(cwd)
         resolved = str(Path(folder).resolve())
 
+        # Before anything of the folder counts, also its settings.
+        self._one_project(resolved)
+
         # D5 item 1: the ACP window reads the project settings too — the acp
         # branch of main.py returns before the CP-13 / CP-8 block ever runs.
         from src.core.orchestration.project_settings import apply_project_settings
@@ -152,11 +155,7 @@ class CodingAgentServer:
         if self._running and self._session_dir == resolved:
             await self._stop_the_run()
         with self._lock:
-            if self._session_dir is not None and self._session_dir != resolved:
-                raise RequestError(
-                    -32602,
-                    "One CodingAgent works on one project. Start another one for this folder.",
-                )
+            self._one_project(resolved)
             old = self._orchestrator
             self._orchestrator = None
             self._session_id = None
@@ -190,6 +189,13 @@ class CodingAgentServer:
             self._orchestrator = orchestrator
             self._session_id = session_id
         return schema.NewSessionResponse(session_id=session_id, modes=_modes_state())
+
+    def _one_project(self, resolved: str) -> None:
+        """A window stays with its folder: a yes to it is no yes to another one."""
+        from acp import RequestError
+
+        if self._session_dir is not None and self._session_dir != resolved:
+            raise RequestError(-32602, "One CodingAgent works on one project. Start another one for this folder.")
 
     async def _stop_the_run(self) -> None:
         """A new session while the old one works: stop it first, or two runs change one project."""
@@ -265,6 +271,7 @@ class CodingAgentServer:
         safe_id = sessions.validate_id(session_id)
         projection = sessions.saved_projection(safe_id)
         sessions.check_saved_folder(projection, folder)  # the sentence that is there already
+        self._one_project(str(Path(folder).resolve()))
         if self._running:
             await self._stop_the_run()
         orchestrator = self._ensure_folder_orchestrator(folder)
@@ -277,7 +284,6 @@ class CodingAgentServer:
         with self._lock:
             self._mode = "build"
             self._session_id = safe_id
-            self._session_dir = folder
             self._tool_calls.clear()
 
         sessions.emit_conversation(self, safe_id, messages)
@@ -292,6 +298,12 @@ class CodingAgentServer:
                 return self._orchestrator
         from src.core.orchestration.orchestrator import Orchestrator
 
+        from src.core.orchestration.project_settings import apply_project_settings
+
+        try:
+            apply_project_settings(folder, trusted=self._trusted)
+        except Exception:
+            pass
         old = self._orchestrator
         if old is not None:
             try:

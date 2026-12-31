@@ -5,6 +5,7 @@ Extracted from ``tui/tui_src/ui/_app_slash_commands_mixin.py`` (TASK-43).
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import anyio
@@ -16,6 +17,9 @@ from ._bridge_ui_services import BridgeUiServicesMixin
 from .logging import get_logger
 
 logger = get_logger("app_slash")
+
+#: A small model by its name. The size stands alone: ``35b``, ``31b`` and ``a3b`` are parts of large ones.
+_SMALL = re.compile(r"(?i)nano|tiny|(?<![\w.])[13]b(?![\w])")
 
 
 class _SlashModelCommandsMixin(AgentAppProtocol):
@@ -285,8 +289,7 @@ class _SlashModelCommandsMixin(AgentAppProtocol):
             if not nano_model:
                 all_models = self._settings.get_all_models_flat()
                 for m in all_models:
-                    name_lower = m.get("model", "").lower()
-                    if any(kw in name_lower for kw in ("nano", "tiny", "1b", "3b")):
+                    if _SMALL.search(m.get("model", "")):
                         nano_model = m["model"]
                         break
             if nano_model and str(nano_model).lower() != "none":

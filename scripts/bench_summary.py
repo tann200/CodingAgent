@@ -208,7 +208,10 @@ def _records_of_one_form(path: Path) -> List[Dict[str, Any]]:
             '"cells", "runs" or "benchmark" key); not read half'
         )
     if form == "real_issues":
-        models = (data.get("metadata") or {}).get("models") or {}
+        metadata = data.get("metadata") or {}
+        if not isinstance(metadata, dict) or not isinstance(metadata.get("models") or {}, dict):
+            raise BenchSummaryError(f"refused {path.name}: its metadata is not in the known form")
+        models = metadata.get("models") or {}
         out: List[Dict[str, Any]] = []
         for cell in data.get("cells") or []:
             for run in cell.get("runs") or []:

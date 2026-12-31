@@ -80,11 +80,13 @@ _PY_NAME_SWAPS = {"and": "or", "or": "and", "True": "False", "False": "True"}
 #: look past them, so they never offer ``=!=`` at the second ``=``.
 _OTHER_SIGNS = (
     (re.compile(r">="), ">"),
-    (re.compile(r"<="), "<"),
+    (re.compile(r"<=(?!>)"), "<"),
     (re.compile(r"(?<![=!])==(?!=)"), "!="),
     (re.compile(r"(?<!!)!=(?!=)"), "=="),
-    (re.compile(r">(?![=>])"), ">="),
-    (re.compile(r"<(?![=<])"), "<="),
+    # With a space on both sides they compare; ``Array<string>``, ``=>``,
+    # ``->`` and ``<Panel>`` do not, and no test runs on what does not compile.
+    (re.compile(r"(?<=\s)>(?=\s)"), ">="),
+    (re.compile(r"(?<=\s)<(?=\s)"), "<="),
     (re.compile(r"&&"), "||"),
     (re.compile(r"\|\|"), "&&"),
     (re.compile(r"\band\b"), "or"),
@@ -92,10 +94,13 @@ _OTHER_SIGNS = (
     (re.compile(r"\btrue\b"), "false"),
     (re.compile(r"\bfalse\b"), "true"),
     (re.compile(r"(?<!\+)\+(?![+=])"), "-"),
-    (re.compile(r"(?<!\w)-(?![\w=-])"), "+"),
+    (re.compile(r"(?<!\w)-(?![\w=>-])"), "+"),
 )
 _QUOTES = ("'", '"')
 _COMMENT_SIGNS = ("#", "//")
+#: A comment over several lines, and a line of one in the usual form.
+_LONG_COMMENT = re.compile(r"/\*.*?(?:\*/|\Z)|<!--.*?(?:-->|\Z)", re.DOTALL)
+_COMMENT_LINE = re.compile(r"\s*(?:\*|--)")
 
 
 @dataclass(frozen=True)
@@ -219,11 +224,15 @@ def _return_by_line(source: str) -> Dict[int, Mistake]:
         if end_col is None:  # the stubs say it may be missing; never seen in practice
             continue
         line = lines[value.lineno - 1] if value.lineno <= len(lines) else ""
-        source_text = line[value.col_offset:end_col]
+        # The tree counts bytes, and "ä" is two of them.
+        coded = line.encode("utf-8")
+        start_col = len(coded[:value.col_offset].decode("utf-8", "replace"))
+        end_col = len(coded[:end_col].decode("utf-8", "replace"))
+        source_text = line[start_col:end_col]
         result[value.lineno] = Mistake(
             path="",
             line=value.lineno,
-            start_col=value.col_offset,
+            start_col=start_col,
             end_col=end_col,
             replacement="None",
             description=f"returning None instead of {_short(source_text)}",
@@ -273,6 +282,8 @@ def _other_mistakes(name: str, lineno: int, line: str) -> List[Mistake]:
     or a comment sign is left out — a ``+`` between texts is one of them."""
     if any(quote in line for quote in _QUOTES) or any(sign in line for sign in _COMMENT_SIGNS):
         return []
+    if _COMMENT_LINE.match(line):
+        return []
     result: List[Mistake] = []
     for pattern, neighbour in _OTHER_SIGNS:
         match = pattern.search(line)
@@ -310,9 +321,17 @@ def _candidate_mistakes(name: str, before: str, after: str) -> List[Mistake]:
     tokens_by_line = _token_lines(after) if python else {}
     returns = _return_by_line(after) if python else {}
 
+    commented = set() if python else {
+        number
+        for part in _LONG_COMMENT.finditer(after)
+        for number in range(after.count("\n", 0, part.start()) + 1, after.count("\n", 0, part.end()) + 2)
+    }
+
     candidates: List[Mistake] = []
     per_line: Dict[int, int] = {}
     for lineno in order:
+        if lineno in commented:
+            continue
         if lineno < 1 or lineno > len(lines):
             continue
         if python:
@@ -428,6 +447,12 @@ def check_mistakes(
         with project_copy(root) as copy:
             shapes = _stable._shapes(copy)
             deadline = time.monotonic() + _TOTAL_S
+            # A test that fails in the copy anyway, because it needs a file that
+            # the copy leaves out, would "notice" every mistake.
+            first, _unsupported = proof._run_tests(root, copy, unique, int(_ONE_RUN_S))
+            _stable._clean_between_runs(copy, shapes)
+            if first and any(state != "passed" for state in first.values()):
+                return Mistakes("not_checked", reason="the tests do not pass in the copy without a mistake either")
             for mistake in candidates:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
@@ -443,11 +468,11 @@ def check_mistakes(
                 # stale sign in the copy.
                 for name in touched:
                     earlier = copy / name
-                    earlier.write_text(originals[name], encoding="utf-8")
+                    earlier.write_bytes(originals[name].encode("utf-8"))
                     _clear_pyc(earlier)
                 path = root / mistake.path
                 try:
-                    original = path.read_text(encoding="utf-8", errors="replace")
+                    original = path.read_bytes().decode("utf-8", "replace")
                 except OSError:
                     continue
                 originals[mistake.path] = original
@@ -459,7 +484,7 @@ def check_mistakes(
                         continue  # the file does not compile: the mistake is thrown away
                 target_path = copy / mistake.path
                 target_path.parent.mkdir(parents=True, exist_ok=True)
-                target_path.write_text(modified, encoding="utf-8")
+                target_path.write_bytes(modified.encode("utf-8"))
                 _clear_pyc(target_path)
                 if mistake.path not in touched:
                     touched.append(mistake.path)
@@ -487,6 +512,8 @@ def check_mistakes(
                 _stable._clean_between_runs(copy, shapes)
     except CopyError as exc:
         return Mistakes("not_checked", reason=exc.reason)
+    except subprocess.TimeoutExpired:
+        return Mistakes("not_checked", reason=f"the tests take over {int(_ONE_RUN_S)} seconds without a mistake")
 
     if not ran:
         return Mistakes("not_checked", reason=reason or "no mistake could be tried")
@@ -517,12 +544,14 @@ def _request(unnoticed: Sequence[Unnoticed]) -> str:
     )
 
 
-def _facts_key(orchestrator: Any) -> str:
-    """What the check read: the effort, and the files of the run as they are
-    now.  When any of it changes, the cached verdict is stale."""
+def _facts_key(orchestrator: Any, history: Sequence[Mapping[str, Any]]) -> str:
+    """What the check read: the effort, the files of the run as they are now,
+    and which tests ran green.  When any of it changes, the cached verdict is
+    stale."""
     root = Path(str(getattr(orchestrator, "working_dir", "") or "."))
     digest = hashlib.sha256()
     digest.update(current_effort().name.encode("utf-8"))
+    digest.update(repr((proof.run_facts(history)[0], _green_tests(history, root))).encode("utf-8", "replace"))
     for name, before in files_of_the_run(orchestrator):
         digest.update(name.encode("utf-8"))
         digest.update((before or "").encode("utf-8", "replace"))
@@ -540,7 +569,7 @@ def mistakes_step(
     this."""
     step = getattr(orchestrator, "_step_snapshot_id", None)
     known = getattr(orchestrator, _CACHE, None)
-    key = _facts_key(orchestrator)
+    key = _facts_key(orchestrator, history)
     if isinstance(known, tuple) and len(known) == 3 and known[0] == step and known[1] == key:
         return known[2].request or None
     try:

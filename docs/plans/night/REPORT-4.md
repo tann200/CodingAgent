@@ -733,3 +733,31 @@ The review ends with the branch pushed: five fix commits, the docs entry,
 the TASKLIST statuses set, NIGHT-5 updated (N1 fixed; the N4 data points
 added), and this report complete. The owner's own review with behaviour
 remains the owner's.
+
+# Second review of night 4 (Claude, 2026-12-31)
+
+Merged into `review/night`. Good: the honest report, the one full run at the end, the cause of N1. What
+the tests of the tickets did not try is in `tests/unit/test_review_of_night_4.py`, each red first.
+
+| Ticket | Found | Now |
+|---|---|---|
+| D5 | `load_session` for another folder took the trust of the first folder along, and `new_session` for another folder used its settings before it refused | one window, one project, before anything of the folder counts |
+| D5 | an app that starts with a saved session never read the project settings (`read_only` did not count) | read as in `new_session` |
+| D4 | `ruff --fix` repaired the old code of the file too: imports that were there for years | a repair that touches a line of somebody else is put back |
+| D6 | the readers of `osv-scanner` and `govulncheck` expected a form that these programs do not print: always "no findings" | read from the source of the programs, `osv-scanner` tried |
+| D6 | `osv-scanner` without a network prints an empty list and ends with 127: "no findings" | "not checked" |
+| D6 | `pip-audit` looked at the packages of CodingAgent itself, not at the project (the 322 findings above) | the pinned requirements files that changed |
+| D6 | one changed manifest: the others were missing in "before", so every old finding was new | all manifests are there |
+| D6 | "before" could not be scanned: every finding was asked as new | said, not asked |
+| D6 | the cache did not see the repair | the files as they are now belong to it |
+| D6 | on Linux the sandbox hides `~/.local/bin`, `pipx`, `~/go/bin`: "not installed"; 12 of its own tests failed there | only the folders of the program are shown, read-only |
+| D7 | `Array<string>`, `=>`, `->`, `<Panel>` were "compared": it does not compile, so it counted as noticed | a comparison has a space on both sides |
+| D7 | a comment over several lines was changed and asked about | left out |
+| D7 | tests that fail in the copy anyway "noticed" everything | first one run without a mistake |
+
+**For the list.** An answer of a program is copied from a real run or from its source, not from memory.
+"Before" has to hold everything that "now" holds. A check with a sandbox is tried on Linux too.
+
+Trivy is not asked for container files: with `--scanners vuln` it reads packages only.
+Changed tests of the ticket: the log of the invented program is inside the project (the sandbox of Linux
+lets nobody write beside it), and the endless loop is endless only with the mistake.

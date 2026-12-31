@@ -22,12 +22,14 @@ source file that existed before it still fails.
 
 from __future__ import annotations
 
+import difflib
 import logging
 import shutil
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from src.core.orchestration.graph.nodes.new_findings import only_new_findings
+from src.core.orchestration.graph.untried_conditions import added_lines
 from src.core.orchestration.graph.nodes.verification_helpers import (
     check_targeted_python_syntax,
     discover_targeted_pytest_files,
@@ -130,6 +132,33 @@ def _ruff_fix(workdir: Path, paths: Sequence[Path]) -> Tuple[List[Path], Dict[Pa
         except OSError:
             continue
     return repaired, before
+
+
+def _of_the_user(repaired: Sequence[Path], before: Mapping[Path, bytes], orch: Any, workdir: Path) -> List[Path]:
+    """The files in which the repair also changed lines that this run did not write.
+
+    ``ruff --fix`` repairs everything it finds.  In an old file it takes out
+    imports that were there for years: nobody asked for that, and it hides the
+    change of the task in the diff.
+    """
+    foreign: List[Path] = []
+    for path in repaired:
+        old = preimage_texts(orch, [str(path)]).get(workspace_key(str(path), workdir) or str(path))
+        if old is None:
+            continue  # the run made this file: every line is its own
+        mine = before[path].decode("utf-8", "replace").splitlines()
+        now = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        own = added_lines(old, "\n".join(mine))
+        touched = {
+            number + 1
+            for tag, start, end, _a, _b in difflib.SequenceMatcher(None, mine, now, autojunk=False).get_opcodes()
+            if tag in ("replace", "delete")
+            for number in range(start, end)
+            if mine[number].strip()
+        }
+        if touched - own:
+            foreign.append(path)
+    return foreign
 
 
 def _rerun_tests(workdir: Path, session_modified: Iterable[str]) -> Dict[str, Any]:
@@ -275,6 +304,12 @@ def repair_lint_only(
         # failure stands and goes to the model as today.
         _leftover_note(results, orch, workdir, task)
         return None
+    foreign = _of_the_user(repaired, before, orch, workdir)
+    if foreign:
+        _restore(foreign, before)
+        repaired = [path for path in repaired if path not in foreign]
+        if not repaired:
+            return None  # the model repairs its own line and leaves the others
     if cancelled():
         _restore(repaired, before)
         return None

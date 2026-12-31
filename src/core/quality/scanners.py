@@ -25,7 +25,6 @@ something": the JSON is read, not the code.
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import re
 import shutil
@@ -33,13 +32,18 @@ import subprocess
 import tempfile
 import time
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from src.core.orchestration.graph.untried_conditions import files_of_the_run, is_source
 from src.core.orchestration.run_log import log_event
+from src.core.quality.project_copy import CopyError, project_copy
+from src.core.quality.scanner_answers import PARSERS, Finding
+from src.core.quality.scanner_programs import visible
 from src.core.security.redaction import redact_secrets
+from src.tools.hidden_program import program_not_visible
 from src.tools.sandbox import run_sandboxed
 from src.tools.windows_programs import trusted_program
 
@@ -55,18 +59,6 @@ _CACHE = "_quality_scanners_result"
 
 
 @dataclass(frozen=True)
-class Finding:
-    """One finding of one scanner, read from its answer."""
-
-    scanner: str
-    rule: str
-    message: str
-    severity: str  # high, medium, low or other
-    file: str
-    line: Optional[int]
-
-
-@dataclass(frozen=True)
 class ScannerSpec:
     """One line of the table: the program, the files it is for, whether it
     needs the network, whether it sends something away, how to read the answer."""
@@ -79,6 +71,8 @@ class ScannerSpec:
     sends: bool  # it sends something away (the list of packages)
     parse: str  # how to read the answer
     needs_db: bool = False  # trivy: the database must already be there
+    option: str = ""  # each changed file it can read is named after this option
+    codes: Tuple[int, ...] = ()  # the exit codes of a finished look; () when the JSON says it
 
 
 @dataclass(frozen=True)
@@ -104,44 +98,42 @@ class ScannerReport:
 TABLE: Tuple[ScannerSpec, ...] = (
     ScannerSpec("bandit", ("bandit", "-q", "-f", "json"), "python", True, False, False, "bandit"),
     ScannerSpec("semgrep", ("semgrep", "scan", "--json", "--metrics=off", "--disable-version-check"), "rules", True, False, False, "semgrep"),
-    ScannerSpec("trivy", ("trivy", "fs", "--offline-scan", "--skip-db-update", "--format", "json", "."), "manifests", False, False, False, "trivy", needs_db=True),
+    ScannerSpec("trivy", ("trivy", "fs", "--offline-scan", "--skip-db-update", "--scanners", "vuln", "--format", "json", "."), "manifests", False, False, False, "trivy", needs_db=True),
     ScannerSpec("npm-audit", ("npm", "audit", "--json"), "npm", False, True, True, "npm-audit"),
-    ScannerSpec("pip-audit", ("pip-audit", "-f", "json"), "pypi", False, True, True, "pip-audit"),
-    ScannerSpec("osv-scanner", ("osv-scanner", "--format", "json"), "any-manifest", False, True, True, "osv"),
+    ScannerSpec("pip-audit", ("pip-audit", "-f", "json", "--disable-pip", "--no-deps"), "pypi", False, True, True, "pip-audit", option="-r"),
+    ScannerSpec("osv-scanner", ("osv-scanner", "--format", "json"), "any-manifest", False, True, True, "osv", option="-L", codes=(0, 1)),
     ScannerSpec("govulncheck", ("govulncheck", "-json", "./..."), "go", False, True, True, "govulncheck"),
 )
 
 
 _SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2, "other": 3}
-_SEVERITY_MAP = {
-    "high": "high",
-    "critical": "high",
-    "error": "high",
-    "fatal": "high",
-    "medium": "medium",
-    "moderate": "medium",
-    "warning": "medium",
-    "warn": "medium",
-    "low": "low",
-    "minor": "low",
-}
-
-
-def _severity(value: Any) -> str:
-    return _SEVERITY_MAP.get(str(value or "").strip().lower(), "other")
-
-
 def _key(finding: Finding) -> Tuple[str, str]:
     """The rule and its words, without numbers: a line that moved or grew is
     the same finding (the ``_key`` of ``new_findings.py``)."""
     return (finding.rule, re.sub(r"\d+", "#", finding.message))
 
 
+def _place(finding: Finding) -> Tuple[str, str, str]:
+    """The same in one file, however the program writes its name."""
+    return (os.path.normpath(finding.file).replace("\\", "/"), *_key(finding))
+
+
 def _added(now: Sequence[Finding], before: Sequence[Finding]) -> List[Finding]:
     """The findings of *now* that *before* does not already hold."""
-    left = Counter(_key(item) for item in before)
-    new: List[Finding] = []
+    # First in the same file, so the one that is shown is the new one; then in
+    # any file, so code that moved to another file brings nothing new.
+    here = Counter(_place(item) for item in before)
+    rest: List[Finding] = []
     for item in now:
+        if here[_place(item)] > 0:
+            here[_place(item)] -= 1
+        else:
+            rest.append(item)
+    left: Counter = Counter()
+    for (_file, *key), count in here.items():
+        left[tuple(key)] += count
+    new: List[Finding] = []
+    for item in rest:
         if left[_key(item)] > 0:
             left[_key(item)] -= 1
         else:
@@ -149,225 +141,18 @@ def _added(now: Sequence[Finding], before: Sequence[Finding]) -> List[Finding]:
     return new
 
 
-def _parse_bandit(text: str, scanner: str) -> List[Finding]:
-    data = json.loads(text)
-    if not isinstance(data, dict):
-        raise ValueError("not an object")
-    out: List[Finding] = []
-    for item in data.get("results") or []:
-        if not isinstance(item, dict):
-            continue
-        line = item.get("line_number")
-        out.append(
-            Finding(
-                scanner=scanner,
-                rule=str(item.get("test_id") or ""),
-                message=str(item.get("issue_text") or ""),
-                severity=_severity(item.get("issue_severity")),
-                file=str(item.get("filename") or ""),
-                line=line if isinstance(line, int) else None,
-            )
-        )
-    return out
-
-
-def _parse_semgrep(text: str, scanner: str) -> List[Finding]:
-    data = json.loads(text)
-    if not isinstance(data, dict):
-        raise ValueError("not an object")
-    out: List[Finding] = []
-    for item in data.get("results") or []:
-        if not isinstance(item, dict):
-            continue
-        raw_extra = item.get("extra")
-        extra = raw_extra if isinstance(raw_extra, dict) else {}
-        raw_start = item.get("start")
-        start = raw_start if isinstance(raw_start, dict) else {}
-        line = start.get("line")
-        out.append(
-            Finding(
-                scanner=scanner,
-                rule=str(item.get("check_id") or ""),
-                message=str(extra.get("message") or ""),
-                severity=_severity(extra.get("severity")),
-                file=str(item.get("path") or ""),
-                line=line if isinstance(line, int) else None,
-            )
-        )
-    return out
-
-
-def _parse_trivy(text: str, scanner: str) -> List[Finding]:
-    data = json.loads(text)
-    if not isinstance(data, dict):
-        raise ValueError("not an object")
-    out: List[Finding] = []
-    for result in data.get("Results") or []:
-        if not isinstance(result, dict):
-            continue
-        target = str(result.get("Target") or "")
-        for vuln in result.get("Vulnerabilities") or []:
-            if not isinstance(vuln, dict):
-                continue
-            title = str(vuln.get("Title") or "").strip()
-            if not title:
-                title = f"{vuln.get('PkgName', '')} {vuln.get('InstalledVersion', '')}".strip()
-            out.append(
-                Finding(
-                    scanner=scanner,
-                    rule=str(vuln.get("VulnerabilityID") or ""),
-                    message=title,
-                    severity=_severity(vuln.get("Severity")),
-                    file=target,
-                    line=None,
-                )
-            )
-    return out
-
-
-def _parse_npm_audit(text: str, scanner: str) -> List[Finding]:
-    data = json.loads(text)
-    if not isinstance(data, dict):
-        raise ValueError("not an object")
-    if isinstance(data.get("error"), dict):
-        # ENOLOCK and friends: npm did not audit anything.  That is no "no
-        # findings" — it is an answer that could not be read.
-        raise ValueError(str(data["error"].get("code") or "the answer says an error"))
-    out: List[Finding] = []
-    vulns = data.get("vulnerabilities")
-    if not isinstance(vulns, dict):
-        return out
-    for name, entry in vulns.items():
-        if not isinstance(entry, dict):
-            continue
-        title = ""
-        for via in entry.get("via") or []:
-            if isinstance(via, dict) and via.get("title"):
-                title = str(via["title"])
-                break
-        message = title or f"{name} {entry.get('range', '')}".strip()
-        out.append(
-            Finding(
-                scanner=scanner,
-                rule=str(name),
-                message=message,
-                severity=_severity(entry.get("severity")),
-                file="package-lock.json",
-                line=None,
-            )
-        )
-    return out
-
-
-def _parse_pip_audit(text: str, scanner: str) -> List[Finding]:
-    data = json.loads(text)
-    if not isinstance(data, dict):
-        raise ValueError("not an object")
-    out: List[Finding] = []
-    for dep in data.get("dependencies") or []:
-        if not isinstance(dep, dict):
-            continue
-        for vuln in dep.get("vulns") or []:
-            if not isinstance(vuln, dict):
-                continue
-            message = str(vuln.get("description") or "").strip()
-            if not message:
-                message = f"{dep.get('name', '')} {dep.get('version', '')} has a known vulnerability".strip()
-            out.append(
-                Finding(
-                    scanner=scanner,
-                    rule=str(vuln.get("id") or ""),
-                    message=message,
-                    severity="other",
-                    file=str(dep.get("name") or ""),
-                    line=None,
-                )
-            )
-    return out
-
-
-def _parse_osv(text: str, scanner: str) -> List[Finding]:
-    data = json.loads(text)
-    if not isinstance(data, dict):
-        raise ValueError("not an object")
-    out: List[Finding] = []
-    results = data.get("results")
-    if not isinstance(results, list):
-        return out
-    for result in results:
-        if not isinstance(result, dict):
-            continue
-        vulns = result.get("vulnerabilities")
-        if not isinstance(vulns, list):
-            continue
-        for vuln in vulns:
-            if not isinstance(vuln, dict):
-                continue
-            raw_package = vuln.get("package")
-            package = raw_package if isinstance(raw_package, dict) else {}
-            message = str(vuln.get("summary") or vuln.get("details") or package.get("name") or "")
-            out.append(
-                Finding(
-                    scanner=scanner,
-                    rule=str(vuln.get("id") or ""),
-                    message=message,
-                    severity=_severity(vuln.get("severity")),
-                    file=str(package.get("name") or result.get("path") or ""),
-                    line=None,
-                )
-            )
-    return out
-
-
-def _parse_govulncheck(text: str, scanner: str) -> List[Finding]:
-    # govulncheck prints JSON lines: one object per line.
-    out: List[Finding] = []
-    parsed = 0
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            data = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(data, dict):
-            continue
-        parsed += 1
-        finding = data.get("finding")
-        if isinstance(finding, dict):
-            out.append(
-                Finding(
-                    scanner=scanner,
-                    rule=str(finding.get("vuln_id") or finding.get("id") or ""),
-                    message=str(finding.get("message") or ""),
-                    severity="other",  # govulncheck does not rate
-                    file="",
-                    line=None,
-                )
-            )
-    if not parsed:
-        raise ValueError("nothing readable")
-    return out
-
-
-_PARSERS = {
-    "bandit": _parse_bandit,
-    "semgrep": _parse_semgrep,
-    "trivy": _parse_trivy,
-    "npm-audit": _parse_npm_audit,
-    "pip-audit": _parse_pip_audit,
-    "osv": _parse_osv,
-    "govulncheck": _parse_govulncheck,
-}
-
-
 _NPM_FILES = frozenset(
     {"package.json", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"}
 )
 _PYPI_NAMES = frozenset({"pyproject.toml", "requirements.txt", "requirements.in", "Pipfile", "poetry.lock", "uv.lock", "setup.py", "setup.cfg"})
 _GO_FILES = frozenset({"go.mod", "go.sum"})
-_CONTAINER_NAMES = frozenset({"Dockerfile", "Containerfile", "docker-compose.yml", "docker-compose.yaml", "Chart.yaml"})
+#: The files that osv-scanner reads when they are named; a package.json is none of them.
+_LOCK_FILES = frozenset(
+    {"package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "poetry.lock", "uv.lock", "Pipfile.lock", "requirements.txt",
+     "go.mod", "Cargo.lock", "Gemfile.lock", "composer.lock", "pom.xml", "gradle.lockfile"}
+)
+#: Folders that are nobody's manifests: packages, builds and caches.
+_NOT_OURS = frozenset({"node_modules", "bin", "obj", "target", "dist", "build", "vendor", "venv", "__pycache__"})
 _OTHER_MANIFESTS = frozenset(
     {"Cargo.toml", "Cargo.lock", "Gemfile", "Gemfile.lock", "pom.xml", "build.gradle", "build.gradle.kts", "composer.json", "composer.lock"}
 )
@@ -381,6 +166,7 @@ def _is_manifest(base: str) -> bool:
         or base in _PYPI_NAMES
         or base in _GO_FILES
         or base in _OTHER_MANIFESTS
+        or base in _LOCK_FILES
         or bool(_REQ.match(base))
         or bool(_CSPROJ.search(base))
     )
@@ -401,7 +187,7 @@ def _matches(trigger: str, name: str) -> bool:
     if trigger == "any-manifest":
         return _is_manifest(base)
     if trigger == "manifests":
-        return _is_manifest(base) or base in _CONTAINER_NAMES
+        return _is_manifest(base)
     return False
 
 
@@ -450,18 +236,18 @@ def _semgrep_rules(root: Path) -> Optional[Path]:
     return None
 
 
+def _trivy_folders() -> List[Path]:
+    """Where Trivy keeps what it has loaded."""
+    folders = [Path.home() / ".cache" / "trivy", Path.home() / ".trivy"]
+    for name, more in (("TRIVY_CACHE_DIR", ""), ("LOCALAPPDATA", "trivy")):
+        if os.environ.get(name):
+            folders.append(Path(os.environ[name]) / more)
+    return folders
+
+
 def _trivy_database_present() -> bool:
     """Whether a Trivy database is already on this computer."""
-    candidates: List[Path] = []
-    env = os.environ.get("TRIVY_CACHE_DIR")
-    if env:
-        candidates.append(Path(env))
-    home = Path.home()
-    candidates.extend([home / ".cache" / "trivy", home / ".trivy"])
-    local = os.environ.get("LOCALAPPDATA")
-    if local:
-        candidates.append(Path(local) / "trivy")
-    for base in candidates:
+    for base in _trivy_folders():
         for probe in (base / "db", base / "db" / "metadata.json", base / "metadata.db"):
             try:
                 if probe.is_dir() or probe.is_file():
@@ -476,6 +262,9 @@ def _targets_for(spec: ScannerSpec, existing: Sequence[Tuple[str, Optional[str]]
     (a test file with an ``assert`` is no finding).  The ``rules`` trigger is
     about the project, not about a file: Semgrep is pointed at every changed
     source file."""
+    if spec.option:
+        readable = _REQ.match if spec.option == "-r" else _LOCK_FILES.__contains__
+        return [name for name, _before in existing if readable(name.replace("\\", "/").rsplit("/", 1)[-1])]
     if not spec.targets:
         return []
     if spec.files == "rules":
@@ -484,6 +273,10 @@ def _targets_for(spec: ScannerSpec, existing: Sequence[Tuple[str, Optional[str]]
     if spec.files == "python":
         names = [name for name in names if name.endswith(".py")]
     return names
+
+
+#: Where the usual programs are told which certificates to trust.
+_CERTIFICATES = ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "PIP_CERT", "NODE_EXTRA_CA_CERTS", "npm_config_cafile")
 
 
 def _program(name: str) -> str:
@@ -498,6 +291,8 @@ def _command(spec: ScannerSpec, targets: Sequence[str], config: Optional[Path] =
     args: List[str] = [_program(spec.command[0]), *spec.command[1:]]
     if config is not None:
         args += ["--config", str(config)]
+    if spec.option:
+        return [*args, *(part for name in targets for part in (spec.option, name))]
     return [*args, *targets]
 
 
@@ -512,12 +307,19 @@ def _run_one(
     or not-readable.  An exit code other than 0 often means "found
     something": the JSON is read, not the code."""
     cmd = _command(spec, targets, config)
+    cmd[0], shown = visible(cmd[0])
+    if spec.needs_db:
+        shown += [str(folder) for folder in _trivy_folders() if folder.is_dir()]
+    shown += [part for part in spec.command[1:] if os.path.isabs(part)]
+    # The certificates of a company: Semgrep does not even start without them.
+    shown += [os.environ[name] for name in _CERTIFICATES if os.path.isfile(os.environ.get(name, ""))]
     try:
         done = run_sandboxed(
             cmd,
             cwd=root,
             timeout=max(timeout, 1.0),
             network=spec.network,
+            sandbox_expose=shown,
             capture_output=True,
             text=True,
         )
@@ -527,7 +329,11 @@ def _run_one(
         return "not-there", f"{spec.name}: not installed", None
     except (RuntimeError, OSError) as exc:
         return "not-there", f"{spec.name}: not installed ({type(exc).__name__})", None
-    parse = _PARSERS.get(spec.parse)
+    if program_not_visible(done):
+        return "not-there", f"{spec.name}: not installed, or in a folder that the sandbox does not show", None
+    if spec.codes and done.returncode not in spec.codes:
+        return "not-readable", f"{spec.name}: it ended with code {done.returncode} before it had looked", None
+    parse = PARSERS.get(spec.parse)
     if parse is None:
         return "not-readable", f"{spec.name}: no reader for {spec.parse!r}", None
     try:
@@ -537,40 +343,57 @@ def _run_one(
     return "ran", "", found
 
 
-def _file_baseline(
-    root: Path, targets: Sequence[str], changed: Dict[str, Optional[str]]
-) -> Tuple[Optional[Path], List[str]]:
-    """Write the before texts of the target files; ``(folder, names)``.  ``None``
-    when no target has a text before: then all of its findings are new."""
-    pairs = [(name, changed[name]) for name in targets if changed.get(name) is not None]
-    if not pairs:
-        return None, []
-    folder = Path(tempfile.mkdtemp(prefix="scanners-before-"))
-    for name, text in pairs:
-        path = folder / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(str(text), encoding="utf-8")
-    return folder, [name for name, _ in pairs]
+def _write(folder: Path, name: str, text: str) -> None:
+    path = folder / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
 
 
-def _dir_baseline(
-    root: Path, changed: Dict[str, Optional[str]], trigger: str
-) -> Optional[Path]:
-    """The files of the category as they were before: the before texts of the
-    changed ones.  ``None`` when none has a text before."""
-    pairs = [
-        (name, text)
-        for name, text in changed.items()
-        if text is not None and _matches(trigger, name) and (root / name).is_file()
-    ]
-    if not pairs:
-        return None
+def _manifests(root: Path, trigger: str) -> Iterator[str]:
+    """Every file of the project that *trigger* is for, also those the run did not change."""
+    for current, folders, names in os.walk(root):
+        folders[:] = [name for name in folders if name not in _NOT_OURS and not name.startswith(".")]
+        for name in names:
+            if _matches(trigger, name):
+                yield (Path(current) / name).relative_to(root).as_posix()
+
+
+@contextmanager
+def _before(
+    spec: ScannerSpec, root: Path, targets: Sequence[str], changed: Dict[str, Optional[str]], config: Optional[Path]
+) -> Iterator[Tuple[Optional[Path], List[str], Optional[Path]]]:
+    """The files *spec* reads, as they were: ``(folder, targets, rules)``.
+
+    The folder is ``None`` when there was nothing of that kind before: then
+    everything is new.  Files that the run did not change are there too, or
+    all that is known about them would look new.  Removed when the block ends.
+    """
+    if spec.files == "go":  # it reads the code, so it needs the whole project
+        with project_copy(root) as copy:
+            for name, text in changed.items():
+                if text is None:
+                    (copy / name).unlink(missing_ok=True)
+                else:
+                    _write(copy, name, text)
+            yield (copy if (copy / "go.mod").is_file() else None), [], None
+        return
+    texts = {name: changed[name] for name in targets if changed.get(name) is not None}
+    if not (spec.targets or spec.option):
+        texts = {name: text for name, text in changed.items() if text is not None and _matches(spec.files, name)}
+        for name in _manifests(root, spec.files):
+            if name not in changed:
+                texts[name] = (root / name).read_text(encoding="utf-8", errors="replace")
+    if not texts:
+        yield None, [], None
+        return
     folder = Path(tempfile.mkdtemp(prefix="scanners-before-"))
-    for name, text in pairs:
-        path = folder / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(str(text), encoding="utf-8")
-    return folder
+    try:
+        for name, text in texts.items():
+            _write(folder, name, str(text))
+        named = [name for name in targets if name in texts]
+        yield folder, named, _copy_rules(config, folder) if config is not None else None
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -623,6 +446,7 @@ def scan_project(
     trusted = _is_trusted(orchestrator)
 
     applicable: List[Tuple[ScannerSpec, List[str], Optional[Path]]] = []
+    skipped: List[str] = []
     for spec in specs:
         if not _mode_allowed(spec, mode):
             continue
@@ -638,9 +462,13 @@ def scan_project(
         if spec.needs_db and not _trivy_database_present():
             continue
         targets = _targets_for(spec, existing)
-        if spec.targets and not targets:
+        if not targets and (spec.targets or spec.option):
+            if spec.option:
+                skipped.append(f"{spec.name}: the changed files are none that it can read")
             continue  # nothing of its kind changed
         applicable.append((spec, targets, config))
+    if not applicable and skipped:
+        return ScannerReport("not_checked", unchecked=tuple(skipped), reason="; ".join(skipped))
     if not applicable:
         return ScannerReport("idle", reason="no installed scanner applies to this change")
 
@@ -648,7 +476,7 @@ def scan_project(
     deadline = start + total_s
     all_new: List[Finding] = []
     all_old = 0
-    unchecked: List[str] = []
+    unchecked: List[str] = list(skipped)
     ran = 0
 
     for spec, targets, config in applicable:
@@ -664,42 +492,28 @@ def scan_project(
         now = now or []
 
         # The same scanner over the texts as they were before.
-        then: Optional[List[Finding]] = None
-        if spec.targets:
-            folder, base_targets = _file_baseline(root, targets, changed_map)
-            base_config = config
-            if folder is not None and config is not None:
-                base_config = _copy_rules(root, config, folder)
-            if folder is not None:
+        try:
+            with _before(spec, root, targets, changed_map, config) as (folder, base_targets, base_config):
+                if folder is None:
+                    all_new += now  # there was nothing of that kind before
+                    continue
                 left = deadline - time.monotonic()
+                b_status, then = "not-finished", None
                 if left > 0:
-                    b_status, _b_reason, then = _run_one(spec, folder, base_targets, left, base_config)
-                    if b_status != "ran":
-                        then = None
-                        unchecked.append(f"{spec.name}: the texts before could not be scanned — every finding counts as new")
-                else:
-                    unchecked.append(f"{spec.name}: the budget ran out before the texts before were scanned")
-            if folder is not None:
-                shutil.rmtree(folder, ignore_errors=True)
-        else:
-            folder = _dir_baseline(root, changed_map, spec.files)
-            if folder is not None:
-                left = deadline - time.monotonic()
-                if left > 0:
-                    b_status, _b_reason, then = _run_one(spec, folder, [], left, None)
-                    if b_status != "ran":
-                        then = None
-                        unchecked.append(f"{spec.name}: the texts before could not be scanned — every finding counts as new")
-                shutil.rmtree(folder, ignore_errors=True)
-
-        if then is None:
-            new = list(now)  # no comparison: every finding counts as new
-        else:
-            new = _added(now, then)
+                    b_status, _why, then = _run_one(spec, folder, base_targets, left, base_config)
+        except (CopyError, OSError):
+            b_status, then = "not-readable", None
+        if b_status != "ran" or then is None:
+            # Nobody knows which of them are new, so nobody is asked about them.
+            if now:
+                unchecked.append(f"{spec.name}: {len(now)} finding(s) could not be compared with the project before the change")
+            continue
+        new = _added(now, then)
         all_new += new
         all_old += len(now) - len(new)
 
     asked = [finding for finding in all_new if finding.severity in ("high", "medium")]
+    asked = list({(item.scanner, item.rule, item.file, item.line): item for item in asked}.values())
     asked.sort(key=lambda f: (_SEVERITY_ORDER.get(f.severity, 3), f.file, f.line or 0))
     request = _request_text(asked) if asked else ""
     if ran:
@@ -721,7 +535,7 @@ def scan_project(
     )
 
 
-def _copy_rules(root: Path, config: Path, folder: Path) -> Path:
+def _copy_rules(config: Path, folder: Path) -> Path:
     """The project's Semgrep rules inside the baseline folder."""
     try:
         if config.is_dir():
@@ -736,11 +550,14 @@ def _copy_rules(root: Path, config: Path, folder: Path) -> Path:
 
 
 def _facts_key(orchestrator: Any) -> str:
-    """What the scan read: the changed files and their texts before."""
-    digest = hashlib.sha256()
+    """What the scan read: the changed files, before and now, and the setting."""
+    root = Path(str(getattr(orchestrator, "working_dir", "") or "."))
+    digest = hashlib.sha256(_configured_mode(root).encode("utf-8"))
     for name, before in files_of_the_run(orchestrator):
         digest.update(name.encode("utf-8"))
         digest.update((before or "").encode("utf-8", "replace"))
+        if (root / name).is_file():
+            digest.update((root / name).read_bytes())
     return digest.hexdigest()
 
 
