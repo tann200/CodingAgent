@@ -201,6 +201,7 @@ _EVENT_IMPORT_PATHS: Dict[str, Tuple[str, str, Optional[Dict[str, str]]]] = {
     "tool.execute.start": ("src.core.messaging.event_types", "ToolExecuteStart", None),
     "tool.invoked": ("src.core.messaging.event_types", "ToolInvoked", {"sessionUpdate": "session_update", "toolCallId": "tool_call_id"}),
     "tool.execute.finish": ("src.core.messaging.event_types", "ToolExecuteFinish", {"sessionUpdate": "session_update", "toolCallId": "tool_call_id", "rawOutput": "raw_output"}),
+    "tool.refused": ("src.core.messaging.event_types", "ToolRefused", None),
     "tool.execute.error": ("src.core.messaging.event_types", "ToolExecuteError", {"sessionUpdate": "session_update", "toolCallId": "tool_call_id", "rawOutput": "raw_output"}),
     "tool.result": ("src.core.messaging.event_types", "ToolResult", None),
     "tool.permission_required": ("src.core.messaging.event_types", "ToolPermissionRequired", None),

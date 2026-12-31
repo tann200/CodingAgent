@@ -57,6 +57,7 @@ _ORDERED_EVENT_CATEGORIES = {
     "ToolInvoked": "tool",
     "ToolExecuteFinish": "tool",
     "ToolExecuteError": "tool",
+    "ToolRefused": "tool",
     "StepStart": "step",
     "StepFinish": "step",
 }

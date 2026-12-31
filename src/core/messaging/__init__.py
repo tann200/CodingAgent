@@ -32,7 +32,7 @@ from src.core.messaging.event_types import (
     AgentGoesOn, AgentStart, AgentStatus, AgentEnd, AgentModeChanged, AgentPlanCommitted,
     AgentMessage, AgentThought, AgentWaitingForUser,
     # Tool execution
-    ToolExecuteStart, ToolInvoked, ToolExecuteFinish, ToolExecuteError,
+    ToolExecuteStart, ToolInvoked, ToolExecuteFinish, ToolExecuteError, ToolRefused,
     ToolResult, ToolPermissionRequired, ToolPermissionGranted, ToolPermissionDenied,
     ToolDoomLoopDetected,
     # Permission / approval
@@ -94,7 +94,7 @@ __all__ = [
     "AgentGoesOn", "AgentStart", "AgentStatus", "AgentEnd", "AgentModeChanged", "AgentPlanCommitted",
     "AgentMessage", "AgentThought", "AgentWaitingForUser",
     # Tool execution
-    "ToolExecuteStart", "ToolInvoked", "ToolExecuteFinish", "ToolExecuteError",
+    "ToolExecuteStart", "ToolInvoked", "ToolExecuteFinish", "ToolExecuteError", "ToolRefused",
     "ToolResult", "ToolPermissionRequired", "ToolPermissionGranted", "ToolPermissionDenied",
     "ToolDoomLoopDetected",
     # Permission / approval

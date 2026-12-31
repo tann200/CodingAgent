@@ -14,7 +14,7 @@ import uuid
 from typing import Any, Dict
 
 from src.core.mcp.mcp_content import store_pictures
-from src.core.messaging.event_types import ToolExecuteStart, UiNotification
+from src.core.messaging.event_types import ToolExecuteStart, ToolRefused, UiNotification
 from src.core.orchestration.pipeline.dispatch import (
     TOOL_EXECUTOR_MAX_WORKERS,
     _CURRENT_TOOL_CANCEL_EVENT,
@@ -87,6 +87,15 @@ except Exception:
     guilogger = logger  # type: ignore[assignment]
 
 
+def _refused(orch: Any, name: str, tool_call_id: str, answer: Dict[str, Any]) -> Dict[str, Any]:
+    """Tell whoever watches that the call did not start (HL-9), and give the model its answer."""
+    try:
+        orch.event_bus.publish_typed(ToolRefused(tool=name, tool_call_id=tool_call_id))
+    except Exception:
+        pass
+    return answer
+
+
 def execute_tool_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
     """Module-level implementation of ``Orchestrator.execute_tool``.
 
@@ -144,14 +153,14 @@ def execute_tool_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
         _check_permission_mode_guard(orch, name, args),
     ):
         if _guard is not None:
-            return _guard
+            return _refused(orch, name, tool_call_id, _guard)
 
     normalized_call = {**tool_call, "name": name} if isinstance(tool_call, dict) else tool_call
     preflight_err, tool = _run_preflight_and_lookup(
         orch, name, args, normalized_call, tool_call_id
     )
     if preflight_err is not None:
-        return preflight_err
+        return _refused(orch, name, tool_call_id, preflight_err)
 
     resolved_name = (
         normalized_call.pop("_resolved_name", None)
@@ -178,7 +187,7 @@ def execute_tool_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
             _check_permission_mode_guard(orch, name, args),
         ):
             if _guard is not None:
-                return _guard
+                return _refused(orch, name, tool_call_id, _guard)
 
     try:
         _write_permission_audit(
@@ -213,7 +222,7 @@ def execute_tool_impl(orch: Any, tool_call: Dict[str, Any]) -> Dict[str, Any]:
             pass
     permission_gate = _run_permission_gate(orch, name, args, tool_call_id, needs_gate)
     if permission_gate is not None:
-        return permission_gate
+        return _refused(orch, name, tool_call_id, permission_gate)
 
     try:
         safe_event_args = redact_data({k: str(v)[:200] for k, v in args.items() if k != "content"})

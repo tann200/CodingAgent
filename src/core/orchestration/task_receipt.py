@@ -28,6 +28,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Dict, List, Literal, Mapping, Optional
 
+from src.core.orchestration.graph.untried_conditions import is_own_note
 from src.core.security.redaction import redact_secrets
 
 TerminalOutcome = Literal["success", "blocked", "cancelled", "recovery-required"]
@@ -455,7 +456,7 @@ def build_task_receipt(
         vals = state.get(src_key) or result.get(src_key) or []
         if isinstance(vals, (list, tuple, set)):
             for p in vals:
-                if isinstance(p, str) and p.strip():
+                if isinstance(p, str) and p.strip() and not is_own_note(p):
                     raw_files.add(redact_secrets(p)[:300])
     files = sorted(raw_files)
 

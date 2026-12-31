@@ -133,6 +133,10 @@ class StreamJsonEmitter:
         def _on_tool_error(payload: Any) -> None:
             self.emit("tool_end", tool=_extract_tool_name(payload), ok=False)
 
+        def _on_tool_refused(payload: Any) -> None:
+            # Whoever watches has to see why the agent does not get on; the command itself stays out.
+            self.emit("tool_end", tool=_extract_tool_name(payload), ok=False, reason="refused")
+
         def _on_retry(payload: Any) -> None:
             attempt = payload.get("attempt_number", 1) if isinstance(payload, dict) else 1
             reason = str(payload.get("error_type", "")) if isinstance(payload, dict) else ""
@@ -151,6 +155,7 @@ class StreamJsonEmitter:
         _sub("tool.execute.start", _on_tool_start)
         _sub("tool.execute.finish", _on_tool_finish)
         _sub("tool.execute.error", _on_tool_error)
+        _sub("tool.refused", _on_tool_refused)
         _sub("retry.attempt", _on_retry)
         _sub("message.compaction_applied", _on_compaction)
         _sub("context.compacted", _on_compaction)

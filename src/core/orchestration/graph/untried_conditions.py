@@ -162,6 +162,15 @@ def is_scratch(name: str) -> bool:
     return bool(_SCRATCH.search(name.replace("\\", "/")))
 
 
+_OWN_NOTE = re.compile(r"(?:^|[\\/])\.codingAgent[\\/](?:TODO\.md|todo\.json|todo_goal\.txt|TASK_STATE\.md|ACTIVE\.md)(?:\.bak[.\d]*)?$")
+
+
+def is_own_note(name: str) -> bool:
+    """HL-10: a note that CodingAgent keeps for itself, such as its list of steps.
+    It is no part of the change: a reviewer called it a broken rule of the task."""
+    return bool(_OWN_NOTE.search(name))
+
+
 def files_of_the_run(orchestrator: Any) -> List[Tuple[str, Optional[str]]]:
     """``(name, text before the run)`` of each changed file; ``None``: it is new."""
     manager = getattr(orchestrator, "rollback_manager", None)
@@ -172,6 +181,7 @@ def files_of_the_run(orchestrator: Any) -> List[Tuple[str, Optional[str]]]:
     return [
         (str(item.path).replace("\\", "/"), str(item.content or "") if item.exists else None)
         for item in snapshots or []
+        if not is_own_note(str(item.path))
     ]
 
 
@@ -192,6 +202,7 @@ __all__ = [
     "changed_conditions",
     "files_of_the_run",
     "find_conditions",
+    "is_own_note",
     "is_scratch",
     "is_shown",
     "is_source",

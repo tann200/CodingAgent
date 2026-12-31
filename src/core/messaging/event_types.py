@@ -149,6 +149,14 @@ class ToolExecuteFinish(Event):
 
 
 @dataclass
+class ToolRefused(Event):
+    """A tool call that did not start: a rule, a mode or a missing yes stopped it (HL-9)."""
+
+    tool: str
+    tool_call_id: str
+
+
+@dataclass
 class ToolExecuteError(Event):
     """Published when a tool fails during execution."""
     session_update: str
