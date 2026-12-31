@@ -118,7 +118,7 @@ async def test_lint_and_security_together_stay_failed(tmp_path: Path) -> None:
     result = await _verify(
         tmp_path,
         before=_CLEAN,
-        after=_UNUSED_IMPORT + '\napi = "sk-abcdefghij0123456789abcd"\n',
+        after=_UNUSED_IMPORT + '\napi = "sk-' + 'abcdefghij0123456789abcd"\n',  # made up
     )
     vr = result["verification_result"]
     assert result["verification_passed"] is False
