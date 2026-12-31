@@ -5,7 +5,7 @@ For qwen4 in OpenCode, on the owner's Windows computer. Seven tickets that need 
 
 ## Rules
 
-1. New branch `feat/night-4` from `origin/main` (`cd313c7` or later). It has all your earlier work with the fixes of the review. Push after every ticket. Never `main`, never `review/night`.
+1. New branch `feat/night-4` from `origin/main` (the commit that has this file, or later). It has all your earlier work with the fixes of the review. Push after every ticket. Never `main`, never `review/night`.
 2. **Do not touch `tui/`**, `.github/`, `README.md`, `install.*` and `tests/e2e/`: Claude works there. If a ticket needs the window, write what it needs into the report.
 3. The rules of `AGENTS.md`, SEC-3 and SEC-4 hold: a program is started by `trusted_program(name)` or in the sandbox. No limit of a file size is raised, no linter rule switched off, no existing test changed to make it pass,
    no timeout made longer, nothing skipped.
