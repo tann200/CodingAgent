@@ -489,3 +489,247 @@ The regression the runs caught is gone from the final run: the fix
 with the branch pushed: D2–D7 done and reported, the one regression the
 full run caught fixed and pinned, work order 5 sent. The review of night 4
 — with behaviour — is the owner's, and pending.
+
+# Review of night 4 — 2026-12-31
+
+At the owner's direction: review the work codingagent did (D2–D7 of
+`feat/night-4`) and codingagent itself, fix any bugs, compare the
+sandboxing and dangerous-command handling with opencode, and use the
+basalt logs. Method: read every mechanism in full, run its tests, verify
+each claim empirically before writing it down. Every fix is test-first
+with the per-commit gates (`scripts/gates.py lint` + `types`, the four
+invariant suites, the pre-commit hooks). Nothing in `tui/`, `.github/`,
+`README.md`, `install.*` or `tests/e2e/` was touched — the other agent's
+window; where a fix would have needed it, the need is recorded here.
+
+Five commits, all on `feat/night-4`, pushed together with the docs entry
+that records them:
+
+| commit | what it fixes |
+|---|---|
+| `314a9d0e` | N1 — the long-command test pins the environment it needs (root cause below) |
+| `45e4c8ea` | the junction test pins that the removal never goes through the link |
+| `e12d6d64` | the unenforced-sandbox warning is platform-honest on Windows |
+| `f71c5107` | mistakes.py — the put-back restores the text read at apply time; `===`/`!==` are signs of their own |
+| `562646e3` | the F16 comment says what the code does |
+
+## The comparison the owner asked for — opencode vs CodingAgent
+
+**OpenCode** (docs fetched 2026-12-31, https://opencode.ai/docs/permissions/):
+no OS sandbox at all. Its shell scanner decomposes compound commands
+(Bash/Zsh/sh/PowerShell) and checks each subcommand against ordered
+allow/deny/ask rules — last match wins; the default is allow-all except
+`.env`; a command it cannot analyse goes to the user as one ask of the
+whole command; approvals are once/always/reject with durable
+project-scoped patterns. The docs state plainly that the shell runs with
+the host user's filesystem, process and network authority.
+
+**CodingAgent** is sandbox-first — the opposite polarity. bwrap/SBPL
+enforce filesystem and network on Linux/macOS; on Windows the Job Object
+backend (`src/tools/_sandbox_windows.py`) confines the process tree but
+**not** filesystem or network — verified on this machine: backend
+available, WSL not requested, `sandbox_enforces_fs_and_network()` False,
+`sandbox_available()` True, level "workspace". Where nothing is enforced,
+an unquoted operator is refused before any question (fail-closed) unless
+command chains are on; chains (FA26-19) decompose the command and run each
+step without a shell — the same decompose-and-check-each design as
+OpenCode's scanner.
+
+**Verdict.** Both designs are coherent; CodingAgent's is the stricter one:
+enforcement where the platform has it, refusal where it does not, and a
+question only for the decomposition it can actually perform. The
+comparison found one real bug — recorded below: the warning that told
+Windows users the Linux truth.
+
+**The basalt logs, honestly characterised.**
+`~/.cache/basalt/2b6e2668d86e1b56/engine.log` is serving metrics only —
+zero conversation content. The `.bcs` blobs are BASALTCV v2 binary,
+tokenized: no text extraction. `.codingAgent/session.db` holds only Dec
+24–29 runs. The comparison therefore rests on code and docs, not on log
+content; recorded so the claim is not overstated.
+
+## N1 — NIGHT-5's diagnosis was wrong; the fix pins the environment (`314a9d0e`)
+
+N1 said: a race between `say` and the permissions read. The investigation
+proved otherwise. On this machine — no enforced OS sandbox — preflight
+refuses an unquoted `&&` **before any question occurs**, which is by
+design (fail-closed; see the comparison above). The test read
+`harness.app.permissions` after `say`; the question it waited for never
+occurred, so no wait could ever have fixed it.
+
+Why the race hypothesis survived: the test file was added by the night-3
+merge (`cea2191f`) and **never ran in a green full run** — nobody had seen
+it pass, so its failure looked like an old race rather than a precondition
+that does not hold on this machine.
+
+The fix: the test pins `CODINGAGENT_COMMAND_CHAINS=1` via monkeypatch —
+the environment it needs for the question to occur — and its assertions
+are unchanged (a test strengthened to state its precondition, not
+weakened). Proof: 3/3 pass alone; its whole file plus `test_acp_approvals`
+pass in parallel (38 passed). NIGHT-5.md's N1 is marked fixed.
+
+**Lesson for the list.** Before believing a race, check that the
+behaviour's precondition holds on the machine; a test that has never run
+green cannot diagnose — the full run's marker filter and file selection
+decide which preconditions are ever exercised.
+
+## The sandbox warning was platform-blind (`e12d6d64`)
+
+The import-time "sandbox not enforced" warning named only the Linux/macOS
+backends, advised "install bwrap", and claimed FULL USER PRIVILEGES — on
+Windows, where the Job Object backend does confine the process tree (it
+just does not confine filesystem or network). A Windows user was told to
+install a program that cannot run there, and was more frightened than the
+truth requires.
+
+The fix: new `src/tools/_sandbox_warning.py` with
+`unenforced_sandbox_warning()` — Windows-with-Job-Object text that names
+what IS and is NOT confined and points at WSL2 for full enforcement;
+Windows-no-backend text; quiet (`None`) when WSL bwrap is requested and
+runnable, because then the warning would be false; the Linux text unchanged
+verbatim. The `sandbox.py` block calls it; the module stays net-zero at
+its 870 ceiling (the warning block was replaced, not appended to).
+
+Proof: `tests/unit/test_sandbox_warning_truth.py` — 4 tests, red for the
+right reason before the fix, green after; five real-user inputs verified
+against the text each platform path produces.
+
+## The junction test now pins what the ticket promises (`45e4c8ea`)
+
+D3's copy machinery promises the removal never touches the real project
+through the `node_modules` junction. The test now pins exactly that: the
+real project's `node_modules` survives the block. Empirically verified
+first — Python 3.11's `shutil.rmtree` handles Windows junctions correctly
+(removes the link, not the target) — so the pin documents a platform
+behaviour that a future Python or platform change could silently break.
+
+## mistakes.py — four findings; two fixed (`f71c5107`), two recorded
+
+1. **Fixed — `===` was `==` with a stray.** `==(?!=)` matched the second
+   `=` of `===` (and `!=(?!=)` the second `!` of `!==`), offering a broken
+   swap (`=!=`) and misstating the line. Now `(?<![=!])==(?!=)` and
+   `(?<!!)!=(?!=)`: `===` and `!==` offer nothing; a standalone `==`/`!=`
+   still offers its neighbour. The test
+   `test_a_triple_equals_is_not_a_double_equals_with_a_stray` pins both
+   halves — the night-3 lesson applied: the similar-right case stays. A
+   realistic TypeScript snippet verified: `===`, `!==` quiet; `==`, `!=`,
+   `>=`, `&&` still offered.
+
+2. **Fixed — a failed put-back read broke the one-mistake promise.** The
+   put-back loop re-read each touched file from the real project; on
+   `OSError` it `continue`d — leaving the previous file's last mistake in
+   the copy, so the file judged afterwards still carried it, and a failed
+   read of the file being given its next mistake silently skipped the
+   attempt. This is the same invariant D7's leak fix built, broken by a
+   second path through it. The put-back now writes the text read when that
+   file was given its mistake (an `originals` dict captured at apply
+   time), so however the read ends, every other file is the original text.
+   Regression `test_a_file_that_cannot_be_read_back_is_still_put_back`:
+   red before the fix (ran=3, noticed=3, unnoticed empty — one attempt
+   silently skipped, the next file judged with two mistakes at once),
+   green after (ran=4, noticed=2 for the file whose test exists, unnoticed
+   = both items of `other.py`, which no test calls). The D7 leak test
+   (`test_a_mistake_in_one_file_does_not_leak_into_another`) passes
+   unchanged — the fix must not break the case it was built for.
+
+3. **Recorded, not fixed — the unused `lines` parameter.**
+   `_python_mistakes` takes `lines` and never uses it (its body reads
+   `tokens` and `lineno`; the sibling `_other_mistakes` uses
+   `lines[lineno - 1]`). Left because the dispatch passes the same
+   positional shape to both language handlers; removing it from one makes
+   the two branches heterogeneous for no behaviour. A note, not a bug.
+
+4. **Recorded, not fixed — quoted paths with spaces.** `_green_tests`
+   splits a test command with `command.split()`, so
+   `pytest "my tests/test_x.py"` loses the path — `my` is not a test file
+   and `tests/test_x.py` is not on disk. The consequence is a green test
+   not credited: a possible false "nobody notices", never a wrong
+   "noticed". `shlex` was tried and rejected — posix mode eats Windows
+   backslashes, non-posix mode mishandles the quotes. The honest fix is a
+   quoting-aware splitter with tests over Windows paths: a later ticket,
+   not a night-4 bug — no command in the suite has a spaced path.
+
+## D4 — two fail-safe notes, recorded not fixed
+
+- **ruff exit 2 with partial modification.** `ruff check --fix` can modify
+  some files and still exit non-zero. The mechanism's own guards end this
+  defensibly: every changed file's bytes are snapshotted before the
+  repair, all checks run again afterwards, and only the new results count
+  — a previously-green check now red puts the bytes back. Recorded because
+  the exit code alone does not tell the whole story; the snapshot does.
+- **Cancellation during the re-run.** A cancel between the repair and the
+  completion of the re-run leaves the repaired files in place and reports
+  the run as cancelled, not as passed — the put-back path is never
+  reached, but nothing is claimed either. Fail-safe by design; recorded
+  for the record.
+
+## The F16 comment said what the code does not (`562646e3`)
+
+The F16 comment in `inference_loop.py` said the read-set reset is per
+task. The code resets per run (each message); the task boundary is
+`task_lifecycle.py`'s, and the knowledge set's lifetime is the regression
+the full run caught (`4502f598`). Comment-only fix: the comment now names
+both lifetimes and the pinning test. Two different resets, two different
+lifetimes — the prose had collapsed them.
+
+## What the review verified and left alone
+
+- D5's ACP settings/session mechanism, D6's scanner table and its "not
+  checked, never no findings" rule, and the D2/D3 wiring were read in
+  full; no bug found beyond what is recorded above. D6's seven-scanner
+  table matches the ticket's modes, and `scanners.py` runs every program
+  through `run_sandboxed` with `trusted_program` (SEC-4).
+- Night-3's lessons were applied to every fix: the ordinary case tried
+  first (the standalone `==`/`!=`, the leak test, the Linux warning text);
+  false alarms get the similar-right case pinned in the same test; caches
+  and sets record everything that can make them wrong (the `originals`
+  dict); what a user decides is never cut off (no assertion was weakened
+  anywhere).
+- SEC-3/SEC-4 hold everywhere: no new raw subprocess, no program by name
+  outside `trusted_program` or the sandbox.
+
+## TASKLIST statuses set by this review
+
+- FA26-F2 → done (`fe190ff4`, `4502f598`; on `feat/night-4`, unmerged).
+- FA26-F3 → done (`49979f97`, `b390f72a`; on `feat/night-4`, unmerged).
+- SM-1 … SM-8 stay open (NIGHT-5's N3); FA26-F8 stays open (N2);
+  NIGHT-5's N1 is marked fixed above.
+
+## The final canonical runs (the review's)
+
+The canonical command ran **twice** on the review's final code commit
+(`562646e3`), nothing else running; this review's docs edits (TASKLIST,
+NIGHT-5, this report) were applied to the working tree during the runs,
+and the documentation-contract suites passed in both.
+
+- **Run 1** — one failure listed:
+  `tests/unit/test_bash_relative_executable_resolution.py::test_real_spawn_relative_resolves_against_parent_cwd_absolute_does_not`.
+  The captured output truncated right after that FAILED line — the count
+  line was lost, as in night 4's final run — so "exactly one" is not
+  provable from it, and any further failure would have been lost to the
+  truncation. That is why run 2 was made. Alone after run 1: **3/3 pass**
+  (0.36 s, 0.28 s, 0.28 s).
+- **Run 2 — the verdict: two failed**, and the captured output ends at
+  the short summary listing exactly those two (the same truncation
+  pattern the closing note above records for night 4's final run; the
+  summary is the failure list; the count line was not captured, as
+  there). No other failure.
+  1. The same bash-resolution flake — **3/3 pass alone** (0.38 s,
+     0.28 s, 0.28 s), failed in parallel. Both results recorded per the
+     rule. Fourth consecutive full-run failure on this machine (night 4's
+     two runs plus these two) — recorded as a data point in NIGHT-5's N4.
+  2. `tests/e2e/test_tui_one_question.py::test_one_question_and_one_line[alt+n-Denied-size0]`
+     — on N4's list ("flaked in one of night 4's full runs"). **Not a
+     parallel-only flake**: alone it failed 1 of 3 (7.49 s fail; 7.63 s,
+     7.50 s pass), and a diagnostic loop passed 3 then failed the 4th on
+     the same assertion — after "Done." is visible,
+     `visible_text(app).count("Denied:")` is 0: the one-line denial is
+     not in the visible window (scrolled out or render lag). Both results
+     recorded per the rule. It is in `tests/e2e/` — the other agent's
+     window — so it is recorded for N4 ("wait on the event, not the
+     clock"), not fixed here.
+
+The review ends with the branch pushed: five fix commits, the docs entry,
+the TASKLIST statuses set, NIGHT-5 updated (N1 fixed; the N4 data points
+added), and this report complete. The owner's own review with behaviour
+remains the owner's.

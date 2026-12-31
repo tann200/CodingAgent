@@ -1,10 +1,11 @@
 # Work order 5, 2026-12-31
 
 Written by the night-4 agent at the owner's request: the tasks left after
-night 4, sent to be solved. The review of night 4 is pending — the owner
-will review it later with behaviour. The TASKLIST statuses (FA26-F2 and
-FA26-F3 are done on `feat/night-4`, unmerged) are set by that review, not
-by this file.
+night 4, sent to be solved. The review of night 4 was done on 2026-12-31
+(agent review at the owner's direction; its entry is in REPORT-4.md). The
+TASKLIST statuses (FA26-F2 and FA26-F3 are done on `feat/night-4`,
+unmerged) are set by that review. The owner's own review with behaviour
+remains the owner's.
 
 ## Rules
 
@@ -31,7 +32,18 @@ by this file.
 5. Windows machine: `PYTHONIOENCODING=utf-8` for python output; the sandbox
    falls back to plain subprocess with a warning — tests tolerate it.
 
-## N1 — The long command shown whole: the race deferred twice — P1
+## N1 — The long command shown whole: the race deferred twice — P1 — FIXED (314a9d0e)
+
+> **Fixed on 2026-12-31 by the review of night 4** (commit `314a9d0e` on
+> `feat/night-4`). The diagnosis below — a race between `say` and the
+> permissions read — was proven wrong: on a machine without an enforced OS
+> sandbox, preflight refuses an unquoted `&&` before any question occurs,
+> which is by design (fail-closed). The test now pins
+> `CODINGAGENT_COMMAND_CHAINS=1`, the environment it needs; its assertions
+> are unchanged. The test file was added by the night-3 merge (`cea2191f`)
+> and had never run in a green full run. 3/3 pass alone; its whole file plus
+> `test_acp_approvals` pass in parallel (38 passed). Proof in the review
+> entry of REPORT-4.md.
 
 `tests/unit/test_review_of_night_3.py::test_a_long_command_is_shown_whole_before_the_yes`
 fails 3/3 alone on this machine — at `origin/main` (`d0fe71f8`, recorded in
@@ -67,7 +79,24 @@ The canonical parallel full run flakes tests that pass alone on this
 machine (REPORT-3 and REPORT-4 record the practice):
 
 - `tests/unit/test_bash_relative_executable_resolution.py::test_real_spawn_relative_resolves_against_parent_cwd_absolute_does_not`
-  — failed in both of night 4's full runs, 3/3 pass alone in ~0.3 s.
+  — failed in both of night 4's full runs, 3/3 pass alone in ~0.3 s. The
+  review of night 4 flaked it twice more (2026-12-31, 3/3 pass alone each
+  time: 0.36/0.28/0.28 s and 0.38/0.28/0.28 s): **four consecutive full
+  runs** on this machine. The observed failure is `FileNotFoundError
+  (WinError 2)` from `CreateProcess` on the relative spawn; the cause is
+  not identified — the test's own copy-and-spawn is deterministic alone —
+  so root-cause it before giving it a stable form, or record why it must
+  stay a flake.
+- `tests/e2e/test_tui_one_question.py::test_one_question_and_one_line[alt+n-Denied-size0]`
+  (listed in the group below) — flaked again in the review of night 4's
+  full run (2026-12-31), and **alone too**: 1 of 3 alone runs failed
+  (7.49 s), 3 passes then a failure on a 4th diagnostic try — the same
+  assertion each time: after "Done." is visible,
+  `visible_text(app).count("Denied:")` is 0, so the one-line denial is
+  not in the visible window (scrolled out or render lag). Not a
+  parallel-only artifact: when its turn comes, wait on the event the
+  denial renders, not the clock. `tests/e2e/` is the other agent's
+  window.
 - `tests/e2e/test_tui_served_model.py::test_the_saved_model_is_there_nothing_happens`
   and `tests/unit/test_provider_settings_retry.py::test_connect_dialog_keeps_draft_until_saved[True]`
   and `tests/e2e/test_tui_one_question.py::test_one_question_and_one_line[alt+n-Denied-size0]`
