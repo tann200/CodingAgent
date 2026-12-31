@@ -51,6 +51,7 @@ from src.core.orchestration.run_log import log_event
 from src.core.quality import proof
 from src.core.quality import stable as _stable
 from src.core.quality.project_copy import CopyError, project_copy
+from src.core.security.redaction import redact_secrets
 
 #: At most eight mistakes are tried (D7 item 1).
 _MOST_MISTAKES = 8
@@ -502,7 +503,7 @@ def _request(unnoticed: Sequence[Unnoticed]) -> str:
     if not unnoticed:
         return ""
     listed = "\n".join(
-        f"- {item.path}:{item.line}: {item.description} every test still passes"
+        f"- {item.path}:{item.line}: {redact_secrets(item.description)} every test still passes"
         for item in unnoticed[:_MOST_ASKED]
     )
     return (

@@ -258,6 +258,36 @@ def test_the_project_is_left_byte_for_byte(tmp_path, monkeypatch):
     assert _fingerprints(tmp_path) == before
 
 
+def test_a_secret_in_the_value_is_not_in_the_ask(tmp_path, monkeypatch):
+    """The description names the return value; when that value is a
+    key-shaped literal, the ask carries the redacted form, not the key."""
+    key = "sk-" + "a1b2c3d4e5f6g7h8i9j0"  # key-shaped: 20 alphanumeric after sk-
+    before = "def token():\n    return True\n"
+    after = f'def token():\n    return "{key}"\n'
+    (tmp_path / "calc.py").write_text(after, encoding="utf-8")
+    (tmp_path / "tests").mkdir(exist_ok=True)
+    (tmp_path / "tests" / "test_calc.py").write_text(
+        "from calc import token\n\n\ndef test_imports():\n    assert callable(token)\n",
+        encoding="utf-8",
+    )
+    orch = _orch(tmp_path, _snap("calc.py", before), _snap("tests/test_calc.py", None, False))
+    _thorough(monkeypatch)
+    history = [
+        {"role": "user", "content": "return the token"},
+        _call("c1", "edit_file", path="calc.py", old_string="return True",
+              new_string=f'return "{key}"'),
+        _reply("c1", {"ok": True}),
+        _call("c2", "write_file", path="tests/test_calc.py", content="x"),
+        _reply("c2", {"ok": True}),
+        _call("c3", "run_tests", test_files=["tests/test_calc.py"]),
+        _reply("c3", {"status": "ok"}),
+    ]
+    request = mistakes.mistakes_step(orch, history, "return the token")
+    assert request is not None, "the return is not tried by any test"
+    assert "[REDACTED]" in request
+    assert key not in request
+
+
 def test_the_step_is_asked_through_the_graph(tmp_path, monkeypatch):
     """The wiring: ``_missing`` carries the mistakes request once, like every
     other fact step."""
