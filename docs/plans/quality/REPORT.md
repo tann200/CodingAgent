@@ -1803,14 +1803,56 @@ dialog tests of the first run passed in this run.
   failing here) and the single cause is not reproduced yet. A failure in
   the TUI e2e files does not hold up the push (owner, 2026-12-31).
 
+## Q4 — A bug report is a result — done (2027-01-01)
+
+A run may end with a bug report instead of a fix, and the receipt says
+"Bug found", not "failed". Delivered in three commits on `feat/night-5`,
+44 named tests, each red before its code:
+
+- `f1f22d10` — the report store and the CLI: `src/core/orchestration/bugs.py`
+  writes `.codingAgent/bugs/N.md` (steps, expected, seen, proof, the
+  smallest example, where in the code, how bad) and `N.json`.
+  `record_bug` fails closed on a missing or blank field — a report without
+  proof is not a result — and leaves secrets out of every field.
+  `codingagent --bugs` lists, `--bugs N` goes on as a task,
+  `--bugs "N done"` closes, `--bugs N --jira` prints the report for Jira.
+  (`tests/unit/test_bug_reports.py`, 17 tests.)
+- `503df00e` — the terminal outcome: `classify_terminal_outcome` returns
+  `"bug-found"` for a verified report.  The red test that proves the bug no
+  longer blocks, but the report excuses it and nothing else: explicit
+  errors, an unconfirmed settlement, stale tests and missing checks still
+  block; cancellation and rollback failure still win.  The ACP receipt says
+  "✓ Bug found" and names the bug file; the headless classifier reports
+  complete — a reported bug does not force the run to failed.
+  (`tests/unit/test_bug_found_result.py`, 13 tests; the DP-10
+  outcome-space pin updated to the new member.)
+- `2f55fc89` — the claim check: `src/core/orchestration/bug_claim.py`, the
+  settlement hook in `finalize_node.py`.  The claim is read from the final
+  answer and accepted only on evidence: a test that existed before the run
+  or follows from the task fails with the unchanged product — the FA26-15
+  comparison, with the claim's own tests kept as the claim and the product
+  files reverted to their pre-edit content.  The trap is pinned: a task
+  that asks for the repair is not finished with a report.  A refused claim
+  says why in the receipt; private mode writes nothing.
+  (`tests/unit/test_bug_claim.py`, 14 tests, real pytest mini-projects and
+  the finalize integration.)
+
+**Open.** The TUI reflection — the receipt's own colour and words and the
+`/bugs` command — is TUI-39, the other agent's window (`tui/`).  The
+parity test `test_the_receipt_words_are_the_terminal_s_own` pins the two
+wordings together.
+
 ## Open items and the queue after R1 — 2026-12-30
 
-- **Next: S8** (a project is set up by itself): the profile found in the
-  background at the first opening, the empty-folder questions, the points
-  that are added when a stricter profile appears, `/project`. The Q9
-  forward reference is built (S7 item 4: the skill excerpt, at most 30
-  lines); Q9 still owns replacing the skill content and updating the
-  `_STEP_OF` section table with it.
+- **Queue — updated 2027-01-01.** S8 and S9 are done (their sections
+  above). The remaining quality rows: Q7 (`codingagent quality`), Q9 (the
+  three skills — `test-design`, `security-review`, `bug-report`; the old
+  `security_review` skill is replaced, not doubled), Q10 (two leftovers;
+  its `/mcp` screen is the other agent's window) — QA-3. Q4 is done (the
+  section above); its TUI reflection is TUI-39. Q8 needs the owner's
+  benchmark. The Q9 forward reference is built (S7 item 4: the skill
+  excerpt, at most 30 lines); Q9 still owns replacing the skill content and
+  updating the `_STEP_OF` section table with it.
 - **TUI tickets (owner, 2026-12-30).** Division: qwen4 finishes R1 first;
   the owner takes TUI-21 (approval shown twice, fills half of a small
   window), TUI-22 (typing `/` shows no list of commands) and TUI-23 (the
