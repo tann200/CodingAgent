@@ -143,8 +143,18 @@ def _push(server: Any, *replies: dict) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_long_command_is_shown_whole_before_the_yes(tmp_path: Path) -> None:
+async def test_a_long_command_is_shown_whole_before_the_yes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     command = "echo " + "a" * 230 + " && rm important.txt"
+    # The question is only reached when the operator survives preflight.  On a
+    # machine without an enforced OS sandbox (always on Windows) that needs
+    # command chains on (FA26-19): otherwise preflight refuses the command
+    # before any question, and the run ends with a tool error.  On an enforced
+    # machine "&&" is safe inside the sandbox (SAFE_SANDBOX_OPERATORS) and
+    # this setting changes nothing.  The question shows the whole command
+    # either way — that is what this test is about.
+    monkeypatch.setenv("CODINGAGENT_COMMAND_CHAINS", "1")
     async with _agent(tmp_path, trusted=True) as harness:
         (harness.repo / "important.txt").write_text("x")
         await harness.start_session()
