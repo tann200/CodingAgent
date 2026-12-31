@@ -1453,6 +1453,14 @@ With this few runs, small differences are noise. Write down the numbers, not onl
 - **Output:** a table of causes per model, what OC did differently, and a proposed order for SM-5 to
   SM-8. Fix `harness_lost` cases first, as new tasks.
 - **Trap:** quote evidence (file and line) for every label. If unsure, write `unclear`.
+- **Started 2026-12-31 on `feat/night-5`:** the known case and every failed
+  CA-vs-OC run that exists (qwen4-35b faceoff and both reruns, gemma-12b
+  schema4; 9B has no data) are analyzed in
+  `docs/analysis/2026-12-31-sm4-why-runs-fail.md`: one cause per run with
+  evidence, the ranking, and the proposed order (SM-6 first — `too_narrow`
+  is the only cause class with no fix in flight). SM-3's fair-baseline
+  table extends the record when the owner runs it; rerun2-15471's chain is
+  `unclear` pending a receipt-level trace.
 
 ### SM-5 — Do every numbered requirement (TG-34)
 
