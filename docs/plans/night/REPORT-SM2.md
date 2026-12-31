@@ -314,3 +314,35 @@ run alone per the flake rule (results recorded below):
 
 Everything else in the four offline suites passed. The full-run verdict for
 SM-2: green modulo the two recorded pre-existing flakes.
+
+## 12. The two flakes: fixed (2026-12-31, `feat/night-5`)
+
+At the owner's direction ("fix the found issues"), both pre-existing
+flakes of §11 are fixed on `feat/night-5`:
+
+1. Provider-settings mount race — `e9da2891`: `answer_is_known`
+   (`tui/tui_src/ui/calm_view.py`) guards its `#sb_provider` read like its
+   sibling `is_in_use` and returns `False` while the bar is not mounted.
+   Regression test in `tests/unit/test_provider_settings_retry.py` (a real
+   empty-screen App raises the exact recorded `NoMatches`; `is_in_use`
+   stays quiet, pinning the sibling pattern).
+   `test_connect_dialog_keeps_draft_until_saved` ran 20/20 stable after
+   the fix.
+2. Bash relative-executable flake — `a9813d7a`: root-caused as N4 asked
+   before a stable form. `main()` leaks `NoDefaultCurrentDirectoryInExePath`
+   into the worker process with a bare `os.environ` write and never
+   restores it; under `--dist loadfile` a `main()`-calling test runs
+   earlier on the same worker in the full runs, and Windows then stops
+   resolving the relative executable against the current folder — the
+   recorded `WinError 2`. Fix: a conftest isolation fixture restores the
+   session-start environment after every test; the test delenvs the rule
+   so its premise (the default Windows rule) holds whatever the session
+   started with. Pin test in `test_programs_of_the_project.py` reds
+   `'1' == None` without the fixture. The named test: red for the right
+   reason after a `main()`-calling test in the same process, 3/3 pass
+   alone after.
+
+Final full run (the night command, nothing else running) on `a9813d7a`:
+`EXIT=0`, every suite at 100%, no failure or error in the progress output;
+the count line was lost to the same capture truncation the previous runs
+recorded. Neither §11 flake recurred.

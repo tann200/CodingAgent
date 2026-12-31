@@ -87,6 +87,22 @@ machine (REPORT-3 and REPORT-4 record the practice):
   not identified — the test's own copy-and-spawn is deterministic alone —
   so root-cause it before giving it a stable form, or record why it must
   stay a flake.
+
+  > **Fixed 2026-12-31 on `feat/night-5`** (`a9813d7a`, at the owner's
+  > direction): root-caused and given a stable form. `main()` sets
+  > `NoDefaultCurrentDirectoryInExePath` with a bare `os.environ` write
+  > and never restores it; under `--dist loadfile` a `main()`-calling
+  > test runs earlier on the same worker in the full runs, the rule
+  > leaks, and Windows stops resolving the relative executable against
+  > the current folder — the exact `WinError 2`. A conftest isolation
+  > fixture restores the session-start environment after every test, and
+  > the test delenvs the rule so its premise holds whatever the session
+  > started with. Red first: the named test failed with the exact
+  > WinError 2 after a `main()`-calling test in the same process; the pin
+  > test in `test_programs_of_the_project.py` reds `'1' == None` without
+  > the fixture; the named test ran 3/3 alone after. The provider entry
+  > in the third bullet below is closed by `e9da2891`: the mount race it
+  > hit is the SM-2 flake, fixed in `answer_is_known`.
 - `tests/e2e/test_tui_one_question.py::test_one_question_and_one_line[alt+n-Denied-size0]`
   (listed in the group below) — flaked again in the review of night 4's
   full run (2026-12-31), and **alone too**: 1 of 3 alone runs failed
