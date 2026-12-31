@@ -747,7 +747,7 @@ OpenCode downloaded the upstream fix in all four cells and CodingAgent did in on
 | FA26-F1 / P2 / done | GAP: no nudge to finish as the turn budget runs out. | `tests/unit/test_turn_budget_convergence_nudge.py` | FA26-F4 |
 | FA26-F8 / P3 / done (`3a151d91`) | BUG: the `write_file` diff shows the text before formatting. | `tests/unit/test_write_receipt_matches_disk.py` | — |
 | FA26-10 / P3 / done, reviewed 2026-12-29 | BUG: `FileDeleted` is never published; the delete branch is unreachable. | `tests/unit/test_file_deleted_event.py` | FA26-5 |
-| FA26-7 / P3 / open, recorded: 69 places read `ok` | BUG: failed tools return `ok: true` around `status: error`. | `tests/unit/test_tool_result_ok_consistency.py` | — |
+| FA26-7 / P3 / done (`f92dfa1e`, left as it is by the ticket's rule) | BUG: failed tools return `ok: true` around `status: error`. The reader check found 69 bare reads across 41 files (>10): the shape stays and is pinned; readers that need the truth check `status` beside `ok`; changing it is a ticket of its own. | `tests/unit/test_tool_result_ok_consistency.py` | — |
 | FA26-14 / P3 / done, reviewed 2026-12-29 | BUG: a deleted file stays marked as deleted after it is re-created (FA26-5 follow-up). | new case in `tests/unit/test_verification_after_scratch_cleanup.py` | FA26-5 |
 | FA26-15 / P0 / done (455bf94) | BUG: tests that already failed before the edit make verification fail and roll back a good fix. | `tests/unit/test_preexisting_test_failures.py` | FA26-11 |
 | FA26-16 / P2 / done (`f583c595`, part of FA26-21) | BENCH: a CodingAgent run that hits the time limit leaves no record of what it did. | new test in `tests/unit/test_bench_network_isolation.py` | FA26-12 |
@@ -1331,6 +1331,9 @@ code also has on that host. It was not run on Windows.
   The TUI already listens for this event.
 - **7:** set `ok` to false when the inner `status` is `error` or `failed`, in one place in the
   pipeline. Check all readers of `ok` first; stop and report if many depend on the old form.
+  Done 2026-12-29 (`f92dfa1e`): the check found 69 bare reads across 41 files, so per the rule
+  the shape is left as it is and pinned by `tests/unit/test_tool_result_ok_consistency.py`;
+  truth-readers check `status` beside `ok`.  Changing `ok` itself is a ticket of its own.
 - **9:** in `TestOcPromptDelivery`, stub the OpenCode lookup.
 - **14:** in `_record_file_side_effects`, remove the path from `_session_deleted_files` on any
   other successful write. Today a file that is deleted, re-created and then lost outside
