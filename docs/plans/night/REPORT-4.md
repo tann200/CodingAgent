@@ -381,3 +381,95 @@ The regression test was red for the right reason before the fix
 **Open.** None for D7. The pre-existing flake list is unchanged
 (`test_review_of_night_3.py::test_a_long_command_is_shown_whole_before_the_yes`
 — left for the ACP/TUI ticket per the D3 entry).
+
+## The full runs, the one regression they caught, and the tickets sent
+
+**Full runs.** The canonical command
+(`python -m pytest tests/unit tests/integration tests/acceptance tests/e2e
+-q -n auto --dist loadfile -p no:cacheprovider -p no:logging --timeout=180
+-m "not real_llm and not strata and not basalt and not quarantine"`) ran
+twice during the night. On `b906fca0`: six failures — the pre-existing
+`test_review_of_night_3` race plus five more. On `bc47007e`: three —
+`test_review_of_night_3`, `test_bash_relative_executable_resolution`, and
+`test_tui_says_what_is_true`. Three of the six passed in the second run:
+parallel-only flakes. The three persistent ones were run alone three times
+each, per the rule:
+
+- `test_bash_relative_executable_resolution.py::test_real_spawn_relative_…`:
+  **3/3 pass alone** (0.34 s, 0.28 s, 0.39 s); failed in parallel in both
+  runs — a parallel-only flake, both results recorded.
+- `test_review_of_night_3.py::test_a_long_command_is_shown_whole_before_the_yes`:
+  **3/3 fail alone** (4.56 s, 4.54 s, 4.52 s) — pre-existing: the D3 entry
+  recorded 3/3 alone at `origin/main` too. Sent as N1.
+- `test_tui_says_what_is_true.py::test_a_question_after_a_change_did_not_change_anything`:
+  **3/3 fail alone** (40.16 s, 40.04 s, 39.94 s — always the 30 s wait),
+  but **passes at `origin/main`** (14.33 s, and 12.20 s on a clean
+  worktree re-check) — a night-4 regression. Night 4 touched neither
+  `tui/` nor `tests/e2e/`, so the cause is in `src/`.
+
+**The regression: the knowledge set lived per message, not per task — found
+by the full run, fixed in `4502f598`.** A bisect over clean worktrees:
+`d0fe71f8` passes (12.20 s); `fe190ff4` fails (41.33 s); every branch
+commit after fails the same (802b9550, 49979f97, 51dc9e22, 1cd4ba3a,
+4fca27e5 — 40.5–41.3 s each). The mechanism: `run_agent_once_impl` runs
+per message; its F16 reset clears `_session_read_files`, and D2 added
+`_session_authored_files = set()` beside it — but the set the knowledge
+replaced, `_session_modified_files`, is cleared **per task** only
+(`task_lifecycle.py`). The TUI-20 journey (write `notes.txt` in message 1,
+rewrite it in message 3 of the same conversation) then found the file
+neither read nor written in the new message: `write_file` on an existing
+file is never a surgical preview edit, so the pipeline refused it ("must
+read before writing"), the tool errored, the scripted answer ended the
+run — and the receipt showed `files: []` with `checks_passed:
+['security']` (the call count kept the checks), exactly the failing
+receipt. The fix: the per-run reset clears the read set only; the
+knowledge set lives as long as the task — like the set it replaced — and
+is restored with the session. `version_matches` still refuses a file the
+project changed between the two messages, so D2's trap holds; the
+regression test pins both halves.
+
+**The ticket's wording versus the pinned journey — the deviation, stated.**
+D2 item 4 said: "Clear the new set wherever `_session_read_files` is
+cleared (`inference_loop.py`, `task_lifecycle.py`)." Implemented
+literally, that broke the later-message rewrite, which
+`tests/e2e/test_tui_says_what_is_true.py` pins (Claude's window, not
+changeable from here). When a set replaces another set, it inherits the
+replaced set's lifetime unless a test says otherwise; no test did. The
+behaviour wins, the deviation is recorded here, and the lifetime is now
+pinned by `test_write_knowledge_outlives_one_message`.
+
+**Proof of the fix.** The regression test was red before the fix for the
+right reason ("the per-run reset cleared the knowledge set: a file written
+in one message is unknown in the next message of the same task") and green
+after. The e2e journey passes alone (10.71 s) and its whole file passes
+(3 passed). D2's done-when suites — `test_session_write_read_before_write`,
+`test_mutating_tool_guardrails`, `test_turn_undo` — are green without a
+change (32 passed, 1 skipped: the known Windows link-rights skip at
+`test_turn_undo.py:136`). The callers of `run_agent_once_impl`
+(`test_deferred_init`, `test_hook_registry`) pass: 32 passed, 1 skipped.
+Changed area and the four invariant suites: 42 passed. `scripts/gates.py
+lint` and `types`: all gates passed. `git status --short --ignored tests/`
+after the commit: only `__pycache__`.
+
+**The lesson, for the review's list.** "The usual case was not tried":
+rewriting your own file in a later message was not among D2's five
+test-first inputs, and the per-ticket gates never run `tests/e2e/` (only
+the one-answer pin) — so only the full run caught it. This is exactly
+night 3's finding: the full run catches what the per-ticket gates do not
+cover. The review of night 3 also said a cache must record everything
+that can make it wrong; the same belongs to a set that replaces another:
+its lifetime is part of its contract.
+
+**The tickets sent** (the owner's request, 2026-12-31):
+`docs/plans/night/NIGHT-5.md` (commit `de43afb5`) — N1 the long-command
+race, deferred twice (P1); N2 FA26-F8, the diff before formatting (P3,
+TASKLIST entry); N3 the SM sequence in its documented working order (P0
+then P1), with the note that SM-1's first step (D1) was done elsewhere and
+never landed on `main`; N4 the parallel-full-run flake list (P2). What is
+not a ticket: the regression (fixed, `4502f598`) and the TASKLIST
+statuses (set by the review of night 4, which is pending — the owner will
+review later with behaviour).
+
+**The final canonical run** follows on the commit carrying this entry,
+nothing else running; its result is appended in the closing note below (a
+docs-only commit after it — the code state is identical).
