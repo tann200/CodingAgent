@@ -280,6 +280,21 @@ more starts and the test notes say so; a test that always fails or needs
 the network is not unstable. The test notes carry "ran 3 times, always the
 same" or the reason it was not checked.
 
+`src/core/quality/scanners.py` runs the security scanners that are installed
+on the computer — Bandit, Semgrep, Trivy, `npm audit`, pip-audit,
+osv-scanner, govulncheck, one table line each — over the files the run
+changed, and the same scanners over the texts before (a temporary folder
+from the step journal). Only new findings count; the old ones are one number
+in the test notes. New high/medium findings are the `scanners` step: at most
+five, worst first. The user's `scanners` setting (`local`, `online`, `off`)
+decides which run: the online ones send the package list away. 120 seconds
+for all together; a scanner that did not run, is not readable or is not
+there is "not checked" in the notes, never "no findings". The answer of a
+scanner is outside text: cut, stripped of control characters, redacted; an
+exit code other than 0 is read as the JSON says, not as the code. An
+untrusted project brings no Semgrep rules of its own; tests are left out.
+Called from `quality_steps.py`; the graph file holds no scanner logic.
+
 `src/core/quality/weak_tests.py` reads the tests a run added for the six ways
 a test can pass and still prove little — no check, a mock of the code under
 test, an expected value the function under test computes, a dependence on the

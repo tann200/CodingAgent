@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 from src.core.io_utils import is_private_mode
 from src.core.orchestration.graph.untried_conditions import files_of_the_run, is_source, is_test
 from src.core.quality.proof import _CACHE as _PROOF_CACHE
+from src.core.quality.scanners import _CACHE as _SCANNERS_CACHE
 from src.core.quality.stable import _CACHE as _STABLE_CACHE
 from src.core.security.change_review.areas import areas_of_the_run
 from src.core.security.change_review.scenarios import scenarios_of_the_run
@@ -277,6 +278,30 @@ def build_test_notes(orchestrator: Any, *, task: str = "", history: Sequence[Map
                 f"- The stability of the new tests was not checked: "
                 f"{why or 'the reason was not recorded'}."
             )
+    # D6: the installed scanners — what they found, or why they did not run.
+    # Never "no findings" for a program that did not run.
+    known_scanners = getattr(orchestrator, _SCANNERS_CACHE, None)
+    if isinstance(known_scanners, tuple) and len(known_scanners) == 3 and known_scanners[0] == getattr(orchestrator, "_step_snapshot_id", None):
+        report = known_scanners[2]
+        scanners_status = str(getattr(report, "status", "") or "")
+        if scanners_status not in ("off", "idle"):
+            scanners_ran = int(getattr(report, "ran", 0) or 0)
+            if scanners_ran:
+                tested.append(
+                    f"- The installed scanners ran: {len(getattr(report, 'new', ()) or ())} "
+                    f"new finding(s), {int(getattr(report, 'old', 0) or 0)} old."
+                )
+            unchecked_items = [
+                redact_secrets(str(item))[:200]
+                for item in list(getattr(report, "unchecked", ()) or ())[:5]
+            ]
+            if not scanners_ran and not unchecked_items:
+                why = redact_secrets(str(getattr(report, "reason", "") or ""))[:300]
+                not_tested.append(
+                    f"- Not checked: the installed scanners — {why or 'they did not run'}."
+                )
+            for item in unchecked_items:
+                not_tested.append(f"- Not checked: the installed scanners — {item}.")
     if not not_tested:
         not_tested.append("- (none)")
 
