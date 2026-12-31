@@ -470,6 +470,22 @@ not a ticket: the regression (fixed, `4502f598`) and the TASKLIST
 statuses (set by the review of night 4, which is pending — the owner will
 review later with behaviour).
 
-**The final canonical run** follows on the commit carrying this entry,
-nothing else running; its result is appended in the closing note below (a
-docs-only commit after it — the code state is identical).
+**Closing note — the final canonical run.** The command above ran on
+`94cb77ba` with nothing else running (this note is appended in a docs-only
+commit after it; the code state is identical). **Two failed**, and the
+run's captured output ends at the short summary listing exactly those two:
+
+1. `test_review_of_night_3.py::test_a_long_command_is_shown_whole_before_the_yes`
+   — the pre-existing race: 3/3 alone, and at `origin/main` too (the D3
+   entry). Sent as N1; not a night-4 failure.
+2. `tests/e2e/test_tui_every_option.py::test_the_context_limit_reaches_the_agent_and_the_window`
+   — passed in both earlier full runs; failed here at the 5 s wait for the
+   settings screen to close after Save; **3/3 pass alone** (13.99 s, 13.84 s,
+   13.86 s) — a parallel-only flake, both results recorded per the rule.
+   Added to the N4 flake list in this commit.
+
+The regression the runs caught is gone from the final run: the fix
+(`4502f598`) holds in the parallel context, not only alone. The night ends
+with the branch pushed: D2–D7 done and reported, the one regression the
+full run caught fixed and pinned, work order 5 sent. The review of night 4
+— with behaviour — is the owner's, and pending.

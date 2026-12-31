@@ -72,6 +72,9 @@ machine (REPORT-3 and REPORT-4 record the practice):
   and `tests/unit/test_provider_settings_retry.py::test_connect_dialog_keeps_draft_until_saved[True]`
   and `tests/e2e/test_tui_one_question.py::test_one_question_and_one_line[alt+n-Denied-size0]`
   — flaked in one of night 4's full runs, passed in the next.
+- `tests/e2e/test_tui_every_option.py::test_the_context_limit_reaches_the_agent_and_the_window`
+  — flaked in night 4's final full run at the 5 s wait for the settings
+  screen to close after Save; 3/3 pass alone (~14 s).
 - The two recorded CPU-contention tests:
   `test_display_settings_failure_keeps_dialog_open` and
   `test_hello_creates_no_project_and_asks_nothing`.
