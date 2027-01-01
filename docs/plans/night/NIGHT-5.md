@@ -86,6 +86,11 @@ the abliterated model and verified live in both forms. The record is
 `docs/measurements/2027-01-01-sm3-fair-baseline-dev-partial.md`; the rerun
 needs the owner's go (the earlier go was for the first run).
 
+The owner gave the go the same night: the rerun launched 2027-01-01T04:24 at
+`ee3b37a5`, its OC connectivity preflight passed at minute zero — the fix
+verified — and the 72-run dev split is running (console log:
+`C:/Users/Kasutaja/opencode-bench/sm3_rerun_console.log`).
+
 ## N4 — The parallel full run flakes — P2
 
 The canonical parallel full run flakes tests that pass alone on this

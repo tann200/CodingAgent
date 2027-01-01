@@ -140,7 +140,9 @@ Plus the owner's config updates (§3.1), outside the repo.
 
 1. The preflight is committed (`a35b8bdf`) — done.
 2. The owner's go — the rule is to never start a benchmark without the owner;
-   the earlier go was for the first run.
+   the earlier go was for the first run. Given 2027-01-01; the rerun launched
+   04:24 at `ee3b37a5` — the OC connectivity preflight passed at minute zero,
+   and the 72-run dev split is in progress.
 3. Dev split, `--repeats 3`, `PYTHONIOENCODING=utf-8 PYTHONUTF8=1`.
 4. The vault self-heals: the next `bench_real_issues.py` start runs
    `vault.restore_all()` first and refuses cells only if restoration fails;
