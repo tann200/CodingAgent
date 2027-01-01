@@ -481,6 +481,20 @@ def test_ca_cell_env_names_the_export_dir_outside_the_workspace(
     assert bri._ca_cell_env()["CODINGAGENT_PRE_ROLLBACK_EXPORT"] == "somewhere/else"
 
 
+def test_ca_cell_env_carries_the_model_allowlist(tmp_path):
+    """The GLM-flash bench (owner, 2027-01-01): the CA cell's own model call
+    goes to the remote endpoint, so the FA26-12 block must not catch it --
+    the allowlist extends NO_PROXY with the endpoint's host only.  The
+    basalt condition derives an empty allowlist (the 127.0.0.1 default
+    already covers it) and stays byte-identical.
+    """
+    ws = tmp_path / "ws"
+    env = bri._ca_cell_env(ws, allow_hosts=["integrate.api.nvidia.com"])
+    assert "integrate.api.nvidia.com" in env["NO_PROXY"].split(",")
+    assert env["HTTP_PROXY"] == bri.faceoff.NET_BLOCK_PROXY
+    assert bri._ca_cell_env(ws)["NO_PROXY"] == "127.0.0.1,localhost"
+
+
 def test_overlay_copies_exported_files_preserving_paths(tmp_path):
     exp = tmp_path / "export"
     (exp / "src" / "pkg").mkdir(parents=True)

@@ -425,13 +425,18 @@ def _pre_rollback_export_dir(ws: Path) -> Path:
     return ws.parent / f"{ws.name}_pre_rollback_export"
 
 
-def _ca_cell_env(ws: Optional[Path] = None) -> Dict[str, str]:
+def _ca_cell_env(ws: Optional[Path] = None,
+                 allow_hosts: Optional[List[str]] = None) -> Dict[str, str]:
     """Child env for a CA cell: output hardening + FA26-12 network block.
 
     FA26-F7: with *ws*, ``CODINGAGENT_PRE_ROLLBACK_EXPORT`` names the
     pre-rollback export directory beside the workspace; an inherited
     operator value can never redirect it.  Without *ws* the env is
     untouched (test callers and the no-workspace paths).
+
+    *allow_hosts* extends the block's NO_PROXY with a remote model
+    endpoint's hosts (the GLM-flash bench, owner 2027-01-01); a basalt run
+    passes nothing and the condition is byte-identical.
     """
     env = {
         **os.environ,
@@ -454,7 +459,7 @@ def _ca_cell_env(ws: Optional[Path] = None) -> Dict[str, str]:
         "LLM_PROVIDER_FALLBACK_ENABLED": "0",
         # FA26-12: network isolation block, same constants as the OC side;
         # set last so an inherited proxy can never leak into the cell.
-        **faceoff._net_block_vars(),
+        **faceoff._net_block_vars(allow_hosts),
     }
     if ws is not None:
         env["CODINGAGENT_PRE_ROLLBACK_EXPORT"] = str(_pre_rollback_export_dir(ws))
@@ -463,7 +468,8 @@ def _ca_cell_env(ws: Optional[Path] = None) -> Dict[str, str]:
 
 def run_ca_cell(ws: Path, prompt: str, *, provider: str, model: str,
                 timeout: int,
-                artifacts_dir: Optional[Path] = None) -> Dict[str, Any]:
+                artifacts_dir: Optional[Path] = None,
+                allow_hosts: Optional[List[str]] = None) -> Dict[str, Any]:
     """One CA cell: mirrors faceoff.run_codingagent with the permissive cmd."""
     cmd = build_ca_cmd(ws, prompt, provider, model)
     t0 = time.monotonic()
@@ -472,7 +478,7 @@ def run_ca_cell(ws: Path, prompt: str, *, provider: str, model: str,
     artifacts_dir.mkdir(parents=True, exist_ok=True)
     out_path = artifacts_dir / "stdout.log"
     err_path = artifacts_dir / "stderr.log"
-    env = _ca_cell_env(ws)  # FA26-F7: the cell's export dir beside the ws
+    env = _ca_cell_env(ws, allow_hosts)  # FA26-F7: export dir beside the ws
     rc, timed_out = faceoff._run_process_tree(
         cmd, cwd=faceoff.REPO_ROOT, env=env, timeout=timeout,
         stdout_path=out_path, stderr_path=err_path,
@@ -829,6 +835,11 @@ def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
     packed away; they are readable only while the harness itself needs them.
     """
     rid = inst["id"]
+    # The GLM-flash bench (owner 2027-01-01): a remote model endpoint needs
+    # its host in NO_PROXY or FA26-12's block catches the harnesses' own
+    # calls to it (the preflight proved ECONNREFUSED at minute zero).  A
+    # basalt run derives an empty list -- the condition is untouched.
+    allow_hosts = faceoff.model_api_allow_hosts(args.server_url)
     per_run: List[Dict[str, Any]] = []
 
     for run_idx in range(1, args.repeats + 1):
@@ -861,6 +872,7 @@ def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
             result = run_ca_cell(
                 ws, prompt, provider=args.ca_provider, model=args.ca_model,
                 timeout=args.timeout, artifacts_dir=art_dir,
+                allow_hosts=allow_hosts,
             )
         else:
             # FA26-17: a fresh home per run.  OpenCode keeps the transcripts
@@ -870,6 +882,7 @@ def _run_cell(inst: Dict[str, Any], harness: str, ws_base: Path, cache: Path,
             result = faceoff.run_opencode(
                 ws, prompt, model=args.opencode_model, timeout=args.timeout,
                 bench_home=oc_home, artifacts_dir=art_dir,
+                allow_hosts=allow_hosts,
             )
         files_after = faceoff._list_workspace_files(
             ws, cap=_DELTA_LISTING_CAP, skip_dir_parts=_INFRA_DIR_PARTS)
@@ -1459,10 +1472,16 @@ def main() -> int:
         print("network isolation preflight failed; refusing to run cells "
               "(FA26-12)", file=sys.stderr)
         return 1
+    # The record must mirror the cells' real env: with a remote model
+    # endpoint the allowlist extends NO_PROXY (owner, 2027-01-01); a
+    # basalt run derives the untouched default.
     meta["network_isolation"] = {
         "preflight": "passed",
         "block_proxy": faceoff.NET_BLOCK_PROXY,
-        "no_proxy": faceoff.NET_BLOCK_NO_PROXY,
+        "no_proxy": faceoff._net_block_vars(
+            faceoff.model_api_allow_hosts(args.server_url))["NO_PROXY"],
+        "model_api_allow_hosts": faceoff.model_api_allow_hosts(
+            args.server_url),
         "oc_web_tools": "denied in bench config",
     }
 
@@ -1476,7 +1495,8 @@ def main() -> int:
     # ECONNREFUSED.  Prove the connection at minute zero, not hour four.
     if "opencode" in harness_list:
         ok, diagnosis = faceoff.oc_connectivity_preflight(
-            ws_base.parent, args.opencode_model, args.server_url)
+            ws_base.parent, args.opencode_model, args.server_url,
+            allow_hosts=faceoff.model_api_allow_hosts(args.server_url))
         if not ok:
             print("OC connectivity preflight failed -- refusing to run cells "
                   f"(SM-3 2027-01-01):\n{diagnosis}", file=sys.stderr)

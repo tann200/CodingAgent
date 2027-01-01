@@ -81,6 +81,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -112,14 +113,47 @@ NET_BLOCK_PROXY = "http://127.0.0.1:9"
 NET_BLOCK_NO_PROXY = "127.0.0.1,localhost"
 
 
-def _net_block_vars() -> Dict[str, str]:
-    """The FA26-12 proxy-block env keys (upper- and lower-case forms)."""
+def model_api_allow_hosts(server_url: str) -> List[str]:
+    """The NO_PROXY hosts a remote model endpoint needs.
+
+    The GLM-flash bench (owner, 2027-01-01): the model API moved off the
+    local Basalt server, and FA26-12's dead-end proxy would block the
+    harnesses' own calls to it (the preflight proved ECONNREFUSED at
+    minute zero).  A local server (127.0.0.1/localhost) is already allowed
+    by the default, so a basalt run derives an empty list -- the rerun's
+    condition is untouched.  An unparseable or empty URL derives nothing
+    (the cells fail loudly, never silently).
+    """
+    text = str(server_url or "").strip()
+    if not text:
+        return []
+    try:
+        host = (urllib.parse.urlparse(text).hostname or "").lower()
+    except ValueError:
+        return []
+    if not host or host in ("127.0.0.1", "localhost"):
+        return []
+    return [host]
+
+
+def _net_block_vars(allow_hosts: Optional[List[str]] = None) -> Dict[str, str]:
+    """The FA26-12 proxy-block env keys (upper- and lower-case forms).
+
+    *allow_hosts* extends NO_PROXY with the model endpoint's hosts (see
+    ``model_api_allow_hosts``) -- the block itself never weakens: the
+    agent's shell stays dead-ended everywhere the allowlist does not name.
+    """
+    no_proxy = [p for p in NET_BLOCK_NO_PROXY.split(",") if p]
+    for host in (allow_hosts or []):
+        host = str(host).strip().lower()
+        if host and host not in no_proxy:
+            no_proxy.append(host)
     return {
         "HTTP_PROXY": NET_BLOCK_PROXY,
         "HTTPS_PROXY": NET_BLOCK_PROXY,
         "http_proxy": NET_BLOCK_PROXY,
         "https_proxy": NET_BLOCK_PROXY,
-        "NO_PROXY": NET_BLOCK_NO_PROXY,
+        "NO_PROXY": ",".join(no_proxy),
     }
 
 # Schema-4: OpenCode bench isolation.  The fake home carries a minimal
@@ -942,11 +976,14 @@ def _oc_bench_home(base_dir: Path, opencode_model: str,
     return home
 
 
-def _oc_bench_env(bench_home: Path) -> Dict[str, str]:
+def _oc_bench_env(bench_home: Path,
+                  allow_hosts: Optional[List[str]] = None) -> Dict[str, str]:
     """Env pointing OpenCode's home resolution at the fake home.
 
     Carries the FA26-12 network block last so an inherited proxy from the
-    operator's own environment can never leak into a cell.
+    operator's own environment can never leak into a cell.  *allow_hosts*
+    extends the block's NO_PROXY with a remote model endpoint's hosts (the
+    GLM-flash bench, owner 2027-01-01); a basalt run passes nothing.
     """
     return {
         **os.environ,
@@ -954,12 +991,13 @@ def _oc_bench_env(bench_home: Path) -> Dict[str, str]:
         "USERPROFILE": str(bench_home),
         "APPDATA": str(bench_home / "AppData" / "Roaming"),
         "LOCALAPPDATA": str(bench_home / "AppData" / "Local"),
-        **_net_block_vars(),
+        **_net_block_vars(allow_hosts),
     }
 
 
 def oc_connectivity_preflight(base_dir: Path, opencode_model: str,
-                              server_url: str, timeout: int = 240
+                              server_url: str, timeout: int = 240,
+                              allow_hosts: Optional[List[str]] = None
                               ) -> Tuple[bool, str]:
     """SM-3 2027-01-01: prove the OC side reaches the model API before cells.
 
@@ -984,8 +1022,8 @@ def oc_connectivity_preflight(base_dir: Path, opencode_model: str,
     err_path = ws / "preflight_stderr.log"
     try:
         rc, timed_out = _run_process_tree(
-            cmd, cwd=ws, env=_oc_bench_env(home), timeout=timeout,
-            stdout_path=out_path, stderr_path=err_path)
+            cmd, cwd=ws, env=_oc_bench_env(home, allow_hosts),
+            timeout=timeout, stdout_path=out_path, stderr_path=err_path)
         stderr = err_path.read_text(encoding="utf-8", errors="replace")
     finally:
         # The probe's job ends with its verdict: leave no scratch behind
@@ -1006,7 +1044,8 @@ def oc_connectivity_preflight(base_dir: Path, opencode_model: str,
 
 def run_opencode(ws: Path, prompt: str, *, model: str, timeout: int,
                  bench_home: Optional[Path] = None,
-                 artifacts_dir: Optional[Path] = None) -> Dict[str, Any]:
+                 artifacts_dir: Optional[Path] = None,
+                 allow_hosts: Optional[List[str]] = None) -> Dict[str, Any]:
     start_ms = int(time.time() * 1000)
     t0 = time.monotonic()
     if artifacts_dir is None:
@@ -1026,7 +1065,7 @@ def run_opencode(ws: Path, prompt: str, *, model: str, timeout: int,
     if cmd is None:
         return {"exit_code": -1, "elapsed_s": 0.0,
                 "error": "opencode CLI not found on PATH"}
-    env = _oc_bench_env(bench_home) if bench_home is not None else dict(os.environ)
+    env = _oc_bench_env(bench_home, allow_hosts) if bench_home is not None else dict(os.environ)
     db_path = (
         bench_home / ".local" / "share" / "opencode" / "opencode.db"
         if bench_home is not None else None
@@ -1068,6 +1107,7 @@ def _harness_runner(name: str) -> Callable[..., Dict[str, Any]]:
         timeout=timeout,
         bench_home=kw.get("oc_bench_home"),
         artifacts_dir=kw.get("artifacts_dir"),
+        allow_hosts=kw.get("allow_hosts"),
     )
 
 HARNESSES = ("codingagent", "opencode")

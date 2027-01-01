@@ -357,6 +357,43 @@ class TestOcBenchHome:
         assert env["LOCALAPPDATA"] == str(home / "AppData" / "Local")
 
 
+class TestNetBlockAllowlist:
+    """The GLM-flash bench (owner, 2027-01-01): the model API is remote, and
+    FA26-12's dead-end proxy blocks the harnesses' own calls to it -- the
+    preflight proved it (ECONNREFUSED at minute zero).  The allowlist
+    extends NO_PROXY with the model endpoint's host only: the agent's shell
+    stays blocked everywhere else, so the leak surface (web answers) is
+    unchanged; only the inference endpoint opens.  A basalt run derives an
+    empty allowlist -- the 127.0.0.1 default already covers it, and the
+    rerun's condition is untouched.
+    """
+
+    def test_default_no_proxy_is_unchanged(self) -> None:
+        env = bench._net_block_vars()
+        assert env["NO_PROXY"] == "127.0.0.1,localhost"
+        assert env["HTTP_PROXY"] == bench.NET_BLOCK_PROXY
+
+    def test_allow_hosts_extend_no_proxy_without_duplicates(self) -> None:
+        env = bench._net_block_vars(
+            allow_hosts=["integrate.api.nvidia.com", "127.0.0.1"])
+        assert env["NO_PROXY"] == "127.0.0.1,localhost,integrate.api.nvidia.com"
+
+    def test_bench_env_carries_the_allowlist(self, tmp_path: Path) -> None:
+        env = bench._oc_bench_env(
+            tmp_path / "fh", allow_hosts=["integrate.api.nvidia.com"])
+        assert "integrate.api.nvidia.com" in env["NO_PROXY"].split(",")
+        # The block itself is untouched.
+        assert env["HTTPS_PROXY"] == bench.NET_BLOCK_PROXY
+
+    def test_allow_hosts_derive_from_the_server_url(self) -> None:
+        assert bench.model_api_allow_hosts("http://127.0.0.1:8081/v1") == []
+        assert bench.model_api_allow_hosts("http://localhost:8081/v1") == []
+        assert bench.model_api_allow_hosts("") == []
+        assert bench.model_api_allow_hosts("not a url") == []
+        assert bench.model_api_allow_hosts(
+            "https://integrate.api.nvidia.com/v1") == ["integrate.api.nvidia.com"]
+
+
 class TestDumpResults:
     """Schema-4: atomic per-cell results persistence."""
 
