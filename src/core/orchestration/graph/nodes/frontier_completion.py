@@ -307,6 +307,35 @@ def handle_no_tool_completion(
     )
 
     if contract.is_complete:
+        # SM-3 (on by default): a MUTATING run that reverted everything
+        # still "modified" files — the contract checks set membership.
+        # Ask once when the change log proves zero net change.  Never
+        # raises and never fails the run: a None message means the
+        # completion stands.
+        zero_message: Optional[str] = None
+        try:
+            from src.core.orchestration.graph.nodes.zero_net_change import (
+                maybe_zero_net_change_nudge,
+            )
+
+            zero_message = maybe_zero_net_change_nudge(
+                task_type=contract.task_type.value,
+                modified_files=modified_files,
+                workdir=str(getattr(orchestrator, "working_dir", "") or "") or None,
+                orchestrator=orchestrator,
+            )
+        except Exception as exc:
+            logger.debug("zero-net-change check skipped (non-fatal): %s", exc)
+            zero_message = None
+        if zero_message:
+            return {
+                "ok": False,
+                "error": zero_message,
+                "error_code": "zero_net_change_sent",
+                "task_type": contract.task_type.value,
+                "_completion_detected": False,
+            }
+
         # SM-6 (experiment, off by default): ask once, with facts, before
         # accepting "done".  Never raises and never fails the run: a None
         # message means the completion stands.
