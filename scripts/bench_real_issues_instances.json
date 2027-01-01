@@ -1495,6 +1495,7 @@
       ],
       "split": "development",
       "size": "medium",
+      "archival_version": "4.68.3",
       "verified": {
         "status": "verified",
         "f2p": [

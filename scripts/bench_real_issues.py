@@ -232,6 +232,41 @@ def _venv_extra_pkgs(inst: Dict[str, Any]) -> List[str]:
     return out
 
 
+def seed_archival_version(inst: Dict[str, Any], ws: Path) -> Optional[Path]:
+    """Write the ``.git_archival.txt`` member a version-less tarball lacks.
+
+    SM-3 rerun 2027-01-01, cell 20/24 (tqdm): the pyproject takes its
+    version from setuptools-scm alone, and a codeload tarball carries
+    neither ``.git`` nor an archival member -- the editable install dies
+    with a LookupError and every cell becomes a harness_error.  SM-2's
+    verification repaired the tarball by hand (REPORT-SM2 §2.3), but the
+    repair lived in the cache, and the 2027-01-01 cache rebuild lost it.
+    The seed makes it deterministic: an instance-declared
+    ``archival_version`` becomes the archival member at build time (the
+    verifier's state-B re-extraction seeds the same way).
+
+    The version string follows the git-archive convention: a bare version
+    (``4.68.3``) becomes ``describe-name: v4.68.3``; a ``v``-prefixed value
+    passes through.  An instance that ships its own (processed) archival --
+    the pytest family does -- or a real git checkout is never shadowed.
+    Returns the written path, or ``None`` when nothing was written.
+    """
+    version = str(inst.get("archival_version") or "").strip()
+    if not version:
+        return None
+    if (ws / ".git").exists() or (ws / ".git_archival.txt").exists():
+        return None
+    tag = version if version.startswith("v") else f"v{version}"
+    content = (
+        f"node: {inst.get('base_sha', '')}\n"
+        f"describe-name: {tag}\n"
+        "ref-names: HEAD -> main\n"
+    )
+    out = ws / ".git_archival.txt"
+    out.write_text(content, encoding="utf-8")
+    return out
+
+
 def build_workspace(inst: Dict[str, Any], cache: Path, ws: Path,
                     *, timeout: int = 600) -> None:
     """Fresh workspace: tarball extraction (flattened to ws root) + uv venv
@@ -248,6 +283,11 @@ def build_workspace(inst: Dict[str, Any], cache: Path, ws: Path,
     for child in staged.iterdir():
         shutil.move(str(child), str(ws / child.name))
     staged.rmdir()
+    # SM-3 rerun 2027-01-01 (the version-source wall): a tarball whose
+    # version source is setuptools-scm alone dies in the editable install
+    # below; an instance-declared archival version seeds it here, before
+    # the install runs.
+    seed_archival_version(inst, ws)
 
     venv_py = ws / ".venv" / "Scripts" / "python.exe"
     # encoding="utf-8": the Windows locale codec (cp1252) cannot decode some

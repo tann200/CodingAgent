@@ -121,8 +121,14 @@ def non_test_diff(diff: bytes, test_paths: Sequence[str]) -> bytes:
 # ---------------------------------------------------------------------------
 
 
-def _extract_base(cache: Path, ws: Path) -> None:
-    """Re-extract the base tarball flattened into *ws* (as the runner does)."""
+def _extract_base(cache: Path, ws: Path, inst: Dict[str, Any]) -> None:
+    """Re-extract the base tarball flattened into *ws* (as the runner does).
+
+    The seed travels with it: the runner's build seeds an instance-declared
+    archival version after the same extraction (SM-3 rerun 2027-01-01, the
+    tqdm wall), and state B re-installs from the re-extracted tree -- an
+    unseeded tree would die in ``_reinstall`` exactly like the bench's did.
+    """
     with tarfile.open(cache / "base.tar.gz", "r:gz") as tf:
         top = tf.getnames()[0].split("/")[0]
         tf.extractall(ws, filter="data")
@@ -130,6 +136,7 @@ def _extract_base(cache: Path, ws: Path) -> None:
     for child in staged.iterdir():
         shutil.move(str(child), str(ws / child.name))
     staged.rmdir()
+    bri.seed_archival_version(inst, ws)
 
 
 def _overlay_tests(inst: Dict[str, Any], cache: Path, ws: Path) -> None:
@@ -326,7 +333,7 @@ def verify_instance(
         # tree, re-extract the base, re-install (bug 4), re-overlay the
         # tests, apply the gold fix byte-safely (bug 3).
         _wipe_tree_keep_venv(ws)
-        _extract_base(cache, ws)
+        _extract_base(cache, ws, inst)
         _reinstall(ws, timeout)
         _overlay_tests(inst, cache, ws)
         _apply_gold_fix(inst, cache, ws, ws_base, timeout)

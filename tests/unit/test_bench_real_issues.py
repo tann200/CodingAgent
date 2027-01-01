@@ -579,3 +579,100 @@ def test_venv_extra_pkgs_put_a_pinned_ruff_in_every_workspace():
     # An instance that names the same tool does not duplicate it.
     same = {"venv_extra_pkgs": [bri.BASE_VENV_EXTRA_PKGS[0]]}
     assert bri._venv_extra_pkgs(same) == list(bri.BASE_VENV_EXTRA_PKGS)
+
+
+# ---------------------------------------------------------------------------
+# SM-3 rerun 2027-01-01: the version-source wall (the tqdm cell)
+# ---------------------------------------------------------------------------
+
+
+def test_archival_seed_writes_the_version_source(tmp_path):
+    """tqdm's pyproject takes its version from setuptools-scm alone, and the
+    codeload tarball carries no .git: the editable install dies with a
+    LookupError, and every tqdm cell becomes a harness_error (rerun
+    2027-01-01, cell 20/24, both harnesses x3).  SM-2's verification
+    repaired the tarball by hand (REPORT-SM2 2.3: the ``.git_archival.txt``
+    member); the 2027-01-01 cache rebuild lost the repair, because it lived
+    in the cache and not in the code.  The seed makes it deterministic: an
+    instance-declared version becomes the archival member at build time.
+    """
+    inst = {"id": "t", "base_sha": "9" * 40, "archival_version": "4.68.3"}
+    written = bri.seed_archival_version(inst, tmp_path)
+    assert written == tmp_path / ".git_archival.txt"
+    content = written.read_text(encoding="utf-8")
+    assert "describe-name: v4.68.3" in content
+    assert "node: " + "9" * 40 in content
+
+
+def test_archival_seed_is_silent_without_the_field(tmp_path):
+    assert bri.seed_archival_version({"id": "t"}, tmp_path) is None
+    assert not (tmp_path / ".git_archival.txt").exists()
+
+
+def test_archival_seed_keeps_a_real_git_checkout_untouched(tmp_path):
+    (tmp_path / ".git").mkdir()
+    inst = {"base_sha": "9" * 40, "archival_version": "4.68.3"}
+    assert bri.seed_archival_version(inst, tmp_path) is None
+    assert not (tmp_path / ".git_archival.txt").exists()
+
+
+def test_archival_seed_never_shadows_a_shipped_archival(tmp_path):
+    """The pytest family ships its own processed .git_archival.txt inside
+    the tarball (4497's carries ``describe-name: 10.0.0.dev0-104-g...``) --
+    that is exactly why those builds survive.  The seed must not replace
+    it.
+    """
+    shipped = tmp_path / ".git_archival.txt"
+    shipped.write_text(
+        "describe-name: 10.0.0.dev0-104-g83fd69e1445\n", encoding="utf-8")
+    inst = {"base_sha": "9" * 40, "archival_version": "4.68.3"}
+    assert bri.seed_archival_version(inst, tmp_path) is None
+    assert shipped.read_text(encoding="utf-8").startswith(
+        "describe-name: 10.0.0.dev0")
+
+
+def test_build_workspace_seeds_the_archival_version(tmp_path, monkeypatch):
+    """The wiring, with a fake uv: the extraction flattens, the seed writes
+    .git_archival.txt at the workspace root, the installs run (fake
+    successes).  The real uv build is bench-run territory; this pins that
+    the seed happens inside the build, before the editable install.
+    """
+    import tarfile
+
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    stage = tmp_path / "stage"
+    top = stage / ("repo-" + "a" * 40)
+    top.mkdir(parents=True)
+    (top / "pyproject.toml").write_text('[project]\nname = "repo"\n',
+                                        encoding="utf-8")
+    with tarfile.open(cache / "base.tar.gz", "w:gz") as tf:
+        tf.add(top, arcname=top.name)
+
+    class _Done:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    monkeypatch.setattr(bri.subprocess, "run", lambda *a, **k: _Done())
+    ws = tmp_path / "ws"
+    inst = {"id": "repo-x", "base_sha": "b" * 40, "archival_version": "1.2.3"}
+    bri.build_workspace(inst, cache, ws)
+    seeded = ws / ".git_archival.txt"
+    assert seeded.is_file()
+    assert "describe-name: v1.2.3" in seeded.read_text(encoding="utf-8")
+
+
+def test_the_tqdm_instance_carries_the_archival_version():
+    """The pin: the instance whose build needs the seed carries it, at the
+    version the SM-2 verification passed against (REPORT-SM2 2.3: the probe
+    installed tqdm 4.68.3; live re-verification 2027-01-01: the seeded
+    install succeeds and the f2p test is red at the base).  No other
+    instance carries the field today: the pytest family ships its own
+    .git_archival.txt, the rest do not use setuptools-scm.
+    """
+    instances = bri.load_instance_pack(PACK)
+    by_id = {inst["id"]: inst for inst in instances}
+    assert by_id["tqdm-pr1767-disp-trim-paths"].get("archival_version") == "4.68.3"
+    carriers = {i["id"] for i in instances if "archival_version" in i}
+    assert carriers == {"tqdm-pr1767-disp-trim-paths"}

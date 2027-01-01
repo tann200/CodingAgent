@@ -310,6 +310,38 @@ def test_hangs_without_the_fix():
     assert block["p2p"] == ["tests/test_core.py::test_label"]
 
 
+# --- SM-3 rerun 2027-01-01: the version-source wall, verifier side ---------
+
+
+def test_the_state_b_reextraction_seeds_the_archival_version(
+        tmp_path: Path) -> None:
+    """State B re-extracts the base tarball and re-installs (the runner's
+    shape): for a setuptools-scm repo whose tarball carries no .git and no
+    archival member, the reinstall dies exactly like the bench's did (the
+    tqdm wall, rerun 2027-01-01).  ``_extract_base`` carries the same seed
+    as the runner, so verification of such an instance stays possible.
+    """
+    import tarfile
+
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    stage = tmp_path / "stage"
+    (stage / "repo-abc").mkdir(parents=True)
+    (stage / "repo-abc" / "pyproject.toml").write_text("[project]\n",
+                                                       encoding="utf-8")
+    with tarfile.open(cache / "base.tar.gz", "w:gz") as tf:
+        tf.add(stage / "repo-abc", arcname="repo-abc")
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    verify._extract_base(
+        cache, ws,
+        {"base_sha": "9" * 40, "archival_version": "4.68.3"},
+    )
+    seeded = ws / ".git_archival.txt"
+    assert seeded.is_file()
+    assert "describe-name: v4.68.3" in seeded.read_text(encoding="utf-8")
+
+
 # --- the diff filter is byte-safe and drops only the test paths (bug 3) ----
 
 
