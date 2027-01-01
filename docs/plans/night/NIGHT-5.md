@@ -129,6 +129,20 @@ the running bench is unaffected (bench scripts load at launch), the next
 bench gets it.  A 15th leak flag (pr14987 CA r2) recomputes clean — the
 shell shape again, zero genuine leaks overall.
 
+The owner then ordered candidate 3 ("Do it"); candidate 2 stays
+deferred.  The full-data review refined the target first: no completed
+bench run was strictly scratch-only — every completed run DID run
+repository tests, and their failures were semantic (SM-5 territory).
+Candidate 3 (`457103a4`) closes the provable contract gap instead —
+nothing obliges a MUTATING completion to have run the repository's
+tests at all: `repo_test_check.py` nudges once when the run journal
+shows no pytest execution, or pytest runs that targeted only
+session-created files (append-only, second declaration accepted,
+silent in private mode).  Preventive against the gap, zero occurrences
+among completed cells so far — recorded honestly (record §7.5).
+Boundary: `457103a4` (11:09:33) straddles task 8's CA cell; task 9
+onward runs with candidates 1 and 3 in force.
+
 ## N4 — The parallel full run flakes — P2
 
 The canonical parallel full run flakes tests that pass alone on this

@@ -337,3 +337,49 @@ data kept confirming their families (pr14987 r3 completed on scratch
 tests plus the wrong visible test files — candidate 3's shape; 440 r1
 cut mid-polish — candidate 2's shape), but the attribution argument
 stands: the remaining 12 cells measure candidate 1 first.
+
+### 7.5 Candidate 3 landed — with a refinement from the full data (`457103a4`)
+
+The owner overrode the deferral for candidate 3 ("Do it"); candidate 2
+(early stop / wrap-up after verified resolution) stays deferred — it
+changes loop dynamics and wants its own measured window.
+
+The completed-cell review refined the target first.  The full command
+lists contradict the §7.2 shorthand: **no completed bench run was
+strictly scratch-only** — 4497 r1 ran repository tests after its scratch
+phase (fixtures, skipping, mark, metafunc, setuponly, config); pr14987
+r3 ran pre-existing test files alongside its scratch file; the rich
+cell (0.5×3, completed unresolved) ran the suite extensively.  Those
+runs' failures were semantic — a wrong fix shape and a false success —
+and no completion-time mechanism reaches them from inside the run; they
+belong to SM-5 (requirement completion).  What the contract genuinely
+lacks is the evidence requirement itself: nothing obliges a MUTATING
+completion to have run the repository's tests at all.  Candidate 3
+closes that provable gap, on two shapes:
+
+* **A** — no pytest execution appears in the run journal at all;
+* **B** — every pytest execution targeted only files the session
+  created (directory and full-suite targets count as repository
+  evidence; an unclassifiable target counts as evidence too — the
+  conservative direction).
+
+`repo_test_check.py` reads the run journal (every tool call it finished)
+reconciled against the change log's created entries — production
+records, both absent in private mode, where the check stays silent.  It
+rides the same append-only nudge path as candidate 1 and the SM-6 finish
+check: sent once per run, never fails the run, second declaration
+accepted (`repo_test_check_sent`).  Ten tests, two red before the code,
+eight conservative guards.
+
+Honest cost accounting: shapes A/B have **zero occurrences among the
+completed cells** — the check is preventive against the contract gap,
+not a fix for a measured loss; its keep-rule cost is one turn per
+firing.  The 4497-r1 family (extensive verification, still wrong) is
+recorded as SM-5 evidence for the post-rerun prioritisation.
+
+Baseline boundary: `457103a4` touches `src/` at 11:09:33 local; the
+rich OC cell finished at 11:08, so task 8's CA cell straddles the
+commit (run 1 may predate it, later runs carry the nudge) and task 9
+onward runs with candidates 1 and 3 both in force.  The candidate-1
+measurement window is therefore shared with candidate 3 from task 9 on
+— recorded here so the post-rerun attribution is read honestly.
