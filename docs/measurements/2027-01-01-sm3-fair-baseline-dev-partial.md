@@ -281,3 +281,8 @@ stops polishing (SM-8 experiment territory, needs a measured decision),
 candidate 3 needs a definition of "the repository's own tests" that does
 not false-nudge an agent writing a legitimate new test (SM-5/SM-6
 adjacent).
+
+Owner decision 2027-01-01 (morning): candidates 2 and 3 wait for the
+rerun data — the running bench measures candidate 1 on the remaining
+tasks, and landing 2/3 now would confound that attribution and move the
+baseline again mid-measurement.
