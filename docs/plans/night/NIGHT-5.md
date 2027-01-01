@@ -73,6 +73,19 @@ elsewhere and never landed on `main`; re-land it or redo it before the
 bench work. SM-3, SM-9 and SM-10 say "owner starts the run" — they are not
 sendable without the owner.
 
+SM-3 update (2027-01-01): the owner started the dev-split baseline; it was
+stopped at 24/72 runs. All 12 OC cells died on the residual config leak — the
+real home's `~/.opencode/opencode.json` pointed Basalt at the dead 8080 port
+while the fake home said 8081. The OC half is invalid (harness failure, not a
+model measurement); the CA half is valid (4 of 12 resolved). Three fixes
+delivered and pushed (`7c8f64bb`, `5886876b`, `a35b8bdf`): the bench defaults
+follow the live server, the leak check stops counting references that read
+nothing and sees stderr, and an OC connectivity preflight refuses a run whose
+OC side cannot connect. The owner's real OC configs were updated to 8081 +
+the abliterated model and verified live in both forms. The record is
+`docs/measurements/2027-01-01-sm3-fair-baseline-dev-partial.md`; the rerun
+needs the owner's go (the earlier go was for the first run).
+
 ## N4 — The parallel full run flakes — P2
 
 The canonical parallel full run flakes tests that pass alone on this

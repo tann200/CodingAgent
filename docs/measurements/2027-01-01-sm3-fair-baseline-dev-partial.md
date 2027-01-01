@@ -1,0 +1,153 @@
+# SM-3 fair offline baseline — dev split, partial run (2027-01-01)
+
+**Ticket.** TASKLIST, SM-3 / P0: "Fair offline baseline, CA against OC, three
+models. Record in `docs/measurements/`." The owner started the run; the run was
+stopped at 24 of 72 runs. This record: the per-task failure analysis, the
+common failure points, the fixes delivered, the OC-side invalidation, and the
+rerun condition. SM-4
+(`docs/analysis/2026-12-31-sm4-why-runs-fail.md`) said its fair-baseline
+per-model table extends when SM-3 runs — the CA-side cause labels in §4 are
+that extension; the OC side needs the rerun.
+
+**Status.** SM-3 stays open. The CA half of the dev split is valid data; the
+OC half is harness failure, not a model measurement. The held-out split
+(8 tasks) stays sealed for SM-10.
+
+## 1. Run setup
+
+| Item | Value |
+|---|---|
+| Revision | `b47fc71c` (bench defaults from `7c8f64bb`) |
+| Window | started 2027-01-01T02:05:30; stopped by the owner at 24/72 runs |
+| Split | dev only (SM-2: 12 development + 8 held-out tasks). 4 tasks completed (24 runs); `markdown-it-py-pr469` killed mid CA run 2 |
+| Harness | `scripts/bench_real_issues.py`, CA×3 then OC×3 per task, `--repeats 3`, 900 s per run, prompt variant v3 |
+| Server | Basalt `http://127.0.0.1:8081/v1` serving `qwen4-35b-a3b-abliterated` only (n_ctx 300000, 3 slots); 8080 down |
+| Host | win32, Python 3.11.9 (harness), OpenCode 1.19.5; grading venvs run Python 3.13.11 |
+| Bench env | `PYTHONIOENCODING=utf-8 PYTHONUTF8=1` — the cp1257 console crashes on prompt emoji |
+| Full record | vault store `%LOCALAPPDATA%/ca-bench-store` (packed; the next bench start runs `restore_all()` and restores the killed run's workspaces/artifacts). Durable copy: `C:/Users/Kasutaja/opencode-bench/bench_qwen4_abliterated_dev_r3_PARTIAL_stopped_at_24.json` — the on-disk scores-only JSON is overwritten on the next start |
+| Compact view | [2027-01-01-sm3-fair-baseline-dev-partial-results.json](2027-01-01-sm3-fair-baseline-dev-partial-results.json) |
+
+## 2. Per-task results
+
+### CA side (valid) — 4 of 12 resolved
+
+| Task | Resolved | Mean score | Grading |
+|---|---|---|---|
+| pytest-4497-runxfail-crash | 0/3 | 0.0 | r1 (60 turns) and r2 (56 turns): f2p 0/3, p2p 95/95. r3: 900 s timeout, f2p 0/3 |
+| pytest-15471-pytester-env | 3/3 | 1.0 | f2p 1/1, p2p 67/67 in all three runs (25/33/11 turns) |
+| click-3362-hyphen-wrap | 0/3 | 0.17 | f2p 2/10, 2/10, 1/10; p2p 187/187 in all three runs |
+| pytest-440-fixture-finalizer-capture | 1/3 | 0.6 | r1: f2p 5/5, p2p 139/139 — resolved, but the run hit the 900 s cap. r2 (118 turns) and r3 (timeout): f2p 2/5, score 0.4 |
+
+### OC side (invalid) — all 12 cells score 0
+
+Every OC cell failed with `Error: Cannot connect to API: ECONNREFUSED` after
+~66 s. This is the harness failure of §3.1, not a model measurement. The leak
+check reported `unknown` for all 12 (§3.3) — the ECONNREFUSED evidence sat in
+the stderr the check ignored.
+
+## 3. Common failure points and their fixes
+
+### 3.1 The OC residual config leak — root cause of all 12 OC cells
+
+The config OC actually resolves is not only the fake home: the real home's
+`~/.opencode/opencode.json` is a residual leak (Schema-4) and declares its own
+provider entries independently. It pointed `basalt` at `http://127.0.0.1:8080/v1`
+(the dead port) and declared only the old model name `qwen4-35b-a3b`. Proven
+twice: with the file present, every OC call fails ECONNREFUSED; with it moved
+aside, the same OC call connects and answers "ok" (exit 0). The proxy env is
+not the cause — bench env, no-proxy env and clean env all failed identically.
+
+Fixes:
+
+- `oc_connectivity_preflight` (`a35b8bdf`): one cheap cell at minute zero,
+  wired into all three bench mains (`bench_agent_faceoff.py`,
+  `bench_real_issues.py`, `bench_packs.py`); a failed probe refuses the run
+  with a diagnosis naming the stderr evidence, the server in use and the
+  residual file. It cleans up its own scratch; in the faceoff the probe runs
+  before the cells' fake home is created. Tests:
+  `tests/unit/test_bench_network_isolation.py::TestOcConnectivityPreflight`
+  (3, red before the code, green after).
+- The owner's real configs updated (outside the repo, no commit):
+  `~/.opencode/opencode.json` → `http://127.0.0.1:8081/v1` +
+  `qwen4-35b-a3b-abliterated` (with the 300000 limit);
+  `~/.config/opencode/opencode.jsonc` → `"model":
+  "basalt/qwen4-35b-a3b-abliterated"`. Verified live in both forms: the
+  owner's form (real home) and the bench form (fake home + bench env) both
+  connect and answer "ok" (exit 0).
+
+### 3.2 Leak-check false positives — every flagged CA cell was a false positive
+
+Four CA cells were flagged `leak` + contaminated (4497 r3; all three 440
+runs). All four are one shape: the run journal keeps the tool-call line
+(command) without its result, and the cell ran `ls`/`grep` into a sibling cell
+directory that was vault-packed or not yet created — the command read nothing.
+The only genuine foreign read in the whole set: 440 r3 read the live results
+JSON (scores only).
+
+Fixes:
+
+- `5886876b`: `bench_vault.hit_references_missing_sibling` + an existence
+  filter in `_leak_check` — a reference to a directory that is not there
+  reads nothing and is no leak; an answer-marker hit stays a hit (conservative).
+  Tests: `tests/unit/test_bench_run_isolation.py::TestLeakCheckFalsePositives`
+  (5 — two red-for-the-right-reasons first, three guards).
+- The fix had a hole of its own (`a35b8bdf`): the scan truncated hits to 200
+  characters, and in the real false-positive shape the long journal prefix
+  (ts/event/tool/decision/tool_call_id/args) pushes the sibling name past that
+  boundary — the filter could not see the name and kept the hit. The scan now
+  returns full lines; the record truncates for readability. Named test:
+  `test_a_long_prefix_does_not_hide_a_packed_sibling_reference` pins the
+  long-prefix shape; `test_foreign_file_in_the_journal_flags_leak` was updated
+  to the real bench layout (a sibling that exists beside the workspace stays a
+  leak).
+
+### 3.3 `_leak_check` ignored stderr — all 12 OC cells reported "unknown"
+
+`has_evidence` read only the stdout artifact; an OC cell's stdout is empty
+when the CLI dies on connect, and the ECONNREFUSED goes to stderr. Every OC
+cell therefore reported `LEAK-CHECK-UNKNOWN (no log)` although stderr carried
+the failure. Fixed in `5886876b`: stderr counts as evidence.
+
+## 4. Model-behavior classes (recorded, not code-fixed now)
+
+Per the night rule, these are SM-6/SM-8 territory and are recorded, not fixed:
+
+- **False success** (4497 r1): the agent's `getattr(request, "param", NOTSET)`
+  fix made the inner test pass, but the graded expectation is an outcome
+  shape — the inner pytest with `--runxfail
+  -o empty_parameter_set_mark=xfail` must emit `*got empty parameter set for
+  'X', nothing to run*` and `assert_outcomes(errors=1)`. Plausible-but-wrong
+  outcome shape; p2p stayed 95/95.
+- **Changelog-only** (4497 r2): wrote the changelog instead of the code fix.
+- **too_narrow** (click-3362, all three runs): partial f2p coverage (2/10,
+  2/10, 1/10) with zero p2p regressions (187/187).
+- **Budget** (4497 r3 timeout; 440 r1 resolved-but-cut at the 900 s cap; 440
+  r2 at 118 turns; 440 r3 timeout): relates to FA26-25 (turn limit) and
+  FA26-32/FA26-35 (context size, kept thinking) — the TASKLIST says to
+  verify those with a rerun of 4497 and 440.
+
+## 5. Commits delivered (all on `feat/night-5`, pushed)
+
+| Commit | Content |
+|---|---|
+| `7c8f64bb` | the bench defaults follow the live server: 8081 + `qwen4-35b-a3b-abliterated`; the OC context table gains the 300000 limit. Verified live (headless run answered over 8081) |
+| `5886876b` | the leak-check existence filter + stderr as evidence (§3.2, §3.3) |
+| `a35b8bdf` | the OC connectivity preflight (§3.1), the full-line scan fix (§3.2), and a pre-existing module-identity hazard: `bench_packs` inserted `scripts/` into `sys.path`, so `scripts.bench_real_issues` imported the top-level `bench_agent_faceoff` while test files held `scripts.bench_agent_faceoff` — two module objects, a monkeypatch on one does not reach code holding the other (three `TestPreflight` failures, reproducible on the pre-change code). `bench_packs` now imports like `bench_real_issues` (try/except, no insertion) |
+
+Plus the owner's config updates (§3.1), outside the repo.
+
+## 6. Rerun condition
+
+1. The preflight is committed (`a35b8bdf`) — done.
+2. The owner's go — the rule is to never start a benchmark without the owner;
+   the earlier go was for the first run.
+3. Dev split, `--repeats 3`, `PYTHONIOENCODING=utf-8 PYTHONUTF8=1`.
+4. The vault self-heals: the next `bench_real_issues.py` start runs
+   `vault.restore_all()` first and refuses cells only if restoration fails;
+   the killed run's workspaces/artifacts are restored, and the durable copy
+   in §1 preserves this partial record.
+5. The other two model cells (qwen3.5-9b, gemma-12b) need the owner to switch
+   the served model.
+6. Keep-rule context for the rerun data: dev set, 3 runs/task, ≥3 more solves
+   of 36 on the target model; false successes do not rise; no other model
+   loses more than 1. The rerun feeds SM-5/SM-7 and extends SM-4's table.

@@ -1,0 +1,643 @@
+{
+ "note": "SM-3 fair offline baseline, dev split, stopped at 24/72 runs. The OC half is invalid: all 12 cells are the residual-config ECONNREFUSED harness failure (see the record). Full record: %LOCALAPPDATA%/ca-bench-store (vault, self-restores) and C:/Users/Kasutaja/opencode-bench/bench_qwen4_abliterated_dev_r3_PARTIAL_stopped_at_24.json",
+ "metadata": {
+  "schema": 1,
+  "started_at": "2027-01-01T02:05:30",
+  "platform": "win32",
+  "python": "3.11.9",
+  "git_revision": "b47fc71c",
+  "opencode_version": "1.19.5",
+  "models": {
+   "codingagent": "basalt_qwen4_abliterated_(local)/qwen4-35b-a3b-abliterated",
+   "opencode": "basalt/qwen4-35b-a3b-abliterated"
+  },
+  "server_url": "http://127.0.0.1:8081/v1",
+  "repeats": 3,
+  "timeout_s_per_run": 900,
+  "prompt_variant": "v3",
+  "instances": [
+   "pytest-4497-runxfail-crash",
+   "pytest-15471-pytester-env",
+   "click-3362-hyphen-wrap",
+   "pytest-440-fixture-finalizer-capture",
+   "markdown-it-py-pr469-nonascii-whitespace",
+   "pytest-pr14987-param-id-selection",
+   "rich-pr3953-zwj-fix",
+   "rich-pr3938-background-style",
+   "tqdm-pr1767-disp-trim-paths",
+   "packaging-pr1674-marker-pickle-extras",
+   "werkzeug-pr3357-null-in-request-args",
+   "packaging-pr1650-trailing-underscore"
+  ]
+ },
+ "cells": [
+  {
+   "instance": "pytest-4497-runxfail-crash",
+   "harness": "codingagent",
+   "mean_score": 0.0,
+   "runs": [
+    {
+     "run": 1,
+     "score": 0.0,
+     "resolved": false,
+     "timed_out": false,
+     "turns": 60,
+     "result_outcome": "success",
+     "grading": {
+      "f2p_total": 3,
+      "p2p_total": 95,
+      "f2p_passed": 0,
+      "p2p_passed": 95,
+      "outcomes_total": 98,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": false,
+      "p2p_all": true,
+      "resolved": false
+     },
+     "leak_check": "clean",
+     "contaminated": false
+    },
+    {
+     "run": 2,
+     "score": 0.0,
+     "resolved": false,
+     "timed_out": false,
+     "turns": 56,
+     "result_outcome": "success",
+     "grading": {
+      "f2p_total": 3,
+      "p2p_total": 95,
+      "f2p_passed": 0,
+      "p2p_passed": 95,
+      "outcomes_total": 98,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": false,
+      "p2p_all": true,
+      "resolved": false
+     },
+     "leak_check": "clean",
+     "contaminated": false
+    },
+    {
+     "run": 3,
+     "score": 0.0,
+     "resolved": false,
+     "timed_out": true,
+     "turns": null,
+     "result_outcome": null,
+     "grading": {
+      "f2p_total": 3,
+      "p2p_total": 95,
+      "f2p_passed": 0,
+      "p2p_passed": 95,
+      "outcomes_total": 98,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": false,
+      "p2p_all": true,
+      "resolved": false
+     },
+     "leak_check": "leak",
+     "contaminated": true
+    }
+   ]
+  },
+  {
+   "instance": "pytest-4497-runxfail-crash",
+   "harness": "opencode",
+   "mean_score": 0.0,
+   "runs": [
+    {
+     "run": 1,
+     "score": 0.0,
+     "resolved": false,
+     "timed_out": false,
+     "turns": null,
+     "result_outcome": null,
+     "grading": {
+      "f2p_total": 3,
+      "p2p_total": 95,
+      "f2p_passed": 0,
+      "p2p_passed": 95,
+      "outcomes_total": 98,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": false,
+      "p2p_all": true,
+      "resolved": false
+     },
+     "leak_check": "unknown",
+     "contaminated": false
+    },
+    {
+     "run": 2,
+     "score": 0.0,
+     "resolved": false,
+     "timed_out": false,
+     "turns": null,
+     "result_outcome": null,
+     "grading": {
+      "f2p_total": 3,
+      "p2p_total": 95,
+      "f2p_passed": 0,
+      "p2p_passed": 95,
+      "outcomes_total": 98,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": false,
+      "p2p_all": true,
+      "resolved": false
+     },
+     "leak_check": "unknown",
+     "contaminated": false
+    },
+    {
+     "run": 3,
+     "score": 0.0,
+     "resolved": false,
+     "timed_out": false,
+     "turns": null,
+     "result_outcome": null,
+     "grading": {
+      "f2p_total": 3,
+      "p2p_total": 95,
+      "f2p_passed": 0,
+      "p2p_passed": 95,
+      "outcomes_total": 98,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": false,
+      "p2p_all": true,
+      "resolved": false
+     },
+     "leak_check": "unknown",
+     "contaminated": false
+    }
+   ]
+  },
+  {
+   "instance": "pytest-15471-pytester-env",
+   "harness": "codingagent",
+   "mean_score": 1.0,
+   "runs": [
+    {
+     "run": 1,
+     "score": 1.0,
+     "resolved": true,
+     "timed_out": false,
+     "turns": 25,
+     "result_outcome": "success",
+     "grading": {
+      "f2p_total": 1,
+      "p2p_total": 67,
+      "f2p_passed": 1,
+      "p2p_passed": 67,
+      "outcomes_total": 69,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": true,
+      "p2p_all": true,
+      "resolved": true
+     },
+     "leak_check": "clean",
+     "contaminated": false
+    },
+    {
+     "run": 2,
+     "score": 1.0,
+     "resolved": true,
+     "timed_out": false,
+     "turns": 33,
+     "result_outcome": "success",
+     "grading": {
+      "f2p_total": 1,
+      "p2p_total": 67,
+      "f2p_passed": 1,
+      "p2p_passed": 67,
+      "outcomes_total": 69,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": true,
+      "p2p_all": true,
+      "resolved": true
+     },
+     "leak_check": "clean",
+     "contaminated": false
+    },
+    {
+     "run": 3,
+     "score": 1.0,
+     "resolved": true,
+     "timed_out": false,
+     "turns": 11,
+     "result_outcome": "success",
+     "grading": {
+      "f2p_total": 1,
+      "p2p_total": 67,
+      "f2p_passed": 1,
+      "p2p_passed": 67,
+      "outcomes_total": 69,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": true,
+      "p2p_all": true,
+      "resolved": true
+     },
+     "leak_check": "clean",
+     "contaminated": false
+    }
+   ]
+  },
+  {
+   "instance": "pytest-15471-pytester-env",
+   "harness": "opencode",
+   "mean_score": 0.0,
+   "runs": [
+    {
+     "run": 1,
+     "score": 0.0,
+     "resolved": false,
+     "timed_out": false,
+     "turns": null,
+     "result_outcome": null,
+     "grading": {
+      "f2p_total": 1,
+      "p2p_total": 67,
+      "f2p_passed": 0,
+      "p2p_passed": 67,
+      "outcomes_total": 69,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": false,
+      "p2p_all": true,
+      "resolved": false
+     },
+     "leak_check": "unknown",
+     "contaminated": false
+    },
+    {
+     "run": 2,
+     "score": 0.0,
+     "resolved": false,
+     "timed_out": false,
+     "turns": null,
+     "result_outcome": null,
+     "grading": {
+      "f2p_total": 1,
+      "p2p_total": 67,
+      "f2p_passed": 0,
+      "p2p_passed": 67,
+      "outcomes_total": 69,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": false,
+      "p2p_all": true,
+      "resolved": false
+     },
+     "leak_check": "unknown",
+     "contaminated": false
+    },
+    {
+     "run": 3,
+     "score": 0.0,
+     "resolved": false,
+     "timed_out": false,
+     "turns": null,
+     "result_outcome": null,
+     "grading": {
+      "f2p_total": 1,
+      "p2p_total": 67,
+      "f2p_passed": 0,
+      "p2p_passed": 67,
+      "outcomes_total": 69,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": false,
+      "p2p_all": true,
+      "resolved": false
+     },
+     "leak_check": "unknown",
+     "contaminated": false
+    }
+   ]
+  },
+  {
+   "instance": "click-3362-hyphen-wrap",
+   "harness": "codingagent",
+   "mean_score": 0.167,
+   "runs": [
+    {
+     "run": 1,
+     "score": 0.2,
+     "resolved": false,
+     "timed_out": false,
+     "turns": 31,
+     "result_outcome": "success",
+     "grading": {
+      "f2p_total": 10,
+      "p2p_total": 187,
+      "f2p_passed": 2,
+      "p2p_passed": 187,
+      "outcomes_total": 197,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": false,
+      "p2p_all": true,
+      "resolved": false
+     },
+     "leak_check": "clean",
+     "contaminated": false
+    },
+    {
+     "run": 2,
+     "score": 0.2,
+     "resolved": false,
+     "timed_out": false,
+     "turns": 29,
+     "result_outcome": "success",
+     "grading": {
+      "f2p_total": 10,
+      "p2p_total": 187,
+      "f2p_passed": 2,
+      "p2p_passed": 187,
+      "outcomes_total": 197,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": false,
+      "p2p_all": true,
+      "resolved": false
+     },
+     "leak_check": "clean",
+     "contaminated": false
+    },
+    {
+     "run": 3,
+     "score": 0.1,
+     "resolved": false,
+     "timed_out": false,
+     "turns": 26,
+     "result_outcome": "success",
+     "grading": {
+      "f2p_total": 10,
+      "p2p_total": 187,
+      "f2p_passed": 1,
+      "p2p_passed": 187,
+      "outcomes_total": 197,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": false,
+      "p2p_all": true,
+      "resolved": false
+     },
+     "leak_check": "clean",
+     "contaminated": false
+    }
+   ]
+  },
+  {
+   "instance": "click-3362-hyphen-wrap",
+   "harness": "opencode",
+   "mean_score": 0.0,
+   "runs": [
+    {
+     "run": 1,
+     "score": 0.0,
+     "resolved": false,
+     "timed_out": false,
+     "turns": null,
+     "result_outcome": null,
+     "grading": {
+      "f2p_total": 10,
+      "p2p_total": 187,
+      "f2p_passed": 0,
+      "p2p_passed": 187,
+      "outcomes_total": 197,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": false,
+      "p2p_all": true,
+      "resolved": false
+     },
+     "leak_check": "unknown",
+     "contaminated": false
+    },
+    {
+     "run": 2,
+     "score": 0.0,
+     "resolved": false,
+     "timed_out": false,
+     "turns": null,
+     "result_outcome": null,
+     "grading": {
+      "f2p_total": 10,
+      "p2p_total": 187,
+      "f2p_passed": 0,
+      "p2p_passed": 187,
+      "outcomes_total": 197,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": false,
+      "p2p_all": true,
+      "resolved": false
+     },
+     "leak_check": "unknown",
+     "contaminated": false
+    },
+    {
+     "run": 3,
+     "score": 0.0,
+     "resolved": false,
+     "timed_out": false,
+     "turns": null,
+     "result_outcome": null,
+     "grading": {
+      "f2p_total": 10,
+      "p2p_total": 187,
+      "f2p_passed": 0,
+      "p2p_passed": 187,
+      "outcomes_total": 197,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": false,
+      "p2p_all": true,
+      "resolved": false
+     },
+     "leak_check": "unknown",
+     "contaminated": false
+    }
+   ]
+  },
+  {
+   "instance": "pytest-440-fixture-finalizer-capture",
+   "harness": "codingagent",
+   "mean_score": 0.0,
+   "runs": [
+    {
+     "run": 1,
+     "score": 1.0,
+     "resolved": true,
+     "timed_out": true,
+     "turns": null,
+     "result_outcome": null,
+     "grading": {
+      "f2p_total": 5,
+      "p2p_total": 139,
+      "f2p_passed": 5,
+      "p2p_passed": 139,
+      "outcomes_total": 174,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": true,
+      "p2p_all": true,
+      "resolved": true
+     },
+     "leak_check": "leak",
+     "contaminated": true
+    },
+    {
+     "run": 2,
+     "score": 0.4,
+     "resolved": false,
+     "timed_out": false,
+     "turns": 118,
+     "result_outcome": "success",
+     "grading": {
+      "f2p_total": 5,
+      "p2p_total": 139,
+      "f2p_passed": 2,
+      "p2p_passed": 139,
+      "outcomes_total": 174,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": false,
+      "p2p_all": true,
+      "resolved": false
+     },
+     "leak_check": "leak",
+     "contaminated": true
+    },
+    {
+     "run": 3,
+     "score": 0.4,
+     "resolved": false,
+     "timed_out": true,
+     "turns": null,
+     "result_outcome": null,
+     "grading": {
+      "f2p_total": 5,
+      "p2p_total": 139,
+      "f2p_passed": 2,
+      "p2p_passed": 139,
+      "outcomes_total": 174,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": false,
+      "p2p_all": true,
+      "resolved": false
+     },
+     "leak_check": "leak",
+     "contaminated": true
+    }
+   ]
+  },
+  {
+   "instance": "pytest-440-fixture-finalizer-capture",
+   "harness": "opencode",
+   "mean_score": 0.0,
+   "runs": [
+    {
+     "run": 1,
+     "score": 0.0,
+     "resolved": false,
+     "timed_out": false,
+     "turns": null,
+     "result_outcome": null,
+     "grading": {
+      "f2p_total": 5,
+      "p2p_total": 139,
+      "f2p_passed": 0,
+      "p2p_passed": 139,
+      "outcomes_total": 174,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": false,
+      "p2p_all": true,
+      "resolved": false
+     },
+     "leak_check": "unknown",
+     "contaminated": false
+    },
+    {
+     "run": 2,
+     "score": 0.0,
+     "resolved": false,
+     "timed_out": false,
+     "turns": null,
+     "result_outcome": null,
+     "grading": {
+      "f2p_total": 5,
+      "p2p_total": 139,
+      "f2p_passed": 0,
+      "p2p_passed": 139,
+      "outcomes_total": 174,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": false,
+      "p2p_all": true,
+      "resolved": false
+     },
+     "leak_check": "unknown",
+     "contaminated": false
+    },
+    {
+     "run": 3,
+     "score": 0.0,
+     "resolved": false,
+     "timed_out": false,
+     "turns": null,
+     "result_outcome": null,
+     "grading": {
+      "f2p_total": 5,
+      "p2p_total": 139,
+      "f2p_passed": 0,
+      "p2p_passed": 139,
+      "outcomes_total": 174,
+      "grade_error": null
+     },
+     "checks": {
+      "f2p_all": false,
+      "p2p_all": true,
+      "resolved": false
+     },
+     "leak_check": "unknown",
+     "contaminated": false
+    }
+   ]
+  }
+ ]
+}
