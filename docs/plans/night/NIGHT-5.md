@@ -185,7 +185,9 @@ stays with the owner.
 
 The owner then chose the GLM-flash path over the broader NVIDIA probe:
 the failing-cell subset (4497, pr14987, rich-3953) × both harnesses ×
-3 at a 2400 s cap, launched 13:25 — after measuring the endpoint's
+3 at a 2400 s cap, launched 15:31 (metadata `started_at`; the earlier
+13:25 figure in the record was wrong, corrected in §8.3) — after
+measuring the endpoint's
 reality (glm-5.3-flash first byte ~250 s; the wiring first needed the
 network-block allowlist `a06214a7` — the dead-end proxy blocked the
 harnesses' own calls to the remote API, preflight-proven ECONNREFUSED —

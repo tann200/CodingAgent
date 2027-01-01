@@ -563,6 +563,38 @@ behavioural side, not the yardstick.  The GLM-flash bench (launched
 13:25, §8.4) runs entirely on 0.14.10.  The clean-third-run decision
 stays with the owner; the recurrence watch is now a recurrence.
 
+**Correction (2027-01-01 evening), three facts.**
+
+1.  The replacing command was not unrecoverable: it was in the rerun
+    journal backup all along.  The pr14987 agent itself ran
+    `uv pip install --python C:/Users/Kasutaja/AppData/Local/Programs/Python/Python311/python.exe
+    ruff==0.14.10 --offline` — the agent conforms to the target repo's
+    lint requirement and targets the system interpreter.  Both
+    replacements (§3.4's 02:23 and this one at 09:52:30) happened
+    mid-bench because the pr14987 cell ran in both benches; the drift
+    is inherent to running that cell (NIGHT-5 N4 carries the rule).
+    System ruff is restored to 0.12.0: RECORD sha256 verified byte for
+    byte (33,832,448 bytes), the three pin/lint tests green, the lint
+    gates green on 0.12.0.
+2.  "Runs entirely on 0.14.10" holds only for the venv side.  The
+    system side was restored mid-bench, and the bench's own pr14987
+    cell flips it back to 0.14.10 again — restore 0.12.0 after the
+    bench (recurrence-watch rule, NIGHT-5 N4).
+3.  The launch time is 15:31, not 13:25: the launcher script was
+    written 15:31:25, the journal backup taken 15:31:03, and the
+    bench's own metadata records `started_at: 2027-01-01T15:31:28`
+    (13 s after `0176ca95`).  Consequence for the condition: each CA
+    cell launches a fresh agent importing `src/` from the working tree
+    at cell launch, so the three completed 4497 CA cells (all
+    completed by ~15:57, results JSON mtime) ran on the pre-
+    `ec1c0fb9` tree, while any CA cell launched after 16:12:37 local
+    (`ec1c0fb9`: the nudge continue path + the no-tests guard) runs
+    on the post-fix tree.  The metadata `git_revision` (0176ca95)
+    records the tree at launch, not per cell.  The OC cells are
+    unaffected (opencode binary, not this repo's `src/`).  The §9
+    analysis reconstructs each cell's tree from the console log's
+    ordering and elapsed times.
+
 ### 8.4 In flight, and the decisions waiting on the owner
 
 The GLM-flash bench (owner, 2027-01-01) is running: the three failing
