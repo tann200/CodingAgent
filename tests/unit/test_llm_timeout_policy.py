@@ -3,7 +3,10 @@
 Named acceptance tests for the TASKLIST TG-18 row (phase 1):
 - the resolved per-attempt window rides in the model-call kwargs, so the
   HTTP read window matches the budget instead of the 120s adapter default
-  firing under a 600s local budget
+  firing under a 600s local budget (2027-01-01: the hosted base itself
+  moved 120 s -> the owner's 500 s — the explicit window overrides the
+  adapter's DEFAULT_TIMEOUT, so the adapter-side fix alone left the agent
+  path at 120 s; NIGHT-5 N3)
 - the local class covers the bundled local engines/presets (mlx, strata,
   basalt, litellm, ollama), not just the historical llama_server/mlx_lm
 - the turn-level deadline covers the adapter's bounded retry chain
@@ -122,7 +125,11 @@ class TestPerAttemptWindowPlumbing:
         monkeypatch.delenv("CODINGAGENT_LOCAL_TIMEOUT", raising=False)
         captured: dict = {}
         _run_turn(monkeypatch, "openai", captured)
-        assert captured.get("timeout") == 120
+        # The hosted base was 120 s until 2027-01-01 (owner's value, 500 s):
+        # the explicit window overrides the adapter's DEFAULT_TIMEOUT, so the
+        # adapter-side 500 s pin alone left the agent path at 120 s — the GLM
+        # bench's pr14987 CA cells proved it (3×120 s retries, NIGHT-5 N3).
+        assert captured.get("timeout") == 500
 
     def test_unset_provider_counts_as_local(self, monkeypatch) -> None:
         monkeypatch.setenv("CODINGAGENT_LOCAL_TIMEOUT", "90")
@@ -183,7 +190,9 @@ class TestTurnDeadlineCoversRetryChain:
 
     def test_hosted_deadline_widened(self, monkeypatch) -> None:
         monkeypatch.delenv("CODINGAGENT_LOCAL_TIMEOUT", raising=False)
-        assert _run_turn_deadline(monkeypatch, "openai") == 120 * 3 + 30
+        # 3 adapter attempts x the owner's 500 s window + 30 s headroom
+        # (the hosted base moved 120 -> 500 on 2027-01-01; see above).
+        assert _run_turn_deadline(monkeypatch, "openai") == 500 * 3 + 30
 
     def test_env_override_scales_deadline(self, monkeypatch) -> None:
         monkeypatch.setenv("CODINGAGENT_LOCAL_TIMEOUT", "90")

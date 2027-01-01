@@ -71,3 +71,54 @@ def test_nvidia_read_window_clears_the_hosted_first_byte_latency(
     assert adapter.DEFAULT_TIMEOUT >= 250.0
     # The owner's chosen value; changing it is a deliberate edit.
     assert NvidiaAdapter.DEFAULT_TIMEOUT == 500.0
+
+
+def test_the_agent_path_per_attempt_window_is_the_owner_value(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The adapter default is not the whole story: the turn helper passes
+    an explicit per-attempt timeout to every agent model call, and an
+    explicit value overrides ``DEFAULT_TIMEOUT`` — the adapter only falls
+    back to it when no timeout is given.  The GLM bench proved the gap:
+    with the adapter pinned at 500 s above, the pr14987 CA cells still
+    ended blocked after 3×120 s ReadTimeout retries — the turn helper's
+    hosted base was still 120 s (NIGHT-5 N3, 2027-01-01).  The resolved
+    hosted window is the owner's value end to end.  A ceiling, not a
+    wait: fast models pay nothing."""
+    import asyncio
+
+    from src.core.orchestration.graph.nodes import frontier_turn_helpers as fth
+
+    captured: dict = {}
+
+    async def fake_call_model(**kwargs):
+        captured.update(kwargs)
+        return {"ok": True, "content": "stub", "tool_calls": []}
+
+    # Deterministic: no project-settings override in scope.
+    monkeypatch.setattr(
+        "src.core.orchestration.project_settings.get_active_settings",
+        lambda: None,
+    )
+
+    asyncio.run(
+        fth.call_llm_for_turn_impl(
+            messages=[{"role": "user", "content": "hi"}],
+            provider_name="nvidia",
+            model_name="z-ai/glm-5.3-flash",
+            orchestrator=None,
+            turns_taken=0,
+            call_model_fn=fake_call_model,
+            tools_schema=[],
+        )
+    )
+
+    resolved = captured.get("timeout")
+    assert resolved is not None, "the turn helper passed no per-attempt timeout"
+    # Contract: at least the measured first-byte latency.
+    assert resolved >= 250.0, (
+        f"the hosted per-attempt window ({resolved} s) sits below the "
+        "measured first-byte latency — the bench's CA side died here"
+    )
+    # The owner's chosen value; changing it is a deliberate edit.
+    assert resolved == 500.0
