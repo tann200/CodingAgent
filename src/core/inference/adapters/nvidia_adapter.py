@@ -27,6 +27,15 @@ class NvidiaAdapter(OpenAICompatibleAdapter):
     REQUIRES_API_KEY = True
     supports_native_tools = True
 
+    #: The base 120 s default times out before the first byte arrives on
+    #: hosted models (glm-5.3-flash first byte ~250 s, 2027-01-01: the
+    #: GLM bench's whole CA side ended blocked/llm_call_failed after
+    #: 3×120 s ReadTimeout retries).  600 s is the owner's preflight
+    #: window for this endpoint.  The window is a ceiling, not a wait:
+    #: fast models pay nothing (pinned by
+    #: tests/unit/test_nvidia_adapter.py).
+    DEFAULT_TIMEOUT: float = 600.0
+
     def __init__(
         self,
         api_key: Optional[str] = None,

@@ -195,6 +195,28 @@ and `--preflight-timeout 600` `0176ca95`, because the default 240 s
 window is shorter than the model's own latency).  The probe's other
 candidates (hosted qwen4 ablation, nemotron-ultra) remain undecided.
 
+**The GLM bench's CA side hit a timeout fault, fixed mid-run
+(2027-01-01).**  The three 4497 CA runs — each ~372 s
+`completed_unresolved` — were not agent behaviour: the packed journals
+show start → one `model_call` → end `llm_call_failed`; stderr shows
+`NvidiaAdapter.chat` retrying three times at ~120 s intervals, all
+`ReadTimeout`, then "the server cannot be reached" → outcome `blocked`.
+The base adapter's 120 s read window is shorter than the endpoint's
+measured first-byte latency (~250 s), so no CA-harness call can ever
+succeed; the preflight and the OC side (opencode's own client) use
+different windows — the OC journal shows a real trajectory (the
+`SubRequest.param` repro, changelog grep, GitHub search).  Fix:
+`NvidiaAdapter.DEFAULT_TIMEOUT = 600.0` — the owner's preflight window
+for the endpoint; red-first pin
+`test_nvidia_read_window_clears_the_hosted_first_byte_latency`, 56
+tests green across the nvidia/timeout/resilience nets.  Each CA cell
+launches a fresh agent importing `src/` at cell launch, so the fix
+reaches every subsequent CA cell (pr14987 ×3, 3953 ×3); the three
+4497 CA cells stay on the broken window — zero agent signal either
+way.  The split is recorded beside the `ec1c0fb9` tree split (record
+§8.3 correction 3): the bench's CA side has two conditions, and only
+the post-fix cells carry agent signal.
+
 The one full pytest suite ran with the GLM bench active and failed
 five: two integration (dp6 crash recovery, parallel squash-merge) and
 three e2e (the local-model smoke file).  Alone ×3: **0/3 each — real
