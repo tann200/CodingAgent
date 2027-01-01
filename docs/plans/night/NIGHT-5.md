@@ -164,6 +164,16 @@ argparse crash (fixed, red-first).  Comparability break stated: the
 running bench stays a 900 s record; the next bench is a new
 condition.
 
+Pending decision, owner 2027-01-01: the NVIDIA probe (OpenCode holds
+the `nvapi-` key; catalog includes hosted `nvidia/qwen/qwen4-35b-a3b`
+— the same-architecture ablation — and `nemotron-3-ultra-550b-a55b`,
+the only capability jump on the machine) waits for the rerun
+completion and the full analysis before its targets are chosen.
+Wiring facts for whenever it runs: the CA path is flags plus key
+supply (`--ca-provider nvidia`, `NVIDIA_API_KEY`/prefs — currently
+unset); the OC bench path needs the fake home to carry the credential
+and `integrate.api.nvidia.com` allowed through the network block.
+
 ## N4 — The parallel full run flakes — P2
 
 The canonical parallel full run flakes tests that pass alone on this
