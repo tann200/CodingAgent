@@ -101,6 +101,14 @@ def test_a_whole_round_and_resume(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(bench_packs, "TASKS", tmp_path / "tasks")
     monkeypatch.setattr(bench_packs.faceoff, "_probe_server", lambda url: {"status": "ok"})
     monkeypatch.setattr(bench_packs.shutil, "which", lambda name: "/x/opencode" if name == "opencode" else None)
+    # SM-3 2027-01-01: main() gained the OC connectivity preflight step;
+    # stub it like every other step of this test (the fake /x/opencode is
+    # not a real binary).
+    def fake_tree(cmd, *, cwd, env, timeout, stdout_path, stderr_path):
+        stdout_path.write_text("ok\n", encoding="utf-8")
+        stderr_path.write_text("", encoding="utf-8")
+        return 0, False
+    monkeypatch.setattr(bench_packs.faceoff, "_run_process_tree", fake_tree)
     for name in ("MSBUILDDISABLENODEREUSE", "UseSharedCompilation", "DOTNET_NOLOGO", "DOTNET_CLI_TELEMETRY_OPTOUT"):
         monkeypatch.setenv(name, "1")
     seen = []

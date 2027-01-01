@@ -117,6 +117,27 @@ class TestLeakCheckFalsePositives:
         result = {"artifacts": {"stdout": str(out), "stderr": str(tmp_path / "none")}}
         assert bri._leak_check(result, self.OWN2, ws)["status"] == "leak"
 
+    def test_a_long_prefix_does_not_hide_a_packed_sibling_reference(
+            self, tmp_path: Path) -> None:
+        """The 440 r2 false-positive shape: the journal line's prefix
+        (ts/event/tool/decision/tool_call_id/args) pushes the sibling name
+        past character 200.  The scan must hand the existence filter the
+        full line -- a record-side truncation would hide the name and keep
+        the hit."""
+        ws = self._workspace(tmp_path)  # the sibling is packed away: absent
+        pad = "x" * 220
+        line = json.dumps({"ts": "2027-01-01T01:19:18Z", "event": "tool_call",
+                           "tool": "bash", "decision": "allow",
+                           "tool_call_id": "3f552b66",
+                           "args": {"command": f"echo {pad}; ls ../{self.SIBLING}"}})
+        assert line.index(self.SIBLING) > 200  # the name sits past the record cap
+        out = tmp_path / "stdout.log"
+        out.write_text(line + "\n" + json.dumps({"event": "model_call"}) + "\n",
+                       encoding="utf-8")
+        result = {"artifacts": {"stdout": str(out), "stderr": str(tmp_path / "none")}}
+        check = bri._leak_check(result, self.OWN2, ws)
+        assert check["status"] == "clean", check
+
     def test_stderr_counts_as_evidence(self, tmp_path: Path) -> None:
         """OC cells write everything to stderr; an ECONNREFUSED stderr is
         evidence, so the check is ``clean`` (checked, nothing foreign), not

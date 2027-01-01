@@ -958,6 +958,52 @@ def _oc_bench_env(bench_home: Path) -> Dict[str, str]:
     }
 
 
+def oc_connectivity_preflight(base_dir: Path, opencode_model: str,
+                              server_url: str, timeout: int = 240
+                              ) -> Tuple[bool, str]:
+    """SM-3 2027-01-01: prove the OC side reaches the model API before cells.
+
+    The server health probe (HTTP from this machine) passes while the config
+    OC actually resolves points elsewhere: the residual leak -- the real
+    home's ``~/.opencode/opencode.json`` declares provider entries
+    independently of the fake home (Schema-4).  When Basalt moved to 8081,
+    all 12 OC cells of the SM-3 dev split became silent 66-second
+    ECONNREFUSED failures, discovered only after the run.  One cheap cell
+    at minute zero beats 72 dead cells at hour four.
+
+    Returns ``(ok, diagnosis)``; the failure diagnosis names the stderr
+    evidence, the server in use, and the residual config file.
+    """
+    home = _oc_bench_home(base_dir, opencode_model, server_url)
+    ws = base_dir / "oc_preflight_ws"
+    ws.mkdir(parents=True, exist_ok=True)
+    cmd = build_opencode_cmd(ws, "Reply with exactly: ok", opencode_model)
+    if cmd is None:
+        return False, "opencode CLI not found on PATH"
+    out_path = ws / "preflight_stdout.log"
+    err_path = ws / "preflight_stderr.log"
+    try:
+        rc, timed_out = _run_process_tree(
+            cmd, cwd=ws, env=_oc_bench_env(home), timeout=timeout,
+            stdout_path=out_path, stderr_path=err_path)
+        stderr = err_path.read_text(encoding="utf-8", errors="replace")
+    finally:
+        # The probe's job ends with its verdict: leave no scratch behind
+        # (the packs test holds the bench folder to exactly its contents).
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(ws, ignore_errors=True)
+    if rc == 0 and not timed_out:
+        return True, ""
+    tail = " | ".join(s.strip() for s in stderr.splitlines() if s.strip())[-300:]
+    reason = "timed out" if timed_out else f"exit {rc}"
+    return False, (
+        f"OC preflight failed ({reason}): {tail}\n"
+        f"The config OC resolves is not only the fake home: the real home's "
+        f"~/.opencode/opencode.json is a residual leak (Schema-4) and declares "
+        f"its own provider entries -- check it against the server in use "
+        f"({server_url}).")
+
+
 def run_opencode(ws: Path, prompt: str, *, model: str, timeout: int,
                  bench_home: Optional[Path] = None,
                  artifacts_dir: Optional[Path] = None) -> Dict[str, Any]:
@@ -1482,6 +1528,20 @@ def main() -> int:
     # Schema-4: bench-owned OpenCode fake home (config+DB isolation) and
     # per-cell artifact dir live beside the workspaces -- outside them, so
     # workspace file listings and graders never see bench scratch files.
+    # SM-3 2027-01-01: a stale config OC resolves (the real home's residual
+    # ~/.opencode/opencode.json, Schema-4) turns every OC cell into a silent
+    # ECONNREFUSED.  Prove the connection at minute zero, not hour four.
+    # The preflight creates and removes its own scratch, so it runs before
+    # the cells' fake home is created.
+    if "opencode" in harness_list:
+        ok, diagnosis = oc_connectivity_preflight(
+            ws_base.parent, args.opencode_model, args.server_url)
+        if not ok:
+            print("OC connectivity preflight failed -- refusing to run "
+                  f"(SM-3 2027-01-01):\n{diagnosis}", file=sys.stderr)
+            return 1
+        print("OC connectivity preflight: ok", flush=True)
+
     oc_home = _oc_bench_home(ws_base.parent, args.opencode_model,
                              args.server_url)
     artifacts_root = ws_base.parent / "faceoff_cell_artifacts"

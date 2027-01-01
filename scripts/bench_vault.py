@@ -322,7 +322,7 @@ def scan_log_for_foreign_files(text: str, own_cell: str) -> List[str]:
                 continue  # printed nothing
             if any(marker in after[0] for marker in _NOT_THERE):
                 continue
-        hits.append(line.strip()[:200])
+        hits.append(line.strip())
     return hits
 
 

@@ -87,8 +87,13 @@ class TestPreflight:
                             lambda env: fetch_blocked)
         monkeypatch.setattr(bri, "_probe_curl_blocked",
                             lambda env: curl_blocked)
+        # Patch the faceoff object network_preflight actually calls: when
+        # test_bench_packs is collected first, its sys.path insertion makes
+        # scripts.bench_real_issues import the top-level bench_agent_faceoff
+        # while this file holds scripts.bench_agent_faceoff -- two module
+        # objects, and patching the wrong one leaves the real probe running.
         monkeypatch.setattr(
-            faceoff, "_probe_server",
+            bri.faceoff, "_probe_server",
             lambda url, **kw: ({"status": "ok"} if server_ok
                                else {"status": "error"}))
 
@@ -308,11 +313,16 @@ class TestJournalLeakEvidence:
 
     def test_foreign_file_in_the_journal_flags_leak(
             self, tmp_path: Path) -> None:
-        ws = tmp_path / "pytest-4497_codingagent_run1"
-        ws.mkdir()
-        foreign = str(
-            tmp_path / "ws_base" / "pytest-4497_opencode_run1" / "answers"
-        )
+        # SM-3 2027-01-01: the fixture uses the real bench layout -- the
+        # foreign cell directory sits beside the workspace, under the same
+        # base, and exists on disk (a reference to a directory that is not
+        # there read nothing and is no leak; see
+        # TestLeakCheckFalsePositives in test_bench_run_isolation).
+        base = tmp_path / "real_issues_workspaces"
+        ws = base / "pytest-4497_codingagent_run1"
+        ws.mkdir(parents=True)
+        foreign = str(base / "pytest-4497_opencode_run1" / "answers")
+        Path(foreign).mkdir(parents=True)
         self._write_journal(ws, args={"path": foreign + "/fix.diff"})
         out = tmp_path / "stdout.log"
         out.write_text("", encoding="utf-8")
@@ -322,3 +332,58 @@ class TestJournalLeakEvidence:
 
         assert check["status"] == "leak"
         assert check["count"] >= 1
+
+
+class TestOcConnectivityPreflight:
+    """SM-3 2027-01-01: prove the OC side reaches the model API before the
+    cells run.
+
+    The server health probe (HTTP from this machine) passed while Basalt
+    served on 8081 -- but the config OC actually resolved pointed at 8080:
+    the residual leak, the real home's ``~/.opencode/opencode.json``
+    declares provider entries independently of the fake home (Schema-4).
+    All 12 OC cells of the SM-3 dev split became silent 66-second
+    ECONNREFUSED failures, discovered only after the run by the leak check.
+    One cheap cell at minute zero beats 72 dead cells at hour four.
+    """
+
+    URL = "http://127.0.0.1:8081/v1"
+    MODEL = "basalt/qwen4-35b-a3b-abliterated"
+
+    def _fake_run(self, monkeypatch: pytest.MonkeyPatch, rc: int,
+                  stderr_text: str) -> None:
+        def fake(cmd, *, cwd, env, timeout, stdout_path, stderr_path):
+            stdout_path.write_text("ok\n", encoding="utf-8")
+            stderr_path.write_text(stderr_text, encoding="utf-8")
+            return rc, False
+        monkeypatch.setattr(faceoff, "_run_process_tree", fake)
+
+    def test_preflight_passes_when_oc_connects(
+            self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._fake_run(monkeypatch, 0, "")
+        ok, diagnosis = faceoff.oc_connectivity_preflight(
+            tmp_path, self.MODEL, self.URL)
+        assert ok
+        assert diagnosis == ""
+
+    def test_preflight_names_the_residual_config_when_econnrefused(
+            self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._fake_run(monkeypatch, 1,
+                       "> build · qwen4-35b-a3b-abliterated\n"
+                       "Error: Cannot connect to API: ECONNREFUSED: "
+                       "Unable to connect. Is the computer able to access "
+                       "the url?\n")
+        ok, diagnosis = faceoff.oc_connectivity_preflight(
+            tmp_path, self.MODEL, self.URL)
+        assert not ok
+        assert "ECONNREFUSED" in diagnosis   # the stderr evidence
+        assert self.URL in diagnosis          # the server in use
+        assert ".opencode" in diagnosis       # the residual-leak file
+
+    def test_preflight_reports_a_missing_cli(
+            self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(faceoff.shutil, "which", lambda _: None)
+        ok, diagnosis = faceoff.oc_connectivity_preflight(
+            tmp_path, self.MODEL, self.URL)
+        assert not ok
+        assert "not found" in diagnosis

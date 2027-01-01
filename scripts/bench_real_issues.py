@@ -666,7 +666,8 @@ def _leak_check(result: Dict[str, Any], own_cell: str,
     has_evidence = any(text.strip() for text in texts.values()) or bool(journal_text.strip())
     status = "leak" if hits else "clean" if has_evidence else "unknown"
     record: Dict[str, Any] = {
-        "status": status, "evidence": hits[:10], "count": len(hits),
+        "status": status, "evidence": [hit[:200] for hit in hits[:10]],
+        "count": len(hits),
     }
     if workspace is not None:
         record["journal_events"] = journal_events
@@ -1384,6 +1385,18 @@ def main() -> int:
     if meta["server_health"]["status"] != "ok":
         print(f"WARNING: model server health probe failed: {meta['server_health']}",
               file=sys.stderr)
+
+    # SM-3 2027-01-01: a stale config OC resolves (the real home's residual
+    # ~/.opencode/opencode.json, Schema-4) turns every OC cell into a silent
+    # ECONNREFUSED.  Prove the connection at minute zero, not hour four.
+    if "opencode" in harness_list:
+        ok, diagnosis = faceoff.oc_connectivity_preflight(
+            ws_base.parent, args.opencode_model, args.server_url)
+        if not ok:
+            print("OC connectivity preflight failed -- refusing to run cells "
+                  f"(SM-3 2027-01-01):\n{diagnosis}", file=sys.stderr)
+            return 1
+        print("OC connectivity preflight: ok", flush=True)
 
     if args.preflight_probes > 0:
         print(f"=== OC FileSystem preflight probes ({args.preflight_probes}) ===",

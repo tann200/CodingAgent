@@ -29,11 +29,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-import bench_agent_faceoff as faceoff  # noqa: E402
-import bench_real_issues as real_issues  # noqa: E402
-from bench_vault import _os_path  # noqa: E402
+# SM-3 2027-01-01: no sys.path insertion.  When bench_packs is imported as
+# scripts.bench_packs (e.g. from tests), the old insertion made the sibling
+# modules resolve under two names at once: top-level bench_agent_faceoff and
+# scripts.bench_agent_faceoff are different module objects, and a monkeypatch
+# on one does not reach code holding the other.  Script mode keeps working:
+# sys.path[0] is this file's directory.
+try:
+    import bench_agent_faceoff as faceoff
+    import bench_real_issues as real_issues
+    from bench_vault import _os_path
+except ImportError:  # imported as scripts.bench_packs (e.g. from tests)
+    import scripts.bench_agent_faceoff as faceoff
+    import scripts.bench_real_issues as real_issues
+    from scripts.bench_vault import _os_path
 
 TASKS = Path(__file__).resolve().parents[1] / "benchmarks" / "packs"
 AGENTS = ("codingagent", "opencode")
@@ -326,6 +335,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if health.get("status") != "ok":
         print(f"The model server does not answer: {health}", file=sys.stderr)
         return 1
+    # SM-3 2027-01-01: a stale config OC resolves (the real home's residual
+    # ~/.opencode/opencode.json, Schema-4) turns every OC cell into a silent
+    # ECONNREFUSED.  Prove the connection at minute zero, not hour four.
+    if "opencode" in agents:
+        ok, diagnosis = faceoff.oc_connectivity_preflight(
+            args.workdir, args.opencode_model, args.server_url)
+        if not ok:
+            print("OC connectivity preflight failed (SM-3 2027-01-01):"
+                  f"\n{diagnosis}", file=sys.stderr)
+            return 1
 
     # Both agents get this: a build must not leave helpers that hold files.
     os.environ.update(MSBUILDDISABLENODEREUSE="1", UseSharedCompilation="false", DOTNET_NOLOGO="1", DOTNET_CLI_TELEMETRY_OPTOUT="1")
