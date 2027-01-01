@@ -174,6 +174,24 @@ machine (REPORT-3 and REPORT-4 record the practice):
   server was up (8081), so the app's provider state — and the tick's
   `"not connected"` branch — was live. The stable-form fix (wait on the
   mount event, not the clock) sits in `tui/`, the other agent's window.
+- fullrun7 (2027-01-01, `python scripts/gates.py pytest` at `1ed0a5be`, run
+  in parallel with the SM-3 rerun): 5 failed, 8757 passed, 96 skipped
+  (54:31).  Three of the five are one environment fault, not code:
+  `Scripts/ruff.exe` — what `python -m ruff` resolves to — had been
+  replaced out-of-band with 0.14.10 at 02:23 (40.5 MB) while the first
+  bench run was in flight; the pip RECORD still says 0.12.0 at 33.8 MB and
+  the dist-info is untouched.  So the pin test saw `v0.12.0 != v0.14.10`
+  and the two lint tests ran the wrong version.  Fixed with
+  `pip install --force-reinstall --no-deps ruff==0.12.0`; the RECORD
+  sha256 matches byte for byte and all three pass.  The replacing command
+  is unrecoverable — the first run's 4497 CA r3 journal was overwritten in
+  the vault by the rerun's same-name workspace, and no orphan tar holds
+  it.  Neither the rerun's cells nor fullrun7 itself reproduced it, so
+  `Scripts/ruff.exe`'s mtime is the recurrence watch.
+- The two e2e failures (`test_tui_update_note.py::test_the_start_page_says_it`,
+  both params) are load flakes: `asked == []` inside the 25 s wait while the
+  bench and the gate shared the machine.  3/3 pass alone, three runs in a
+  row (6/6).
 
 Give the timing-sensitive waits a stable form (wait on the event, not the
 clock) or record why each must stay a flake. Most are in `tests/e2e/` and

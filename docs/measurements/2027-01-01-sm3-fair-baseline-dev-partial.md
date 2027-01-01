@@ -108,6 +108,31 @@ when the CLI dies on connect, and the ECONNREFUSED goes to stderr. Every OC
 cell therefore reported `LEAK-CHECK-UNKNOWN (no log)` although stderr carried
 the failure. Fixed in `5886876b`: stderr counts as evidence.
 
+### 3.4 The pinned ruff binary was replaced mid-run (environment, found after the fact)
+
+`Scripts/ruff.exe` — what `python -m ruff` resolves to for the CA pipeline's
+lint-repair gate — was replaced out-of-band at 02:23 (40.5 MB, ruff 0.14.10)
+while the first run was in flight; the pip RECORD and dist-info still said
+0.12.0 (33.8 MB, Dec 29).  Found by fullrun7, three of whose five failures
+are this one fault (recorded in NIGHT-5 N4).  Fixed with
+`pip install --force-reinstall --no-deps ruff==0.12.0`, RECORD sha256
+verified; the replacing command is unrecoverable — the first run's journal
+was overwritten in the vault by the rerun's same-name workspace.
+
+Confound for the two runs' comparability — the lint-repair gate saw a
+different ruff in different windows:
+
+| Window | ruff |
+|---|---|
+| first run, 4497 CA r1/r2 | 0.12.0 |
+| first run, 4497 CA r3 (from 02:23) + 15471/click/440 | 0.14.10 |
+| rerun, 4497 CA ×3 + 4497 OC (04:35–05:27) | 0.14.10 |
+| rerun, from 05:27 (the fix) | 0.12.0 |
+
+The gate fires only on lint findings in agent-touched files, so the effect on
+scores is bounded but not zero.  `Scripts/ruff.exe`'s mtime is the recurrence
+watch after the rerun.
+
 ## 4. Model-behavior classes (recorded, not code-fixed now)
 
 Per the night rule, these are SM-6/SM-8 territory and are recorded, not fixed:
