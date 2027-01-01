@@ -218,6 +218,17 @@ def vendor_instance(inst: Dict[str, Any], cache_dir: Path) -> Path:
 #: is shared by both harnesses, so the default is parity-neutral.
 BASE_VENV_EXTRA_PKGS: tuple = ("ruff==0.14.10",)
 
+#: The agent-cell timeout default (owner: increase, 2027-01-01).  Grounded
+#: in the rerun's elapsed data: resolved runs max out at 729 s, completed
+#: runs at 889 s -- the 900 s cap sat 1.01x above the observed maximum,
+#: and three cap-hit runs were already graded 1.0 (finished work cut
+#: mid-polish).  1200 s is 1.35x the observed p100: bounded worst-case
+#: growth, parity-neutral (one argument, both harnesses), and it converts
+#: "needs a bit more" runs into clean outcomes.  The metadata records the
+#: condition per run, so 900 s and 1200 s cells stay comparable only
+#: through the flag (record §7.7).
+DEFAULT_AGENT_TIMEOUT_S: int = 1200
+
 
 def _venv_extra_pkgs(inst: Dict[str, Any]) -> List[str]:
     """The instance's venv extras after the bench defaults.
@@ -1301,7 +1312,8 @@ def _print_summary(cells: List[Dict[str, Any]]) -> None:
         print(f"{inst_id}: {winner} wins ({max(s1, s2):.2f} vs {min(s1, s2):.2f})")
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
+    """The CLI surface, separable from ``main`` so tests pin the defaults."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--instances", default="all",
                         help="comma list of instance ids, or 'all'")
@@ -1311,10 +1323,14 @@ def main() -> int:
                              "--instances, the explicit ids must be in it")
     parser.add_argument("--harnesses", default="codingagent,opencode",
                         help="comma list: codingagent,opencode")
-    parser.add_argument("--timeout", type=int, default=900,
-                        help="agent-cell timeout seconds (default: 900; s1 "
+    parser.add_argument("--timeout", type=int, default=DEFAULT_AGENT_TIMEOUT_S,
+                        help="agent-cell timeout seconds (default: 1200; s1 "
                              "evidence: a 12B fix loop needs ~15-30 turns, "
-                             "and 600s killed pytest-15471 uninformatively)")
+                             "and 600s killed pytest-15471 uninformatively; "
+                             "2027-01-01 rerun evidence: max observed "
+                             "completion 889s and three cap-hit runs already "
+                             "graded 1.0 -- 900s cut finished work "
+                             "mid-polish, so the cap moved to 1.35x p100)")
     parser.add_argument("--grade-timeout", type=int, default=300,
                         help="grading pytest timeout seconds (default: 300)")
     parser.add_argument("--repeats", type=int, default=1)
@@ -1322,7 +1338,7 @@ def main() -> int:
                         help="write results JSON to this path")
     parser.add_argument("--workdir-base", default=None)
     parser.add_argument("--cache-dir", default=None,
-                        help="vendor artifact cache (default: %TEMP%/opencode/"
+                        help="vendor artifact cache (default: %%TEMP%%/opencode/"
                              "bench_real_issues_cache)")
     parser.add_argument("--dry-run", action="store_true",
                         help="print resolved harness commands without executing")
@@ -1335,6 +1351,11 @@ def main() -> int:
     parser.add_argument("--restore", action="store_true",
                         help="put files back that a killed run left packed away, "
                              "then exit")
+    return parser
+
+
+def main() -> int:
+    parser = build_parser()
     args = parser.parse_args()
 
     if args.restore:

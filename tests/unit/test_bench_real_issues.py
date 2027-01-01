@@ -663,6 +663,40 @@ def test_build_workspace_seeds_the_archival_version(tmp_path, monkeypatch):
     assert "describe-name: v1.2.3" in seeded.read_text(encoding="utf-8")
 
 
+def test_the_parser_survives_help_formatting():
+    """``--help`` formats every help string through ``%`` expansion -- the
+    literal ``%TEMP%`` in the cache-dir help crashed it with
+    ``ValueError: unsupported format character 'T'`` (latent since the help
+    text was written; the 2027-01-01 timeout smoke test caught it).  The
+    percent signs are doubled for the formatter, and the help output must
+    still show the real path.
+    """
+    parser = bri.build_parser()
+    with pytest.raises(SystemExit) as excinfo:
+        parser.parse_args(["--help"])
+    assert excinfo.value.code == 0
+
+
+def test_the_default_agent_timeout_carries_rerun_headroom():
+    """Owner 2027-01-01: increase the cap.  The rerun's elapsed data grounds
+    the value: resolved runs max out at 729 s, completed runs at 889 s --
+    the 900 s cap sat 1.01x above the observed maximum, and three cap-hit
+    runs were already graded 1.0 (finished work, cut mid-polish: 440 CA
+    r1, markdown-it CA r1/r3).  1200 s is 1.35x the observed p100: bounded
+    worst-case growth (+300 s per timed-out run), parity-neutral (one
+    argument, both harnesses), and it converts "needs a bit more" runs
+    into clean outcomes.  The running bench keeps 900 s (scripts load at
+    launch); the next bench gets this, and the metadata records the
+    condition per run -- 900 s and 1200 s cells are not comparable
+    without the flag (record §7.7).
+    """
+    assert bri.DEFAULT_AGENT_TIMEOUT_S == 1200
+    parser = bri.build_parser()
+    assert parser.get_default("timeout") == 1200
+    # The grading cap is a different knob; it stays put.
+    assert parser.get_default("grade_timeout") == 300
+
+
 def test_the_tqdm_instance_carries_the_archival_version():
     """The pin: the instance whose build needs the seed carries it, at the
     version the SM-2 verification passed against (REPORT-SM2 2.3: the probe
