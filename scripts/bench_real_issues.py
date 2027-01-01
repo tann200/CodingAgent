@@ -207,6 +207,30 @@ def vendor_instance(inst: Dict[str, Any], cache_dir: Path) -> Path:
 # Workspace build (fresh per run; ~5 s measured with a warm uv cache)
 # ---------------------------------------------------------------------------
 
+#: Bench-default venv packages: installed into every cell workspace on top
+#: of the instance's own extras.  The rerun journals of 2027-01-01 showed
+#: the wall this closes: the venv carries runtime deps only, the agents
+#: reach for the repository's lint tool, and pr14987 CA r1/r3 plus 440 CA
+#: r2 spent 5-7 minutes hunting for ruff (``python -m ruff``, ``uv tool
+#: install``, helper scripts) -- two timeouts landed inside the hunt.  The
+#: version stays pinned like every dependency here (0.14.10 is the version
+#: the pr14987 agent itself installed from the offline uv cache); the venv
+#: is shared by both harnesses, so the default is parity-neutral.
+BASE_VENV_EXTRA_PKGS: tuple = ("ruff==0.14.10",)
+
+
+def _venv_extra_pkgs(inst: Dict[str, Any]) -> List[str]:
+    """The instance's venv extras after the bench defaults.
+
+    Duplicates collapse and order stays stable: the defaults first, then
+    whatever the instance names.
+    """
+    out: List[str] = []
+    for pkg in [*BASE_VENV_EXTRA_PKGS, *(inst.get("venv_extra_pkgs") or [])]:
+        if pkg not in out:
+            out.append(str(pkg))
+    return out
+
 
 def build_workspace(inst: Dict[str, Any], cache: Path, ws: Path,
                     *, timeout: int = 600) -> None:
@@ -242,7 +266,7 @@ def build_workspace(inst: Dict[str, Any], cache: Path, ws: Path,
         raise RuntimeError(
             f"editable install failed: {((p.stdout or '') + (p.stderr or ''))[-300:]}"
         )
-    extras = inst.get("venv_extra_pkgs") or []
+    extras = _venv_extra_pkgs(inst)
     if extras:
         p = subprocess.run(
             ["uv", "pip", "install", "--python", str(venv_py), *extras],

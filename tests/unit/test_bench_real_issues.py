@@ -550,3 +550,32 @@ def test_summary_prints_both_scores_for_ca_cells(capsys):
     out = capsys.readouterr().out
     assert "0.40" in out
     assert "att=0.70" in out
+
+
+# ---------------------------------------------------------------------------
+# SM-3 rerun 2027-01-01: the bench venv and the lint-tool wall
+# ---------------------------------------------------------------------------
+
+
+def test_venv_extra_pkgs_put_a_pinned_ruff_in_every_workspace():
+    """The rerun journals showed the wall: the bench venv carries runtime
+    deps only, and the agents reach for the repository's lint tool.
+    pr14987 CA r1/r3 and 440 CA r2 burned 5-7 minutes hunting for ruff
+    (``python -m ruff``, ``uv tool install``, helper scripts) -- two of
+    those runs timed out inside the hunt.  The bench default gives every
+    cell workspace a pinned ruff, for both harnesses (the venv is shared,
+    so parity is structural).  Instance extras append; duplicates collapse;
+    the version stays pinned like every other dependency here.
+    """
+    assert any(p.startswith("ruff==") for p in bri.BASE_VENV_EXTRA_PKGS), (
+        "the bench-default lint package must be pinned"
+    )
+    # Instance extras append after the defaults, order stable.
+    inst = {"venv_extra_pkgs": ["hypothesis==6.179.0"]}
+    assert bri._venv_extra_pkgs(inst) == [*bri.BASE_VENV_EXTRA_PKGS,
+                                          "hypothesis==6.179.0"]
+    # An instance with no extras still gets the default.
+    assert bri._venv_extra_pkgs({}) == list(bri.BASE_VENV_EXTRA_PKGS)
+    # An instance that names the same tool does not duplicate it.
+    same = {"venv_extra_pkgs": [bri.BASE_VENV_EXTRA_PKGS[0]]}
+    assert bri._venv_extra_pkgs(same) == list(bri.BASE_VENV_EXTRA_PKGS)
