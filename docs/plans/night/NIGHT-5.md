@@ -345,6 +345,33 @@ changed areas green; lint/types/four-invariant-suites green.
   `nvidia_model_probe.json`/`nvidia_model_probe2.json` (Temp/opencode).
   The recommendation is the owner's.
 
+- **The realistic-payload probe and the serve check (2027-01-01
+  evening, the owner's follow-ups).**  The candidate probe re-run with
+  the bench's actual task text (2,006 chars, from the pr14987 journal)
+  at 2/10/30 KB payload sizes: `qwen/qwen4-35b-a3b` TTFB 0.8-1.0 s,
+  `nemotron-3-ultra-550b-a55b` 0.7-1.5 s, `poolside/laguna-xs-2.1`
+  0.4-0.5 s (agent-tuned: it answers in agent voice) — no payload
+  scaling from 0 to 30 KB.  `z-ai/glm-5.3-flash`: 63.5-64.2 s at every
+  size — **below** the old 120 s window now.  That resolves the CA-side
+  contradiction: the cells' failures (15:31-18:51) were the
+  slow-latency era (148.5 s and ~250 s first bytes measured then);
+  pr14987 CA r3 (18:11-18:51) reached the 2400 s cap instead of
+  blocking — consistent with the latency having dropped under 120 s and
+  the agent doing real work until the cap; its vault journal will
+  confirm the trajectory in the analysis.  glm-5.3-flash first-byte
+  latency swings 64-250+ s; the owner's 500 s window covers the whole
+  observed range — the rich-3953 CA cells are the first with a live
+  window.  Serve check (owner): Basalt 8081 serves exactly one model —
+  `qwen4-35b-a3b-abliterated`, loaded, preset, 2 GPUs, int8 KV,
+  n_ctx 300000 — and codingagent's selection matches it
+  (`basalt_qwen4_abliterated_(local)` / `qwen4-35b-a3b-abliterated`),
+  profiled in `model_capability_profile.py` (max_context 300000, the
+  same shape).  The NVIDIA-hosted `qwen/qwen4-35b-a3b` is **not** the
+  abliterated variant (no abliterated qwen in the 33-model catalog): a
+  bench condition on the abliterated model exists only on the local
+  Basalt serve.  Probe artifact: `nvidia_realistic_probe.json`
+  (Temp/opencode).
+
 ## N4 — The parallel full run flakes — P2
 
 The canonical parallel full run flakes tests that pass alone on this
