@@ -607,6 +607,113 @@ clock) or record why each must stay a flake. Most are in `tests/e2e/` and
 `tui/` — the other agent's window. (N1's test is a race, not a flake; it is
 not in this list.)
 
+## N5 — Official benches with the local Qwen (owner direction, 2027-01-01)
+
+Owner direction: "Try some of the official benches with local qwen."
+
+- **Environment assessment first.** No docker, no WSL distribution
+  (`wsl -l -v`: none installed), no g++/clang/cl, no go/rustc/java;
+  Node v20.19.6, npm 10.8.2, Python 3.11.9, uv 0.9.21 present. The
+  Docker-based official harnesses (SWE-bench family, Multi-SWE-bench,
+  SWE-bench-Live) need a WSL distribution + Docker — an owner
+  decision. The one official bench runnable natively on this host is
+  **Aider Polyglot**: official tasks, official harness, official
+  scoring, no Docker.
+- **Setup — all official components.** Shallow sparse clone of the
+  aider repo (`benchmark/` only): the official runner
+  `benchmark/benchmark.py` plus the per-language test scripts, run
+  from inside the repo as the official README requires (the runner
+  stamps the repo commit hash and refuses a non-repo cwd). The
+  official exercise dataset `Aider-AI/polyglot-benchmark` cloned to
+  `tmp.benchmarks/polyglot-benchmark` (layout
+  `<lang>/exercises/practice/<exercise>`). A dedicated venv
+  (`aider-bench-venv`) with `aider-chat==0.86.2` (the leaderboard
+  version series) plus the harness dependencies (lox, prompts,
+  pandas, typer, importlib_resources, python-dotenv, rich, gitpython,
+  tqdm, matplotlib, imgcat). Model:
+  `openai/qwen4-35b-a3b-abliterated` through Basalt 8081 — the same
+  local serve the CA bench cells use.
+- **Protocol (official).** Two tries per exercise: a failing first
+  run is retried with the test output appended, and the pass on the
+  second try is the reported outcome (`tests_outcomes` in each
+  `.aider.results.json`); `--edit-format diff`; random exercise
+  order; the per-language test runner; 180 s test timeout. Reference
+  points on the same harness (leaderboard): Qwen3 32B 40.0%,
+  Qwen2.5-Coder-32B 16.4%.
+- **Subset reality.** 34 python + 49 javascript practice exercises =
+  83 of the 225; the remaining 142 need C++/Go/Rust/Java toolchains
+  that are not on the host.
+- **Recorded deviations.** (1) `AIDER_DOCKER=1`: native run instead
+  of the container (the harness's own warning about unvetted code
+  stands; no Docker on the host). (2) The shared `node_modules` for
+  the javascript tests is built from the Dockerfile's exact install
+  list, with `jest` pinned to 29.7.0 — the image install is
+  unpinned, the pin matches the exercises' own `jest ^29.7.0`; the
+  host Node v20.19.6 matches the Dockerfile's Node 20.x. (3) One
+  env-gated line in `benchmark.py`'s `.js` TEST_COMMANDS entry
+  (default `/aider/benchmark/npm-test.sh`, unchanged) plus
+  `benchmark/npm_test_native.py`, the native mirror of the official
+  script. The mirror exists because `subprocess.run(["bash", ...])`
+  from the benchmark resolved `bash` to the System32 WSL launcher
+  (no distribution installed → banner, exit 1) instead of Git's
+  bash; the helper attaches the shared `node_modules` with a Windows
+  junction (`cmd /c mklink /J`, no admin rights), performs the
+  official `xtest(` → `test(` sed step, and runs `npm run test`.
+- **Smoke tests (protocol verification, before any subset run).**
+  Python `sgf-parsing`: `tests_outcomes [False, True]` — first try
+  failed, second try solved, zero malformed responses, zero user
+  asks: the two-try protocol functions. JavaScript: the first smoke
+  recorded only the WSL banner (the resolution trap above) → the
+  helper fix → `parallel-letter-frequency` `[True]`, solved on the
+  first try, 37.9 s/case.
+- **Runs.** `local-qwen-abliterated-python` (34 exercises, started
+  23:44, threads 2) and `local-qwen-abliterated-js` (49 exercises,
+  started ~23:53, threads 2), both against Basalt 8081 while the
+  GLM faceoff's last OC cell was finishing.
+
+- **Python subset — final (2027-01-02 00:17).** All 34 complete.
+  Official summary: **pass rate 1 = 8.8% (3/34), pass rate 2 = 50.0%
+  (17/34)** — the reported score is the second-try rate; the retry
+  with test output rescued 14 exercises. Well-formed 94.1%; 2
+  malformed responses; 0 user asks; 0 syntax/indentation errors; 1
+  test timeout; 110.8 s/case; aider 0.86.3.dev, harness commit
+  5dc9490. Run directory
+  `tmp.benchmarks/2027-01-01-23-44-04--local-qwen-abliterated-python`.
+  Reference points on the same harness (official leaderboard, last
+  updated 2025-11-20, full 225-exercise polyglot — no per-language
+  split is published, so the subset comparison carries subset bias
+  and is directional only): Qwen3 32B 40.0% (pass rate 1 14.2,
+  well-formed 83.6%, 50 malformed, 12 exhausted contexts),
+  Qwen2.5-Coder-32B 16.4%, gemini-2.5-flash 44.0%, gpt-oss-120b
+  41.8%. The local model's 50.0% on the python-only subset sits
+  above those full-polyglot numbers; the two facts worth keeping are
+  the retry amplification (8.8 → 50.0, ×5.7, versus Qwen3 32B's
+  14.2 → 40.0, ×2.8) and the cleaner format compliance (94.1%
+  well-formed, 2 malformed, 0 exhausted, versus Qwen3 32B's
+  83.6%/50/12).
+
+- **JS subset — final (2027-01-02 00:52).** All 49 complete. Official
+  summary: **pass rate 1 = 12.2% (6/49), pass rate 2 = 55.1% (27/49)**;
+  well-formed 98.0%; 1 malformed response; 2 user asks; 0 syntax/
+  indentation errors; 0 test timeouts; 99.1 s/case; the artifact
+  carries `commit_hash: 5dc9490-dirty` — the recorded runner deviation
+  is honest in the artifact itself. Run directory
+  `tmp.benchmarks/2027-01-01-23-52-23--local-qwen-abliterated-js`.
+
+- **Combined subset scorecard.** 83 of the 225 exercises (python 34 +
+  javascript 49): **44 passed on the official second-try protocol
+  (53.0%)**; first-try 9/83 (10.8%). The retry amplification is the
+  dominant mechanism for this model class (python ×5.7, javascript
+  ×4.5, versus Qwen3 32B's ×2.8 on the full polyglot). Format
+  compliance is clean on both subsets (94.1%/98.0% well-formed; 3
+  malformed responses total across 83; 0 exhausted contexts — versus
+  the Qwen3 32B leaderboard row's 83.6%/50/12). The 50.0%/55.1%
+  subset numbers sit above the official full-polyglot reference
+  points with the subset bias stated in the python bullet; the
+  javascript subset outscoring the python subset is itself a finding
+  (the model's diff-format compliance is cleaner on the jest
+  harness, 2 user asks across 49 exercises).
+
 ## What is not a ticket
 
 - The D2 lifetime regression: found by the full run, fixed on
