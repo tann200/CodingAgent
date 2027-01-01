@@ -340,7 +340,11 @@ machine (REPORT-3 and REPORT-4 record the practice):
   None of the branch's commits touch the test's path: it never calls
   `write_file`, `answer_is_known` only guards the provider status
   widgets, and the exe-path fixture only affects Windows name-based
-  program resolution.
+  program resolution.  The `[False]` param failed in fullrun8
+  (2027-01-01): `assert {} == {'selected_model_provider': 'previous'}`
+  — the retry-state dict empty, stderr `atomic_write_json: private
+  atomic write failed`.  Alone ×3: 3/3 pass — same parallel-only
+  family; the `[False]` param joins the list.
 - `tests/e2e/test_tui_every_option.py::test_the_context_limit_reaches_the_agent_and_the_window`
   — flaked in night 4's final full run at the 5 s wait for the settings
   screen to close after Save; 3/3 pass alone (~14 s). Flaked again
@@ -416,17 +420,21 @@ machine (REPORT-3 and REPORT-4 record the practice):
   the rerun; if it recurs alone, root-cause it before it stays a flake.
   (`test_tui_system_e2e`'s failure in the same run was real, not a
   flake — 0/3 alone — and is the nudge turn-economy fix above.)
-- **The capture lesson, sharpened (2027-01-01).**  The "final full run"
-  (fullrun3) has an unreadable verdict: every direct
-  `pytest ... | tee log | tail` run loses pytest's final summary line —
-  fullrun2/3/4/5/6 all end at the `[100%]` progress line with no
-  `N failed, N passed` line; only fullrun7 (run through
-  `scripts/gates.py pytest`, which captures and re-emits) carries it.
-  fullrun3's log shows zero F/E across its progress characters and no
-  failure section — consistent with all-pass, not provable from a
-  truncated capture.  Rule for verdict runs: redirect directly
-  (`> log 2>&1`), never pipe through tee/tail.  The rerun (fullrun8)
-  uses direct redirection; its verdict replaces fullrun3's.
+- **The capture lesson — mechanism found (2027-01-01).**  The count
+  line (`N failed, N passed`) was missing from fullrun2/3/4/5/6/8.
+  The first reading blamed the `| tee | tail` pipe, but fullrun8 (direct
+  redirect, no pipe) lost it too.  The true mechanism: `pytest.ini` sets
+  `addopts = -q` and the run commands passed `-q` as well — the
+  resulting `-q -q` makes pytest omit the final count line (the short
+  test summary and FAILED lines survive, so the failure lists are still
+  complete).  fullrun7 carried the line because `scripts/gates.py`
+  passes `-o addopts=` (clearing the ini addopts) with one `-q`;
+  verified by re-running a small suite with `-o addopts=` (count line
+  back).  fullrun8's verdict: 1 failure —
+  `test_connect_dialog_keeps_draft_until_saved[False]`, alone ×3 3/3
+  (flake, recorded above); zero other F/E.  The canonical verdict run
+  is `python scripts/gates.py pytest` (fullrun9, in flight):
+  authoritative scope, CI-parity timeout, count line intact.
 
 Give the timing-sensitive waits a stable form (wait on the event, not the
 clock) or record why each must stay a flake. Most are in `tests/e2e/` and
