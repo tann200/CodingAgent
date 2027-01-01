@@ -178,3 +178,73 @@ Plus the owner's config updates (§3.1), outside the repo.
 6. Keep-rule context for the rerun data: dev set, 3 runs/task, ≥3 more solves
    of 36 on the target model; false successes do not rise; no other model
    loses more than 1. The rerun feeds SM-5/SM-7 and extends SM-4's table.
+
+## 7. Rerun interim findings (written while the rerun is still running)
+
+### 7.1 The contamination flags were all the shell shape — recomputed clean
+
+The rerun started before the shell fix (`0e3595b4`) and loaded the pre-fix
+filter, so it flagged 14 runs of the 10 completed cells (4497 OC ×2, click
+OC ×2, 440 CA r1 + OC ×3, markdown-it CA ×3 + OC ×3).  The markdown-it
+evidence showed the shape: the agents `ls`'d and `diff`'ed sibling
+workspaces — but `hide()` archives a finished cell's content and keeps its
+venvs, so the siblings sat on disk as empty `.venv` shells, and the agents'
+own exploration (or a race between command and scan) can leave empty
+directories.  Both read nothing; the existence check saw the directory and
+kept the hit.
+
+Recomputed offline with the fixed filter, **all 14 flags become clean —
+zero genuine leaks** (no results-JSON file reads, no answer-marker hits)
+among the flagged runs.  The corrected picture at the time of writing
+(10 of 24 cells):
+
+| Task | CA | OC |
+|---|---|---|
+| pytest-4497 | 0/3 (0.0) | 0/3 (0.0, all 900 s timeouts) |
+| pytest-15471 | 3/3 (1.0) | 3/3 (1.0) — tie |
+| click-3362 | 0/3 (0.167) | 0/3 (0.133) |
+| pytest-440 | 1/3 (0.6; r1 resolved, cut at 900 s) | 0/3 (0.267; all timed out, two partials) |
+| markdown-it-py | 3/3 resolved (1.0; two cut at 900 s) | 1/3 (0.333) |
+
+The running bench's summary will still carry the old exclusion decisions
+(code loaded at start); the recomputation supersedes them for the record.
+The first run's 440 false positives and this rerun's are the same family:
+journal commands without results, read nothing.
+
+### 7.2 CA trajectory findings (rerun journals, 4497 and 440)
+
+Extracted from the vault journals of the rerun's completed cells:
+
+- **4497 r1** — completed at step 36: fix + changelog, self-verified with
+  its own scratch tests (`t4497.py`, `t4497_indirect.py`), cleaned up, done.
+  Score 0.0: the false-success family — the graded expectation is an outcome
+  shape (the error message plus `errors=1`), the agent's fix produced a
+  passing test instead.
+- **4497 r2** — 196 events, ended `failed` after changelog, scratch tests
+  and a final repository-test run.  Score 0.0.
+- **4497 r3** — applied a fix to `structures.py`, ran the single f2p test,
+  then **reverted the fix** (digest back to the original), ran the broader
+  suite, completed with no source change.  Score 0.0.  The completion
+  contract (`ValidationDebtTracker`) checks test state at the current
+  revision — a green pass at the *reverted* (original) revision satisfies
+  it; nothing checks that the agent actually changed source.
+- **440 r1** — resolved (1.0) but cut at the 900 s cap mid-polish: 576
+  events / 34 turns, writing `scratch/cleanup.py` and running ruff when the
+  cap hit.  Over-polishing after the solve consumes the budget.
+- **440 r2/r3** — 0.4 (f2p 2/5): the remaining f2p behaviours not reached.
+
+Candidate CA fixes, for the owner's prioritisation (SM-6/SM-8 adjacent):
+
+1. A completion nudge on zero source change ("you completed with no source
+   changes — intended?") — catches the 4497 r3 family.
+2. An early stop on verified resolution — the debt tracker already knows a
+   confirmed pass sits at the current revision; finalising instead of
+   polishing would save the resolved-but-cut runs (440 r1, markdown-it
+   r1/r3).
+3. A contract/prompt step requiring the repository's own affected-area
+   tests before completion — the agents verified with scratch tests (4497
+   r1/r2).
+
+Note for the baseline: cells of tasks 6-12 run at whatever revision HEAD is
+when their cell launches — a mid-bench commit moves the baseline; the
+boundary is recorded here.
