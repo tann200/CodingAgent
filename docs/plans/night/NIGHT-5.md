@@ -174,6 +174,25 @@ supply (`--ca-provider nvidia`, `NVIDIA_API_KEY`/prefs — currently
 unset); the OC bench path needs the fake home to carry the credential
 and `integrate.api.nvidia.com` allowed through the network block.
 
+The rerun finished (72/72, 04:35 → 14:00) and the analysis is record
+§8: the corrected picture is **CA wins 4, ties 8, OC 0** — the bench's
+own summary carried scanner artifacts (20 contamination flags, all the
+shell family, recomputed clean: zero answer-marker hits; the summary's
+click "OC win" was an exclude-the-flagged-runs average).  §8.3 records
+the ruff recurrence: 0.14.10 reinstalled mid-rerun at 09:52:30, the
+run's CA cells straddle 0.12.0 → 0.14.10; the clean-third-run decision
+stays with the owner.
+
+The owner then chose the GLM-flash path over the broader NVIDIA probe:
+the failing-cell subset (4497, pr14987, rich-3953) × both harnesses ×
+3 at a 2400 s cap, launched 13:25 — after measuring the endpoint's
+reality (glm-5.3-flash first byte ~250 s; the wiring first needed the
+network-block allowlist `a06214a7` — the dead-end proxy blocked the
+harnesses' own calls to the remote API, preflight-proven ECONNREFUSED —
+and `--preflight-timeout 600` `0176ca95`, because the default 240 s
+window is shorter than the model's own latency).  The probe's other
+candidates (hosted qwen4 ablation, nemotron-ultra) remain undecided.
+
 ## N4 — The parallel full run flakes — P2
 
 The canonical parallel full run flakes tests that pass alone on this

@@ -473,3 +473,111 @@ literal `%TEMP%` in the cache-dir help broke argparse's `%`
 expansion (`ValueError: unsupported format character 'T'`) — present
 since the help text was written, HEAD verified by stash; doubled.
 Two tests, red before the code.
+
+## 8. The rerun finished — the corrected picture, and two environment facts
+
+72/72 runs, 04:35 → 14:00 local, dev split only (held-out still
+sealed).  The on-disk console log is stale — it holds the first,
+timeout-killed attempt (1626 bytes, 04:25); the authoritative console
+record is the background job's captured output, and the scores live in
+the results JSON.  Everything below is recomputed from those two, not
+from the bench's own summary — which §8.1 shows was carrying scanner
+artifacts.
+
+### 8.1 Corrected verdicts: CA wins 4, ties 8, loses 0
+
+The bench's summary (pre-fix scanner, loaded at launch — §7.1) printed
+9 ties and 1 "opencode win" (click 0.20 vs 0.17), and excluded two
+cells whose sides were 3/3 contaminated (440 OC, markdown-it both).
+All 20 contamination flags recompute clean under the fixed filter:
+
+- every flag's evidence references sibling workspaces only (the
+  `ls`/`diff`/`rg` shape of §7.1); **zero answer-marker hits** across
+  all 20 evidence sets (checked programmatically against
+  `_ANSWER_MARKERS`);
+- the hide() invariant holds for the whole run: cells run strictly
+  sequentially (CA×3 then OC×3 per task), a finished cell's content is
+  packed and deleted while its `.venv` stays (`KEEP_IN_PLACE`), so at
+  any scan time every referenced sibling was an absent directory or a
+  venv-only shell — the fixed filter's "carried nothing" case;
+- the one shape worth naming: packaging-1650 OC r2's evidence shows
+  the agent read `packaging/_tokenizer.py` from the *click sibling's*
+  venv site-packages.  The venv stays readable after hide(), but the
+  venv carries no answers (the repo source — where the gold fix lives —
+  was packed away); the library copy is the pip-distributed source, not
+  the answer.  Under the filter's contract the hit drops.  Stated here
+  because it is the one case where "read nothing" is a contract, not
+  an observation.
+
+Corrected means count all three runs of every cell:
+
+| Task | CA (runs) | OC (runs) | Verdict |
+|---|---|---|---|
+| pytest-4497 | 0.000 (0/0/0) | 0.000 (0/0/0, all 900 s) | tie |
+| pytest-15471 | 1.000 (1/1/1) | 1.000 (1/1/1) | tie |
+| click-3362 | 0.167 (0.1/0.2/0.2) | 0.133 (0.1/0.1/0.2) | **CA** |
+| pytest-440 | 0.600 (1.0/0.4/0.4) | 0.267 (0/0.4/0.4) | **CA** |
+| markdown-it-pr469 | 1.000 (1/1/1) | 0.333 (1/0/0) | **CA** |
+| pytest-pr14987 | 0.000 (0/0/0) | 0.000 (0/0/0) | tie |
+| rich-pr3953 | 0.500 (0.5×3) | 0.500 (0.5×3) | tie |
+| rich-pr3938 | 0.333 (0.33×3) | 0.333 (0.33×3) | tie |
+| tqdm-pr1767 | harness_error ×3 | harness_error ×3 | tie (§7.6) |
+| packaging-pr1674 | 1.000 (1/1/1) | 1.000 (1/1/1) | tie |
+| werkzeug-pr3357 | 1.000 (1/1/1) | 0.667 (0/1/1) | **CA** |
+| packaging-pr1650 | 1.000 (1/1/1) | 1.000 (1/1/1) | tie |
+
+The summary's click "OC win" is the scanner artifact in its purest
+form: it averaged OC's *uncontaminated* runs only (r3 = 0.20) against
+CA's full 0.167; with all three runs the cell is 0.133 vs 0.167 — CA.
+The two excluded cells were never ties to be broken: 440 is CA 0.6 vs
+OC 0.267, markdown-it is CA 1.0 vs OC 0.333.  The corrected picture
+extends §7.1's direction to the full run: **CA leads or ties on every
+task; OC wins none.**
+
+### 8.2 Run families and elapsed — the full-run numbers
+
+72 runs, by outcome: **21 resolved** (40–854 s), **22 timeout** (all
+exactly 900.0 s), **23 completed_unresolved** (38–889 s), **6
+harness_error** (the tqdm cell — §7.6, symmetric, zero agent signal
+both sides; the exclusion decision is the owner's at summarisation).
+The 1200 s cap (§7.7) is now grounded on full data, not a partial:
+the observed p100 across all 66 agent-participating runs is 889 s, so
+1200 s = 1.35×; the 22 cap-hits keep their graded scores (440 CA r1
+and markdown-it CA r1/r3 graded 1.0 at the cap — timeout ≠ zero).
+
+### 8.3 The ruff recurrence — §3.4's confound splits the rerun
+
+`Scripts/ruff.exe` was restored to the pinned 0.12.0 before the rerun
+launched.  At **09:52:30 today — mid-rerun** — a fresh 0.14.10 install
+landed (dist-info ctime; no 0.12.0 remnants; exe, module and RECORD
+all consistent at 0.14.10, size 40,560,128).  The rerun's CA cells
+straddle the split: cells running before ~09:52 local saw 0.12.0 in
+the CA pipeline's lint-repair path, cells after saw 0.14.10 (journal
+anchors: pr14987 CA r2 at 07:26 UTC = 09:26 local — before;
+packaging-1650 CA r3 at 11:14 UTC = 13:14 local — after).  The
+replacing command is unrecoverable again, same as §3.4.  Two mitigating
+facts: the workspace venvs pin ruff 0.14.10 regardless (`BASE_VENV_EXTRA_PKGS`,
+`e1bd3bee`), so agent-side lint inside the venvs never saw 0.12.0; and
+grading is pytest f2p/p2p, not lint — the confound is on the agent's
+behavioural side, not the yardstick.  The GLM-flash bench (launched
+13:25, §8.4) runs entirely on 0.14.10.  The clean-third-run decision
+stays with the owner; the recurrence watch is now a recurrence.
+
+### 8.4 In flight, and the decisions waiting on the owner
+
+The GLM-flash bench (owner, 2027-01-01) is running: the three failing
+cells (4497, pr14987, rich-3953) × both harnesses × 3, at a 2400 s
+cap — the failing-cell subset of the NVIDIA endpoint, chosen after the
+endpoint's measured reality (glm-5.3-flash first byte ~250 s; the
+1200 s default would give a cell ~4 turns).  Condition changes are
+recorded in the run metadata: remote endpoint with the network-block
+allowlist (`a06214a7`), `--preflight-timeout 600` (`0176ca95`),
+`timeout_s_per_run: 2400`.  Its results are a new condition, not a
+re-measurement of this record.
+
+Owner decisions pending, with the data now landed: (a) the tqdm
+0.0×6 cell's exclusion from any aggregate; (b) the clean third run
+(§8.3's split vs a re-run on one ruff); (c) candidate 2's loop-dynamics
+window and candidate 3's keep-rule measurement (post-`457103a4`
+window is tasks 10–12, whose numbers are in §8.1's table); (d) the
+SM-4 table extension this record now feeds.
