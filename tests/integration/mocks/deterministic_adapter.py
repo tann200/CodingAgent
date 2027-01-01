@@ -34,7 +34,16 @@ class DeterministicAdapter(LLMClient):
             if self.step_index < len(steps):
                 response_text = steps[self.step_index]
                 self.step_index += 1
+            elif steps and "```" not in steps[-1]:
+                # Exhausted on a declaration: the model re-says it.  The
+                # loop's append-only nudge contract asks the model to go
+                # on, and "the model may finish again — the second
+                # declaration is accepted": the second declaration must
+                # be a declaration (tests/unit/test_deterministic_adapter.py).
+                response_text = steps[-1]
             else:
+                # Exhausted on a tool call (or empty): nothing to re-say;
+                # the meta-response ends the loop as before.
                 response_text = "Scenario completed."
 
         return {

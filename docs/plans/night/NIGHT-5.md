@@ -225,6 +225,27 @@ now stays silent when the workspace holds no `test_*.py`/`*_test.py`
 as the private-mode silence; candidate 3's unit pins gained the test
 file the nudge's ask presupposes.
 
+The continue path also changed the scripted tests' turn economy, and
+the second full run caught it: `test_tui_system_e2e` (0/3 alone, a real
+failure, not a flake) scripts a three-turn scenario — read, edit,
+declare — and its workspace holds `test_calc.py`, so the nudge fires
+(inline verification is a per-write syntax check, not repository
+evidence: the journal's verification event carries no pytest command).
+The nudge's keep-going turn exhausted the scenario, the mock's
+"Scenario completed." meta-response landed in the bridge history
+instead of the declaration, and the test's history assertion failed.
+The test passes pre-fix (`ceea9ce7`) because the nudge's break ended
+the loop before the extra turn.  The fix is the mock's exhaustion
+contract (`tests/integration/mocks/deterministic_adapter.py`): a last
+step that was a declaration is re-said — the model repeats its
+completion, the loop's second-declaration contract; a last step that
+was a tool call has nothing to re-say and the meta-response ends the
+loop as before (repeating a tool call would burn turns to the cap).
+Pinned red-first (`tests/unit/test_deterministic_adapter.py`); the
+e2e smoke's ScriptedLocalModelAdapter already uses the repeat-the-last
+convention, so this unifies toward it.  `tests/e2e/` stays the other
+agent's window: the test itself is untouched.
+
 Red-first: two unit guard pins (shapes A and B), a contract-level
 replay pin + control, a node-level replay pin, and a loop-mechanics
 integration test (the nudge reaches the model's history; the run ends
@@ -333,6 +354,32 @@ machine (REPORT-3 and REPORT-4 record the practice):
   both params) are load flakes: `asked == []` inside the 25 s wait while the
   bench and the gate shared the machine.  3/3 pass alone, three runs in a
   row (6/6).
+- **The replacement command, recovered (2027-01-01 evening).**  The second
+  out-of-band replacement (09:52:30, mid-rerun) broke the final full run's
+  three ruff tests (`test_precommit_config_pinned` saw `v0.12.0 !=
+  v0.14.10`; the two lint tests ran 0.14.10's arrow-style default output,
+  which `_parse_ruff_output` — a concise-format parser — silently
+  discarded, so findings vanished and status flipped ok).  The culprit was
+  in the rerun journal backup all along: the pr14987 agent itself ran
+  `uv pip install --python C:/Users/Kasutaja/AppData/Local/Programs/Python/Python311/python.exe
+  ruff==0.14.10 --offline` — the agent conforms to the target repo's lint
+  requirements and targets the system interpreter directly.  Both
+  replacements happened mid-bench because the pr14987 cell ran in both
+  benches; the drift is inherent to running that cell, not a mystery
+  process.  Fixed again with `pip install ruff==0.12.0` (RECORD sha256
+  verified byte for byte, 33,832,448 bytes; the three tests green, the
+  lint gates green on 0.12.0).  **Consequence: the running GLM bench
+  re-breaks the system ruff when its pr14987 cell runs** — restore 0.12.0
+  after the bench, and treat every pr14987 cell as a recurrence-watch
+  event.  The bench's own condition is unaffected: the workspace venv
+  carries ruff 0.14.10 via BASE_VENV_EXTRA_PKGS regardless.
+- `tests/e2e/test_tui_every_option.py::test_no_option_without_an_effect`
+  — failed in the 2027-01-01 final full run (the ruff-drift era), 3/3
+  pass alone under the restored 0.12.0.  A parallel-only failure; it is
+  not in the earlier lists.  The second full run's verdict is pending
+  the rerun; if it recurs alone, root-cause it before it stays a flake.
+  (`test_tui_system_e2e`'s failure in the same run was real, not a
+  flake — 0/3 alone — and is the nudge turn-economy fix above.)
 
 Give the timing-sensitive waits a stable form (wait on the event, not the
 clock) or record why each must stay a flake. Most are in `tests/e2e/` and
