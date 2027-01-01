@@ -602,6 +602,16 @@ machine (REPORT-3 and REPORT-4 record the practice):
   code was right and the expectation was wrong — the fix is the
   expectation, not the loop.
 
+- `tests/e2e/test_tui_update_note.py::test_the_start_page_says_it`
+  (both parameters) — failed in the 2027-01-02 confirmation full run
+  (`scripts/gates.py pytest`: 3 failed / 8813 passed); **3/3 pass
+  alone** (5.32 / 5.12 / 5.11 s, two tests per run, both results
+  recorded per the rule). Parallel-contention flake: the test starts
+  the TUI app and waits up to 25 s for the update note; under
+  `-n auto` load the app's update check does not complete in time
+  (stderr: "Provider unavailable: No adapter selected"). In
+  `tests/e2e/` — the other agent's window; recorded, not fixed.
+
 Give the timing-sensitive waits a stable form (wait on the event, not the
 clock) or record why each must stay a flake. Most are in `tests/e2e/` and
 `tui/` — the other agent's window. (N1's test is a race, not a flake; it is

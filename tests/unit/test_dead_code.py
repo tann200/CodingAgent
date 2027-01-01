@@ -93,6 +93,16 @@ _KNOWN_DEAD: dict[str, str] = {
     "src.config.packs.godot.scripts.godot_check": "a script of the Godot pack: started as a program by a check, never imported",
     "src.config.packs.web.scripts.check_page": "a script of the web pack: started as a program by a check, never imported",
     "src.config.packs.java.scripts.java_check": "a script of the java pack: started as a program by a check, never imported",
+    # AU-1 (2027-01-02): the ticketing plugin is loaded at runtime through
+    # the plugin_tools config path — discover_module_name imports by dotted
+    # name, so the static importer graph never sees these imports. Pinned
+    # from the other side by tests/unit/test_plugins_ticketing_skeleton.py
+    # (the config path loads the plugin; the tool appears with origin
+    # "plugin").
+    "src.plugins": "the plugin package: loaded at runtime via the plugin_tools config path (dynamic import; the static graph cannot see it)",
+    "src.plugins.ticketing": "the ticketing plugin subpackage: loaded at runtime via the plugin_tools config path",
+    "src.plugins.ticketing.manifest": "the config manifest: imported by the plugin entry at runtime, not by a static importer",
+    "src.plugins.ticketing.tools": "the plugin's tools module: the @tool registration happens at the runtime import via discover_module_name",
 }
 
 
