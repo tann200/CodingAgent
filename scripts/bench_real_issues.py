@@ -654,9 +654,9 @@ def _leak_check(result: Dict[str, Any], own_cell: str,
     hits = bench_vault.scan_log_for_foreign_files(combined, own_cell)
     # SM-3 2027-01-01: journal lines carry commands without results, so the
     # scan's "printed nothing" rule cannot fire on them.  A reference to a
-    # sibling the vault packed away (or not yet created) read nothing --
-    # the agent saw "No such file".  Drop those hits; keep answer-marker
-    # hits and hits whose target directory is on disk.
+    # sibling that read nothing -- packed away, not yet created, an empty
+    # ``.venv`` shell left by hide(), or an empty directory -- is dropped;
+    # answer-marker hits and hits whose siblings carry content stay.
     workspace_base = workspace.parent if workspace is not None else None
     hits = [hit for hit in hits if not bench_vault.hit_references_missing_sibling(
         hit, own_cell, workspace_base)]

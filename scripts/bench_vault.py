@@ -326,10 +326,31 @@ def scan_log_for_foreign_files(text: str, own_cell: str) -> List[str]:
     return hits
 
 
+_SHELL_ENTRIES = frozenset({".venv"})
+
+
+def _carried_nothing(path: Path) -> bool:
+    """True when *path* carries no readable content: it is absent, empty,
+    or an empty ``.venv`` shell.
+
+    ``AnswerVault.hide`` archives a finished cell's content and keeps its
+    venvs, so a completed sibling sits on disk as a shell with nothing
+    readable inside it; an agent's own exploration (or a race between the
+    command and the scan) can leave an empty directory.  Both read nothing.
+    """
+    if not path.exists():
+        return True
+    try:
+        with os.scandir(path) as found:
+            return all(entry.name in _SHELL_ENTRIES for entry in found)
+    except OSError:
+        return False  # unreadable: cannot prove it carried nothing
+
+
 def hit_references_missing_sibling(hit: str, own_cell: str,
                                    workspace_base: Optional[Path]) -> bool:
-    """True when *hit* only references sibling cell directories that are not
-    on disk under *workspace_base* (and quotes no answer marker).
+    """True when *hit* only references sibling cell directories under
+    *workspace_base* that carried no content (and quotes no answer marker).
 
     SM-3 2027-01-01: the run journal records a tool call's command but not
     its result, so ``scan_log_for_foreign_files`` cannot apply its "printed
@@ -338,9 +359,14 @@ def hit_references_missing_sibling(hit: str, own_cell: str,
     file": the reference carried no content, yet the scan counted it.  The
     vault guarantees the inference: a finished cell's workspace is hidden
     right after the cell, so at scan time an absent sibling directory means
-    the agent could not have read it.  Lines that quote an answer marker
-    keep their hit (conservative): a marker line carries content, and its
-    path may live outside the workspace base.
+    the agent could not have read it.  The rerun of the same day added the
+    rest of the shapes: ``hide()`` keeps each finished cell's venv, so a
+    sibling can exist on disk as an empty ``.venv`` shell -- and an agent's
+    own exploration can create an empty directory -- both read nothing
+    either.  Lines that quote an answer marker keep their hit (conservative):
+    a marker line carries content, and its path may live outside the
+    workspace base.  A sibling carrying content beside its venv keeps the
+    hit too: it may have been read.
     """
     if workspace_base is None:
         return False
@@ -350,7 +376,7 @@ def hit_references_missing_sibling(hit: str, own_cell: str,
              if name.lower() != own_cell.lower()]
     if not names:
         return False
-    return not any((workspace_base / name).exists() for name in names)
+    return all(_carried_nothing(workspace_base / name) for name in names)
 
 
 __all__ = [

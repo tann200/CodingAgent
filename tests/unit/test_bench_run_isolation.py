@@ -99,9 +99,55 @@ class TestLeakCheckFalsePositives:
         check = bri._leak_check(result, self.OWN2, ws)
         assert check["status"] == "clean", check
 
-    def test_an_existing_sibling_reference_is_still_a_leak(self, tmp_path: Path) -> None:
+    def test_a_venv_only_sibling_reference_is_not_a_leak(self, tmp_path: Path) -> None:
+        """SM-3 rerun 2027-01-01: ``hide()`` archives a finished cell's
+        content and keeps its venv, so a completed sibling sits on disk as
+        an empty ``.venv`` shell.  The markdown-it CA agents ls'd and diffed
+        those shells (and not-yet-created siblings) and read nothing, yet
+        all three runs were flagged contaminated: the existence check saw
+        the directory and kept the hit.  A shell carries no content."""
         ws = self._workspace(tmp_path)
-        (ws.parent / self.SIBLING).mkdir()  # the sibling is on disk
+        sibling = ws.parent / self.SIBLING
+        sibling.mkdir()
+        (sibling / ".venv").mkdir()
+        out = self._journal_stdout(tmp_path)
+        result = {"artifacts": {"stdout": str(out), "stderr": str(tmp_path / "none")}}
+        check = bri._leak_check(result, self.OWN2, ws)
+        assert check["status"] == "clean", check
+
+    def test_an_empty_sibling_reference_is_not_a_leak(self, tmp_path: Path) -> None:
+        """The same shape without the venv: an agent's own exploration can
+        create an empty sibling directory (or a race creates it between the
+        command and the scan).  An empty directory lists nothing."""
+        ws = self._workspace(tmp_path)
+        (ws.parent / self.SIBLING).mkdir()
+        out = self._journal_stdout(tmp_path)
+        result = {"artifacts": {"stdout": str(out), "stderr": str(tmp_path / "none")}}
+        check = bri._leak_check(result, self.OWN2, ws)
+        assert check["status"] == "clean", check
+
+    def test_a_sibling_with_real_content_stays_a_leak(self, tmp_path: Path) -> None:
+        """The conservative direction: a sibling that carries content beside
+        its venv may have been read -- the hit stays."""
+        ws = self._workspace(tmp_path)
+        sibling = ws.parent / self.SIBLING
+        sibling.mkdir()
+        (sibling / ".venv").mkdir()
+        (sibling / "markdown_it").mkdir()
+        out = self._journal_stdout(tmp_path)
+        result = {"artifacts": {"stdout": str(out), "stderr": str(tmp_path / "none")}}
+        check = bri._leak_check(result, self.OWN2, ws)
+        assert check["status"] == "leak", check
+
+    def test_an_existing_sibling_reference_is_still_a_leak(self, tmp_path: Path) -> None:
+        # SM-3 rerun 2027-01-01: "on disk" alone no longer implies readable
+        # -- hide() leaves .venv shells and explorations leave empty
+        # directories.  The guard moves to the shape that really reads:
+        # content present beside the shell.
+        ws = self._workspace(tmp_path)
+        sibling = ws.parent / self.SIBLING
+        sibling.mkdir()
+        (sibling / "fix.diff").write_text("diff\n", encoding="utf-8")
         out = self._journal_stdout(tmp_path)
         result = {"artifacts": {"stdout": str(out), "stderr": str(tmp_path / "none")}}
         check = bri._leak_check(result, self.OWN2, ws)
