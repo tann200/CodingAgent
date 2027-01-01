@@ -237,6 +237,7 @@ Candidate CA fixes, for the owner's prioritisation (SM-6/SM-8 adjacent):
 
 1. A completion nudge on zero source change ("you completed with no source
    changes — intended?") — catches the 4497 r3 family.
+   **Implemented `49fd7996`** — see §7.3.
 2. An early stop on verified resolution — the debt tracker already knows a
    confirmed pass sits at the current revision; finalising instead of
    polishing would save the resolved-but-cut runs (440 r1, markdown-it
@@ -248,3 +249,35 @@ Candidate CA fixes, for the owner's prioritisation (SM-6/SM-8 adjacent):
 Note for the baseline: cells of tasks 6-12 run at whatever revision HEAD is
 when their cell launches — a mid-bench commit moves the baseline; the
 boundary is recorded here.
+
+### 7.3 Candidate 1 landed: the zero-net-change nudge (`49fd7996`)
+
+The 4497 r3 gap is a mechanism gap, not a model-behaviour question: the
+MUTATING completion contract checks set membership ("some file was
+modified"), so a full revert still passes — every touched path stays in
+`_session_modified_files`, and the debt tracker's green pass at the
+*reverted* revision satisfies the validation side.  Nothing checked that
+the workspace differs from its starting state.
+
+`src/core/orchestration/graph/nodes/zero_net_change.py` closes it from
+the change log, which already records the proof: every reconciled write
+carries its pre-write `digest_before`, and a session-created path records
+`""`.  When every recorded path is back to its original content and
+every session-modified path has a baseline, `handle_no_tool_completion`
+asks once on the existing append-only nudge path (`zero_net_change_sent`,
+parallel to the SM-6 `finish_check_sent`): never fails the run, second
+declaration accepted.  Anything the log cannot prove — a bash-only
+change, an identical-content write, an empty journal — keeps it silent.
+On by default: it strengthens an already-accepted completion rather than
+changing loop dynamics, so the blast radius is the rare zero-net-change
+completion (exactly the false-success shape), and the keep-rule
+measurement stays with the rerun data.
+
+Baseline boundary: `49fd7996` touches `src/`, so bench cells launched
+after it run with the nudge.  Cells of the tasks already completed are
+unaffected (they imported the pre-fix code at launch).  Candidates 2
+and 3 stay owner-priority items: candidate 2 changes when the loop
+stops polishing (SM-8 experiment territory, needs a measured decision),
+candidate 3 needs a definition of "the repository's own tests" that does
+not false-nudge an agent writing a legitimate new test (SM-5/SM-6
+adjacent).

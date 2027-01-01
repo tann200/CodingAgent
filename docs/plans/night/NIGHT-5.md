@@ -91,6 +91,30 @@ The owner gave the go the same night: the rerun launched 2027-01-01T04:24 at
 verified — and the 72-run dev split is running (console log:
 `C:/Users/Kasutaja/opencode-bench/sm3_rerun_console.log`).
 
+Rerun interim work (2027-01-01, record §7 of the SM-3 doc): at 10 of 24
+cells the leak check flagged 14 runs; the markdown-it evidence showed a
+new false-positive shape — `hide()` keeps each finished cell's venv, so a
+packed sibling sits on disk as an empty `.venv` shell, and the agents
+`ls`'d/diffed those shells and read nothing.  The existence filter now
+treats absent, empty and venv-only siblings alike (`0e3595b4`, red tests
+first); recomputed offline, **all 14 flags become clean — zero genuine
+leaks**.  The running bench kept the pre-fix verdicts (code loaded at
+start); the record supersedes them.
+
+The rerun journals of the completed CA cells also mapped three failure
+shapes to mechanisms (§7.2): false success via scratch tests (4497
+r1/r2), completion after reverting its own fix (4497 r3 — the contract
+checks set membership, a full revert still passes), and
+resolved-but-cut by over-polishing (440 r1).  Candidate 1 landed
+(`49fd7996`): `zero_net_change.py` proves the difference from the change
+log's pre-write fingerprints and nudges once, on the append-only path,
+when a MUTATING run is about to complete with zero net change.  On by
+default; candidates 2 (early stop on verified resolution) and 3
+(repository tests before completion) stay owner-priority — they change
+loop dynamics or need a "repository's own tests" definition (SM-8/SM-5
+territory).  `49fd7996` touches `src/`: bench cells launched after it run
+with the nudge (baseline boundary, §7.3).
+
 ## N4 — The parallel full run flakes — P2
 
 The canonical parallel full run flakes tests that pass alone on this
