@@ -613,3 +613,104 @@ Owner decisions pending, with the data now landed: (a) the tqdm
 window and candidate 3's keep-rule measurement (post-`457103a4`
 window is tasks 10–12, whose numbers are in §8.1's table); (d) the
 SM-4 table extension this record now feeds.
+
+## 9. The GLM-flash bench finished — the window fix confirmed on the slow model, and the head-to-head
+
+The bench (launched 15:31:28, §8.4) completed 23:54:21. All 18 cells
+(3 failing cells × both harnesses × 3, 2400 s cap) are in
+`C:\Users\Kasutaja\opencode-bench\bench_glm53flash_failing3_r1_results.json`.
+
+### 9.1 The final table
+
+| instance | harness | runs | mean | outcomes |
+|---|---|---|---|---|
+| pytest-4497-runxfail-crash | codingagent | 0.0 / 0.0 / 0.0 | 0.00 | completed_unresolved ×3 (372.05 / 372.25 / 371.14 s, exit 1, **turns=1**) |
+| pytest-4497-runxfail-crash | opencode | 0.0 / 0.0 / 0.0 | 0.00 | timeout ×3 (2400 s) |
+| pytest-pr14987-param-id-selection | codingagent | 0.0 / 0.0 / 0.0 | 0.00 | r1/r2 completed_unresolved (371.59 / 371.19 s, exit 1, **turns=1**); r3 timeout (2400 s) |
+| pytest-pr14987-param-id-selection | opencode | 0.0 / 0.0 / 0.0 | 0.00 | timeout ×3 (2400 s); **r1 flagged CONTAMINATED** |
+| rich-pr3953-zwj-fix | codingagent | 0.0 / 0.5 / 0.5 | 0.33 | timeout ×3 (2400 s cap each; r2/r3 partial credit) — FLAKY |
+| rich-pr3953-zwj-fix | opencode | 0.5 / 0.5 / 0.5 | 0.50 | completed_unresolved ×3 (967.62 / 1627.70 / 1081.22 s) |
+
+Launcher verdicts: 4497 tie (0.00), pr14987 tie (0.00), rich-3953
+**opencode wins (0.50 vs 0.33)**. Against this record's §8 baseline
+(`analyze_glm_bench.py`, mechanical): five ties; rich-3953 CA 0.333 vs
+baseline 0.5 → "GLM down", flaky. The baseline's rich-3953 CA cells
+reached the same 0.5 in 140/63/108 s on the fast model; on GLM-flash
+the same partial credit costs the full 2400 s cap, and one of three
+runs lands on 0.0.
+
+### 9.2 The per-cell tree reconstruction (§8.3 correction 3's promise)
+
+Cell start/end from the workspace creation/last-write times; the git
+anchors are `ec1c0fb9` 16:12:37, `d0b3d6e2` (adapter read window 500 s)
+16:50:33, `15dcedcc` (turn-helper hosted window 500 s) 19:10:01, all
+2027-01-01 +0200. Each CA cell imports the live tree at launch; the OC
+cells run the opencode binary and are tree-independent.
+
+| cell | window | tree condition | observed |
+|---|---|---|---|
+| 4497 CA r1–r3 | 15:37–15:57 | pre-`ec1c0fb9`: 120 s adapter + 120 s turn-helper | block ~371–372 s, turns=1, exit 1 ×3 |
+| pr14987 CA r1–r2 | 17:58–18:11 | post-`d0b3d6e2`, pre-`15dcedcc`: 500 s adapter + 120 s turn-helper override | block ~371 s, turns=1, exit 1 ×2 |
+| pr14987 CA r3 | 18:11–18:51 | same pre-fix tree as r1/r2 | **capped at 2400 s** — no block |
+| rich-3953 CA r1–r3 | 20:52–22:52 | post-`15dcedcc`: live 500 s / 500 s | **no block**; capped ×3 with real work; r2/r3 = 0.50 |
+
+The block signature is **latency-conditional**: r3 ran the identical
+pre-fix tree as r1/r2 and did not block, because glm-5.3-flash's first
+byte stayed under the 120 s window for that whole run (the measured
+swing is 64–250+ s). The block was never a constant of the tree; it is
+the window multiplied by the slow model — the §8 ruling, now with a
+same-tree control (r1/r2 vs r3).
+
+### 9.3 What the bench establishes
+
+1. **The window fix works on the slow model.** Every CA cell that ran
+   the post-`15dcedcc` tree (rich-3953 ×3) shows no block signature:
+   three full 2400 s runs of real work, and the bench's first non-zero
+   CA scores on this subset (0.50 ×2). The block family (4497 ×3,
+   pr14987 r1/r2) is entirely pre-fix; the fix is confirmed where it
+   was supposed to act.
+2. **CA vs OC on GLM-flash, head-to-head.** Tie on 4497 and pr14987
+   (both harnesses 0.00 — CA's zeros there are condition faults on
+   r1/r2 and a capped run on r3; OC's are 2400 s timeouts). rich-3953:
+   OC 0.50 ×3 completed_unresolved vs CA 0.0/0.5/0.5 capped — the
+   launcher's "opencode wins (0.50 vs 0.33)". The asymmetry worth
+   keeping: OC ends rich-3953 on its own with partial credit in
+   967–1628 s; CA reaches the same partial credit only at the bench
+   cap. Both harnesses are stuck at 0.5 on this cell — the ceiling is
+   the instance, not the harness.
+3. **The pr14987 wrong-layer failure is cross-model.** The glm r3
+   vault journal touched only `src/_pytest/mark/expression.py` with
+   zero IdMaker mentions — the same fingerprint as the pre-change
+   reproduction on the local Basalt model (§N3 of NIGHT-5: 679 s,
+   0.0, expression.py-only). This family is 0/4 on pr14987: r1/r2
+   blocked (no capability signal), r3 and the reproduction are real
+   wrong-layer measurements. It is model behaviour, out of reach from
+   inside the run — SM-6/SM-8 territory, unchanged by this bench.
+4. **The contamination flag stands.** pr14987 OC r1 is flagged
+   CONTAMINATED by the launcher; its score is 0.0 like its siblings,
+   so the cell mean is unchanged and nothing was excluded.
+
+### 9.4 Artifacts
+
+Results JSON (above); launcher console
+(`.local/share/opencode/shell/fd297a8a…/sh_2d172c022001mrkUGtYS7PRhOV.out`);
+`analyze_glm_bench.py` (Temp/opencode); the reproduction record
+(`repro_local_prefix_pr14987.json` + driver, Temp/opencode); workspaces
+under `C:\Users\Kasutaja\opencode-bench\real_issues_workspaces\`
+(18 GLM cells + `repro-local-prefix_pr14987_run1`). The vault index
+(`ca-bench-store/index.json`) is empty for this bench — the journals
+stay in the workspaces.
+
+### 9.5 Owner decisions, updated
+
+§8.4's list stands: (a) the tqdm 0.0×6 exclusion; (b) the clean third
+run; (c) candidates 2/3; (d) the SM-4 table extension. New since §8.4:
+(e) the bench-model switch (the realistic-payload data is ready:
+`qwen4-35b-a3b` TTFB 0.8–1.0 s, no payload scaling; `glm-5.3-flash`
+63.5–64.2 s typical, swinging to 250+ s; the abliterated model exists
+only on the local Basalt serve); (f) the guidance candidate
+(symptom-level evidence) versus the deferred candidates; (g) whether
+to install a WSL distribution + Docker so the official Docker-based
+benches (SWE-bench family, Multi-SWE-bench, SWE-bench-Live) can run on
+this host — see NIGHT-5 N5, which ran the one official bench that does
+not need them.
