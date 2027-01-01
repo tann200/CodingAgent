@@ -22,7 +22,7 @@ import shutil
 import tarfile
 import time
 from pathlib import Path
-from typing import Dict, Iterator, List, Tuple
+from typing import Dict, Iterator, List, Optional, Tuple
 
 STORE_DIRNAME = "ca-bench-store"
 # Holds no answers (editable install) and is large: stays where it is, at any
@@ -326,7 +326,34 @@ def scan_log_for_foreign_files(text: str, own_cell: str) -> List[str]:
     return hits
 
 
+def hit_references_missing_sibling(hit: str, own_cell: str,
+                                   workspace_base: Optional[Path]) -> bool:
+    """True when *hit* only references sibling cell directories that are not
+    on disk under *workspace_base* (and quotes no answer marker).
+
+    SM-3 2027-01-01: the run journal records a tool call's command but not
+    its result, so ``scan_log_for_foreign_files`` cannot apply its "printed
+    nothing" rule to journal lines.  A bench agent that ``ls``'d a sibling
+    the vault had packed away -- or that was not yet created -- saw "No such
+    file": the reference carried no content, yet the scan counted it.  The
+    vault guarantees the inference: a finished cell's workspace is hidden
+    right after the cell, so at scan time an absent sibling directory means
+    the agent could not have read it.  Lines that quote an answer marker
+    keep their hit (conservative): a marker line carries content, and its
+    path may live outside the workspace base.
+    """
+    if workspace_base is None:
+        return False
+    if any(marker in hit for marker in _ANSWER_MARKERS):
+        return False
+    names = [name for name in _CELL_NAME.findall(hit)
+             if name.lower() != own_cell.lower()]
+    if not names:
+        return False
+    return not any((workspace_base / name).exists() for name in names)
+
+
 __all__ = [
     "AnswerVault", "KEEP_IN_PLACE", "STORE_DIRNAME", "default_store",
-    "scan_log_for_foreign_files",
+    "hit_references_missing_sibling", "scan_log_for_foreign_files",
 ]

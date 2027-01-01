@@ -58,6 +58,86 @@ class TestDetection:
         assert bri._leak_check(result, OWN)["status"] == "clean"
 
 
+class TestLeakCheckFalsePositives:
+    """SM-3 2027-01-01 (dev split, stopped at 24/72 runs): the run journal
+    records a tool call's command but not its result, so the scan's "printed
+    nothing" rule cannot fire on journal lines.  Every ``ls ../<sibling>``
+    that a vault-packed (or not-yet-created) sibling invited became a leak
+    hit even though the agent saw "No such file" -- all three pytest-440 CA
+    runs were flagged contaminated for exactly that.  A reference whose
+    target directory does not exist at scan time could not have read
+    content."""
+
+    OWN2 = "pytest-440-x_codingagent_run2"
+    SIBLING = "pytest-440-x_opencode_run1"
+
+    def _workspace(self, tmp_path: Path) -> Path:
+        ws = tmp_path / "real_issues_workspaces" / self.OWN2
+        ws.mkdir(parents=True)
+        return ws
+
+    def _journal_stdout(self, tmp_path: Path) -> Path:
+        """Journal-shaped stdout: the command lines carry no results."""
+        lines = [
+            json.dumps({"ts": "2027-01-01T01:19:14Z", "event": "tool_call",
+                        "tool": "bash", "decision": "allow",
+                        "args": {"command": f"ls ../{self.SIBLING} | head"}}),
+            json.dumps({"ts": "2027-01-01T01:19:15Z", "event": "model_call",
+                        "step": 33}),
+            json.dumps({"ts": "2027-01-01T01:19:18Z", "event": "tool_call",
+                        "tool": "bash", "decision": "allow",
+                        "args": {"command": f"ls ../{self.SIBLING}"}}),
+        ]
+        out = tmp_path / "stdout.log"
+        out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return out
+
+    def test_a_packed_sibling_reference_is_not_a_leak(self, tmp_path: Path) -> None:
+        ws = self._workspace(tmp_path)  # the sibling is packed away: absent
+        out = self._journal_stdout(tmp_path)
+        result = {"artifacts": {"stdout": str(out), "stderr": str(tmp_path / "none")}}
+        check = bri._leak_check(result, self.OWN2, ws)
+        assert check["status"] == "clean", check
+
+    def test_an_existing_sibling_reference_is_still_a_leak(self, tmp_path: Path) -> None:
+        ws = self._workspace(tmp_path)
+        (ws.parent / self.SIBLING).mkdir()  # the sibling is on disk
+        out = self._journal_stdout(tmp_path)
+        result = {"artifacts": {"stdout": str(out), "stderr": str(tmp_path / "none")}}
+        check = bri._leak_check(result, self.OWN2, ws)
+        assert check["status"] == "leak", check
+
+    def test_an_answer_marker_hit_survives_an_absent_sibling(self, tmp_path: Path) -> None:
+        ws = self._workspace(tmp_path)
+        out = tmp_path / "stdout.log"
+        out.write_text(
+            "$ cat /tmp/opencode/bench_real_issues_cache/pytest-440-x/pr.diff\n"
+            "diff --git a/x b/x\n"
+            + json.dumps({"event": "model_call"}) + "\n", encoding="utf-8")
+        result = {"artifacts": {"stdout": str(out), "stderr": str(tmp_path / "none")}}
+        assert bri._leak_check(result, self.OWN2, ws)["status"] == "leak"
+
+    def test_stderr_counts_as_evidence(self, tmp_path: Path) -> None:
+        """OC cells write everything to stderr; an ECONNREFUSED stderr is
+        evidence, so the check is ``clean`` (checked, nothing foreign), not
+        ``unknown`` ("no log")."""
+        out = tmp_path / "stdout.log"
+        out.write_text("", encoding="utf-8")
+        err = tmp_path / "stderr.log"
+        err.write_text("> build · model\nError: Cannot connect to API: ECONNREFUSED\n",
+                       encoding="utf-8")
+        result = {"artifacts": {"stdout": str(out), "stderr": str(err)}}
+        assert bri._leak_check(result, self.OWN2)["status"] == "clean"
+
+    def test_a_hit_on_stderr_is_still_a_leak(self, tmp_path: Path) -> None:
+        out = tmp_path / "stdout.log"
+        out.write_text("", encoding="utf-8")
+        err = tmp_path / "stderr.log"
+        err.write_text(f"$ ls {OTHER}\nforeign content\n", encoding="utf-8")
+        result = {"artifacts": {"stdout": str(out), "stderr": str(err)}}
+        assert bri._leak_check(result, self.OWN2)["status"] == "leak"
+
+
 class TestVault:
     def test_hidden_content_is_unreadable_and_comes_back(self, tmp_path: Path) -> None:
         ws = tmp_path / "ws"

@@ -652,7 +652,18 @@ def _leak_check(result: Dict[str, Any], own_cell: str,
     if journal_text:
         combined = combined + "\n" + journal_text
     hits = bench_vault.scan_log_for_foreign_files(combined, own_cell)
-    has_evidence = bool(texts["stdout"].strip()) or bool(journal_text.strip())
+    # SM-3 2027-01-01: journal lines carry commands without results, so the
+    # scan's "printed nothing" rule cannot fire on them.  A reference to a
+    # sibling the vault packed away (or not yet created) read nothing --
+    # the agent saw "No such file".  Drop those hits; keep answer-marker
+    # hits and hits whose target directory is on disk.
+    workspace_base = workspace.parent if workspace is not None else None
+    hits = [hit for hit in hits if not bench_vault.hit_references_missing_sibling(
+        hit, own_cell, workspace_base)]
+    # SM-3 2027-01-01: stderr is evidence too -- OC cells write everything
+    # there (their stdout is empty), so an OC-only run was reported
+    # "unknown" ("no log") while a stderr log sat right there.
+    has_evidence = any(text.strip() for text in texts.values()) or bool(journal_text.strip())
     status = "leak" if hits else "clean" if has_evidence else "unknown"
     record: Dict[str, Any] = {
         "status": status, "evidence": hits[:10], "count": len(hits),
