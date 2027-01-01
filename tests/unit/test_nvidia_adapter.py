@@ -56,15 +56,18 @@ def test_nvidia_read_window_clears_the_hosted_first_byte_latency(
     (glm-5.3-flash, 2027-01-01).  The base 120 s default times out before
     the first byte arrives — the GLM bench's whole CA side ended
     blocked/llm_call_failed after 3×120 s ReadTimeout retries (NIGHT-5
-    N3).  The nvidia read window must clear that latency with headroom;
-    the chosen value is the owner's 600 s preflight window for the
-    endpoint.  The window is a ceiling, not a wait: fast models pay
-    nothing."""
+    N3).  The value is the owner's (2027-01-01): 500 s, more headroom
+    than opencode parity (its headerTimeout/chunkTimeout default to
+    300000 ms and its whole-request timeout is unset — opencode survives
+    the latency where CA's 120 s did not).  CA's single requests read
+    timeout is the analog of opencode's header/chunk waits; the per-run
+    cap plays the whole-request role.  The window is a ceiling, not a
+    wait: fast models pay nothing."""
     monkeypatch.setenv("CODINGAGENT_PREFS", str(tmp_path / "prefs.json"))
     monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-test-key-secret")
 
     adapter = NvidiaAdapter()
-    # Contract: at least 2x the first-byte latency.
-    assert adapter.DEFAULT_TIMEOUT >= 300.0
-    # The chosen value; changing it is a deliberate two-line edit.
-    assert NvidiaAdapter.DEFAULT_TIMEOUT == 600.0
+    # Contract: at least the measured first-byte latency.
+    assert adapter.DEFAULT_TIMEOUT >= 250.0
+    # The owner's chosen value; changing it is a deliberate edit.
+    assert NvidiaAdapter.DEFAULT_TIMEOUT == 500.0

@@ -206,10 +206,17 @@ measured first-byte latency (~250 s), so no CA-harness call can ever
 succeed; the preflight and the OC side (opencode's own client) use
 different windows — the OC journal shows a real trajectory (the
 `SubRequest.param` repro, changelog grep, GitHub search).  Fix:
-`NvidiaAdapter.DEFAULT_TIMEOUT = 600.0` — the owner's preflight window
-for the endpoint; red-first pin
-`test_nvidia_read_window_clears_the_hosted_first_byte_latency`, 56
-tests green across the nvidia/timeout/resilience nets.  Each CA cell
+`NvidiaAdapter.DEFAULT_TIMEOUT = 500.0` — the owner's value (2027-01-01,
+after an opencode-parity pass: opencode's `headerTimeout` and
+`chunkTimeout` both default to 300000 ms and its whole-request timeout
+is unset, verified in the installed binary's `Rt` function and the
+config schema; the owner chose 500 s, more headroom than parity).  The
+value's history that night: 120 s base (broken) → 600 s interim (the
+owner's preflight window) → 300 s (opencode parity) → 500 s (final).
+CA's single requests read timeout is the analog of opencode's
+header/chunk waits; the per-run cap plays the whole-request role.
+Red-first pin `test_nvidia_read_window_clears_the_hosted_first_byte_latency`.
+Each CA cell
 launches a fresh agent importing `src/` at cell launch, so the fix
 reaches every subsequent CA cell (pr14987 ×3, 3953 ×3); the three
 4497 CA cells stay on the broken window — zero agent signal either
