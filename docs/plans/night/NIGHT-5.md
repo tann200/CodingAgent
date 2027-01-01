@@ -205,7 +205,12 @@ The base adapter's 120 s read window is shorter than the endpoint's
 measured first-byte latency (~250 s), so no CA-harness call can ever
 succeed; the preflight and the OC side (opencode's own client) use
 different windows — the OC journal shows a real trajectory (the
-`SubRequest.param` repro, changelog grep, GitHub search).  Fix:
+`SubRequest.param` repro, changelog grep, GitHub search).  The
+"model not available or quota reached" reading was probed directly the
+same night (streaming completion, bench active, same key): status 200,
+148.5 s first byte, no rate-limit headers — available and not
+quota-blocked; latency varies between ~149 s and ~250 s across
+measurements, and 500 s covers both with 2×+ margin.  Fix:
 `NvidiaAdapter.DEFAULT_TIMEOUT = 500.0` — the owner's value (2027-01-01,
 after an opencode-parity pass: opencode's `headerTimeout` and
 `chunkTimeout` both default to 300000 ms and its whole-request timeout
