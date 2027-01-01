@@ -185,7 +185,8 @@ Plus the owner's config updates (§3.1), outside the repo.
 
 The rerun started before the shell fix (`0e3595b4`) and loaded the pre-fix
 filter, so it flagged 14 runs of the 10 completed cells (4497 OC ×2, click
-OC ×2, 440 CA r1 + OC ×3, markdown-it CA ×3 + OC ×3).  The markdown-it
+OC ×2, 440 CA r1 + OC ×3, markdown-it CA ×3 + OC ×3); a 15th followed
+later (pr14987 CA r2, §7.4).  The markdown-it
 evidence showed the shape: the agents `ls`'d and `diff`'ed sibling
 workspaces — but `hide()` archives a finished cell's content and keeps its
 venvs, so the siblings sat on disk as empty `.venv` shells, and the agents'
@@ -286,3 +287,53 @@ Owner decision 2027-01-01 (morning): candidates 2 and 3 wait for the
 rerun data — the running bench measures candidate 1 on the remaining
 tasks, and landing 2/3 now would confound that attribution and move the
 baseline again mid-measurement.
+
+### 7.4 Failure map at 12/24 cells, and the lint-tool wall (`e1bd3bee`)
+
+With the pr14987 cell complete (CA 0.0/0.0/0.0 — two timeouts, one
+completed unresolved; OC 0.0/0.0/0.0 — three timeouts), every completed
+CA cell has a trajectory.  The map:
+
+| Family | Evidence | Mechanism / status |
+|---|---|---|
+| Full revert | 4497 r3 | Contract set membership — fixed, `49fd7996` (§7.3) |
+| Scratch-only verification | 4497 r1/r2; pr14987 r3 | Candidate 3 — deferred, evidence grew (§7.2) |
+| Wrong layer / too narrow | pr14987 ×3, click r1 | Model behaviour — SM-6/SM-8 territory |
+| Resolved but cut | 440 r1, markdown-it r1/r3 | Candidate 2 — deferred (§7.2) |
+| Lint-tool wall | pr14987 CA r1/r3, 440 CA r2 | Bench environment — fixed, `e1bd3bee` (below) |
+
+pr14987 detail, because it shows the hidden-test design working as
+intended: the graded f2p tests (12, in `testing/python/metafunc.py`) are
+overlaid at grading time only — the agents run against base_sha, where
+those tests do not exist.  The real PR 14987 touched both
+`src/_pytest/mark/expression.py` and `src/_pytest/python.py` (the
+IdMaker warnings); the CA agents fixed only the expression-parser layer
+(the traceback's location) and never opened the IdMaker — so 0/12 f2p
+while p2p stayed 134/134.  Run3 also edited two test files the prompt
+told it not to touch (harmless: grading ignores non-`test_paths` edits).
+No mechanism fix reaches "wrong layer" from inside the run — the signal
+is semantic, in the issue text; it stays model behaviour.
+
+The lint-tool wall is the one completed-cell failure that was an
+environment fault, not a model property: the bench venv carries runtime
+deps only, and the agents reach for the repository's lint tool.  pr14987
+CA r1 ended inside an ISC004/ruff hunt, r3 spent ~7 of 15 minutes on it
+(ending with the agent installing ruff itself), and 440 CA r2 timed out
+in the same phase — 102 bash calls, the hunt at the tail.  OC never hit
+it (zero ruff mentions in all three pr14987 stderr logs): a shared
+environment gap that only the CA agents' behaviour turned into budget.
+
+`e1bd3bee` closes it: `BASE_VENV_EXTRA_PKGS` pins `ruff==0.14.10` (the
+version the pr14987 agent itself installed from the offline uv cache)
+into every cell workspace, both harnesses — the venv is shared, so
+parity is structural.  Instance extras append; duplicates collapse.
+Boundary: the running bench loaded the script at launch, so its remaining
+cells keep the ruff-less venv; the fix applies to the next bench run.
+The candidate-1 measurement window is unaffected (a bench-script edit
+does not touch the running bench at all).
+
+Candidates 2 and 3 remain deferred per the owner's decision.  The rerun
+data kept confirming their families (pr14987 r3 completed on scratch
+tests plus the wrong visible test files — candidate 3's shape; 440 r1
+cut mid-polish — candidate 2's shape), but the attribution argument
+stands: the remaining 12 cells measure candidate 1 first.

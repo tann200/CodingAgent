@@ -113,7 +113,21 @@ default; candidates 2 (early stop on verified resolution) and 3
 (repository tests before completion) stay owner-priority — they change
 loop dynamics or need a "repository's own tests" definition (SM-8/SM-5
 territory).  `49fd7996` touches `src/`: bench cells launched after it run
-with the nudge (baseline boundary, §7.3).
+with the nudge (baseline boundary, §7.3).  The owner then deferred
+candidates 2/3 until the rerun data lands (attribution: the remaining
+cells measure candidate 1 first).
+
+At 12/24 cells the failure map is complete (record §7.4): the pr14987
+cell (CA 0/3 — two timeouts, one completed unresolved; OC 0/3 — all
+timeouts) confirmed the hidden-test design (the graded tests are
+overlaid at grading time only; the real PR touched the IdMaker layer the
+agents never opened) and left one environment fault: the bench venv has
+no ruff, and the CA agents' lint hunts cost 5-7 minutes in three runs,
+two timeouts inside the hunt (OC never hit it).  Fixed in `e1bd3bee`: a
+pinned `ruff==0.14.10` goes into every cell workspace for both harnesses;
+the running bench is unaffected (bench scripts load at launch), the next
+bench gets it.  A 15th leak flag (pr14987 CA r2) recomputes clean — the
+shell shape again, zero genuine leaks overall.
 
 ## N4 — The parallel full run flakes — P2
 
