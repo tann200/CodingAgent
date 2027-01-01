@@ -383,3 +383,62 @@ commit (run 1 may predate it, later runs carry the nudge) and task 9
 onward runs with candidates 1 and 3 both in force.  The candidate-1
 measurement window is therefore shared with candidate 3 from task 9 on
 — recorded here so the post-rerun attribution is read honestly.
+
+### 7.6 The version-source wall — the tqdm cell, and why it came back (`3b1ee5a5`)
+
+At cell 20/24 the tqdm-pr1767 cell was `harness_error` ×6 — both
+harnesses, all runs, zero agent signal: `build_workspace` raised
+`RuntimeError: editable install failed`, whose error tail is
+setuptools-scm's LookupError ("setuptools-scm was unable to detect
+version ... Make sure you're either building from a fully intact git
+repository or PyPI tarballs").
+
+The root-cause chain, reproduced offline rather than inferred:
+
+* tqdm's `pyproject.toml` declares `dynamic = ["version"]` with an
+  empty `[tool.setuptools_scm]` — the version comes from
+  setuptools-scm alone;
+* the codeload tarball carries no `.git`, no archival member and no
+  PKG-INFO;
+* the editable install therefore cannot resolve a version, the
+  fail-closed build raises, and every cell becomes `harness_error`.
+
+Why it surfaced now, and why the SM-2 verification passed:
+REPORT-SM2 §2.3 records that the SM-2 repair added a
+`.git_archival.txt` member to the tqdm tarball — but the repair lived
+in the cache (`fetch_url` short-circuits on a cache hit), and the
+2027-01-01 04:37 cache rebuild started from a fresh download and lost
+it.  The pytest family survives the same tarball shape because it
+ships its own processed `.git_archival.txt` in the repository (4497's
+carries `describe-name: 10.0.0.dev0-104-g83fd69e1445` — verified from
+the cached tarball).  No earlier bench run ever reached task 9, so the
+unrepaired wall first appeared in this rerun.
+
+The fix (`3b1ee5a5`): the seed is code, not cache — an optional
+per-instance `archival_version` (tqdm: `4.68.3`, the version the SM-2
+verification passed against) is written as `.git_archival.txt` at
+build time by `seed_archival_version`, wired into `build_workspace`
+before the editable install and into the verifier's state-B
+re-extraction (an unseeded tree dies in `_reinstall` exactly like the
+bench's did).  A shipped archival, a real `.git` checkout, or a
+missing field keep the seed silent.  Seven tests, red before the code
+(six bench: content pin, three silence guards, the build wiring with
+a fake uv, the pack pin; one verify: the state-B seed).  Live
+re-verification: `build_workspace` on the real cached tarball installs
+`tqdm 4.68.3` and the f2p test is red at the base.
+
+Effect on this rerun: the tqdm cell stays 0.0×6 — symmetric across
+harnesses (zero agent signal on both sides; no CA-vs-OC bias, equal
+dilution).  Whether build-failure cells leave the aggregate is the
+owner's call at summarisation; the §7.1 precedent excluded
+leak-contaminated cells — a contaminated signal, a different animal
+from zero signal.
+
+Boundary: bench scripts load at launch — the running bench is
+unaffected.  The two remaining tasks (werkzeug-pr3357,
+packaging-pr1650) do not use setuptools-scm (verified from their
+cached pyprojects), so the running bench cannot hit this wall again.
+Task 9 contributed zero agent participation to the candidate-1/3
+windows; the post-`457103a4` measurement window is task 10 onward
+(task 10, packaging-pr1674, completed 1.0×3 on both sides — resolved
+runs, the nudges silent by contract).

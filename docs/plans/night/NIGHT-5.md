@@ -143,6 +143,17 @@ among completed cells so far — recorded honestly (record §7.5).
 Boundary: `457103a4` (11:09:33) straddles task 8's CA cell; task 9
 onward runs with candidates 1 and 3 in force.
 
+The version-source wall followed (record §7.6): at cell 20/24 the
+tqdm cell was harness_error ×6 — setuptools-scm has no version source
+in the tarball, and SM-2's hand repair lived in the cache, lost by the
+04:37 cache rebuild.  Fixed in `3b1ee5a5`: a per-instance
+`archival_version` seeds `.git_archival.txt` at build time (runner and
+verifier state B; seven red-first tests), live-verified (tqdm 4.68.3
+installs, the f2p test is red at base).  The two remaining tasks do
+not use setuptools-scm — the running bench is safe; the next bench
+gets the fix.  The 0.0×6 cell's exclusion decision waits for the
+owner; the post-candidate-3 measurement window is task 10 onward.
+
 ## N4 — The parallel full run flakes — P2
 
 The canonical parallel full run flakes tests that pass alone on this
