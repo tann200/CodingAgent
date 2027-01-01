@@ -64,7 +64,7 @@ Security customisation
 from __future__ import annotations
 
 # --- Core decorator / definition -----------------------------------------
-from src.tools._tool import tool, ToolDefinition, TOOL_ATTR  # noqa: F401
+from src.tools._tool import PermissionKind, tool, ToolDefinition, TOOL_ATTR  # noqa: F401
 
 # --- Registry ------------------------------------------------------------
 from src.tools._registry import ToolRegistry, build_registry  # noqa: F401
@@ -89,6 +89,8 @@ __all__ = [
     "tool",
     "ToolDefinition",
     "TOOL_ATTR",
+    # permission contract (plugins declare permission_kind at definition time)
+    "PermissionKind",
     # registry
     "ToolRegistry",
     "build_registry",
