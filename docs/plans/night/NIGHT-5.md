@@ -372,6 +372,50 @@ changed areas green; lint/types/four-invariant-suites green.
   Basalt serve.  Probe artifact: `nvidia_realistic_probe.json`
   (Temp/opencode).
 
+- **The pre-change reproduction (2027-01-01 22:40-22:52, the
+  owner's request: "try to reproduce with local model before
+  changes").**  One CA cell, pr14987, on a worktree at `ceea9ce7`
+  (the pre-change tree: adapter 120 s + turn-helper 120 s, before
+  `ec1c0fb9`/`d0b3d6e2`/`15dcedcc` — `faceoff.REPO_ROOT` pointed at
+  the worktree so the cell imports the pre-change src), the bench's
+  own default provider/model (`basalt_qwen4_abliterated_(local)` →
+  Basalt 8081; the pre-change tree's bundled catalog resolves that
+  provider — verified), v3 prompt, 2400 s cap, fresh workspace, the
+  `_ca_cell_env` basalt variant.  Result: 679 s, exit 1, 99 model
+  calls / 103 tool calls / 37 file changes / 36 verifications —
+  **zero `llm_call_failed` events: the ~371 s block signature did
+  not reproduce.**  The 120 s windows never bound on the local
+  model (the last call of the run lasted 4.3 s); two transient
+  500/503 from the local server were absorbed by the adapter's
+  retry (stderr: attempt 1/3 status 500, attempt 2/3 status 503 —
+  the run survived).  Grading: 0.0, f2p 0/12, p2p 134/134 — the
+  agent fixed `src/_pytest/mark/expression.py` (the expression-
+  parser layer, the traceback's location), edited
+  `testing/test_mark.py`, wrote changelog `6626.bugfix.rst`,
+  manufactured scratch files (then deleted them), and never opened
+  `src/_pytest/python.py` (the IdMaker) — the same wrong-layer
+  fingerprint as the §8 pr14987 CA cell, including the test-file
+  edit and the scratch-only-verification family.  The run ended
+  with unfinished work noted (`.codingAgent/unfinished/1.md`).
+  Artifacts: `repro_local_prefix_pr14987.json`, the run journal,
+  the driver script (Temp/opencode); workspace
+  `repro-local-prefix_pr14987_run1`.
+
+  **The ruling the reproduction establishes.**  The two failure
+  families of this bench are now cleanly separated: (1) the block
+  signature (4497 ×3, pr14987 r1/r2) is a **condition fault** —
+  glm-5.3-flash's first byte (148-250 s then) against the 120 s
+  windows — fixed by the owner's 500 s window (`d0b3d6e2` +
+  `15dcedcc`); the rich-3953 CA cells confirm the block is gone
+  (real work to the cap, r2 scored 0.50).  (2) the semantic
+  failure (wrong layer at pr14987) is **model behaviour** — it
+  reproduces on a completely different model with the pre-change
+  tree, so no window or loop change reaches it from inside the
+  run; it stays SM-6/SM-8 territory.  The pre-change tree is
+  exonerated for the block: on a healthy model it runs (679 s of
+  real work, no window breach) — the block was the window × the
+  slow model, nothing else.
+
 ## N4 — The parallel full run flakes — P2
 
 The canonical parallel full run flakes tests that pass alone on this
