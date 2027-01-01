@@ -691,6 +691,22 @@ def test_the_parser_survives_help_formatting():
     assert excinfo.value.code == 0
 
 
+def test_the_preflight_timeout_is_an_explicit_condition():
+    """The GLM-flash bench (owner, 2027-01-01): the remote model's first
+    byte takes ~250 s and OC's internal provider header timeout is 300 s
+    with a retry -- the default 240 s connectivity-preflight window is
+    shorter than the model's own latency, so the bench would refuse
+    itself at minute zero (preflights #2/#3 measured exactly that; #5 at
+    600 s passed clean).  The window becomes an explicit argument; the
+    default keeps the basalt condition byte-identical (the rerun ran at
+    240 s, when the local model answered in seconds).
+    """
+    parser = bri.build_parser()
+    assert parser.parse_args([]).preflight_timeout == 240
+    assert parser.parse_args(
+        ["--preflight-timeout", "600"]).preflight_timeout == 600
+
+
 def test_the_default_agent_timeout_carries_rerun_headroom():
     """Owner 2027-01-01: increase the cap.  The rerun's elapsed data grounds
     the value: resolved runs max out at 729 s, completed runs at 889 s --

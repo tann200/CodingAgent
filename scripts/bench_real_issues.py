@@ -1358,6 +1358,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--preflight-probes", type=int, default=0,
                         help="run N OC FileSystem flakiness probes before benching")
     parser.add_argument("--server-url", default=faceoff.DEFAULT_SERVER_URL)
+    parser.add_argument("--preflight-timeout", type=int, default=240,
+                        help="seconds for the OC connectivity preflight at "
+                             "minute zero; raise it for remote model "
+                             "endpoints whose first byte is slower than the "
+                             "window (the GLM-flash bench measured ~250 s "
+                             "per first byte, owner 2027-01-01)")
     parser.add_argument("--ca-provider", default=faceoff.DEFAULT_CA_PROVIDER)
     parser.add_argument("--ca-model", default=faceoff.DEFAULT_CA_MODEL)
     parser.add_argument("--opencode-model", default=faceoff.DEFAULT_OPENCODE_MODEL)
@@ -1496,6 +1502,7 @@ def main() -> int:
     if "opencode" in harness_list:
         ok, diagnosis = faceoff.oc_connectivity_preflight(
             ws_base.parent, args.opencode_model, args.server_url,
+            timeout=args.preflight_timeout,
             allow_hosts=faceoff.model_api_allow_hosts(args.server_url))
         if not ok:
             print("OC connectivity preflight failed -- refusing to run cells "
