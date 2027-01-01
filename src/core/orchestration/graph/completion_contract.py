@@ -25,6 +25,18 @@ from src.tools.constants import MODIFYING_TOOLS
 PLANNING_MARK = "[TICKET-LOOP PLANNING]"
 _BACKGROUND_RE = re.compile(r"<task_background>.*?</task_background>", re.DOTALL)
 
+#: The nudge rejections of the append-only nudges (SM-3 candidate 1, SM-3
+#: candidate 3, SM-6 finish check).  A nudge rejection is a "keep going"
+#: signal, not a failed mutation: the loop stores it as last_result, and
+#: the next completion declaration re-evaluates the contract with it.
+#: Without the exemption below, the nudge's own error replays as
+#: mutation_failed on every following declaration -- the "sent once, the
+#: second declaration is accepted" design collapses (the 2027-01-01 full
+#: run caught it: six rejections from one nudge).
+_NUDGE_REJECTION_CODES = frozenset({
+    "repo_test_check_sent", "zero_net_change_sent", "finish_check_sent",
+})
+
 
 def as_background(text: str) -> str:
     """Mark text that a run needs to know but is not asked to do.
@@ -303,7 +315,19 @@ def evaluate_completion_contract(
                 last_ok = res_inner.get("ok")
                 last_status = res_inner.get("status")
 
-        last_failed = (last_ok is False) or (last_status in ("error", "failed"))
+        # A nudge rejection (see _NUDGE_REJECTION_CODES) is not a failed
+        # mutation: it asked the model to go on, and the declaration that
+        # follows it must be able to stand.
+        last_error_code = (
+            str(last_result.get("error_code") or "")
+            if isinstance(last_result, Mapping) else ""
+        )
+        last_is_nudge_rejection = last_error_code in _NUDGE_REJECTION_CODES
+
+        last_failed = (
+            (last_ok is False or last_status in ("error", "failed"))
+            and not last_is_nudge_rejection
+        )
         if last_failed:
             err_msg = ""
             if isinstance(last_result, Mapping):

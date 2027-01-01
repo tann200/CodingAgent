@@ -91,12 +91,24 @@ def _workspace(tmp_path: Path, *,
                created: Optional[List[str]] = None,
                modified: Optional[List[str]] = None,
                commands: Optional[List[str]] = None,
-               with_journal: bool = True) -> _FakeOrchestrator:
+               with_journal: bool = True,
+               with_tests: bool = True) -> _FakeOrchestrator:
     """A realistic workspace: a source file modified (not reverted — the
-    zero-net-change check must stay silent) plus the chosen evidence."""
+    zero-net-change check must stay silent) plus the chosen evidence.
+
+    ``with_tests`` places a test file in the workspace: the nudge asks
+    for *the repository's own tests*, so a workspace that has them is
+    the normal case every other pin exercises.
+    """
     src = tmp_path / "src"
     src.mkdir()
     (src / "widget.py").write_text(MODIFIED, encoding="utf-8")
+    if with_tests:
+        tests = tmp_path / "tests"
+        tests.mkdir(exist_ok=True)
+        (tests / "test_widget.py").write_text(
+            "from src.widget import wrap_text\n", encoding="utf-8"
+        )
     orch = _FakeOrchestrator(tmp_path)
     created = created if created is not None else []
     modified = modified if modified is not None else ["src/widget.py"]
@@ -115,7 +127,8 @@ def _workspace(tmp_path: Path, *,
 
 
 def _finish(tmp_path: Path, orch: _FakeOrchestrator, *,
-            task: str = "Fix the wrap bug in widget.py") -> Dict[str, Any]:
+            task: str = "Fix the wrap bug in widget.py",
+            last_result: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     return handle_no_tool_completion(
         task=task,
         content_text="Fixed the wrap bug. The tests pass.",
@@ -123,12 +136,39 @@ def _finish(tmp_path: Path, orch: _FakeOrchestrator, *,
         tool_call_count=8,
         state={"modified_files": sorted(orch._session_modified_files)},
         orchestrator=orch,
-        last_result={"ok": True},
+        last_result=last_result if last_result is not None else {"ok": True},
         last_tool_name="edit_file_atomic",
         mutating_tool_calls_count=1,
         turns_remaining=10,
         history=[],
     )
+
+
+def test_the_loop_replay_does_not_break_the_second_declaration(
+    tmp_path: Path,
+) -> None:
+    """The full run caught this (2027-01-01 — the first full run since
+    candidate 3): the loop stores a nudge's rejection as last_result, and
+    the next completion declaration re-evaluates the contract with it --
+    the mutation_failed path replays the nudge's own error as a failed
+    mutation, and "sent once, the second declaration is accepted"
+    collapses (the e2e smoke tests saw six rejections from one nudge).
+    A nudge rejection is a keep-going signal: a declaration arriving
+    with it attached must still be accepted."""
+    orch = _workspace(
+        tmp_path,
+        created=["t4497.py"],
+        commands=[],  # Shape A: no pytest execution at all
+    )
+    first = _finish(tmp_path, orch)
+    assert first["ok"] is False
+    assert first["error_code"] == "repo_test_check_sent"
+
+    # The real loop shape: the next declaration arrives with the
+    # rejection attached as its last_result.
+    second = _finish(tmp_path, orch, last_result=first)
+    assert second["ok"] is True
+    assert second["_completion_detected"] is True
 
 
 PY = ".venv/Scripts/python.exe -m pytest"
@@ -254,6 +294,48 @@ def test_a_private_like_run_without_a_journal_is_silent(
         created=["t4497.py"],
         commands=[f"{PY} t4497.py"],
         with_journal=False,
+    )
+    verdict = _finish(tmp_path, orch)
+    assert verdict["ok"] is True
+    assert verdict.get("error_code") != "repo_test_check_sent"
+
+
+# ---------------------------------------------------------------------------
+# The unsatisfiable ask: no repository tests exist
+# ---------------------------------------------------------------------------
+
+
+def test_a_shape_a_nudge_is_silent_when_the_workspace_has_no_tests(
+    tmp_path: Path,
+) -> None:
+    """The nudge asks for *the repository's own tests*; a workspace that
+    holds none cannot satisfy the ask, so the check stays silent — the
+    same fail-open-on-evidence direction as the private-mode silence.
+
+    The full run caught the shape (2027-01-01): the e2e smoke workspaces
+    hold no test files, and the nudge consumed a turn they never budgeted
+    (three smoke tests pin exact call counts without one)."""
+    orch = _workspace(
+        tmp_path,
+        created=["t4497.py"],
+        commands=[f"{PY} t4497.py"],
+        with_tests=False,
+    )
+    verdict = _finish(tmp_path, orch)
+    assert verdict["ok"] is True
+    assert verdict.get("error_code") != "repo_test_check_sent"
+
+
+def test_a_shape_b_nudge_is_silent_when_the_workspace_has_no_tests(
+    tmp_path: Path,
+) -> None:
+    """Same guard before the scratch-only shape: with no repository tests
+    the ask ("run the repository's own tests instead") is unsatisfiable."""
+    orch = _workspace(
+        tmp_path,
+        created=["t4497.py"],
+        commands=[f"{PY} t4497.py -q"],
+        with_tests=False,
     )
     verdict = _finish(tmp_path, orch)
     assert verdict["ok"] is True

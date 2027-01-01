@@ -95,6 +95,44 @@ class TestCompletionContractEvaluation:
         assert verdict.task_type == TaskType.MUTATING
         assert verdict.evidence["modified_files"] == ["/workspace/calc.py"]
 
+    def test_nudge_rejection_as_last_result_is_not_a_mutation_failure(self):
+        """The full run caught the replay (2027-01-01, the first full run
+        since candidate 3): the loop stores a nudge's rejection as
+        last_result; the next completion declaration re-evaluates the
+        contract with it, and the mutation_failed path would read the
+        nudge's own error as a failed mutation -- "sent once, the second
+        declaration is accepted" collapses.  A nudge rejection is a
+        keep-going signal, not a failed mutation.  All three nudge shapes
+        share the contract (candidate 1, candidate 3, SM-6)."""
+        for code in ("repo_test_check_sent", "zero_net_change_sent",
+                     "finish_check_sent"):
+            verdict = evaluate_completion_contract(
+                task="edit calc.py to return a + b",
+                content_text="I have updated calc.py.",
+                tool_calls_count=1,
+                modified_files=["/workspace/calc.py"],
+                last_result={"ok": False,
+                             "error": "Before finishing: run the tests.",
+                             "error_code": code,
+                             "_completion_detected": False},
+            )
+            assert verdict.is_complete is True, code
+            assert verdict.task_type == TaskType.MUTATING, code
+
+    def test_a_real_mutation_failure_still_rejects(self):
+        """Control: a generic failed last_result still trips
+        mutation_failed -- the exemption is for nudge rejections only."""
+        verdict = evaluate_completion_contract(
+            task="edit calc.py to return a + b",
+            content_text="I have updated calc.py.",
+            tool_calls_count=1,
+            modified_files=["/workspace/calc.py"],
+            last_result={"ok": False, "error": "Disk full",
+                         "error_code": "mutation_failed"},
+        )
+        assert verdict.is_complete is False
+        assert verdict.error_code == "mutation_failed"
+
     def test_informational_task_with_text_response_is_accepted(self):
         verdict = evaluate_completion_contract(
             task="explain how the router works",

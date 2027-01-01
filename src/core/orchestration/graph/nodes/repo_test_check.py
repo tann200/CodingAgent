@@ -46,6 +46,45 @@ _SEPARATORS = frozenset({
     ";", "&&", "||", "|", ">", ">>", "2>&1", "2>", "2>>", "<", "<<",
 })
 
+#: Directories the test-file search skips (noise, not the repository).
+_SKIP_DIRS = frozenset({
+    ".git", ".hg", ".svn", ".venv", "venv", "env", "node_modules",
+    "__pycache__", ".tox", ".mypy_cache", ".pytest_cache", ".ruff_cache",
+    "dist", "build", ".eggs", "site-packages", ".codingagent",
+})
+
+#: Cap on directories the search visits: a huge repository stays silent
+#: rather than walking forever (no proof found -> no nudge, the same
+#: fail-open-on-evidence direction as the private-mode silence).
+_MAX_WALK_DIRS = 4000
+
+
+def _repository_has_tests(base: Path) -> bool:
+    """Whether the workspace holds the repository's own tests.
+
+    The nudge asks for *the repository's own tests*; a workspace that
+    holds none cannot satisfy the ask, so the check stays silent.  The
+    2027-01-01 full run pinned the need: the e2e smoke workspaces hold
+    no test files, and an unsatisfiable nudge consumed turns they never
+    budgeted.  Bounded and best-effort: noise directories are skipped
+    and the walk is capped.
+    """
+    import os
+
+    visited = 0
+    for _root, dirnames, filenames in os.walk(base):
+        dirnames[:] = [d for d in dirnames if d.lower() not in _SKIP_DIRS]
+        visited += 1
+        if visited > _MAX_WALK_DIRS:
+            return False
+        for name in filenames:
+            low = name.lower()
+            if low.endswith(".py") and (
+                low.startswith("test_") or low.endswith("_test.py")
+            ):
+                return True
+    return False
+
 
 def _normalized_key(raw: Any, base: Path) -> str:
     """One comparable key for a path: absolute, resolved, best-effort."""
@@ -236,6 +275,8 @@ def maybe_repo_test_nudge(
         commands = _latest_journal_commands(journal)
         if not commands:
             # Shape A: the run never invoked pytest at all.
+            if not _repository_has_tests(base):
+                return None  # no repository tests: the ask is unsatisfiable
             try:
                 orchestrator._repo_test_nudge_sent = True
             except Exception:
@@ -270,6 +311,9 @@ def maybe_repo_test_nudge(
         scratch = {key for key in file_keys if key in created}
         if len(scratch) != len(file_keys):
             return None  # at least one target was not session-created
+
+        if not _repository_has_tests(base):
+            return None  # no repository tests: the ask is unsatisfiable
 
         # Shape B: every pytest target was a file the session created.
         try:

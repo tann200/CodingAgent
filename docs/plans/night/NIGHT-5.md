@@ -193,6 +193,45 @@ and `--preflight-timeout 600` `0176ca95`, because the default 240 s
 window is shorter than the model's own latency).  The probe's other
 candidates (hosted qwen4 ablation, nemotron-ultra) remain undecided.
 
+The one full pytest suite ran with the GLM bench active and failed
+five: two integration (dp6 crash recovery, parallel squash-merge) and
+three e2e (the local-model smoke file).  Alone ×3: **0/3 each — real
+failures, not flakes**, all first seen since candidate 3 (`457103a4`).
+Root cause, two independent gaps in the nudge's interaction with the
+loop, both traced by instrumenting the verdict path:
+
+1. **Replay**: the loop stores a nudge's rejection as `last_result`;
+   the next completion declaration re-evaluates the contract with it,
+   and the `mutation_failed` path replays the nudge's own error —
+   "sent once, the second declaration is accepted" collapsed (the e2e
+   smoke saw six rejections from one nudge).  Fixed: a nudge rejection
+   (`repo_test_check_sent`, `zero_net_change_sent`, `finish_check_sent`)
+   is a keep-going signal, not a failed mutation —
+   `_NUDGE_REJECTION_CODES` exempts it in `completion_contract.py`.
+2. **Loop mechanics**: the two SM-3 nudge codes were absent from the
+   loop's continue tuple (the one `finish_check_sent` already rode), so
+   the rejection broke the loop with the error in the errors stream;
+   the error persisted into settlement and the run settled blocked —
+   "never fails the run" collapsed for every workspace that HAS tests.
+   Fixed: the tuple carries all three nudge codes, and
+   `build_incomplete_turn_nudge` passes their instruction through as-is
+   (the generic wrapper would bury it).
+
+A third shape surfaced while pinning the loop path: the e2e smoke
+workspaces hold no test files, and an unsatisfiable nudge ("run the
+repository's own tests") consumed turns they never budgeted.  The check
+now stays silent when the workspace holds no `test_*.py`/`*_test.py`
+(bounded, noise dirs skipped) — the same fail-open-on-evidence direction
+as the private-mode silence; candidate 3's unit pins gained the test
+file the nudge's ask presupposes.
+
+Red-first: two unit guard pins (shapes A and B), a contract-level
+replay pin + control, a node-level replay pin, and a loop-mechanics
+integration test (the nudge reaches the model's history; the run ends
+clean — the quality-steps gate is switched off in it to isolate the
+mechanism).  All five full-run failures green; 150 tests across the
+changed areas green; lint/types/four-invariant-suites green.
+
 ## N4 — The parallel full run flakes — P2
 
 The canonical parallel full run flakes tests that pass alone on this

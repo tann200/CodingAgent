@@ -448,7 +448,7 @@ async def frontier_loop_node(
             )
             if use_native_tools:
                 verdict = await accept_or_ask(verdict, orchestrator, task=raw_user_task, history=history, turns_taken=turns_taken, turn_limit=effective_max_turns)
-            if verdict.get("error_code") in ("announced_next_step", "no_final_answer", "quality_steps_missing", "finish_check_sent"):  # keeps last_result: the work is fine
+            if verdict.get("error_code") in ("announced_next_step", "no_final_answer", "quality_steps_missing", "finish_check_sent", "repo_test_check_sent", "zero_net_change_sent"):  # keeps last_result: the work is fine; the nudge rejections (SM-3 x2, SM-6) are keep-going signals, never a failed run (the 2027-01-01 full run caught their absence)
                 history = append_incomplete_turn_nudge(history, str(verdict["error_code"]), verdict, response=response, content_text=content_text, tool_calls_made=True)
                 continue
             last_result = verdict

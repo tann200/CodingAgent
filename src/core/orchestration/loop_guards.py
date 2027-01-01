@@ -363,6 +363,11 @@ def build_incomplete_turn_nudge(
         # SM-6: error_msg carries the code-filled check message (the card's
         # facts plus its instruction); it is appended to history as-is.
         return f"<system_reminder>\n{error_msg}\n</system_reminder>"
+    if err_code in ("repo_test_check_sent", "zero_net_change_sent"):
+        # SM-3 nudges: error_msg is already the complete instruction ("Before
+        # finishing: ..."); the generic wrapper below would bury it in an
+        # "Incomplete turn" prefix the model has not earned.
+        return f"<system_reminder>\n{error_msg}\n</system_reminder>"
     if err_code in ("unverified_text_only_completion", "unverified_mutation_missing"):
         return (
             f"<system_reminder>\nIncomplete turn ({err_code}): {error_msg}\n"
