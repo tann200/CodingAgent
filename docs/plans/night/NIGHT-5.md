@@ -345,6 +345,14 @@ machine (REPORT-3 and REPORT-4 record the practice):
   — the retry-state dict empty, stderr `atomic_write_json: private
   atomic write failed`.  Alone ×3: 3/3 pass — same parallel-only
   family; the `[False]` param joins the list.
+- `tests/e2e/test_tui_update_note.py::test_the_start_page_says_it` —
+  both params failed in fullrun9 (2027-01-01, under bench load):
+  `_wait_until` (line 23) saw `asked == []` within its 25 s timeout —
+  the start page never rendered its update note.  The test never calls
+  a model (it monkeypatches `_bridge_tools.update_words`); it is a
+  pure start-page mount/render timing race.  Alone ×3 each param:
+  3/3 + 3/3 — the parallel-only family under load; both params join
+  the list.  `tests/e2e/` is the other agent's window.
 - `tests/e2e/test_tui_every_option.py::test_the_context_limit_reaches_the_agent_and_the_window`
   — flaked in night 4's final full run at the 5 s wait for the settings
   screen to close after Save; 3/3 pass alone (~14 s). Flaked again
@@ -416,8 +424,9 @@ machine (REPORT-3 and REPORT-4 record the practice):
 - `tests/e2e/test_tui_every_option.py::test_no_option_without_an_effect`
   — failed in the 2027-01-01 final full run (the ruff-drift era), 3/3
   pass alone under the restored 0.12.0.  A parallel-only failure; it is
-  not in the earlier lists.  The second full run's verdict is pending
-  the rerun; if it recurs alone, root-cause it before it stays a flake.
+  not in the earlier lists.  The rerun (fullrun8, 2027-01-01) passed
+  it — fullrun8's single failure was the `[False]` param above — so
+  the parallel-only ruling stands.
   (`test_tui_system_e2e`'s failure in the same run was real, not a
   flake — 0/3 alone — and is the nudge turn-economy fix above.)
 - **The capture lesson — mechanism found (2027-01-01).**  The count
@@ -433,8 +442,38 @@ machine (REPORT-3 and REPORT-4 record the practice):
   back).  fullrun8's verdict: 1 failure —
   `test_connect_dialog_keeps_draft_until_saved[False]`, alone ×3 3/3
   (flake, recorded above); zero other F/E.  The canonical verdict run
-  is `python scripts/gates.py pytest` (fullrun9, in flight):
-  authoritative scope, CI-parity timeout, count line intact.
+  is `python scripts/gates.py pytest`: authoritative scope (the five
+  offline suites incl. integration_real), CI-parity timeout, count
+  line intact.  fullrun9's verdict (2027-01-01): 3 failed, 8807
+  passed, 96 skipped, 43 deselected in 53:14.  Two are
+  `test_tui_update_note` params (3/3 each alone — the family above);
+  the third is the restart artifact below.
+- **fullrun9's third failure — the test encoded a restart artifact
+  (2027-01-01).**
+  `tests/integration_real/test_tool_chain_integration.py::
+  test_behavioral_failure_drives_repair_and_evidence` saw `'implement'`
+  where it expected `'repair'` at index 3 of the phase list.  Not a
+  flake: reproduces alone, and bisects cleanly — passes at `ceea9ce7`,
+  fails from `ec1c0fb9`.  The mechanism, probed in both revisions
+  (spies on `entry_phase`, `accept_or_ask`, the nudge append):
+  pre-fix the nudge rejection (`repo_test_check_sent`) fell through the
+  keep-going tuple and failed the run — the orchestrator marked it
+  `recovering` and re-entered the loop, and `entry_phase` labelled that
+  restart `'repair'` (quality_phase.py, `run.status == "recovering"`).
+  The expected `'repair'` was a restart artifact, not a failure-driven
+  repair: the scripted scenario never observes a pytest failure (inline
+  verification is a syntax check).  Post-fix (`ec1c0fb9`) the nudge
+  rides the append-only continue path — one run, no restart, the
+  keep-going turn keeps the ordinary phase card.  The expectation is
+  corrected to `["scope", "implement", "review", "implement",
+  "implement", "review"]` with the mechanism written down; the other
+  assertions (completed, VALUE = 2, quality-report tests check
+  passed) were verified unchanged at HEAD before the edit.  41 tests
+  green across the file's net (the file itself, engineering_lifecycle,
+  tool_results_for_the_model, repo_test_check, repo_test_check_loop).
+  Test-first note: the named test failed for the right reason; the
+  code was right and the expectation was wrong — the fix is the
+  expectation, not the loop.
 
 Give the timing-sensitive waits a stable form (wait on the event, not the
 clock) or record why each must stay a flake. Most are in `tests/e2e/` and

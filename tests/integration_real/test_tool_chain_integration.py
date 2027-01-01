@@ -79,7 +79,9 @@ def _make_scripted_loop(monkeypatch, tmp_path, scenario, scenario_name, *, promp
 
 
 def test_behavioral_failure_drives_repair_and_evidence(tmp_path, monkeypatch):
-    """A syntactically valid but wrong change fails a real test before repair."""
+    """A syntactically valid but wrong change is kept going by the repo-test
+    nudge until the workspace's own test would pass; the evidence is the
+    real test run at finalize (the quality report)."""
     import re
 
     (tmp_path / "app.py").write_text("VALUE = 0\n")
@@ -106,8 +108,17 @@ def test_behavioral_failure_drives_repair_and_evidence(tmp_path, monkeypatch):
     finally:
         orch.close()
     # FA26-F4: earlier phase notes stay in the prompt; the last one is current.
+    # The keep-going turn (a nudge rejection riding the append-only continue
+    # path, ec1c0fb9) keeps the ordinary phase card: the "repair" entry this
+    # assertion used to carry was a restart artifact — the pre-fix nudge
+    # rejection failed the run, the orchestrator re-entered the loop as
+    # "recovering", and entry_phase labelled that re-entry "repair"
+    # (quality_phase.py).  A nudge is a keep-going signal, not a failed
+    # run: nothing was repaired at index 3; the loop simply continued, and
+    # the wrong change (VALUE = 1) is what the second declaration had to
+    # survive — the repo-test nudge asked for exactly that.
     phases = [(re.findall(r'<engineering_phase name="(\w+)">', p) or [None])[-1] for p in prompts]
-    assert phases == ["scope", "implement", "review", "repair", "implement", "review"]
+    assert phases == ["scope", "implement", "review", "implement", "implement", "review"]
     assert result["status"] == "completed"
     assert (tmp_path / "app.py").read_text().strip() == "VALUE = 2"
     assert result["quality_report"]["checks"]["tests"] == "passed"
