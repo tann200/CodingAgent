@@ -146,6 +146,16 @@ machine (REPORT-3 and REPORT-4 record the practice):
   parallel-only failure. 3/3 pass alone (~7 s each). The fifth full
   run's other failure is the CPU-contention test above; both results
   are recorded per the rule.
+- `tests/unit/test_setup_question_gates.py::test_the_second_message_is_not_asked_again`
+  — flaked in `feat/night-5`'s sixth full run (2027-01-01): the TUI
+  status ticker (`_app_status_handlers_mixin.py:601`) raised
+  `NoMatches: No nodes match '#sb_provider'` — it fired before the
+  provider widget mounted (or after its screen left). Passed in the
+  fifth full run and 3/3 pass alone; both results recorded per the rule.
+  The run differed from the fifth in one environmental way: the Basalt
+  server was up (8081), so the app's provider state — and the tick's
+  `"not connected"` branch — was live. The stable-form fix (wait on the
+  mount event, not the clock) sits in `tui/`, the other agent's window.
 
 Give the timing-sensitive waits a stable form (wait on the event, not the
 clock) or record why each must stay a flake. Most are in `tests/e2e/` and
