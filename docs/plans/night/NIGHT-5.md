@@ -289,6 +289,62 @@ clean — the quality-steps gate is switched off in it to isolate the
 mechanism).  All five full-run failures green; 150 tests across the
 changed areas green; lint/types/four-invariant-suites green.
 
+- **The pr14987 CA side died the same death — and the real mechanism
+  (2027-01-01 evening).**  After the adapter-side fix (`d0b3d6e2`),
+  the pr14987 CA cells ran on the fixed tree (from 17:58) — and r1/r2
+  still ended `completed_unresolved` at ~371 s, the exact signature of
+  the pre-fix 4497 cells (r3 hit the 2400 s cap, graded 0.0 — the only
+  pr14987 CA run not blocked by `llm_call_failed`; its journal is in
+  the vault for the analysis).  The vault artifacts name the
+  mechanism: the retry timestamps 18:00:16/18:02:18/18:04:23 are 120 s
+  windows plus the 1 s/4 s backoff, and the journal's single
+  `model_call` lasted 367 s — 3×~122 s.  The adapter's
+  `DEFAULT_TIMEOUT = 500` was not the binding window:
+  `frontier_turn_helpers.py` passes an explicit per-attempt timeout on
+  every agent model call (TG-18), and an explicit value overrides the
+  adapter default — the adapter only falls back to `DEFAULT_TIMEOUT`
+  when no timeout is given.  The turn helper's hosted base was still
+  120 s.  A live drive of `call_llm_for_turn_impl` on the fixed tree
+  resolved `timeout=120` — the proof.  Fixed `15dcedcc`: the hosted
+  base is the owner's 500 s, pinned end-to-end
+  (`test_the_agent_path_per_attempt_window_is_the_owner_value`, red at
+  120 < 250 first); the two TG-18 pins that encoded the 120 s base are
+  updated deliberately, the module docstring records the history.  The
+  turn net scales with it (`500 × 3 + 30`).  Side paths keeping a 120 s
+  window are recorded, not changed: the turns-out summary
+  (`frontier_exit.py`, swallowed on failure) and the compaction notes
+  (`compaction_notes.py`).  Consequence for the bench: every CA cell so
+  far ran under a 120 s per-attempt window (4497×3 on the pre-fix tree;
+  pr14987×3 after it — the adapter fix alone could not reach the agent
+  path).  The rich-3953 CA cells (starting after the pr14987 OC side)
+  pick up `15dcedcc` — a condition split, recorded as such.
+
+- **The NVIDIA model probe (2027-01-01, the owner's request).**  The
+  full catalog (33 models) probed with a minimal chat request
+  (streaming; the key read from OpenCode's auth.json, never logged).
+  Answer within ~1-2 s: `qwen/qwen4-35b-a3b` (TTFB 1.0 s),
+  `nvidia/nemotron-3-ultra-550b-a55b` (0.6 s),
+  `poolside/laguna-xs-2.1` (0.9 s); the reasoning models
+  (`nemotron-3-nano-omni-30b-a3b-reasoning`,
+  `nemotron-3.5-super-vl-120b-a12b`, `inkling-2-mini`/`-small`,
+  `nemotron-3.5-lightning-30b-a3b`) answer fast but eat a 32-token
+  budget on reasoning — they need a larger `max_tokens` (at 256 all
+  answer).  `z-ai/glm-5.3-flash` answers, but with first-byte latency
+  in 66-250+ s (66.0 s in this probe under bench load; 148.5 s and
+  ~250 s measured earlier; the agent's large prompts are likely
+  slower still).  No answer within 280 s: `kimi-k3.1-pro`,
+  `minimax-m3.1-flash`, `nemotron-3.5-bolt-e4b`,
+  `riva-translate-4b-instruct-v2`, `step-5-preview`.  Not on the chat
+  endpoint (404/400): `starcoder2-15b`, `ising-calibration-1.5-31b`,
+  `gemma-3-4b-it`, `gemma-3-12b-it`, `cosmos-reason2-8b`,
+  `nemotron-3.5-decision-8b`, `pplx-decider-v1.3` — the NVIDIA
+  catalog lists the gemmas, its chat endpoint does not serve them.
+  Caveat: minimal probes (short prompt, 256 tokens); a candidate
+  switch should be re-probed with the bench's real payload before it
+  becomes a condition.  Probe artifacts:
+  `nvidia_model_probe.json`/`nvidia_model_probe2.json` (Temp/opencode).
+  The recommendation is the owner's.
+
 ## N4 — The parallel full run flakes — P2
 
 The canonical parallel full run flakes tests that pass alone on this
