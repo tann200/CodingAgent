@@ -442,3 +442,34 @@ Task 9 contributed zero agent participation to the candidate-1/3
 windows; the post-`457103a4` measurement window is task 10 onward
 (task 10, packaging-pr1674, completed 1.0×3 on both sides — resolved
 runs, the nudges silent by contract).
+
+### 7.7 The timeout cap moves to 1200 s — and a comparability break (`fbc16d83`)
+
+Owner instruction (2027-01-01): increase the cap from 900 s.  The
+value is grounded in the rerun's elapsed data, measured from the full
+record: resolved runs max out at 729 s, completed runs at 889 s — the
+900 s cap sat **1.01× above the observed maximum**, and three
+cap-hit runs were already graded 1.0 (finished work cut mid-polish:
+440 CA r1, markdown-it CA r1/r3), four more sat at 0.4 partials
+(440 ×4).  The new default is 1200 s: 1.35× the observed p100,
+bounded worst-case growth (+300 s per timed-out run — about +85 min
+on a full 72-run bench at this task mix), parity-neutral (one
+argument, both harnesses).  Runs that need "a bit more" now finish
+cleanly instead of being cut; the score was graded at the cap anyway,
+so the change improves outcome fidelity and can raise the scores of
+the 0.4-partials, not the 1.0s.
+
+**Comparability break, stated plainly**: the running bench keeps 900 s
+(scripts load at launch); the next bench runs at 1200 s.  The metadata
+records `timeout_s_per_run` per run, so cells from the two conditions
+are comparable only through the flag — a 1200 s run is not a
+re-measurement of a 900 s run, it is a different measurement
+condition.  This record stays a 900 s record.
+
+The parser moved into `build_parser()` so tests pin the defaults (the
+constant `DEFAULT_AGENT_TIMEOUT_S` is the single source of truth).
+The extraction's `--help` smoke test caught a latent crash: the
+literal `%TEMP%` in the cache-dir help broke argparse's `%`
+expansion (`ValueError: unsupported format character 'T'`) — present
+since the help text was written, HEAD verified by stash; doubled.
+Two tests, red before the code.

@@ -154,6 +154,16 @@ not use setuptools-scm — the running bench is safe; the next bench
 gets the fix.  The 0.0×6 cell's exclusion decision waits for the
 owner; the post-candidate-3 measurement window is task 10 onward.
 
+The owner then ordered the timeout cap raised (record §7.7): the
+default moved 900 → 1200 s, grounded in the rerun's elapsed data
+(resolved max 729 s, completed max 889 s — the cap sat 1.01× above
+the observed maximum, and three cap-hit runs were already graded
+1.0).  `fbc16d83`; the parser is pinned through `build_parser()`, and
+the extraction's `--help` smoke test caught a latent `%TEMP%`
+argparse crash (fixed, red-first).  Comparability break stated: the
+running bench stays a 900 s record; the next bench is a new
+condition.
+
 ## N4 — The parallel full run flakes — P2
 
 The canonical parallel full run flakes tests that pass alone on this
