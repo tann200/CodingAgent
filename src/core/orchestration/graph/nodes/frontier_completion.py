@@ -336,6 +336,34 @@ def handle_no_tool_completion(
                 "_completion_detected": False,
             }
 
+        # SM-3 candidate 3 (on by default): a MUTATING completion requires
+        # that files changed, but nothing required repository-test evidence.
+        # Ask once when the run journal proves none (the scratch-only and
+        # no-pytest shapes of the record).  Never raises and never fails the
+        # run: a None message means the completion stands.
+        repo_message: Optional[str] = None
+        try:
+            from src.core.orchestration.graph.nodes.repo_test_check import (
+                maybe_repo_test_nudge,
+            )
+
+            repo_message = maybe_repo_test_nudge(
+                task_type=contract.task_type.value,
+                workdir=str(getattr(orchestrator, "working_dir", "") or "") or None,
+                orchestrator=orchestrator,
+            )
+        except Exception as exc:
+            logger.debug("repo-test check skipped (non-fatal): %s", exc)
+            repo_message = None
+        if repo_message:
+            return {
+                "ok": False,
+                "error": repo_message,
+                "error_code": "repo_test_check_sent",
+                "task_type": contract.task_type.value,
+                "_completion_detected": False,
+            }
+
         # SM-6 (experiment, off by default): ask once, with facts, before
         # accepting "done".  Never raises and never fails the run: a None
         # message means the completion stands.
