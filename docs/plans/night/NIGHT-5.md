@@ -1023,3 +1023,37 @@ verifier-improvement plan (analysis 2027-01-02 §4; TG-34 owner decision
   Still open under TG-34: option (b) phase-card wording, the benchmark
   replay measuring the false-positive rate before the hard block, and
   the symbol-only v2 follow-up.
+
+## SM-7 — write less output (closed 2027-01-02)
+
+Measured first on the SM-3 rerun data, as the card requires
+(`docs/measurements/2027-01-02-sm7-output-split.md` — the numbers):
+
+- **The split** (22 of 25 CA cells with traces, 555,832 output
+  tokens): full-file writes 4.0%, edits 4.7%, other tool args 4.9%,
+  **prose+reasoning residual 86.3%**.  The residual cannot be split
+  further in these artifacts (no Basalt log for the rerun window;
+  `per_call_cache` is prompt-side only; `session.db` messages hold
+  session-boundary only), but per-turn arithmetic (~725 output
+  tokens/turn vs ~100 tokens/turn of arguments) says reasoning
+  dominates.
+- **The ratio**: CA mean 26,115 vs OC 11,367 output tokens ≈ 2.3× —
+  improved from the 5.7× of the schema-3 era; the schema-3 attribution
+  ("full-file write payloads and prose") no longer holds.
+- **The change** (the card's "work only on the largest part", one at a
+  time): the final report — `operational.md` (the MEDIUM-tier role the
+  bench model receives; qwen4-35b classifies MEDIUM and takes the base
+  role) Completion section now caps the final answer at eight lines,
+  replacing the soft "reply concisely" sentence; the duplicated "say in
+  your answer what you ran" goes with the cap owning it.  421 → 418
+  words (word-for-word; MEDIUM has no TG-23 ceiling pin — the ratchet
+  covers compact/small/frontier only — and the role/prompt batch stays
+  green).
+- **Not done, recorded as next levers**: the reasoning share (thinking
+  budget — FA26-30/SM-8, owner decides); the write/edit-hint candidates
+  (measured smallest parts); the frontier role variant (later ticket);
+  the effect measurement on a dev-set run (owner-gated benchmark).
+- **Records**: 4 named tests in `tests/unit/test_sm7_output_discipline.py`
+  (3 red-first; the word-ratchet pin is green by baseline definition);
+  85 role/prompt tests + 79 invariant tests green; lint + both mypy
+  gates green.  TASKLIST SM-7 closed.
