@@ -144,7 +144,9 @@ family. The workspace carried `scratch/conftest.py`; a scratch conftest can
 alter pytest collection during grading. Unproven — the grading log is needed
 to confirm whether the scratch file caused the regression. Recorded as a
 hypothesis with a concrete test (re-grade the cell with and without the
-scratch directory).
+scratch directory). **Settled 2027-01-02 (owner decision (j)): refuted
+as stated — the re-grade is scratch-invariant and reproduces all three
+original gradings exactly; §9.2.**
 
 ## 3. The same-model position — what the journals show about this model
 
@@ -398,4 +400,52 @@ from the results JSON:
 The exclusion is scoped to this record: the fix (`3b1ee5a5`) means the next
 bench (the 1200 s condition, decisions (e)/(k)) measures tqdm properly.
 The decision is the owner's at summarisation; the recommendation above is
-what the data supports.
+what the data supports. **Ratified 2027-01-02 (decision (a)): the table
+stands as the record's aggregate; the exclusion is scoped to this record.**
+
+## 9. Owner decisions executed (2027-01-02) and the F6 settlement
+
+### 9.1 The bundle
+
+The owner ratified the full pending bundle with "Do it" (the canonical
+list: SM-3 record §8.4/§9.5). Dispositions: (a) ratified as recommended
+above; (b) the clean third run launched as SM-9 (dev split, both
+harnesses ×3, 1200 s cap, single ruff 0.12.0, fresh workspace base —
+NIGHT-5 "Owner decisions, executed"); (c) the launch is the keep-rule
+measurement (SM-5's hard-block gate and TG-34's replay wait on it);
+(d) the SM-4 §2 table extended with this rerun; (e) confirmed (1200 s,
+qwen4 served); (f) the guidance candidate ticketed (FA26-87); (g) WSL
+Ubuntu installed, first-run registration and Docker in progress; (h)
+V2–V5 ticketed (FA26-88–91); (i) O2–O4 ticketed (FA26-92–94); (j)
+executed below; (k) queued behind (b).
+
+### 9.2 F6 settled — refuted as stated
+
+The re-grade test named in §2 F6 ran with the grading's exact invocation
+(workspace venv, `pytest testing/test_capture.py -v --tb=no -p
+no:cacheprovider`, cwd=workspace) under two conditions plus the
+reproduction of both clean runs:
+
+- **Reproduction is exact.** All three original gradings reproduce
+  offline: r1 f2p 0/5 + p2p 139/139; r2 f2p 2/5 + p2p 139/139;
+  r3 f2p 2/5 + **p2p 138/139** — 174 outcomes in all three. The grading
+  layer is deterministic and faithful to the record.
+- **Scratch-invariance.** As-is vs `scratch/` moved aside: identical
+  outcome sets (empty diff on f2p and p2p). The failing p2p test
+  (`TestPerTestCapturing::test_parametrized_fixture_finalizer_keeps_indirect_user_alive`)
+  fails with and without the scratch directory.
+- **Mechanism.** `scratch*/conftest.py` sits beside `testing/`, not on
+  the collection path of `testing/test_capture.py`; a sibling-directory
+  conftest cannot alter the grading run. The F6 mechanism could not have
+  fired at grading time either.
+- **Re-attribution.** The regression is deterministic with the r3 patch
+  state: the agent's fix broke `keeps_indirect_user_alive` and its own
+  verification never ran it. The "dirty delta risks the grading
+  collection" reading (O4's F6 link) is dead; the cell's lesson belongs
+  to V4/FA26-90 (run the repo's visible tests at finalize) and the F1
+  verification-trust family. The SM-4 extension records it as a
+  `broke_other` overlay on the cell's `gave_up`.
+
+Evidence: `%TEMP%/opencode/f6_regrade/` (the four condition logs,
+`f6_verdict.txt`, `summary.txt`); the settlement script `f6_settle.py`
+beside them.

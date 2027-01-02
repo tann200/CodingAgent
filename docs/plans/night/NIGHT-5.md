@@ -1315,3 +1315,108 @@ Nov 3/Nov 9 rows and the preamble are updated in TASKLIST.  Test-only
 slice — no production code changed.  The remaining open crosswalk
 families (leftover Nov 16/28 HIGH/med/low, Dec 7 unsampled IDs) stay
 open under DP-10 for later slices.
+
+## Owner decisions, executed (2027-01-02 — "Do it" on the full bundle)
+
+The owner ratified the complete pending bundle (SM-3 record §8.4/§9.5 +
+the 2027-01-02 analysis §7) with "Do it".  The runs are owner-gated by
+definition; the ratification is the gate.  Per-item dispositions:
+
+- **(a) tqdm exclusion — RATIFIED as recommended** (analysis §8.4): the
+  six tqdm `harness_error` runs leave the CA-vs-OC aggregate (zero
+  signal, symmetric — neither harness was measured); the head-to-head
+  stands over the 30 agent-participating runs per harness — CA mean
+  0.600, 16/33 resolved; OC 0.476, 12/33; CA wins 4, ties 7, loses 0;
+  the tqdm cell reports separately as a build-infrastructure metric.
+  Scoped to the 2027-01-01 record; `3b1ee5a5` means the next bench
+  measures tqdm properly.
+- **(b) Clean third run — LAUNCHED** (= SM-9 started; the working
+  order's "owner starts SM-9 when wanted" is this ratification).
+  Command (launched 14:41:13 local, `a87b851f`, tree clean):
+  `PYTHONIOENCODING=utf-8 PYTHONUTF8=1 python scripts/bench_real_issues.py
+  --split development --repeats 3 --workdir-base
+  .../real_issues_workspaces_clean3rd --output
+  .../bench_qwen4_abliterated_dev_r3_clean3rd_results.json`.  Conditions:
+  1200 s cap (the `fbc16d83` default — decision (e)); system ruff
+  0.12.0 verified at launch (single ruff — the §8.3 split cannot recur
+  at launch; the pr14987 cell's inherent mid-bench flip remains, N4
+  rule: restore 0.12.0 after the bench).  The rerun's workspace tree
+  stays intact under `real_issues_workspaces` (1.2 GB — the F6
+  evidence); the new bench builds a fresh tree (disk 13 GB free,
+  verified).  Preflight ok; first cell building at record time.
+- **(c) Candidates 2/3 — the (b) bench is the measurement.**  The
+  keep-rule (candidate 3, `457103a4`) is in every cell of the (b)
+  bench; its 72-run record is the dev-set false-alarm check (≥3
+  runs/task).  SM-5's hard-block gate (`CODINGAGENT_REQUIREMENT_AUDIT_BLOCK=1`)
+  and TG-34's benchmark replay wait on its results.  Candidate 2
+  (loop-dynamics window, SM-8 territory) stays deferred until the (b)
+  data lands.
+- **(d) SM-4 table extension — DONE**: the SM-4 §2 cause table gains
+  the `1ed0a5be` rerun subsection (SM-4 labels over the analysis §2
+  families; unassigned runs keep `unclear` per the trap rule; the F6
+  re-attribution per (j) below).
+- **(e) Bench condition — CONFIRMED**: 1200 s default cap; served
+  model qwen4-35b-a3b-abliterated (Basalt 8081, verified loaded at
+  launch).
+- **(f) Guidance candidate — LANDED NOW as FA26-87** (owner direction
+  2026-12-27 + this ratification): short atomic guidance the harness
+  brings in step by step — first step the fixed bug-fix path
+  (reproduce, cause, fix, check, clean up), one card per step, tested
+  against the baseline before it ships; 100k context the smallest
+  usable plan; the TG-23 SMALL ceiling (977 tok) stays green or is
+  raised deliberately in the same change.  SM-6's off-by-default check
+  (`07c1c5a7`) is the adjacent cheap F3 experiment (analysis §5 O1).
+- **(g) WSL + Docker — IN PROGRESS**: `wsl --install -d Ubuntu` exit
+  0; the appx (`CanonicalGroupLimited.Ubuntu 2604.1.75.0`) installed
+  but the inbox-WSL distro list stays empty (inbox WSL — `wsl
+  --version` unsupported); first-run registration attempted via the
+  appx launcher.  Docker not installed (no docker on PATH; Docker
+  Desktop via winget is the next step — elevation may be needed).
+  Residual: the owner's interactive first-boot (UNIX user creation) if
+  silent registration does not complete.
+- **(h) V2–V5 ticketed — FA26-88** (V2 revert/mutation check),
+  **FA26-89** (V3 shape-matched evidence), **FA26-90** (V4
+  repo-visible-tests at finalize), **FA26-91** (V5 completion-claim
+  binding).  V1 stays with SM-5/TG-34 (done; log-only pending the (b)
+  false-alarm data).  The loop-dynamics measurement these checks feed
+  is the (b) bench (c).
+- **(i) O2–O4 ticketed — FA26-92** (O2 progress-aware exploration
+  budget), **FA26-93** (O3 time-budget awareness), **FA26-94** (O4
+  finalize hygiene).
+- **(j) F6 re-grade — EXECUTED; HYPOTHESIS REFUTED AS STATED.**  The
+  re-grade test named in analysis §2 F6 ran with the grading's exact
+  invocation (workspace venv, `pytest testing/test_capture.py -v
+  --tb=no -p no:cacheprovider`, cwd=workspace) under two conditions
+  plus as-is reproductions of both clean runs:
+  1. **Reproduction is exact** — all three original gradings reproduce
+     offline: r1 f2p 0/5 + p2p 139/139; r2 f2p 2/5 + p2p 139/139;
+     r3 f2p 2/5 + **p2p 138/139**; 174 outcomes in all three.  The
+     grading layer is deterministic and faithful to the record.
+  2. **Scratch-invariance** — as-is vs `scratch/` moved aside:
+     identical outcome sets (empty diff on f2p and p2p).  The failing
+     p2p test (`TestPerTestCapturing::test_parametrized_fixture_finalizer_keeps_indirect_user_alive`)
+     fails with and without the scratch directory.
+  3. **Mechanism** — `scratch*/conftest.py` sits beside `testing/`,
+     not on the collection path of `testing/test_capture.py`; a
+     sibling-directory conftest cannot alter the grading run.  The F6
+     mechanism could not have fired at grading time either.
+  4. **Re-attribution** — the regression is deterministic with the r3
+     patch state: the agent's fix broke `keeps_indirect_user_alive`
+     and its own verification never ran it.  The "dirty delta risks
+     the grading collection" reading (O4's F6 link) is dead; the
+     cell's lesson belongs to V4/FA26-90 (run the repo's visible tests
+     at finalize) and the F1 verification-trust family.  The SM-4
+     extension records it as a `broke_other` overlay on the cell's
+     `gave_up`.
+  Evidence: `%TEMP%/opencode/f6_regrade/` (regrade_a/b/run1/run2.txt,
+  f6_verdict.txt, summary.txt; settlement script `f6_settle.py`
+  beside them).
+- **(k) Failing-cell run at 2400 s — QUEUED behind (b)**: the
+  GLM-flash failing-cell condition (4497, pr14987, rich-3953 × both
+  harnesses ×3) replays on qwen4 at the 2400 s cap when (b) completes;
+  own workdir base; the tqdm fix measures tqdm properly there too.
+
+**Bench-running discipline**: the (b) bench runs for hours; tonight's
+commits are docs-only (records + tickets) — no `src/` changes until
+(b) completes, per the working order's code-freeze intent for SM-9.
+The open FA26 queue (incl. FA26-87–94) is worked after the bench.

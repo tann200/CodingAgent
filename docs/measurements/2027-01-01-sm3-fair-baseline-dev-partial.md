@@ -714,3 +714,13 @@ to install a WSL distribution + Docker so the official Docker-based
 benches (SWE-bench family, Multi-SWE-bench, SWE-bench-Live) can run on
 this host — see NIGHT-5 N5, which ran the one official bench that does
 not need them.
+
+### 9.6 Executed (2027-01-02 night)
+
+The owner ratified the full bundle with "Do it". The execution record —
+per-item dispositions, the (b)/(c) launch as SM-9 (14:41 local, `a87b851f`,
+1200 s cap, single ruff 0.12.0, fresh workspace base), the F6 settlement
+(refuted as stated; §9.2 of the 2027-01-02 analysis), and the ticket
+assignments (FA26-87–94) — is in `docs/plans/night/NIGHT-5.md` "Owner
+decisions, executed (2027-01-02)". The (a) exclusion is ratified: the
+§8.4 table stands as this record's aggregate.

@@ -9,8 +9,10 @@ label, `unclear` where unsure (the ticket's trap rule).
 owner has not started SM-3: `docs/measurements/` holds nothing after the
 2026-12-26 faceoff, and SM-3's record is not there. This record therefore
 analyzes **every failed CA-vs-OC run that exists today** and the known
-case; the per-model table on the fair baseline extends when SM-3 runs.
-Nine runs are covered:
+case; the per-model table on the fair baseline extends when SM-3 runs —
+**extended 2027-01-02** (owner decision (d)): the SM-3 dev-split rerun
+subsection is in §2 below; the original nine-run scope is historical.
+The nine runs covered at writing:
 
 | Source | Revision | Cells | Where |
 |---|---|---|---|
@@ -118,6 +120,35 @@ colliding with strict surfaces (verbatim old_string matching, exact bash
 allowlists, lint gates). OC's more forgiving write-first flow let the
 same model finish runs (at lower quality)."
 
+### qwen4-35b-a3b — SM-3 dev-split rerun, `1ed0a5be` (2027-01-01, n=3; analysis §1–§2 + the 2027-01-02 re-grade)
+
+One main cause per failed run (SM-4 labels), from the corrected verdicts
+(analysis §1.1) and the family taxonomy (analysis §2). The rerun's own
+per-run detail stays in SM-3 §8.1; runs the analysis does not assign a
+family keep `unclear` (the ticket's trap rule). The tqdm cell carries no
+cause row — six `harness_error` runs before the agent ran, zero signal,
+excluded by owner ratification 2027-01-02 (decision (a)). Solved cells
+(15471, pr1674, pr1650 both harnesses; werkzeug CA; markdown-it CA;
+440 CA r1 at the cap) carry no row.
+
+| Runs | Score | Cause | Evidence |
+|---|---|---|---|
+| pytest-4497 CA r1–r3 | 0.0×3 | `too_narrow` | F1: completed_unresolved ×3 on f2p 0/3, p2p 95/95 — the fix produced a passing mirror test, not the graded outcome shape (error message + `errors=1`); r2 overlay: `repro/t2.py` left in the delta (F4). Analysis §2 F1. |
+| pytest-4497 OC r1–r2 | 0.0×2 | `gave_up` | F2: 900 s cap, no convergence. Analysis §2 F2. |
+| pytest-4497 OC r3 | 0.0 | `gave_up` | F5: the 311-file `.hypothesis` spiral consumed the window. Analysis §2 F5. |
+| click-3362 CA r1–r3, OC r1–r3 | 0.1–0.2 | `too_narrow` | F1: f2p 1–2/10 — the real fix misses the graded requirement's exact shape; §1's known case. Analysis §2 F1. |
+| pytest-440 CA r2–r3 | 0.4×2 | `gave_up` | F2: 900 s cap (r1 graded 1.0 at the cap — timeout ≠ zero, not a failure). Analysis §2 F2. |
+| pytest-440 OC r1–r2 | 0.0/0.4 | `gave_up` | F2: cap burn; r1 overlay: 7 added files including the `\uf03a` Windows-path filename (F4). Analysis §2 F2/F4. |
+| pytest-440 OC r3 | 0.4 | `gave_up` + `broke_other` overlay | F2 cap burn; the p2p 138/139 (`keeps_indirect_user_alive`) was F6's hypothesis — **refuted as stated by the 2027-01-02 re-grade** (scratch-invariant; deterministic with the patch state; NIGHT-5 decision (j)) — the regression belongs to the fix, re-attributed here as a `broke_other` overlay. |
+| pytest-pr14987 CA r1–r3, OC r1–r3 | 0.0×6 | `wrong_place` | F3: f2p 0/12, p2p 134/134 — every cell edits the traceback's layer (`expression.py`) instead of the value-producing IdMaker (`src/_pytest/python.py`); CA r1/r2 overlays: `_fix_pyproject.py`, `_review/run_checks.py` (F4); OC r1 overlay: the 96-file spiral (F5). Analysis §2 F3. |
+| markdown-it-pr469 OC (2 of 3) | 0.0×2 (mean 0.333) | `unclear` | No family assigned; per-run detail SM-3 §8.1. The CA side resolved 1.0×3 (r2 self-reported failed while graded resolved — the V5 evidence, analysis §8.2, not a grading failure). |
+| rich-pr3953 CA r1–r3, OC r1–r3 | 0.5×6 | `unclear` | Partial credit; no family assigned; condition-dependent verdict (analysis §1.2). SM-3 §8.1. |
+| rich-pr3938 CA r1–r3, OC r1–r3 | 0.333×6 | `unclear` | Partial credit; no family assigned. SM-3 §8.1. |
+| werkzeug-pr3357 OC (1 of 3) | 0.0 (mean 0.667) | `unclear` | No family assigned. SM-3 §8.1. |
+
+The rerun's "turns after the last useful edit" gap stays open — the
+(b) bench's journals (SM-9) will carry per-run traces (FA26-21 class).
+
 ### Counts the artifacts support (the ticket's "also count")
 
 | Model | Failed edits | Blocked commands | Turns |
@@ -130,7 +161,8 @@ same model finish runs (at lower quality)."
 artifacts — they carry no per-turn trace. The weakest proxy: gemma
 documentation burned its last 3 turns on `no_change` rewrites. FA26-53's
 `.codingAgent/run_log.jsonl` and the FA26-21 journal will give it per
-run; SM-3 extends this table.
+run; SM-3 extends this table (extended 2027-01-02 — §2's rerun
+subsection; per-run turn traces stay with the SM-9 journals).
 
 ## 3. What OC did differently
 
