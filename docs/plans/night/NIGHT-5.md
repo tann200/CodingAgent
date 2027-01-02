@@ -1455,6 +1455,30 @@ Self-directed queue item DP-10k (Nov 16 full-audit prose observations,
   `score=0.00 resolved=False outcome=completed_unresolved exit=0
   elapsed=734.92s`); run 2 in progress. Log healthy.
 
-Next: DP-10l (Dec 7 orchestration/tools/prompts audit revalidation,
-frozen on `df79080`, `R-C*/S-C*/M-C*/V-C*/O-C*/T-C*/P-C*` IDs) + its
-crosswalk row; then (g)/(k) outcomes as the background jobs report.
+### DP-10l executed (2027-01-02, during (b))
+
+Self-directed queue item DP-10l (Dec 7 orchestration/tools/prompts
+audit, frozen on `df79080`) revalidated: its 28 ID-tagged critical
+findings (§3 A + B: `R-C*`, `S-C*`, `M-C*`, `V-C*`, `O-C*`, `T-C*`,
+`P-C*`).
+
+- Method: every cited location re-located (several modules moved into
+  `graph/` and `context/` subpackages since Dec 7), mechanisms
+  verified in source, per-family test-pin sweep. The audit document
+  stays frozen; dispositions live in the DP-10l evidence block.
+- Dispositions: 26 of 28 fixed; 2 partially fixed with recorded
+  residuals (P-C2 dynamic-extras schema-prefix shift; P-C3
+  `messages[1]` bootstrap drop leg unverified). Nothing
+  stale-retired — every finding targeted a still-existing subsystem.
+  The audit's un-IDed prose sections (§4–§13) were not revalidated in
+  this slice and remain open under DP-10.
+- Code surface: docs only (no test or `src/` changes needed — the pin
+  sweep confirmed existing named-test coverage per family). New
+  crosswalk section "December 7 audit" added; DP-10 tracker row
+  updated.
+- Gates: TASKLIST doc tests + invariants re-run at commit (see below).
+
+Queue state after DP-10l: the self-directed DP-10 revalidation queue
+is exhausted (DP-10a–l all recorded). Next: (g)/(k) outcomes as the
+background jobs report; when (b) completes — launch (k), restore ruff
+0.12.0 (N4 rule), one full gate run; then the FA26 queue.
