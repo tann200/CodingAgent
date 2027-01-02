@@ -133,6 +133,33 @@ class TestCanonicalRouting:
         assert canonical_routing.route_after_agent_loop({"run": {"outcome": "failed"}}) == "finalize"
         assert canonical_routing.route_after_agent_loop({"run": {"outcome": "cancelled"}}) == "finalize"
 
+    def test_replan_required_flag_routes_like_recover(self):
+        # DP-10k (Nov 16 audit §6.1): the replan_required state flag is an
+        # alternative trigger for the bounded-recovery branch.  A verified
+        # pass carrying the flag re-enters agent_loop only within
+        # recovery_limit and ends at finalize past it; use_replan=False
+        # ends immediately.  The outcome-side trigger of the same branch
+        # is pinned in test_route_after_agent_loop above (DP-10a/M-6).
+        state = {
+            "run": {"outcome": "verify", "recoveries": 1},
+            "replan_required": "oversized patch",
+            "runtime": {"policy": {"recovery_limit": 2}},
+        }
+        assert canonical_routing.route_after_agent_loop(state) == "agent_loop"
+        over = {
+            "run": {"outcome": "verify", "recoveries": 3},
+            "replan_required": "oversized patch",
+            "runtime": {"policy": {"recovery_limit": 2}},
+        }
+        assert canonical_routing.route_after_agent_loop(over) == "finalize"
+        opt_out = {
+            "run": {"outcome": "verify", "recoveries": 1},
+            "replan_required": "oversized patch",
+            "use_replan": False,
+            "runtime": {"policy": {"recovery_limit": 2}},
+        }
+        assert canonical_routing.route_after_agent_loop(opt_out) == "finalize"
+
     def test_route_after_approval(self):
         assert canonical_routing.route_after_approval({"run": {"outcome": "continue"}}) == "agent_loop"
         assert canonical_routing.route_after_approval({"plan_mode_approved": True}) == "agent_loop"
@@ -140,6 +167,14 @@ class TestCanonicalRouting:
 
     def test_route_after_verify(self):
         assert canonical_routing.route_after_verify({"run": {"outcome": "complete"}, "verification_passed": True}) == "finalize"
+        # DP-10k (Nov 16 audit §6.2): a cancelled verification must not loop
+        # back into agent_loop.  Both the outcome-side and the run-status-side
+        # cancellation markers route to finalize (canonical_routing.py:107-108).
+        assert canonical_routing.route_after_verify({"run": {"outcome": "cancelled"}}) == "finalize"
+        assert (
+            canonical_routing.route_after_verify({"run": {"status": "cancelled"}})
+            == "finalize"
+        )
         # Deferred-rollback recovery budget remaining -> routes directly back to agent_loop
         state = {
             "run": {"outcome": "recover", "recoveries": 1},

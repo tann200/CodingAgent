@@ -1420,3 +1420,41 @@ definition; the ratification is the gate.  Per-item dispositions:
 commits are docs-only (records + tickets) — no `src/` changes until
 (b) completes, per the working order's code-freeze intent for SM-9.
 The open FA26 queue (incl. FA26-87–94) is worked after the bench.
+
+### DP-10k executed (2027-01-02, during (b))
+
+Self-directed queue item DP-10k (Nov 16 full-audit prose observations,
+§5–§13, 47 items) revalidated item-by-item against current source.
+
+- Method: all cited modules located first (11 MOVED by the graph /
+  inference / context restructurings; subsystem retirements receipted
+  at `32070289`, `4072c98e`, `4f467a9e`, `8b177f97`, `24e1c169`,
+  `02c5a0f4`), then mechanisms verified in source and test pins
+  swept. The §9.2/§9.4 caution from triage resolved cleanly: the JSONL
+  store was unified into SQLite (`8b177f97` TASK-24) and `memory_tools`
+  retired at `24e1c169` — superseded, not lost.
+- Code surface: tests + docs only (code-freeze respected). Two named
+  pins added in `tests/unit/test_canonical_graph.py`:
+  `test_replan_required_flag_routes_like_recover` (§6.1 bounded
+  replan routing incl. `use_replan=False` opt-out) and the
+  cancelled-verification assertions inside `test_route_after_verify`
+  (§6.2 cancelled outcome/status → finalize). Both green at pin time;
+  focused suite 16 passed.
+- Dispositions recorded in the DP-10k evidence block (TASKLIST):
+  26 fixed, 10 stale-retired with deletion receipts, 5 superseded,
+  6 partially fixed with recorded residuals, 6 other-agent TUI-window
+  halves. Open residuals scoped under DP-10: §8.2 indexer trio,
+  §8.3 unused graph queries, §6.3 batch-suspend alignment, §9.4 cwd
+  log path, §11.2 status overrides, §12.2 overhead constant, §12.4
+  governor calibration, §6.9 adapter edge cases, §10.2 grading
+  details.
+- Crosswalk corrected: the Nov 16/28 row and the DP-10 tracker row
+  now carry the DP-10k disposition.
+- Bench status at write time: (b) cell 1/3 completed
+  (pytest-4497-runxfail-crash / codingagent run 1/3,
+  `score=0.00 resolved=False outcome=completed_unresolved exit=0
+  elapsed=734.92s`); run 2 in progress. Log healthy.
+
+Next: DP-10l (Dec 7 orchestration/tools/prompts audit revalidation,
+frozen on `df79080`, `R-C*/S-C*/M-C*/V-C*/O-C*/T-C*/P-C*` IDs) + its
+crosswalk row; then (g)/(k) outcomes as the background jobs report.
