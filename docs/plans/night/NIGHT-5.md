@@ -751,3 +751,38 @@ Owner direction: "Try some of the official benches with local qwen."
   shadow `web_search` (TG-7's deprecated-path risk is now load-bearing).
 - AU chain resumed on this shift: AU-2 implemented and closed (TASKLIST);
   the next ticket is AU-3 (the optional import seam).
+
+## MCP-6 Playwright slice — owner direction 2027-01-02
+
+"I want playwright mcp support" + "And codong agent must still have web
+search capability." Delivered on `feat/night-5`:
+
+- **Support side (offline, pinned)**: `tests/unit/test_mcp_browser_support.py`
+  — the catalog `browser` preset is the official Playwright MCP server
+  (npm `@playwright/mcp` 0.0.88; catalog health checked ok 2027-01-02 with
+  `scripts/check_mcp_catalog.py` — MCP-6 keeps only servers that pass);
+  `mcp init browser` resolves the preset and renders the redacted plan;
+  the add/remove round trip goes through the config surface.
+- **The owner's constraint, pinned at the mechanism**: the registry rejects
+  a plugin/MCP registration colliding with a builtin name (TASK-03/M-H7),
+  so no MCP server can shadow `web_search`; the permission pin
+  (`test_network_tool_permissions.py`) is unchanged. Web search stays.
+- **Live side**: `tests/integration/test_mcp_servers_people_use.py`
+  (MCP-6's named file; `integration` + the new `network` marker,
+  skip-guarded on npx/registry) completes the real handshake through the
+  production `McpStdioClient`: initialize + tools/list — 25 tools, the
+  core three asserted. Passes in 5.3 s on a warm npx cache.
+- **Production bug found and fixed** (MCP-6's "write down what failed" —
+  fixed in the same commit): `McpStdioClient` scrubbed the spawn env to a
+  whitelist missing the Windows node toolchain base — npm received the
+  unexpanded `${APPDATA}` placeholder of its default config path and the
+  server died before initialize (measured with an env-variant probe:
+  whitelist-only dead with `lstat '...\${APPDATA}' enoent`; +profile set
+  OK). `_SAFE_ENV_KEYS` lifted to module level and extended with
+  APPDATA/LOCALAPPDATA/USERPROFILE/PROGRAMDATA/ALLUSERSPROFILE/PUBLIC/
+  COMSPEC/PATHEXT — paths and metadata only, so SPEC-03 (no secret values
+  to untrusted servers) is intact; pinned by `TestSafeEnvWhitelist`
+  (red first).
+- **Not done, owner-gated**: the one-real-task-on-qwen4 agent run per
+  server (SM rules — the owner starts it) and MCP-6's remaining servers
+  (GitHub, Context7, Blender, a database, Jenkins or Atlassian).

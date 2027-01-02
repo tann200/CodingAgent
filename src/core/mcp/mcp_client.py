@@ -66,6 +66,38 @@ def _resolve_program(cmd: List[str]) -> List[str]:
         return list(cmd)
     return [resolved, *cmd[1:]]
 
+# Scrub whitelist for MCP server subprocess environments (SPEC-03): keys
+# only — paths and metadata, never secret values.  The Windows node/npm
+# toolchain needs its base set: without the APPDATA family, npm receives
+# the unexpanded ``${APPDATA}`` placeholder of its default config path and
+# the server dies before initialize (measured 2027-01-02, MCP-6
+# Playwright slice: ``lstat '<cwd>\${APPDATA}' enoent``); COMSPEC/PATHEXT
+# keep the .cmd shims executable and resolvable.  Pinned by
+# tests/unit/test_mcp_client.py::TestSafeEnvWhitelist.
+_SAFE_ENV_KEYS = {
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "LANG",
+    "LC_ALL",
+    "TERM",
+    "TMPDIR",
+    "TMP",
+    "TEMP",
+    "SYSTEMROOT",
+    "WINDIR",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "USERPROFILE",
+    "PROGRAMDATA",
+    "ALLUSERSPROFILE",
+    "PUBLIC",
+    "COMSPEC",
+    "PATHEXT",
+}
+
 _JSONRPC_VERSION = "2.0"
 _INITIALIZE_TIMEOUT = 10.0
 _CALL_TIMEOUT = 30.0
@@ -177,22 +209,8 @@ class McpStdioClient:
 
         spawn_cmd = _resolve_program(list(self.cmd))
         logger.info("mcp_client[%s]: starting subprocess %s", self.name, spawn_cmd)
-        # Scrub parent environment to prevent leaking secrets/API keys to untrusted MCP servers (SPEC-03).
-        _SAFE_ENV_KEYS = {
-            "PATH",
-            "HOME",
-            "USER",
-            "LOGNAME",
-            "SHELL",
-            "LANG",
-            "LC_ALL",
-            "TERM",
-            "TMPDIR",
-            "TMP",
-            "TEMP",
-            "SYSTEMROOT",
-            "WINDIR",
-        }
+        # Scrub parent environment (SPEC-03): the module-level whitelist
+        # carries paths and metadata only — never secret values.
         proc_env = {k: v for k, v in os.environ.items() if k in _SAFE_ENV_KEYS}
         if self._env is not None:
             proc_env.update({str(k): str(v) for k, v in self._env.items()})

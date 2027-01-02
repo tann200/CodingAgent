@@ -433,3 +433,50 @@ class TestMcpClientRedactionParity:
             _restore()
 
         assert any("[REDACTED]" in m and "SENTINEL" not in m for m in captured)
+
+
+class TestSafeEnvWhitelist:
+    r"""MCP-6 Playwright slice: the scrubbed spawn env must keep the
+    Windows node toolchain alive without carrying secret values.
+
+    Measured 2027-01-02: with the pre-fix whitelist, ``npx -y
+    @playwright/mcp`` died before initialize — npm received the
+    unexpanded ``${APPDATA}`` placeholder of its default config path and
+    failed with ``lstat '...\${APPDATA}' enoent``.  The keys pinned here
+    are paths and metadata only; SPEC-03's intent (no secret values to
+    untrusted servers) is pinned by the second test.
+    """
+
+    #: Keys the Windows node/npm toolchain needs to expand its default
+    #: paths (the APPDATA family) and to execute/resolve the .cmd shims.
+    _WINDOWS_NODE_KEYS = {
+        "PATH",
+        "SYSTEMROOT",
+        "WINDIR",
+        "TEMP",
+        "TMP",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "USERPROFILE",
+        "PROGRAMDATA",
+        "ALLUSERSPROFILE",
+        "PUBLIC",
+        "COMSPEC",
+        "PATHEXT",
+    }
+
+    def test_the_whitelist_covers_the_windows_node_toolchain(self):
+        import src.core.mcp.mcp_client as mod
+
+        keys = set(mod._SAFE_ENV_KEYS)
+        missing = self._WINDOWS_NODE_KEYS - keys
+        assert not missing, f"_SAFE_ENV_KEYS missing {sorted(missing)}"
+
+    def test_the_whitelist_carries_no_secret_shape(self):
+        import re
+
+        import src.core.mcp.mcp_client as mod
+
+        secret_re = re.compile(r"(api[_-]?key|token|secret|password|credential)", re.IGNORECASE)
+        offenders = [k for k in mod._SAFE_ENV_KEYS if secret_re.search(k)]
+        assert not offenders, f"secret-shaped env keys in the whitelist: {offenders}"
