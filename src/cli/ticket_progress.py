@@ -10,6 +10,7 @@ from copy import deepcopy
 from typing import Any, Dict, List, Optional, Sequence
 
 from src.cli.ticket_checks import CheckFn, all_passed, describe_failures
+from src.plugins.ticketing.evidence import closure_error, render_ticket_report
 from src.tools._todo_tickets import TODO_ARTIFACT_OK, load_todo_json_strict
 from src.tools.todo_tools import _save_todo
 
@@ -59,7 +60,12 @@ def judge_run(
     check: Optional[CheckFn],
     workdir: str,
 ) -> bool:
-    """Decide whether the ticket is done and write that down.  True when done."""
+    """Decide whether the ticket is done and write that down.  True when done.
+
+    AU-6: a declared evidence artifact must exist on disk at closure — a
+    done claim without it is rejected (the mark is undone, the failure is
+    recorded, and the loop re-runs the ticket).
+    """
     fresh, status, _detail = load_todo_json_strict(workdir)
     if status != TODO_ARTIFACT_OK:
         return False  # The loop reports the broken file; never write over it.
@@ -82,6 +88,16 @@ def judge_run(
         new_status = "done"
         if not done:
             failures[tid] = f"The run ended with exit code {exit_code}; ticked off: {'yes' if ticked else 'no'}."
+
+    # AU-6: evidence-driven closure — a ticket judged done while its
+    # declared evidence artifact is missing is rejected: done=False keeps
+    # the "pending" write (the mark is undone), the failure lands in the
+    # retry prompt, and the loop re-runs the ticket.
+    if done:
+        ev_error = closure_error(workdir, plan[step_id])
+        if ev_error is not None:
+            done = False
+            failures[tid] = ev_error
     section(ledger, "runs").setdefault(tid, []).append({"exit_code": exit_code, "passed": done})
 
     steps = deepcopy(plan)
@@ -90,6 +106,7 @@ def judge_run(
     else:
         steps[step_id].update(status=new_status if done else "pending", done=done)
     _save_todo(workdir, steps)
+    render_ticket_report(workdir, steps[step_id], done=done, failure=failures.get(tid))
     return done
 
 

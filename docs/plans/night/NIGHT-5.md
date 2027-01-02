@@ -839,6 +839,52 @@ The ticket-loop driver moved into the plugin; the CLI is a gated boundary:
   `evidence.py`; the driver rejects closure without an artifact) is the
   next ticket and builds on this surface.
 
+## AU-6 — evidence-driven closure (closed 2027-01-02)
+
+The plan's P2/P4 principle ("a ticket is done only when its verify
+commands pass AND an evidence artifact exists; done is a claim backed by
+evidence, not a model assertion") is now enforced:
+
+- **The module**: `src/plugins/ticketing/evidence.py` — self-contained
+  (stdlib only, offline).  `closure_error(workdir, step)` validates the
+  declared `evidence` path at closure time (relative paths resolve
+  against the workdir; a directory is not an artifact);
+  `render_ticket_report` writes `docs/tickets/<ticket_id>-report.md`
+  (what was done, the verify verdict, the evidence status) — re-rendered
+  on every judged attempt so the report always reflects the latest
+  verdict; `render_summary_report` writes `docs/tickets/summary.md` at
+  run end, rendered before the completion check so both outcomes carry
+  it.
+- **Where the rejection lives**: the driver's decision function
+  (`ticket_progress.judge_run`) calls the plugin module.  A ticket
+  judged done while its declared evidence file is missing is rejected:
+  `done=False` undoes the mark (the existing artifact write keeps
+  "pending" — no separate un-mark step), the failure lands in the
+  ledger, the retry prompt carries it, and the loop re-runs the ticket
+  under the existing attempt budget.  This is the driver rejecting
+  closure, with zero driver-LOC cost for the enforcement itself.
+- **Declared-only enforcement** (design decision): the `evidence` field
+  is a new optional scalar in the ticket schema; a ticket declaring no
+  evidence closes as before, and its report says "not declared" instead
+  of silently passing.  Rationale: the acceptance criteria's concrete
+  failure mode is a ticket claiming done while its (declared) artifact
+  is missing — that is caught exactly; the strict every-ticket reading
+  would block every existing ledger with no migration path, and the
+  planning-time norm that every ticket carries evidence is AU-7's
+  intake slice (its prompt and validation own it).  Zero churn to the
+  existing test suite followed from this (their tickets declare no
+  evidence).
+- **The vocabulary**: `_TICKET_SCHEMA` (the planning prompt) teaches the
+  `evidence` field; the ticket-run prompt instructs the model to write
+  the artifact before marking done (extending the existing "never
+  fabricate evidence" rule in place).
+- **Budget note**: the driver is at 798/800 LOC — zero headroom; the
+  next driver addition must split something out (the module-size
+  ratchet only lowers).
+- **Records**: 247 changed-area + invariant tests green; 6 named tests
+  in `tests/unit/test_ticketing_evidence.py` red-first; lint + both mypy
+  gates green.  TASKLIST AU-6 closed.
+
 ## MCP-6 Playwright slice — owner direction 2027-01-02
 
 "I want playwright mcp support" + "And codong agent must still have web

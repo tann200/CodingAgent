@@ -337,6 +337,9 @@ def _render_step_subfields(step: Dict[str, Any]) -> List[str]:
         sub.append("  - Assumptions: " + "; ".join(assumptions))
     if mode:
         sub.append(f"  - Research mode: {mode}")
+    ev = step.get("evidence")
+    if ev:
+        sub.append(f"  - Evidence: {ev}")
     return sub
 
 

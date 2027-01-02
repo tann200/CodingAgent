@@ -50,6 +50,7 @@ from src.cli.ticket_plan import (
 from src.cli.ticket_progress import judge_run, note_before_work, note_failure, section, step_status
 from src.core.orchestration.graph.completion_contract import PLANNING_MARK, as_background
 from src.core.security.redaction import redact_secrets
+from src.plugins.ticketing.evidence import render_summary_report
 from src.tools import (
     TODO_ARTIFACT_MISSING, TODO_ARTIFACT_OK, load_todo_json_strict,
     manage_todo, read_todo,
@@ -75,6 +76,7 @@ _TICKET_SCHEMA = (
     "    \"verify\": [\"exact shell command proving completion\", ...],\n"
     "    \"deliverables\": [\"file or artifact\", ...],\n"
     "    \"assumptions\": [\"assumption\", ...],\n"
+    "    \"evidence\": \"artifact path proving completion (must exist at closure)\",\n"
     "    \"research_mode\": \"repo\"\n"
     "  }\n"
     "Rules for verify entries: exact commands only (no wildcards, no pipes,\n"
@@ -165,7 +167,8 @@ def build_ticket_prompt(
             "- Stay inside the working directory; never widen approvals or sandboxing.",
             "- Never ask the user questions (none are available); record assumptions instead.",
             f"- Mark this step done with manage_todo(action=\"check\", step_id={step_id}) only",
-            "  after every verification command succeeded. Never fabricate evidence.",
+            "  after every verification command succeeded. Never fabricate evidence — a",
+            "  declared evidence file must exist on disk before you mark done.",
             "  The commands are run again after you finish; their result decides.",
             "- If you cannot complete it, leave the step as-is and summarize what is missing.",
             "- End with a short note for the next run: what changed, and the names and decisions",
@@ -607,8 +610,7 @@ def run_ticket_loop(
 
     while True:
         nxt = manage_todo("next", workdir)
-        # FU23-M8: a non-ok selection is a driver-facing error (e.g. the
-        # artifact became unreadable mid-loop); never treat it as "all done".
+        # FU23-M8: a non-ok selection is a driver-facing error (artifact unreadable mid-loop); never treat it as "all done".
         if nxt.get("status") != "ok":
             log(f"error: manage_todo('next') failed: {nxt.get('error', 'unknown error')}")
             return 1
@@ -714,8 +716,7 @@ def run_ticket_loop(
             log(f"{tid}: completed.")
             continue
         log(f"{tid}: not done. {section(ledger, 'failures').get(tid) or ''}".rstrip())
-        # Otherwise the loop re-selects the same ticket; the attempt budget
-        # (checked at the top) blocks it once exhausted.
+        # Otherwise the loop re-selects the same ticket; the attempt budget (checked at the top) blocks it once exhausted.
 
     # FU23-M8: the loop broke because the artifact claims "nothing left" —
     # but that claim is only trustworthy if the artifact itself is healthy.
@@ -729,6 +730,7 @@ def run_ticket_loop(
         for s in final_steps
         if step_status(s) not in ("done", "verified")
     ]
+    render_summary_report(workdir, final_steps)
     if remaining:
         log(f"stopped with incomplete tickets: {', '.join(remaining)}")
         return 1

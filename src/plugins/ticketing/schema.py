@@ -94,6 +94,14 @@ def normalize_ticket_step(raw: Any, index: int) -> tuple[Optional[Dict[str, Any]
             )
         step["research_mode"] = mode.strip().lower()
 
+    # AU-6: the evidence artifact path — a scalar; the closure gate
+    # (src.plugins.ticketing.evidence) requires it to exist on disk.
+    evidence = raw.get("evidence")
+    if evidence is not None:
+        if not isinstance(evidence, str) or not evidence.strip():
+            return None, f"steps[{index}].evidence must be a non-empty path string"
+        step["evidence"] = evidence.strip()
+
     return step, None
 
 
