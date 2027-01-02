@@ -10,7 +10,8 @@ from src.cli.ticket_checks import CheckFn, all_passed, describe_failures
 from src.cli.ticket_progress import Ledger, section, step_status
 from src.core.orchestration.graph.completion_contract import PLANNING_MARK
 from src.core.security.redaction import redact_secrets
-from src.tools._todo_tickets import TODO_ARTIFACT_OK, load_todo_json_strict, validate_ticket_schema
+from src.plugins.ticketing.schema import validate_ticket_schema
+from src.tools._todo_tickets import TODO_ARTIFACT_OK, load_todo_json_strict
 from src.tools.todo_tools import _save_todo
 
 FINAL_TICKET = "T-FINAL"

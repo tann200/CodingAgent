@@ -1178,3 +1178,32 @@ hard block remains TG-34 territory (AU-9 recorded the same boundary).
 AU-9 tests uncollected); the restart on `4d52ed2d` was killed at 4% (the
 tree would not be stable until AU-10 lands). The definitive run restarts
 after the AU-10 commit on the stable post-AU-10 tree.
+
+## AU-11 — shim-consumer migration (closed 2027-01-02)
+
+AU-2 kept a PEP 562 deprecation shim in `_todo_tickets` for the CLI
+consumers "until AU-4 (driver migration + CLI gate)".  AU-4 closed; the
+last remaining production consumer was `src/cli/ticket_plan.py`'s
+`validate_ticket_schema` import (`ticket_loop.py` and `ticket_progress.py`
+import native names only — the deferral note's ticket_loop mention was
+already stale).  This slice closes the promise:
+
+- `ticket_plan.py` imports `validate_ticket_schema` from
+  `src.plugins.ticketing.schema` — the shim's own warning message
+  ("import from the plugin surface instead").  Identity-preserving: the
+  shim resolves to the same plugin function, so behavior is unchanged.
+- The incidental shim import in `test_ticket_loop_driver.py`
+  (`test_validate_ticket_schema_flags_missing_fields` — its subject is the
+  validator, not the shim) migrates with it.
+- The shim itself stays for its intended purpose (external/test
+  consumers), still pinned by AU-2's `pytest.warns` identity/deprecation
+  tests (`test_plugins_ticketing_schema.py`).
+
+**Test-first**: `tests/unit/test_au11_shim_consumer_migration.py` (red
+first — the warning-capture reload caught the DeprecationWarning and the
+AST scan named `ticket_plan.py` as the sole offender; both green after
+the swap).  The reload pin records *why* identity alone cannot
+discriminate: the shim and the plugin surface resolve to the same object.
+142 changed-area + invariant tests green (the whole shim/tooling family:
+ticket-loop driver, plugin schema, todo tools, evidence, migration);
+lint + both mypy gates green; ticket_plan.py 231 lines (800 cap).

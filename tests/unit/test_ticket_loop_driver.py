@@ -279,7 +279,7 @@ def test_loop_planning_rc1_but_valid_artifact_continues(tmp_path):
 
 
 def test_validate_ticket_schema_flags_missing_fields():
-    from src.tools._todo_tickets import validate_ticket_schema
+    from src.plugins.ticketing.schema import validate_ticket_schema
 
     assert validate_ticket_schema(
         [
