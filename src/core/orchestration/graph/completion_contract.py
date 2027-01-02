@@ -342,6 +342,12 @@ def evaluate_completion_contract(
             )
 
         missing_hint = ""
+        # AU-9 (F-1): when nothing was modified, the acceptance criteria may
+        # already be met by existing artifacts.  Computed once: the O-C4
+        # failure path below accepts on this evidence, and every
+        # zero-change acceptance records it.  Fail-closed: a deliverable
+        # that was never created keeps the hint and still rejects.
+        already_satisfied: List[str] = []
         if working_dir is not None and not has_modified_files:
             _missing_initial = _find_missing_deliverables(cleaned_task, set(), working_dir)
             if _missing_initial:
@@ -350,6 +356,8 @@ def evaluate_completion_contract(
                     + ", ".join(_missing_initial)
                     + " — call write_file to create them."
                 )
+            else:
+                already_satisfied = extract_requested_new_files(cleaned_task)
 
         if tool_calls_count == 0:
             return CompletionContractVerdict(
@@ -372,15 +380,20 @@ def evaluate_completion_contract(
                 and (last_tool_name is None or last_tool_name not in _SHELL_TOOL_NAMES)
             )
             if not (is_file_mutating_tool and (last_ok is True or last_status == "ok")):
-                return CompletionContractVerdict(
-                    is_complete=False,
-                    task_type=TaskType.MUTATING,
-                    failure_reason=(
-                        "Task requested code or file modifications, but no files were modified."
-                        + missing_hint
-                    ),
-                    error_code="unverified_mutation_missing",
-                )
+                if not already_satisfied:
+                    return CompletionContractVerdict(
+                        is_complete=False,
+                        task_type=TaskType.MUTATING,
+                        failure_reason=(
+                            "Task requested code or file modifications, but no files were modified."
+                            + missing_hint
+                        ),
+                        error_code="unverified_mutation_missing",
+                    )
+                # AU-9 (F-1): the criteria are already met by existing
+                # artifacts — fall through; the checks below (REM-02, the
+                # SM-5 audit, the debt) still apply, and the acceptance
+                # records the existing artifacts as evidence.
 
         # REM-02 (CRIT-03): Always enforce named deliverables and red->green debt
         # before accepting completion — no tool shortcut may bypass these checks.
@@ -441,6 +454,10 @@ def evaluate_completion_contract(
             if has_modified_files
             else {"last_result": last_result, "last_tool_name": last_tool_name}
         )
+        if already_satisfied:
+            # AU-9 (F-1): the settlement says why a zero-change run is
+            # complete — the artifacts already existed.
+            evidence["already_satisfied_by_existing_artifacts"] = already_satisfied
         if audit_open:
             # Log-only rollout: the open items are recorded, never blocking.
             evidence["open_numbered_requirements"] = audit_open

@@ -535,6 +535,29 @@ def build_task_receipt(
         for k, v in sorted(checks_map.items()):
             evidence.append({"check": str(k), "status": str(v), "details": ""})
 
+    # AU-9 (F-1): a no-change run that settled completed carries the
+    # contract's evidence — the artifacts that already satisfied the
+    # task.  The receipt says so instead of reading like an empty success.
+    if outcome == "success" and not evidence:
+        _lr = state.get("last_result")
+        _ce = _lr.get("completion_evidence") if isinstance(_lr, Mapping) else None
+        _sat = (
+            _ce.get("already_satisfied_by_existing_artifacts")
+            if isinstance(_ce, Mapping)
+            else None
+        )
+        if isinstance(_sat, (list, tuple)) and _sat:
+            evidence.append(
+                {
+                    "check": "existing_artifacts",
+                    "status": "passed",
+                    "details": redact_secrets(
+                        "Already present before the run: "
+                        + ", ".join(str(p) for p in list(_sat)[:15])
+                    )[:400],
+                }
+            )
+
     reason = ""
     if outcome == "recovery-required":
         reason = "Rollback failed; residual files require manual inspection."

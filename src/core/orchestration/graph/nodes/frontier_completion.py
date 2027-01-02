@@ -401,12 +401,15 @@ def handle_no_tool_completion(
             contract.task_type.value,
             content_preview,
         )
-        return {
+        result: Dict[str, Any] = {
             "ok": True,
             "completed_without_tool": True,
             "_completion_detected": True,
             "task_type": contract.task_type.value,
         }
+        if contract.evidence:
+            result["completion_evidence"] = dict(contract.evidence)
+        return result
 
     logger.warning(
         "frontier_loop_node: completion rejected by contract in turn %d: %s (type=%s)",

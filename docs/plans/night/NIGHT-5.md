@@ -1057,3 +1057,60 @@ Measured first on the SM-3 rerun data, as the card requires
   (3 red-first; the word-ratchet pin is green by baseline definition);
   85 role/prompt tests + 79 invariant tests green; lint + both mypy
   gates green.  TASKLIST SM-7 closed.
+
+## AU-9 — no-change completion classification (closed 2027-01-02)
+
+The F-1 replay (E2E 2026-12-23): a ticket whose acceptance criteria were
+already met by existing artifacts settled `status=failed` /
+`outcome=blocked` / `settlement=rolled_back` although the model correctly
+concluded "already done" and checked the step.  The mechanism, traced
+through the live tree: the contract's O-C4 evidence check rejected the
+already-satisfied declaration (`unverified_mutation_missing` — the last
+tool call was a shell command), the nudges ran out, the exit settled
+failed, and finalize rolled back the open snapshot the step check itself
+had opened (`begin_step_transaction` fires on any `_MODIFYING_TOOL_NAMES`
+call, `manage_todo` included) — while the driver's artifact-based
+judgment correctly marked the ticket done.  The child's rc/receipt lied.
+
+The fix (the card: settle `completed` with evidence; classify upstream,
+never weaken fail-closed):
+
+- `completion_contract.py`: when nothing was modified and every named
+  deliverable already exists on disk (`_find_missing_deliverables` empty,
+  computed once with the existing missing-hint block), the O-C4 failure
+  path accepts the declaration and falls through the remaining checks
+  (REM-02, SM-5 audit, debt — all still apply).  The acceptance records
+  `already_satisfied_by_existing_artifacts` on the verdict evidence.  A
+  never-created file keeps the missing-hint rejection; an unnamed task,
+  a missing working dir, a text-only answer, and unpaid debt all still
+  reject — the pins are in the test file.
+- `frontier_completion.py`: the accept return carries the verdict
+  evidence as `completion_evidence` (587/600 — under the node cap).
+- `task_receipt.py`: a `success` receipt with no other evidence and an
+  `already_satisfied_by_existing_artifacts` payload carries an
+  `existing_artifacts` evidence item — the settlement says why a
+  zero-change run is complete instead of reading like an empty success.
+
+With the contract accepting, the existing machinery settles honestly
+without further changes: the exit classifies `completed/complete` (the
+declared-completion branch), finalize's `untouched` path commits the
+empty snapshot to `no_open_snapshot`, `_derive_run_status` reports
+completed, and the receipt classifies `success` — all three layers are
+pinned in the test file.  The driver's judgment is untouched (the card:
+it stays regardless).
+
+- **Records**: 10 named tests in `tests/unit/test_au9_no_change_completion.py`
+  (6 red-first: contract accept, evidence on both call orders, entry-point
+  accept, debt-still-blocks, exit/status, receipt; 4 fail-closed pins
+  green throughout); 211 changed-area + invariant tests green; lint +
+  both mypy gates green; module sizes 561/800, 587/600, 776/800.
+- **Owner-gated**: the live ticket-loop E2E (a ticket whose artifacts
+  already exist does not consume a retry) needs the qwen4 provider and
+  the no-benchmark-without-owner rule; the unit-level proxy (the child's
+  first attempt settles `completed` with `outcome=success`) is pinned.
+- **Recorded interaction (TG-34 territory)**: under
+  `CODINGAGENT_REQUIREMENT_AUDIT_BLOCK=1`, an already-done run whose
+  criteria bullets name existing-but-unmodified files can still be
+  blocked by the SM-5 audit's open items — the audit's hard-block
+  false-alarm check on the dev set decides that wording; the default
+  log-only path (the F-1 shape) is fixed by this ticket.
