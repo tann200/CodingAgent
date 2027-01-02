@@ -16,14 +16,49 @@ The local artifacts (``todo.json`` + ``TODO.md``) stay canonical. The
 ``TicketBackend`` protocol is a thin, offline-only interchange seam for
 exporting tickets to external trackers (e.g. Jira); no network calls happen
 here and nothing in the agent loop depends on a backend being present.
+
+AU-2 moved the ticket schema/normalization and the lenient-parse/repair to
+the plugin (``src.plugins.ticketing.schema`` / ``.repair``); this module
+keeps the goal sidecar, the strict ledger read, the markdown renderer, the
+Jira payload/backend seam, and a deprecating shim for the moved names.
 """
 
 from __future__ import annotations
 
 import json
-import re
+import warnings
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Protocol, runtime_checkable
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Dict,
+    List,
+    Optional,
+    Protocol,
+    Tuple,
+    runtime_checkable,
+)
+
+from src.plugins.ticketing import repair as _plugin_repair
+from src.plugins.ticketing import schema as _plugin_schema
+
+if TYPE_CHECKING:
+    # Static type surface for the AU-2 shim: mypy resolves the moved names
+    # to their real plugin signatures instead of falling through to the
+    # PEP 562 ``__getattr__`` below (which types them as bare ``Any`` and
+    # degrades at the call sites).  This block does not execute at runtime;
+    # every import of a moved name goes through ``__getattr__``, which
+    # resolves it against the plugin and warns.
+    from src.plugins.ticketing.repair import (  # noqa: F401
+        parse_lenient_ticket_json as _parse_lenient_ticket_json,
+        repair_corrupted_ticket as _repair_corrupted_ticket,
+    )
+    from src.plugins.ticketing.schema import (  # noqa: F401
+        VALID_RESEARCH_MODES,
+        assign_ticket_ids,
+        normalize_ticket_step,
+        validate_ticket_schema,
+    )
 
 GOAL_FILENAME = "todo_goal.txt"
 
@@ -134,163 +169,36 @@ STATUS_ICONS: Dict[str, str] = {
     "verified": "[✓]",
 }
 
-VALID_RESEARCH_MODES = ("repo", "web", "offline")
-
-_TICKET_LIST_FIELDS = ("acceptance_criteria", "verify", "deliverables", "assumptions")
-
-_CONTROL_CHARS_RE = re.compile(r"[\x00-\x20]+")
-_MULTI_SPACE_RE = re.compile(r" {2,}")
-
-
-def _repair_corrupted_ticket(parsed: Dict[str, Any]) -> Dict[str, Any]:
-    """Undo raw-control-char corruption in a leniently parsed ticket dict.
-
-    Degenerate local-model tool-call generation splits the payload across
-    lines and injects raw CR/LF even mid-key (``acceptance\\r_criteria``)
-    and mid-token (``fib\\r.py``). Keys lose embedded control chars; string
-    values have CR/LF removed and repeated spaces collapsed, rejoining the
-    token-split lines. Only called when strict parsing failed, so
-    well-formed JSON (including escaped newlines) is never touched.
-    """
-
-    def repair(value: Any) -> Any:
-        if isinstance(value, str):
-            joined = value.replace("\r", "").replace("\n", "")
-            return _MULTI_SPACE_RE.sub(" ", joined).strip()
-        if isinstance(value, list):
-            return [repair(v) for v in value]
-        if isinstance(value, dict):
-            return {_CONTROL_CHARS_RE.sub("", k): repair(v) for k, v in value.items()}
-        return value
-
-    return repair(parsed)
+# AU-2: the ticket schema/normalization and the lenient parse/repair moved
+# to the plugin (``src.plugins.ticketing.schema`` / ``.repair``).  This
+# module keeps a deprecating shim so existing importers keep working; new
+# code imports the plugin surface directly, and AU-3 rewires ``todo_tools``
+# onto the optional plugin seam.  The plugin imports sit at the top of the
+# module on purpose: the static import edge is what keeps the plugin
+# modules reachable in tests/unit/test_dead_code.py's static graph.
+_SHIMMED: Dict[str, Tuple[Any, str]] = {
+    "VALID_RESEARCH_MODES": (_plugin_schema, "VALID_RESEARCH_MODES"),
+    "assign_ticket_ids": (_plugin_schema, "assign_ticket_ids"),
+    "normalize_ticket_step": (_plugin_schema, "normalize_ticket_step"),
+    "validate_ticket_schema": (_plugin_schema, "validate_ticket_schema"),
+    "_parse_lenient_ticket_json": (_plugin_repair, "parse_lenient_ticket_json"),
+    "_repair_corrupted_ticket": (_plugin_repair, "repair_corrupted_ticket"),
+}
 
 
-def _parse_lenient_ticket_json(text: str) -> Optional[Dict[str, Any]]:
-    """Parse ticket JSON that is only invalid because of raw control chars.
-
-    Strict ``json.loads`` rejects literal CR/LF inside strings; small models
-    emit exactly that. Retry with ``strict=False`` (which tolerates them)
-    and repair keys/values. Returns a repaired dict, or None when the text
-    is not recoverable (still invalid leniently, or not a JSON object).
-    """
-    try:
-        parsed = json.loads(text, strict=False)
-    except ValueError:
-        return None
-    if not isinstance(parsed, dict):
-        return None
-    return _repair_corrupted_ticket(parsed)
-
-
-def normalize_ticket_step(raw: Any, index: int) -> tuple[Optional[Dict[str, Any]], Optional[str]]:
-    """Normalize one raw step (str or ticket dict) into canonical ticket form.
-
-    Returns ``(step_dict, None)`` on success or ``(None, error_message)``.
-    Unknown dict keys are ignored; existing ``ticket_id`` values are preserved
-    so IDs stay stable across re-saves.
-    """
-    if isinstance(raw, str):
-        text = raw.strip()
-        if not text:
-            return None, f"steps[{index}] is empty"
-        # Small local models sometimes double-encode a ticket as a JSON
-        # string instead of an object. Parse it rather than storing the
-        # serialized form as a plain description (which would silently drop
-        # acceptance_criteria/verify and starve the ticket loop's allowlist).
-        if text.startswith("{"):
-            try:
-                parsed: Optional[Dict[str, Any]] = json.loads(text)
-            except ValueError:
-                parsed = _parse_lenient_ticket_json(text)
-            if isinstance(parsed, dict):
-                return normalize_ticket_step(parsed, index)
-        return {"description": text, "done": False}, None
-
-    if not isinstance(raw, dict):
-        return None, f"steps[{index}] must be a string or a ticket dict, got {type(raw).__name__}"
-
-    desc = raw.get("description")
-    if not isinstance(desc, str) or not desc.strip():
-        return None, f"steps[{index}].description is required and must be a non-empty string"
-
-    step: Dict[str, Any] = {"description": desc.strip(), "done": False}
-
-    tid = raw.get("ticket_id")
-    if isinstance(tid, str) and tid.strip():
-        step["ticket_id"] = tid.strip()
-
-    for field in _TICKET_LIST_FIELDS:
-        value = raw.get(field)
-        if value is None:
-            continue
-        if not isinstance(value, (list, tuple)):
-            return None, f"steps[{index}].{field} must be a list of strings"
-        cleaned = [str(v).strip() for v in value if str(v).strip()]
-        if cleaned:
-            step[field] = cleaned
-
-    mode = raw.get("research_mode")
-    if mode is not None:
-        if not isinstance(mode, str) or mode.strip().lower() not in VALID_RESEARCH_MODES:
-            return None, (
-                f"steps[{index}].research_mode must be one of "
-                f"{', '.join(VALID_RESEARCH_MODES)}"
-            )
-        step["research_mode"] = mode.strip().lower()
-
-    return step, None
-
-
-def assign_ticket_ids(steps: List[Dict[str, Any]]) -> None:
-    """Assign stable ``T-###`` ids in place to steps that lack one (1-based)."""
-    for i, step in enumerate(steps):
-        if not step.get("ticket_id"):
-            step["ticket_id"] = f"T-{i + 1:03d}"
-
-
-def validate_ticket_schema(steps: List[Dict[str, Any]]) -> List[str]:
-    """Structural validation for unattended ticket plans (fail-closed).
-
-    Returns a list of human-readable violation messages (empty when valid).
-    Every step must be a full ticket dict: non-empty ``description``,
-    non-empty ``acceptance_criteria`` and non-empty ``verify`` lists of
-    non-empty strings. ``verify`` commands are canonicalized through the
-    shared exact-match shell path; anything that cannot become an exact
-    allowlist entry is a violation. Plain-string steps (flattened tickets)
-    are always violations.
-    """
-    from src.tools.command_approval import canonicalize_shell_command
-
-    errors: List[str] = []
-    for i, step in enumerate(steps):
-        label = f"steps[{i}]"
-        if not isinstance(step, dict):
-            errors.append(f"{label} is a {type(step).__name__}, expected a ticket dict")
-            continue
-        tid = step.get("ticket_id") or label
-        desc = step.get("description")
-        if not isinstance(desc, str) or not desc.strip():
-            errors.append(f"{label} ({tid}): description is missing or empty")
-        criteria = step.get("acceptance_criteria")
-        if not isinstance(criteria, list) or not criteria:
-            errors.append(f"{label} ({tid}): acceptance_criteria must be a non-empty list")
-        verify = step.get("verify")
-        if not isinstance(verify, list) or not verify:
-            errors.append(f"{label} ({tid}): verify must be a non-empty list of commands")
-            continue
-        for cmd in verify:
-            if not isinstance(cmd, str) or not cmd.strip():
-                errors.append(f"{label} ({tid}): verify entry {cmd!r} is not a non-empty string")
-                continue
-            try:
-                canonicalize_shell_command(cmd)
-            except ValueError:
-                errors.append(
-                    f"{label} ({tid}): verify entry is not an exact shell command "
-                    f"(no wildcards/pipes/chains): {cmd.strip()!r}"
-                )
-    return errors
+def __getattr__(name: str) -> Any:
+    """AU-2 deprecation shim: resolve moved names against the plugin."""
+    entry = _SHIMMED.get(name)
+    if entry is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module, attr = entry
+    warnings.warn(
+        f"{__name__}.{name} moved to {module.__name__}.{attr} (AU-2); "
+        "import from the plugin surface instead.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return getattr(module, attr)
 
 
 def _render_step_subfields(step: Dict[str, Any]) -> List[str]:
