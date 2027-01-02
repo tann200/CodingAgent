@@ -885,6 +885,63 @@ evidence, not a model assertion") is now enforced:
   in `tests/unit/test_ticketing_evidence.py` red-first; lint + both mypy
   gates green.  TASKLIST AU-6 closed.
 
+## AU-7 — project-agnostic goal intake + planning (closed 2027-01-02)
+
+The planning prompt is now domain-agnostic and lives in the plugin
+(AU-7; the plan's intake contract: read supplied materials first,
+self-determine the toolchain from goal + materials, quality-first
+criteria, no mid-run questions):
+
+- **The module**: `src/plugins/ticketing/planning.py` owns the
+  planning-prompt vocabulary: `TICKET_SCHEMA` (moved from the driver's
+  `_TICKET_SCHEMA`, now a public name — the split prompt consumes it
+  through the plugin), `PLANNING_PROMPT_RULES` (the new domain-agnostic
+  rules), and `build_planning_prompt` (moved from the driver; the
+  rejection-correction path is preserved verbatim).
+- **Where the old rules went**: the driver's planning prompt used
+  `ticket_plan.PLANNING_RULES` (the split-vocabulary rules); the new
+  `PLANNING_PROMPT_RULES` carries every phrase the existing
+  driver/split tests pin ("look at the project", "Do not split a single
+  fix", "must fail now") plus the intake contract.  `ticket_plan.py`
+  keeps its own `PLANNING_RULES` for `build_split_prompt` — re-splitting
+  a too-big ticket is a different prompt with a different job, and the
+  domain-agnosticism acceptance criterion scopes the planning prompt.
+- **Identity pin**: the driver imports `build_planning_prompt`/
+  `TICKET_SCHEMA` from the plugin and the `ticket_loop` shim re-exports
+  the driver's names, so `ticket_loop.build_planning_prompt is
+  planning.build_planning_prompt` — pinned by test (the historical
+  import paths keep working).
+- **Domain-agnosticism pinned** by a forbidden-vocabulary walk over the
+  rendered prompt (no pytest/npm/cargo/jest/pip install/game
+  engine/typescript/webpack); the goal + materials decide the
+  toolchain, not the prompt.
+- **Budget**: the move took the driver from 798 to 755 LOC — the
+  AU-6 zero-headroom note is reversed; the ratchet stays green with
+  room for the next addition.
+- **Records**: 9 named tests in `tests/unit/test_ticketing_planning.py`
+  red-first (collection error against pre-implementation code — the
+  module did not exist); 192 changed-area + invariant tests green;
+  lint + both mypy gates green.  TASKLIST AU-7 closed.  The live half
+  of the acceptance criteria (a QA-solution goal + docs and a game
+  goal + spec actually producing the right tickets on qwen4) is the
+  owner-gated AU-8 run, which AU-7 unblocks.
+
+## Stash incident during AU-7 (resolved 2027-01-02)
+
+A `git stash push -- <paths>` red-first check misfired on the untracked
+`planning.py` and the follow-up `git stash pop` grabbed the stale
+`stash@{0}` ("On main: local-win-pre-pull-2026-12-04") instead,
+conflicting four files outside the ticket area (`AUDIT_2026-08-20.md`,
+`src/tools/sandbox.py`, `tests/e2e/test_agent_scenarios.py`,
+`tests/unit/test_sandbox.py`).  Verified the stale stash is superseded
+before unwinding: HEAD's `src/tools/_sandbox_windows.py` carries the
+Win32 Job Object code the stash added inline to `sandbox.py`; the
+stashed e2e scenario file describes the pre-pull perception→analysis
+pipeline; the audit file is a deleted historical doc.  All four
+restored to HEAD; the stash entry is kept at `stash@{0}` (nothing
+lost).  Red-first for AU-7 was then verified honestly by moving
+`planning.py` aside: all 9 tests red at collection (module absent).
+
 ## MCP-6 Playwright slice — owner direction 2027-01-02
 
 "I want playwright mcp support" + "And codong agent must still have web

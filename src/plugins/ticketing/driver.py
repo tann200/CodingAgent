@@ -37,7 +37,6 @@ from typing import Any, Callable, Dict, List, Optional
 from src.cli.run_report import RUN_REPORT_ENV, run_report_path, take_run_report
 from src.cli.ticket_checks import CheckFn, run_checks
 from src.cli.ticket_plan import (
-    PLANNING_RULES,
     add_final_ticket,
     build_split_prompt,
     can_split,
@@ -48,9 +47,10 @@ from src.cli.ticket_plan import (
     start_split,
 )
 from src.cli.ticket_progress import judge_run, note_before_work, note_failure, section, step_status
-from src.core.orchestration.graph.completion_contract import PLANNING_MARK, as_background
+from src.core.orchestration.graph.completion_contract import as_background
 from src.core.security.redaction import redact_secrets
 from src.plugins.ticketing.evidence import render_summary_report
+from src.plugins.ticketing.planning import TICKET_SCHEMA, build_planning_prompt
 from src.tools import (
     TODO_ARTIFACT_MISSING, TODO_ARTIFACT_OK, load_todo_json_strict,
     manage_todo, read_todo,
@@ -66,49 +66,6 @@ SpawnFn = Callable[[List[str], str, float], int]
 # ---------------------------------------------------------------------------
 # Prompt construction
 # ---------------------------------------------------------------------------
-
-
-_TICKET_SCHEMA = (
-    "Each step MUST be a ticket dict — a bare string is rejected by validation. Schema:\n"
-    "  {\n"
-    "    \"description\": \"one concrete outcome\",\n"
-    "    \"acceptance_criteria\": [\"objectively checkable statement\", ...],\n"
-    "    \"verify\": [\"exact shell command proving completion\", ...],\n"
-    "    \"deliverables\": [\"file or artifact\", ...],\n"
-    "    \"assumptions\": [\"assumption\", ...],\n"
-    "    \"evidence\": \"artifact path proving completion (must exist at closure)\",\n"
-    "    \"research_mode\": \"repo\"\n"
-    "  }\n"
-    "Rules for verify entries: exact commands only (no wildcards, no pipes,\n"
-    "no &&); they become the exact-match bash allowlist for that ticket.\n"
-)
-
-
-def build_planning_prompt(goal_text: str, workdir: str, rejection: Optional[str] = None) -> str:
-    """Task text for the one-shot planning run that creates the tickets.
-
-    When ``rejection`` is given, the previous plan was structurally invalid;
-    the prompt tells the agent exactly what was wrong and requires a full
-    re-create with properly typed ticket dicts.
-    """
-    correction = ""
-    if rejection:
-        correction = (
-            "\nA previous planning attempt was REJECTED by schema validation:\n"
-            f"{rejection}\n"
-            "Call manage_todo(action=\"create\", ...) again with the FULL corrected\n"
-            "ticket list. Every step MUST be a JSON object (never a bare string).\n"
-        )
-    return (
-        f"{PLANNING_MARK} There is no user available during this run.\n"
-        f"Working directory: {workdir}\n\n"
-        "Read the goal below and create a small ticket plan (1-8 tickets) with\n"
-        "manage_todo(action=\"create\", workdir=..., goal=..., steps=[...], depends_on=[...])."
-        f"{correction}"
-        f"\n{_TICKET_SCHEMA}\n{PLANNING_RULES}\n"
-        "Do NOT execute the work yet; only create the plan.\n\n"
-        f"GOAL:\n{goal_text}"
-    )
 
 
 def build_ticket_prompt(
@@ -525,7 +482,7 @@ def _split_ticket(
     plan = read_todo(workdir)
     step = plan[step_id]
     failure = str(section(ledger, "failures").get(str(step.get("ticket_id"))) or "")
-    prompt = build_split_prompt(step, failure, workdir, _TICKET_SCHEMA)
+    prompt = build_split_prompt(step, failure, workdir, TICKET_SCHEMA)
     start_split(ledger, plan, step_id, workdir)
     _save_ledger(workdir, ledger)  # First: after a crash the plan comes back from here.
     clear_for_split(workdir)
