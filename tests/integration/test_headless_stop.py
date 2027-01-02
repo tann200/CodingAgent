@@ -43,6 +43,26 @@ from src.tools.todo_tools import manage_todo
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
+
+@pytest.fixture(autouse=True)
+def ticketing_plugin_enabled(monkeypatch):
+    """AU-3 seam: ``manage_todo``'s create accepts ticket dicts only when
+    the ticketing plugin is named in ``plugin_tools``.  The ticket-loop
+    tests here create ticket dicts in-process, so enable it file-wide;
+    plain-string behavior is identical in both modes.  The real ``get`` is
+    wrapped so other config keys keep their real values.
+    """
+    from src.core import config_loader
+
+    real_get = config_loader.get
+
+    def fake_get(key, default=None, *args, **kwargs):
+        if key == "plugin_tools":
+            return ["src.plugins.ticketing"]
+        return real_get(key, default, *args, **kwargs)
+
+    monkeypatch.setattr(config_loader, "get", fake_get)
+
 STOP_TIMEOUT_S = 10.0  # card: "Within 10 s the process has ended"
 _START_WAIT_S = 120.0  # generous: child startup + first model call + tool run
 

@@ -1,7 +1,28 @@
 import threading
 
+import pytest
 
 from src.tools.todo_tools import manage_todo, _todo_json_path, _todo_path
+
+
+@pytest.fixture(autouse=True)
+def ticketing_plugin_enabled(monkeypatch):
+    """AU-3 seam: ``manage_todo``'s create accepts ticket dicts only when
+    the ticketing plugin is named in ``plugin_tools``.  This file lives in
+    the plugin's world (ticket-dict steps), so enable it file-wide;
+    plain-string tests behave identically in both modes.  The real ``get``
+    is wrapped so other config keys keep their real values.
+    """
+    from src.core import config_loader
+
+    real_get = config_loader.get
+
+    def fake_get(key, default=None, *args, **kwargs):
+        if key == "plugin_tools":
+            return ["src.plugins.ticketing"]
+        return real_get(key, default, *args, **kwargs)
+
+    monkeypatch.setattr(config_loader, "get", fake_get)
 
 
 def test_atomic_save_and_read(tmp_path):

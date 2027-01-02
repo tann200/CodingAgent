@@ -8,6 +8,8 @@ render_active_plan_anchor.
 
 import json
 
+import pytest
+
 from src.core.orchestration.loop_guards import render_active_plan_anchor
 from src.tools._todo_tickets import (
     OfflineTicketBackend,
@@ -21,6 +23,27 @@ from src.tools._todo_tickets import (
 )
 from src.tools.todo_tools import _load_todo_json, _save_todo, manage_todo
 from src.tools.tools_config import agent_context_path
+
+
+@pytest.fixture(autouse=True)
+def ticketing_plugin_enabled(monkeypatch):
+    """AU-3 seam: ``manage_todo``'s create accepts ticket dicts only when
+    the ticketing plugin is named in ``plugin_tools``.  The manage_todo
+    create tests here feed ticket dicts, so enable it file-wide; the
+    schema-function tests below exercise the shim directly and are
+    config-independent.  The real ``get`` is wrapped so other config keys
+    keep their real values.
+    """
+    from src.core import config_loader
+
+    real_get = config_loader.get
+
+    def fake_get(key, default=None, *args, **kwargs):
+        if key == "plugin_tools":
+            return ["src.plugins.ticketing"]
+        return real_get(key, default, *args, **kwargs)
+
+    monkeypatch.setattr(config_loader, "get", fake_get)
 
 
 # ---------------------------------------------------------------------------

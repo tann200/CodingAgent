@@ -201,6 +201,96 @@ def __getattr__(name: str) -> Any:
     return getattr(module, attr)
 
 
+# AU-3: the optional import seam.  The ticketing plugin ships in-tree, so
+# the import alone never fails — "without the plugin" is the config-level
+# ``plugin_tools`` concept (the same key ``build_registry`` loads plugins
+# through, so one config decides both).  Enabled: the plugin's full
+# schema.  Not enabled (or an unreadable config — fail closed): the
+# plain-string-only mode; plain descriptions work, ticket dicts error with
+# guidance.  The seam lives here rather than in ``todo_tools`` because that
+# module sits at its 815-LOC ratchet cap (test_module_sizes.py);
+# ``todo_tools`` swaps its two schema imports for these names line-for-line.
+_TICKETING_PLUGIN_ENTRY = "src.plugins.ticketing"
+
+
+def ticket_schema_module() -> Any:
+    """Return the plugin ticket-schema module, or ``None`` for plain mode.
+
+    ``None`` selects plain-string-only mode.  The plugin import sits at
+    function level on purpose: a broken or absent plugin degrades to plain
+    mode instead of raising inside ``manage_todo``.  At call time the
+    public ``src.tools`` surface is fully initialised, so the plugin's own
+    ``from src.tools import ...`` cannot deadlock the import.
+    """
+    try:
+        from src.core.config_loader import get as _cfg_get
+
+        configured = _cfg_get("plugin_tools") or []
+    except Exception:
+        return None
+    names = {
+        entry if isinstance(entry, str) else getattr(entry, "__name__", "")
+        for entry in configured
+    }
+    enabled = any(
+        name == _TICKETING_PLUGIN_ENTRY
+        or name.startswith(_TICKETING_PLUGIN_ENTRY + ".")
+        for name in names
+    )
+    if not enabled:
+        return None
+    try:
+        from src.plugins.ticketing import schema as _plugin_schema_mod
+
+        return _plugin_schema_mod
+    except ImportError:
+        return None
+
+
+def normalize_todo_step(
+    raw: Any, index: int
+) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """Normalize one step in the active mode (the AU-3 seam).
+
+    With the plugin enabled: the plugin's full schema
+    (``normalize_ticket_step``, including its lenient double-encoded
+    parse).  Without it: plain strings normalize as ``{"description",
+    "done"}`` — a JSON-looking string stays verbatim, because the
+    plugin's repair vocabulary is what parses it — and ticket dicts error
+    with guidance toward the ``plugin_tools`` config.
+    """
+    schema = ticket_schema_module()
+    if schema is not None:
+        return schema.normalize_ticket_step(raw, index)
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            return None, f"steps[{index}] is empty"
+        return {"description": text, "done": False}, None
+    if isinstance(raw, dict):
+        return None, (
+            f"steps[{index}] is a ticket dict; ticket dicts require the "
+            "ticketing plugin; add \"src.plugins.ticketing\" to the "
+            "\"plugin_tools\" config key"
+        )
+    return None, f"steps[{index}] must be a string, got {type(raw).__name__}"
+
+
+def assign_todo_ids(steps: List[Dict[str, Any]]) -> None:
+    """Assign stable ``T-###`` ids in place, in both modes (AU-3 seam).
+
+    Delegates to the plugin when enabled; otherwise mirrors the plugin's
+    1-based assignment so the ledger shape is identical across modes.
+    """
+    schema = ticket_schema_module()
+    if schema is not None:
+        schema.assign_ticket_ids(steps)
+        return
+    for i, step in enumerate(steps):
+        if not step.get("ticket_id"):
+            step["ticket_id"] = f"T-{i + 1:03d}"
+
+
 def _render_step_subfields(step: Dict[str, Any]) -> List[str]:
     """Render indented sub-bullets for ticket metadata (empty for plain steps)."""
     sub: List[str] = []

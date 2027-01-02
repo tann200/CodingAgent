@@ -17,6 +17,26 @@ from src.tools.todo_tools import _load_todo_json, manage_todo
 CHECK = "python -m pytest -q test_part.py"
 
 
+@pytest.fixture(autouse=True)
+def ticketing_plugin_enabled(monkeypatch):
+    """AU-3 seam: ``manage_todo``'s create accepts ticket dicts only when
+    the ticketing plugin is named in ``plugin_tools``.  These driver tests
+    create ticket dicts in-process, so enable it file-wide; plain-string
+    behavior is identical in both modes.  The real ``get`` is wrapped so
+    other config keys keep their real values.
+    """
+    from src.core import config_loader
+
+    real_get = config_loader.get
+
+    def fake_get(key, default=None, *args, **kwargs):
+        if key == "plugin_tools":
+            return ["src.plugins.ticketing"]
+        return real_get(key, default, *args, **kwargs)
+
+    monkeypatch.setattr(config_loader, "get", fake_get)
+
+
 def _args(workdir: Path, **overrides: Any) -> SimpleNamespace:
     base = dict(workdir=str(workdir), goal_file=None, approve=None, approve_bash=None, retries=2, max_blocks=1,
                 max_tickets=0, timeout=5, provider=None, model=None, dry_run=False)

@@ -752,6 +752,46 @@ Owner direction: "Try some of the official benches with local qwen."
 - AU chain resumed on this shift: AU-2 implemented and closed (TASKLIST);
   the next ticket is AU-3 (the optional import seam).
 
+## AU-3 — the optional import seam (closed 2027-01-02)
+
+`manage_todo`'s ticket vocabulary is now plugin-gated, at the config level:
+
+- **The seam** (`src/tools/_todo_tickets.py`): `ticket_schema_module()`
+  checks the `plugin_tools` config — the same key `build_registry` loads
+  plugins through, so one config decides both — and returns the plugin
+  schema module, or `None` for plain-string-only mode. The plugin import
+  is function-level (a broken plugin degrades to plain mode instead of
+  raising; at call time `src.tools` is fully initialised, so the plugin's
+  own `from src.tools import ...` cannot deadlock). An unreadable config
+  fails closed to plain mode.
+- **Why the seam lives in `_todo_tickets`, not `todo_tools`**: the ticket
+  is written for `todo_tools.py`, but that module sits at its 815-LOC
+  ratchet cap (`test_module_sizes.py`, caps only lower). The three seam
+  functions (`ticket_schema_module` / `normalize_todo_step` /
+  `assign_todo_ids`) join the schema helpers they serve; `todo_tools`
+  swaps its two schema imports line-for-line — net-zero LOC, still 815.
+- **Mode behaviour** (both pinned, `tests/unit/test_todo_tools_plugin_seam.py`,
+  12 named tests, red-first): without the plugin, plain strings work —
+  a JSON-looking string stays verbatim, because parsing it needs the
+  plugin's repair vocabulary — and ticket dicts error with `plugin_tools`
+  guidance; with the plugin, the full schema including the lenient
+  double-encoded parse. Ledger shape is identical across modes (stable
+  `T-###` ids, `depends_on`), so the mode difference is input vocabulary
+  only.
+- **Test-world migration**: the six test files feeding ticket dicts to
+  `manage_todo` (test_todo_tools, test_todo_tickets, test_ticket_loop_driver,
+  test_ticket_loop_checks_work, test_ticket_loop_splits_work,
+  test_headless_stop) got an autouse `ticketing_plugin_enabled` fixture
+  wrapping the real `config_loader.get` (other config keys keep their real
+  values). 254 changed-area + invariant tests green; lint + both mypy
+  gates green.
+- **Deliberately deferred**: the AU-2 shim stays for the CLI consumers
+  (`ticket_loop.py`, `ticket_plan.py` — `validate_ticket_schema`) until
+  AU-4 (driver migration + CLI gate); the driver's planning prompt still
+  teaches the ticket-dict vocabulary, so a production run without the
+  plugin configured gets the correction loop on dict planning — the CLI
+  gate on plugin-loaded is AU-4's slice.
+
 ## MCP-6 Playwright slice — owner direction 2027-01-02
 
 "I want playwright mcp support" + "And codong agent must still have web

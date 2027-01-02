@@ -18,8 +18,8 @@ from typing import Any, Dict, List, Optional
 from src.core.security.redaction import redact_data
 from src.tools._tool import tool, PermissionKind
 from src.tools._todo_tickets import (
-    assign_ticket_ids,
-    normalize_ticket_step,
+    assign_todo_ids,
+    normalize_todo_step,
     read_goal_sidecar,
     render_todo_markdown,
     write_goal_sidecar,
@@ -383,10 +383,10 @@ def manage_todo(
                   Pass: steps=["Step 1", "Step 2"],
                         depends_on=[None, [0]] (Step 2 depends on Step 0)
                   Optional goal statement (re-injected each turn) via goal=.
-                  Steps may also be ticket dicts for long-horizon work:
-                  {"description": str, "acceptance_criteria": [str],
-                   "verify": [str], "deliverables": [str],
-                   "assumptions": [str], "research_mode": "repo"|"web"|"offline"}
+                  Steps may also be ticket dicts when the ticketing plugin is enabled
+                  via the plugin_tools config (AU-3 seam; without it, plain strings
+                  only): {"description": str, "acceptance_criteria": [str], "verify": [str],
+                   "deliverables": [str], "assumptions": [str], "research_mode": "repo"|"web"|"offline"}
       - "check":  Mark a step as completed.
       - "update": Update a step's description.
       - "read":   Return the current TODO list.
@@ -401,7 +401,7 @@ def manage_todo(
         workdir: Working directory (used to locate .codingAgent/)
         description: New description for update action, or block reason
         step_id: 0-based step index for check/update/start/block/verify actions
-        steps: List of step descriptions (str) or ticket dicts for create action
+        steps: Step descriptions (str); ticket dicts for create when the ticketing plugin is enabled (AU-3)
         depends_on: List of dependency lists for each step (for create action)
         reason: Block reason for block action
         goal: Durable goal statement stored with the TODO (create action)
@@ -501,17 +501,17 @@ def manage_todo(
                 logger.exception("manage_todo: dependency validation failed")
                 return {"status": "error", "error": str(e)}
 
-            # Normalize each step (plain string or ticket dict), keep positional
-            # dependency mapping, then assign stable ticket ids.
+            # Normalize each step in the active mode (AU-3 seam), keep
+            # positional dependency mapping, then assign stable ticket ids.
             new_steps = []
             for i, s in enumerate(steps):
-                step_dict, norm_err = normalize_ticket_step(s, i)
+                step_dict, norm_err = normalize_todo_step(s, i)
                 if norm_err:
                     return {"status": "error", "error": norm_err}
                 assert step_dict is not None  # noqa: S101 -- internal invariant: step dict checked before use
                 step_dict["depends_on"] = normalized[i]
                 new_steps.append(step_dict)
-            assign_ticket_ids(new_steps)
+            assign_todo_ids(new_steps)
 
             goal_text = str(goal).strip() if goal else ""
             _save_todo(workdir, new_steps, goal=goal_text or None)
