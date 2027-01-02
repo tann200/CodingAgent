@@ -384,6 +384,8 @@ def evaluate_completion_contract(
 
         # REM-02 (CRIT-03): Always enforce named deliverables and red->green debt
         # before accepting completion — no tool shortcut may bypass these checks.
+        audit_open: List[Dict[str, Any]] = []
+        audit_symbol: List[Dict[str, Any]] = []
         if working_dir is not None:
             missing_files = _find_missing_deliverables(cleaned_task, mod_set, working_dir)
             if missing_files:
@@ -398,6 +400,30 @@ def evaluate_completion_contract(
                     evidence={"modified_files": list(mod_set), "missing_files": missing_files},
                 )
 
+            # SM-5 / TG-34 (V1): numbered-requirement completion audit.  The
+            # never-created case is already covered above; the audit catches
+            # the item whose file exists but was never touched.  Log-only by
+            # default (recorded on the success evidence, never blocking);
+            # the hard block ships after the dev-set false-alarm check.
+            from src.core.orchestration.graph.requirement_audit import (
+                NUMBERED_REQUIREMENT_ERROR_CODE,
+                audit_numbered_requirements,
+                blocking_enabled,
+                describe_open_requirements,
+            )
+
+            audit = audit_numbered_requirements(cleaned_task, mod_set, working_dir)
+            audit_open = [item.to_evidence() for item in audit.open_items]
+            audit_symbol = [item.to_evidence() for item in audit.symbol_only]
+            if audit_open and blocking_enabled():
+                return CompletionContractVerdict(
+                    is_complete=False,
+                    task_type=TaskType.MUTATING,
+                    failure_reason=describe_open_requirements(audit),
+                    error_code=NUMBERED_REQUIREMENT_ERROR_CODE,
+                    evidence={"modified_files": list(mod_set), "open_requirements": audit_open},
+                )
+
         if unpaid_validation_debt:
             return CompletionContractVerdict(
                 is_complete=False,
@@ -410,14 +436,20 @@ def evaluate_completion_contract(
                 evidence={"modified_files": list(mod_set), "unpaid_validation_debt": list(unpaid_validation_debt)},
             )
 
+        evidence: Dict[str, Any] = (
+            {"modified_files": list(mod_set)}
+            if has_modified_files
+            else {"last_result": last_result, "last_tool_name": last_tool_name}
+        )
+        if audit_open:
+            # Log-only rollout: the open items are recorded, never blocking.
+            evidence["open_numbered_requirements"] = audit_open
+        if audit_symbol:
+            evidence["symbol_only_requirements"] = audit_symbol
         return CompletionContractVerdict(
             is_complete=True,
             task_type=TaskType.MUTATING,
-            evidence=(
-                {"modified_files": list(mod_set)}
-                if has_modified_files
-                else {"last_result": last_result, "last_tool_name": last_tool_name}
-            ),
+            evidence=evidence,
         )
 
     # 3. Read-only tasks

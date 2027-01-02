@@ -460,7 +460,7 @@ async def frontier_loop_node(
                     in (
                         "unverified_text_only_completion",
                         "unverified_mutation_missing",
-                        "missing_named_deliverable",
+                        "missing_named_deliverable", "numbered_requirement_unaddressed",
                         "unpaid_red_green_validation_debt",
                         "empty_response",
                         "empty_inspection",

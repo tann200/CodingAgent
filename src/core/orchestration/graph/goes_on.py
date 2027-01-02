@@ -36,6 +36,7 @@ WORDS = {
     "unverified_text_only_completion": "no file was changed yet",
     "unverified_mutation_missing": "no file was changed yet",
     "missing_named_deliverable": "a file that you asked for is missing",
+    "numbered_requirement_unaddressed": "one of the numbered things you were asked to do was not done",
     "unpaid_red_green_validation_debt": "the fix is not proven by a test yet",
     "empty_response": "the answer was empty",
     "empty_inspection": "nothing was read yet",

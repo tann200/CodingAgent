@@ -976,3 +976,50 @@ search capability." Delivered on `feat/night-5`:
 - **Not done, owner-gated**: the one-real-task-on-qwen4 agent run per
   server (SM rules — the owner starts it) and MCP-6's remaining servers
   (GitHub, Context7, Blender, a database, Jenkins or Atlassian).
+
+## SM-5 — numbered-requirement completion audit (closed 2027-01-02)
+
+The 4497 false-success family (CA completed ×3 on f2p 0/3 — the
+outcome-shape requirement never produced while the agent's mirror tests
+carried the receipt) now has its contract-level fix, V1 of the
+verifier-improvement plan (analysis 2027-01-02 §4; TG-34 owner decision
+2026-12-25, option (c)):
+
+- **The module**: `src/core/orchestration/graph/requirement_audit.py` —
+  deterministic structural extraction only (no model calls).  Numbered
+  (`1.`/`1)`) and bulleted (`-`/`*`) list items split deterministically;
+  the numbered list wins when both are present; fewer than two items →
+  the audit no-ops (the trap: "without a clear numbered list, do
+  nothing").  File surfaces ride the existing `_FILENAME_TOKEN_RE` +
+  `_KNOWN_FILE_EXTENSIONS` whitelist (O-C3: `self.cache`, `os.environ`
+  never flagged); `<task_background>` is stripped before extraction (a
+  background mention is not a requirement).
+- **The judgment**: an item is open when none of its files were modified
+  AND at least one of its files exists on disk — the never-created case
+  stays `missing_named_deliverable`'s (the audit runs after it inside
+  `evaluate_completion_contract`; the ordering is pinned by test).
+  Symbol-only surfaces are recorded as a v2 follow-up
+  (`symbol_only_requirements` evidence), never a block.  Behavioral
+  satisfaction stays with the verifier.
+- **The rollout** (the SM-5 first step): log-only by default — open
+  items land on the success evidence as `open_numbered_requirements`
+  and never block.  The hard block ships behind
+  `CODINGAGENT_REQUIREMENT_AUDIT_BLOCK=1`, after the dev-set
+  false-alarm check (the TG-34 benchmark replay — owner-gated; SM rules
+  say no benchmark without the owner).
+- **The error code**: `numbered_requirement_unaddressed`, naming item +
+  file in the failure reason (TG-34), registered in
+  `_TRANSIENT_CONTRACT_ERRORS`, `goes_on.WORDS` (plain words for the
+  window) and the frontier nudge retry list — recoverable through the
+  existing budgets, per the design.
+- **Ratchet note**: `frontier_loop_node.py` sits at exactly 600/600
+  (the node-file ceiling); the nudge-list registration was made
+  line-neutral to stay green.  The ratchet only lowers.
+- **Records**: 12 named tests in
+  `tests/unit/test_requirement_completion_audit.py` red-first (module
+  absent at collection); 232 changed-area + invariant tests green;
+  lint + both mypy gates green (one arg-type fix: `Collection` not
+  `Sequence` — the audit does membership only).  TASKLIST SM-5 closed.
+  Still open under TG-34: option (b) phase-card wording, the benchmark
+  replay measuring the false-positive rate before the hard block, and
+  the symbol-only v2 follow-up.
