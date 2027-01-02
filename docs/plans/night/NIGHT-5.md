@@ -1231,3 +1231,36 @@ discriminate: the shim and the plugin surface resolve to the same object.
 142 changed-area + invariant tests green (the whole shim/tooling family:
 ticket-loop driver, plugin schema, todo tools, evidence, migration);
 lint + both mypy gates green; ticket_plan.py 231 lines (800 cap).
+
+## DP-10i — Oct 9 SPEC family revalidation (closed 2027-01-02)
+
+With the FA26/SM/AU queue exhausted and the owner-decision list
+waiting, the next offline ticket came from the crosswalk: the Oct 9
+full audit `SPEC-01`–`SPEC-20` family — its oldest "remains required"
+row, under DP-10, the highest-priority open row that is not
+owner-gated.  The audit's own 2026-10-19 addendum ("all 20
+specifications ... verified") was not accepted from the addendum alone
+(authority rule).
+
+**Verification**: every SPEC's mechanism checked against current
+source, every cited test file checked for existence, and 35 pinning
+files run as a focused gate — **364 passed / 7 skipped** (two runs;
+the skips are macOS-only guards on this Windows host).  Dispositions:
+13 fixed + pinned by current named tests; 4 fixed with current source
+receipts (SPEC-02 SBPL moved to `_sandbox_macos.py`; SPEC-13
+restructured into `repo_context.py`/`symbol_graph.py`; SPEC-17
+instruction unification + `reload_provider_manager_sync`; SPEC-18
+role wiring + user-prefs credentials); 3 stale-retired with their
+subsystems (SPEC-11 batch/subagent removed in `4072c98e`; SPEC-15/16
+server removed in `3207028` — `src/server/` holds only gitignored
+`__pycache__`); two vector_store sub-items stale-retired (same
+commit).  Residuals recorded: SPEC-02 `(allow default)` base (DP-10h,
+DP-11 scope, unchanged) and the SPEC-18 end-to-end role-wiring named
+test (source receipts cited).  Docs + verification slice — no
+production code changed.
+
+**Records**: the DP-10i evidence block, the DP-10 row, the crosswalk
+Oct 9 row and the preamble are updated in TASKLIST.  The remaining
+open crosswalk families (Nov 3 / Nov 9 audits, leftover Nov 16/28
+HIGH/med/low, Dec 7 unsampled IDs) stay open under DP-10 for later
+slices.
