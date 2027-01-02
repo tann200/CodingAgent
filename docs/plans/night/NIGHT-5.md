@@ -1478,7 +1478,34 @@ findings (§3 A + B: `R-C*`, `S-C*`, `M-C*`, `V-C*`, `O-C*`, `T-C*`,
   updated.
 - Gates: TASKLIST doc tests + invariants re-run at commit (see below).
 
-Queue state after DP-10l: the self-directed DP-10 revalidation queue
-is exhausted (DP-10a–l all recorded). Next: (g)/(k) outcomes as the
-background jobs report; when (b) completes — launch (k), restore ruff
-0.12.0 (N4 rule), one full gate run; then the FA26 queue.
+### DP-10m executed (2027-01-02, during (b))
+
+Self-directed queue item DP-10m: the Dec 7 audit's remaining
+ID-tagged findings — §4 deep red-team families (40 IDs), §5
+capability cross-references (7), §6 `O-*`/`O-M*` (11), §7 `T-*` (9),
+§8–§13 `P-*` remainder (11) — 71 IDs plus 7 cross-references.
+
+- Method: every cited module re-located (adapters into
+  `inference/adapters/`, verification helpers into `graph/nodes/`,
+  pruning/assembly into `context/`, skills into
+  `config/agent-brain/skills/`, etc.), mechanisms verified in
+  source, pins swept. Audit document stays frozen; docs-only slice
+  (code freeze respected).
+- Dispositions recorded in the DP-10m evidence block: 44 fixed
+  (incl. three fixed-with-recorded-leg items), 15 partially fixed
+  with recorded residuals, 8 left open under DP-10 (R-H9, R-H10,
+  R-H12, O-M1, O-M2, O-M5, O-M7, P-M3), 2 moot/superseded, 2
+  addressed/metrics; §5 cross-references 5 resolved / 2 residual
+  (DP-11 platform, P-H2).
+- Crosswalk: the December 7 audit now has two rows (DP-10l IDs,
+  DP-10m red-team/prose); the DP-10 tracker row carries both.
+- The self-directed DP-10 revalidation queue is now fully exhausted
+  (DP-10a–m all recorded). Background jobs checked mid-slice:
+  `wsl --update` and the Docker Desktop installer were both still
+  running (WSL: default version 2, no registered distributions yet;
+  Docker: not yet installed); (g) remains in progress.
+
+Queue state after DP-10m: nothing self-directed remains. Next:
+(g)/(k) outcomes as the background jobs report; when (b) completes —
+launch (k), restore ruff 0.12.0 (N4 rule), one full gate run; then
+the FA26 queue (FA26-87–94).

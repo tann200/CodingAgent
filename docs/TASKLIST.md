@@ -365,7 +365,7 @@ tests, documentation, a green offline gate and hosted CI evidence.
 | DP-7 / P1 / complete | Revision-aware revert and mutation journaling scope. Rollback manager, bridge services, `/revert`. After DP-6. | Residuals closed: patch/rename/delete mutation journaling covered by preview-confirmation accepts (`test_phase_a_preview_and_ask_user.py`); post-commit undo delegated to git — `git_commit` captures no preimage (boundary test `test_git_commit_creates_no_rollback_preimage`; ARCHITECTURE/README updated); full Pilot conflict-preview journey (`test_tui_pilot_slash_revert_conflict_preview_journey`: refusal leaves changed target, `--force` restores). Durable SQLite disposition closed under DP-6 (complete). | High / safer recovery |
 | DP-8 / P2 / complete | Retrieval freshness/quality and valid cold/warm measurements. Repo index, LSP, `repo_context.py`, `measure_context_overhead.py`. | DP-8a first slice done (deterministic mixed-language measurement + rename/delete/read-before-write regression coverage). DP-8 freshness slice done: every LSP pull query re-syncs an externally edited open document and closes one deleted externally (`tests/unit/test_dp8_lsp_freshness.py`, 7 tests incl. cross-directory rename pruning and external rename/delete reaching repo context); `_compute_workspace_revision` single-stats and hashes deterministically; real-workspace overhead re-measured 2026-12-17, recall 1.0, p95 comparable to the DP-8a run ([measurement](measurements/2026-12-17-context-overhead-real-workspace-dp8.md)). Declared residuals: sync cache read can lag an external edit until the next pull query; mtime-granularity blind spot (same-tick same-size edit); no file watcher | Medium / repo-aware reliability |
 | DP-9 / P2 / open | Cohesive TUI approval/settings controllers and runtime profiling. Keep Textual/AgentBridge, no line-count rewrite. | Preserve message decorators, receipt identity, deny feedback, always restrictions, save failure/retry, focus/resize; before/after mount/RSS/chunk/long-chat measurements | Medium / lower regression risk and measured weight |
-| DP-10 / P1 / open | Revalidate inherited findings not covered by a current named receipt, including trace/receipt classifier consolidation and test/global-state isolation | Maintain the crosswalk below; fault tests for scenario autonomy restoration, streaming usage, bounded recovery counters, redaction sinks, shell aliases and session state. No “DONE” from an old addendum alone. DP-10a revalidated seven items (`5a9cd40`…`a78183d`); DP-10b platform-honest Windows test guards done; DP-10c mapped the four classifier layers and pinned cause/disposition parity (`tests/unit/test_dp10_classifier_dispositions.py`) — consolidation decided against (disjoint value spaces, receipt is the single disposition source); DP-10d revalidated the Nov 28 `CRIT-01`–`CRIT-09` family item-by-item — all nine fixed and named-test pinned with residuals recorded; DP-10e revalidated the Nov 28 `SEC-01`–`SEC-16` family — twelve fixed and pinned, two stale, `SEC-03`/`SEC-16` residuals fixed in-slice with new named tests; DP-10f revalidated the Nov 28 follow-up `CRIT-1/2` + `HIGH-1`–`HIGH-6` + `MED-1`–`MED-5` + `LOW-1/2` family — eleven fixed or stale and pinned, residuals scoped to DP-8/11/12 (docs-only slice); DP-10g revalidated the Nov 28 full audit §5–13 inline findings — eight real residuals fixed in-slice with named pins (ORDER BY tiebreaks, compactor cap + redaction, MessageManager, eval CLI, distiller, `validate_args`, grep fallback), scoped/policy residuals and carried-forward clauses recorded in the DP-10g evidence block; DP-10h revalidated the Nov 16 `ARCH-C1`–`C13` + `SEC-H1`–`H16` family — 26 fixed and named-test pinned, 3 stale-retired with subsystems deleted, two test-only gaps fixed in-slice (SEC-H13 allowlist strictness, ARCH-C4 `list_dir` items), no production code change; DP-10i revalidated the Oct 9 `SPEC-01`–`SPEC-20` family item-by-item — 13 fixed and pinned by current named tests, 4 fixed with current source receipts (October-era tests replaced or subsystems restructured: SPEC-02/13/17/18), 3 stale-retired with their subsystems (SPEC-11 batch/subagent `4072c98e`; SPEC-15/16 server `3207028`), two vector_store sub-items stale-retired; residuals: SPEC-02 `(allow default)` base (DP-10h, DP-11 scope) and the SPEC-18 end-to-end role-wiring named test (source receipts cited); focused gate 364 passed / 7 skipped across 35 files; DP-10j revalidated the Nov 3 + Nov 9 tools/TUI audits and remediation roadmaps item-by-item — 31 mechanisms pinned by current named tests (three test-only gaps fixed in-slice with new named tests: SPEC-P2.4 denial-feedback routing, dispatch running-loop protection, TOOL-H1 bwrap mount isolation), 4 fixed with current source receipts and recorded as residuals (worktree rebind, role-tool fallback, undo surface superseded, revert safety partial — TUI window), 2 scoped residuals (TS end-to-end suite → DP-5, revert safety-branch → DP-9); focused gate 245 passed / 7 skipped across 38 files; no production code change; DP-10k revalidated the Nov 16 full-audit prose observations (§5–§13, 47 items) — 26 fixed (2 new named pins), 10 stale-retired with deletion receipts, 5 superseded, 6 partially fixed with recorded residuals, 6 TUI-window halves, per-item detail in the DP-10k evidence block; DP-10l revalidated the Dec 7 audit's ID-tagged critical findings (28 IDs, frozen on `df79080`) — 26 fixed with per-family pin-sweep coverage, 2 (P-C2/P-C3) partially fixed with recorded residuals, un-IDed prose sections stay open, per-ID detail in the DP-10l evidence block; remaining unmatched dated findings stay open | High / prevents lost audit debt |
+| DP-10 / P1 / open | Revalidate inherited findings not covered by a current named receipt, including trace/receipt classifier consolidation and test/global-state isolation | Maintain the crosswalk below; fault tests for scenario autonomy restoration, streaming usage, bounded recovery counters, redaction sinks, shell aliases and session state. No “DONE” from an old addendum alone. DP-10a revalidated seven items (`5a9cd40`…`a78183d`); DP-10b platform-honest Windows test guards done; DP-10c mapped the four classifier layers and pinned cause/disposition parity (`tests/unit/test_dp10_classifier_dispositions.py`) — consolidation decided against (disjoint value spaces, receipt is the single disposition source); DP-10d revalidated the Nov 28 `CRIT-01`–`CRIT-09` family item-by-item — all nine fixed and named-test pinned with residuals recorded; DP-10e revalidated the Nov 28 `SEC-01`–`SEC-16` family — twelve fixed and pinned, two stale, `SEC-03`/`SEC-16` residuals fixed in-slice with new named tests; DP-10f revalidated the Nov 28 follow-up `CRIT-1/2` + `HIGH-1`–`HIGH-6` + `MED-1`–`MED-5` + `LOW-1/2` family — eleven fixed or stale and pinned, residuals scoped to DP-8/11/12 (docs-only slice); DP-10g revalidated the Nov 28 full audit §5–13 inline findings — eight real residuals fixed in-slice with named pins (ORDER BY tiebreaks, compactor cap + redaction, MessageManager, eval CLI, distiller, `validate_args`, grep fallback), scoped/policy residuals and carried-forward clauses recorded in the DP-10g evidence block; DP-10h revalidated the Nov 16 `ARCH-C1`–`C13` + `SEC-H1`–`H16` family — 26 fixed and named-test pinned, 3 stale-retired with subsystems deleted, two test-only gaps fixed in-slice (SEC-H13 allowlist strictness, ARCH-C4 `list_dir` items), no production code change; DP-10i revalidated the Oct 9 `SPEC-01`–`SPEC-20` family item-by-item — 13 fixed and pinned by current named tests, 4 fixed with current source receipts (October-era tests replaced or subsystems restructured: SPEC-02/13/17/18), 3 stale-retired with their subsystems (SPEC-11 batch/subagent `4072c98e`; SPEC-15/16 server `3207028`), two vector_store sub-items stale-retired; residuals: SPEC-02 `(allow default)` base (DP-10h, DP-11 scope) and the SPEC-18 end-to-end role-wiring named test (source receipts cited); focused gate 364 passed / 7 skipped across 35 files; DP-10j revalidated the Nov 3 + Nov 9 tools/TUI audits and remediation roadmaps item-by-item — 31 mechanisms pinned by current named tests (three test-only gaps fixed in-slice with new named tests: SPEC-P2.4 denial-feedback routing, dispatch running-loop protection, TOOL-H1 bwrap mount isolation), 4 fixed with current source receipts and recorded as residuals (worktree rebind, role-tool fallback, undo surface superseded, revert safety partial — TUI window), 2 scoped residuals (TS end-to-end suite → DP-5, revert safety-branch → DP-9); focused gate 245 passed / 7 skipped across 38 files; no production code change; DP-10k revalidated the Nov 16 full-audit prose observations (§5–§13, 47 items) — 26 fixed (2 new named pins), 10 stale-retired with deletion receipts, 5 superseded, 6 partially fixed with recorded residuals, 6 TUI-window halves, per-item detail in the DP-10k evidence block; DP-10l revalidated the Dec 7 audit's ID-tagged critical findings (28 IDs, frozen on `df79080`) — 26 fixed with per-family pin-sweep coverage, 2 (P-C2/P-C3) partially fixed with recorded residuals, per-ID detail in the DP-10l evidence block; DP-10m revalidated the Dec 7 audit's §4–§13 deep red-team and prose findings (71 IDs + 7 cross-references) — 44 fixed, 15 partially fixed with recorded residuals, 8 left open under DP-10, per-ID detail in the DP-10m evidence block; remaining unmatched dated findings stay open | High / prevents lost audit debt |
 | DP-11 / P2 / blocked, B1 deferred | Real Windows/WSL2 policy+capability parity and process-tree cleanup; native Windows confinement decision. Linux/macOS lanes on appropriate hosts. | Actual filesystem/network/process denials; WSL version probe is insufficient; OS evidence recorded separately; never relax sandbox to turn skips green | High / platform assurance |
 | DP-12 / P2 / blocked on prerequisites | Broader authorized provider/transport runs, current NVIDIA comparable-model run, held-out equal-context peer evaluation and five-user onboarding study | Exact artifacts/models/settings, verification and residual disk state; external MCP/web authorization; no readiness/cache-speed inference from one smoke | High / external validity |
 | DP-14 / P2 / complete | Quality-gate hardening from the 2026-12-23 ten-item gap analysis: the gates' own constants were loose (raising a ratchet ceiling, the xfail budget or adding skips was a one-line edit no test noticed). Pin the constants, add a skip budget beside the xfail gate, set a coverage floor, enforce pytest-timeout in CI. `.github/workflows/ci.yml`, `scripts/check_test_budget.py`, `tests/unit/test_quality_gate_pins.py`, `pyproject.toml`, `pytest.ini`, `tests/conftest.py`, `.gitleaks.toml`, `.pre-commit-config.yaml`, `scripts/gates.py`. Slice 1 = quick wins (items 1–4), done; slice 2 = items 5–6 (mypy strict island + exit-code gate, scoped ruff B/ASYNC/S gate), done; slice 3 = item 7 (flake quarantine with expiry gate), done; slice 4 = item 9 (CI secret scanning: version-pinned gitleaks full-history scan + path-AND-shape-scoped `.gitleaks.toml`), done; slice 5 = item 8 (pre-commit config: pinned ruff gate hooks + hygiene hooks), done; slice 6 = item 10 (single `scripts/gates.py` gate entry point), done. | `tests/unit/test_quality_gate_pins.py` (33 pins) covers the ceilings dict, default limits, `_MAX_XFAIL=10`/`_MAX_SKIP=56`, coverage floor 75, per-step `--timeout` structure with a pinned exception set, budget parser/gate behavior, the mypy island flag set + island-path coverage, the scoped ruff command + frozen S-rule deferral inventory, and the quarantine marker registry/window cap/inventory, expiry-helper boundary behavior and the CI/doc filter rule, the gitleaks config shape (non-vacuous, every allowlist path-AND-shape scoped), frozen allowlist path inventory, per-path honesty (live vs frozen historical), the secret-scan CI job wiring and the doc mentions, the pre-commit repo/rev/hook contracts and dev-dep/docs, the gates.py command table + CI quality-job wiring + doc pointers; budget CLI verified both directions; full offline gate + ruff/mypy per slice. All ten items done — slice 6 closed item 10 (single `scripts/gates.py` gate entry point; the recorded command drift resolved). | Medium / gate constants become enforced ratchets |
@@ -3465,6 +3465,227 @@ finding targeted a subsystem that still exists. The audit's prose
 sections (§4–§13) carry no IDs and were not revalidated in this
 slice; they remain open under DP-10. No production code changed.
 
+**DP-10m evidence (2027-01-02):** revalidated the Dec 7 audit's
+remaining ID-tagged findings — the §4 deep red-team families
+(`S-H*`/`S-M1`, `M-H*`/`M-M*`, `R-H*`/`R-M1`, `V-H*`/`V-M1`: 40 IDs),
+the §5 capability cross-references (7), the §6 `O-*`/`O-M*` family
+(11), the §7 `T-H*`/`T-M*`/`T-L*` family (9), and the §8–§13 `P-*`
+remainder (11) — 71 IDs plus 7 cross-references in total. Method:
+every cited module re-located (many moved since Dec 7: adapters into
+`inference/adapters/`, verification helpers into `graph/nodes/`,
+pruning/assembly into `context/`, `chat_mixin` into `tui/.../ui/
+components/`, skills into `config/agent-brain/skills/`,
+`model_escalation`/`circuit_breaker` restructured), mechanisms
+verified in source, pins swept. The audit document stays frozen.
+Per-family dispositions:
+
+- **§4.1 shell sandbox (10):** S-H1 fixed (bwrap `--new-session` +
+  `--die-with-parent` `sandbox.py:364`, `--unshare-ipc/pid/net` 436,
+  `_MASKED_HOME_FILES` masking 427, private tmpfs `/tmp` 404–405 with
+  cwd==/tmp guard 407–409, probe now creates real namespaces
+  314–325). S-H2 fixed (S-H2 comment: a Python prefix never re-allows
+  all of $HOME, `_sandbox_macos.py:230–236`; the cwd==home skip is
+  now by design — the workspace *is* home — recorded). S-H3 fixed
+  (BasicUIRestrictions failure logged 205, register/unregister
+  tool-process 257–305, background spawn branch 320–323). S-H4 fixed
+  (leading global flags skipped `_bash_safety.py:649`). S-H5 fixed
+  (sed e/w/W 363, tar `--get` context 258–261/373, find
+  -delete/-fls/-fprint/-fprint0/-fprintf 522 + -exec guards 516–558,
+  xargs shell block 474–483, env injection 442). S-H6 partial (flag
+  legs fixed: `--no-index`/`--ext-diff` blocked 180–191, S-H6
+  `grep -f` comment 586, pbpaste/ldd/more omitted from SAFE_COMMANDS
+  `_security.py:170–186`; residual: `.git/config` core.fsmonitor /
+  diff.external / textconv are not neutralized on the bash path —
+  only the swebench `_git_safe` path is). S-H7 fixed (shlex.quote
+  stub paths 306, `_build_env` scrubs via `_scrub_secret_env`
+  384–389, reason redaction + 500-char cap 481–484, kill path 579).
+  S-H8 fixed (node `--check --` separator 82–86, npx `--no-install`
+  standalone tsc fixed argv 104–118, rustc `@` rejection + `--` +
+  -o devnull 150–156, go build cwd=file_dir 138–141). S-H9 fixed
+  (nested-protocol rejection `swebench.py:204–205`,
+  protocol.ext.allow=never 226, `_owns_workdir` rmtree guard
+  460–469, `--` separators on all git calls 230/285/295/336,
+  `_command_runner` shlex.quote re-tokenization 134). S-M1 partial
+  (quote-aware shlex lexer with punctuation_chars
+  `bash_security.py:252–270` ✓, scrub list LD_PRELOAD/DYLD/
+  PYTHONPATH/BASH_ENV/GIT_SSH_COMMAND `sandbox.py:70–75` ✓; residual:
+  the cp -t/target and /bin/bash analyzer legs were not re-verified —
+  BASH_ENV is neutralized at runtime by the scrub regardless).
+- **§4.2 MCP/envelopes (9):** M-H1 fixed (all three clients use
+  `resolve_and_validate_mcp_url` + pinned connectors
+  `mcp_http_client.py:115–121`, `mcp_sse_client.py:116–119`,
+  `mcp_ws_client.py:108–111`). M-H2 fixed (M-H2 comment: zero-width/
+  bidi/NUL stripped BEFORE tag matching
+  `untrusted_envelopes.py:109–110`, operator_steering in
+  `_SPOOFED_XML_TAGS_RE` 44, forged structural tags neutralized
+  127). M-H3 fixed (M-H3 comment: frontmatter escaped
+  `agent_brain_loading.py:350–353`, non-bundled skills redacted +
+  nonce-wrapped 280–288). M-H4 fixed (M-H4 comment: symlink escape +
+  secret rejection, redaction fail-closed `instruction_files.py:
+  220–228`). M-H5 fixed (M-H5 comment: depth>8 flattens into a
+  wrapped JSON string `manager.py:71–72`, nonce-prefix short-circuit
+  removed 74–78, keys escaped, output fenced 85–90). M-H6 fixed (M-H6
+  comment: credential-transplant prevention `config.py:268`, CONTEXT7
+  exact-host gate `manager.py:519–536`, allowlist exclusion respected
+  `tool_budget.py:78–79`). M-H7 partial (P2-6/M-H7 cap across plugin
+  AND MCP origins `_registry.py:234–239` ✓; residual: remote
+  description/inputSchema sanitization leg not re-verified). M-M1
+  fixed (M-M1 comment: role="tool" never hijacked into assistant
+  `compaction_marker.py:111–114`). M-M2 fixed with recorded leg
+  (web_search snippets wrapped `web_tools.py:421–431`, prior-memory
+  `escape_envelope_closers` `context_memory_mixin.py:189`, 10 MiB
+  response + SSE limits `mcp_http_client.py:279/306`, mcp list
+  redacted `mcp_cmd.py:61–98`; residual: the `_read_loop`
+  self-deadlock leg not re-verified).
+- **§4.3 redaction/confinement (13):** R-H1 fixed (trusted=None
+  resolves actual trust state `project_settings.py:176–178`). R-H2
+  fixed (nvapi/gsk_/sk-or-v1/JWT/multi-segment xoxb/truncated-PEM
+  regexes `redaction.py:22–68`, bytes/bytearray in `redact_data`
+  527–529). R-H3 fixed (LSP untrusted gate + `_scrub_sandbox_env`
+  `lsp_client.py:237–254`). R-H4 fixed (read_file_bytes decodes
+  UTF-8 + Latin-1 + UTF-16 LE/BE candidates and runs
+  `contains_secrets` on all `_glob_and_list.py:452–470`). R-H5 fixed
+  (nlink>1 hardlink check + `redact_secrets`
+  `chat_mixin.py:436–445`, fail-closed error redaction 549–550).
+  R-H6 fixed with recorded leg (snapshot redaction
+  `sqlite_store_collaborators.py:463–465`, change_log fail-closed
+  216–221, logger fail-closed 100–104, headless stream redaction
+  module (N1), diff preview redaction `_diff_gate.py:185–189`,
+  permission-event redaction `interactive_gate.py:125–135`; the
+  diagnostic-on-failure method was renamed — that leg is moot).
+  R-H7 fixed (R-H7 comment: match AND context-line handling via
+  `[:-]\d+[:-]` split + per-line `is_secret_path`
+  `system_tools.py:249–253`; expanded `SECRET_SEARCH_EXCLUDE_GLOBS`
+  `redaction.py:221–252`). R-H8 partial (generate_patch binary
+  import verified under DP-10k; residual: repo_overview symlink
+  filtering, find_files/summarize_structure guards, run_tests/
+  run_js_tests `--` separator legs not re-verified). R-H9 unverified
+  this slice (diff-gate redaction + digest verified elsewhere;
+  fail-open + 8-tool skip legs stay open). R-H10 unverified (the
+  `make_readonly_policy` legs stay open). R-H11 partial (approval
+  digest fail-closed on empty/mismatch verified under DP-10k §6.3;
+  digest truncation / session-wildcard legs recorded). R-H12
+  unverified (git_restore "." / lsp_rename secondary files /
+  rename_file scope / deny_write fail-open legs stay open). R-M1
+  partial (`_validate_snapshot_id` at every entry point
+  `rollback_manager.py:205/289/348/388` ✓; suffix-collision /
+  TOCTOU / git-staging legs recorded).
+- **§4.4 verification/streaming (8):** V-H1 partial (normalization
+  strips wrappers/env assignments/redirections
+  `verification_helpers.py:488–520`, pipefail wrapping + operator
+  demotion `validation_authority.py:1–42`, receipt-bound confirmation
+  `has_confirmed_pytest_pass`; residual: the exit-5 → "skipped"
+  mapping remains `verification_tools.py:206` — the deletion scenario
+  is covered by the V-H2 fix). V-H2 fixed (exec manifests excluded
+  from non-code detection `verification_node.py:231–243`, revision-
+  bound receipt reuse 330–345, V-H2 comment: deletion still runs
+  project tests/linters `deletion_verification.py:67`). V-H3 fixed
+  (V-H3 comment: receipt.outcome with full final_state honored
+  `headless_stream.py:42–53`, exit 0 strictly on complete 56–60).
+  V-H4 fixed (index-None falls back to enumeration position
+  `streaming.py:214–216`, top-level "type" handled 90–91,
+  `filter_truncated_tool_calls` drops truncated args on length
+  `frontier_toolcalls.py:61–63`). V-H5 partial (provider-fallback
+  errors redacted `provider_fallback.py:277–283/323–328`; residual:
+  adapter warning logs still emit endpoint URL + raw exception text
+  unredacted, e.g. `openai_compat_adapter.py:169–174`). V-H6 fixed
+  (post-escalation-run finally: override removal + one-shot
+  `reset_to_defaults` `inference_loop.py:243–258`; the
+  history_normalizer skip leg is recorded). V-H7 fixed (probe-token
+  ownership `circuit_breaker.py:45/73/80/85–88`, stale-probe timeout
+  via `time.perf_counter` 48–52, current-breaker success recording
+  `llm_manager.py:694–700`). V-M1 fixed with recorded legs (OpenAI
+  dead-key cleanup strips `response_format`
+  `anthropic_adapter.py:415–424`, null-usage guarded
+  `openai_compat_adapter.py:881–892`, copilot 401 handler
+  `github_copilot_auth.py:536`; residual: the ollama
+  socket/payload_kwargs and lmstudio legs — adapters were
+  restructured and the lmstudio adapter no longer exists).
+- **§5 capabilities (7 cross-references):** (1) pinned-IP transport
+  ✓ (M-H1/M-C1). (2) default-deny SBPL + real Windows isolation —
+  DP-11 residuals as recorded in DP-10f/h. (3) in-loop → verifier
+  receipt reuse ✓ (O-H1). (4) append-only turn signals — TG-9
+  trailing-append-only invalidation `loop_guards.py:413/445` ✓; the
+  tools[0]/messages[0] legs are the P-C2/P-C3 residuals. (5) runtime
+  awareness block — P-H2 residual (no dedicated block found;
+  workspace_bootstrap carries partial environment awareness).
+  (6) enum/items ✓ (T-H2). (7) epoch pruning + ask_user responder ✓
+  (TG-9; T-C1).
+- **§6 workflow (11):** O-H1 fixed (`mutating_tool_calls_count`
+  threaded through exit state `frontier_completion.py:250/304` +
+  `frontier_loop_node.py:491`; double execution eliminated by
+  revision-bound receipt reuse). O-H3 partial (`_should_distill`
+  cleared `compact_node.py:256/332` + `finalize_node.py:413–414`,
+  TurnGroups preserve-recent 85–88, orphan tool drop 53; final-answer
+  preservation + kv_gov tool_calls discard legs recorded). O-H4
+  mostly fixed (runtime_policy is the unified authority for
+  turn_limit/tool_limit/recovery_limit `runtime_policy.py:93–178`;
+  the legacy `policy.py` MEDIUM_POLICY wrapper + TokenBudgetMonitor
+  UI use are recorded). O-H5 partial (revision-bound debt
+  `passed_at_revision` `validation_authority.py:258–302` +
+  workspace_changed check `verification_node.py:396–397`; the
+  event-loop offload leg is recorded — os.walk remains in graph nodes
+  `finish_check.py:140`/`frontier_dispatch.py:274`/
+  `preexisting_failures.py`). O-M1/O-M2/O-M5/O-M7 unverified this
+  slice (stay open under DP-10). O-M3 fixed (cancel_event checked at
+  entry `approval_node.py:98–101` + `compact_node.py:244–245`).
+  O-M4 fixed (manage_todo idempotent + invalidation exemptions
+  `loop_guards.py:26/40/48`; the begin_turn leg is recorded). O-M6
+  fixed (`build_plan_mode_blocked_exit` takes the
+  `pending_tool_calls` list `frontier_completion.py:442–456`).
+- **§7 tools (9):** T-H1 fixed (compaction "without dropping fields"
+  `_registry.py:621–622`). T-H2 fixed (user_approved/internal params
+  skipped `_tool.py:141–144`, items_schema 148/177, Literal enum
+  147–153). T-H3 partial (condense stale-only + preserve-aware +
+  skills_to_keep `tool_output_pruning.py:54–68` ✓; multiple pruning
+  passes still exist but are now scope-distinct — condense +
+  `prune_tool_outputs` (`graph/nodes/tool_output_truncation.py:30`)
+  + `_prune_stale_tool_outputs` (`context_builder.py:768`); the 40K
+  protect_tokens leg did not reproduce). T-H4 fixed (bounded store
+  MAX_ENTRIES 32 / 4 MiB total / 512 KiB per entry
+  `tool_output_reducer.py:26–28`). T-M1 partial (lsp gating via
+  runtime_policy situational tools 471–486 ✓, read_file slice cap ✓
+  (T-M2); the manage_todo DAG `depends_on` remains
+  `todo_tools.py:372–403` — the size claim was not re-measured).
+  T-M2 fixed (slice truncation cap `_file_io.py:562/594`; the
+  `_session_previewed_files` invalidation leg is recorded). T-M3
+  residual (the 33/54 count was not re-measured; the dead-code
+  invariant gate is active — `test_dead_code` 17 passed). T-L2
+  metrics-only (context-report counts its own toolset). T-L4 fixed
+  (context-report covers compact-flat `context_report_cmd.py:20/26`).
+- **§8–§13 remainder (11):** P-H3 moot (ContextController removed
+  at `02c5a0f4`). The find_symbol `--private` leg is recorded
+  (repo_read_tools not re-verified). Language-blind LSP gating ✓
+  (runtime_policy situational gate). P-H1 fixed
+  (`MODEL_ID_PARTIAL_MAP` routes qwen 7b–14b → local-small, qwen
+  27b+ → local-medium, o1|o3|o4 → openai-reasoning
+  `static_prompt_parts.py:16–40`). P-H5 fixed (LAWS.md loaded
+  `context_builder.py:271–273`, `prepare_system_prompt` result used
+  `inference_loop.py:444`, the build_runtime_context git cost
+  addressed `inference_loop_state.py:210`). P-M1 fixed (keyed static
+  cache `prompt_cache.py:19–45/73` + bounded 64-entry LRU). P-M2
+  fixed (TASK-13/P-M2 comment: actual system-token cost, no double
+  subtraction `context_builder.py:691–697` + FU23-H5 floor). P-M3
+  unverified (the prompt redundancy/contradiction audit was not
+  re-run; stays open). P-M4 fixed (YAML frontmatter on
+  context_hygiene/dry/stuck skills, `config/agent-brain/skills/`).
+  P-M5 partial (the workspace_bootstrap module exists; TG-9
+  append-only supports persistence; the per-turn re-injection leg is
+  recorded). O-L1 superseded (dead-code gate active). O-L2 addressed
+  (explicit per-tier `max_parallel_reads` `runtime_policy.py:
+  142/162`). O-M8/P-L1 partial (edit_revision/verified_revision gone,
+  `_DYNAMIC_ENV_CACHE` gone; `_compacted_history` remains
+  `state.py:245`).
+
+Net disposition (71 IDs + 7 cross-references): 44 fixed (including
+three fixed-with-recorded-leg items M-M2/R-H6/V-M1), 15 partially
+fixed with recorded residuals, 8 unverified this slice and left open
+under DP-10 (R-H9, R-H10, R-H12, O-M1, O-M2, O-M5, O-M7, P-M3),
+2 moot/superseded (P-H3, O-L1), 1 metrics-only (T-L2), 1 addressed
+via per-tier values (O-L2); §5 cross-references: 5 resolved, 2
+residual (DP-11 platform items, P-H2). No production code changed;
+docs-only slice.
+
 **DP-14 quality-gate hardening, slice 1 evidence (2026-12-23):** the
 ten-item quality-gate gap analysis ranked the gates' own looseness first.
 Slice 1 implements the four quick wins (items 1–4); items 5–10 stay open.
@@ -3964,7 +4185,8 @@ python -m pytest tests/e2e/test_tui*.py tests/unit/test_tui*.py \
 
 | Source family | Reconciliation and retained task |
 | --- | --- |
-| Dec 7 orchestration/tools/prompts audit (`R-C*`, `S-C*`, `M-C*`, `V-C*`, `O-C*`, `T-C*`, `P-C*`, frozen on `df79080`) | Revalidated item-by-item under DP-10l (2027-01-02) — 26 of 28 IDs fixed with per-family named-test coverage confirmed by pin sweep, 2 (P-C2, P-C3) partially fixed with residuals recorded (dynamic-extras schema-prefix shift; `messages[1]` bootstrap drop leg unverified); residuals stay open under DP-10; the audit's un-IDed prose sections (§4–§13) were not revalidated in this slice and remain open; per-ID detail in the DP-10l evidence block. |
+| Dec 7 orchestration/tools/prompts audit (`R-C*`, `S-C*`, `M-C*`, `V-C*`, `O-C*`, `T-C*`, `P-C*`, frozen on `df79080`) | Revalidated item-by-item under DP-10l (2027-01-02) — 26 of 28 IDs fixed with per-family named-test coverage confirmed by pin sweep, 2 (P-C2, P-C3) partially fixed with residuals recorded (dynamic-extras schema-prefix shift; `messages[1]` bootstrap drop leg unverified); per-ID detail in the DP-10l evidence block. |
+| Dec 7 audit §4–§13 deep red-team + prose findings (`S-H*`, `M-H*`/`M-M*`, `R-H*`/`R-M1`, `V-H*`/`V-M1`, `O-*`, `T-*`, `P-*`) | Revalidated under DP-10m (2027-01-02) — 71 IDs + 7 §5 cross-references: 44 fixed, 15 partially fixed with recorded residuals, 8 left open under DP-10 (R-H9/R-H10/R-H12, O-M1/O-M2/O-M5/O-M7, P-M3), 2 moot, 2 addressed/metrics; per-ID detail in the DP-10m evidence block. |
 
 ### December 10 IDs and remediation buckets
 
