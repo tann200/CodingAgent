@@ -290,3 +290,112 @@ are hardening of what exists. V1+V3 together would have caught all three
   TASKLIST chain does not yet carry them).
 - **F6** → a re-grade check on the 440 OC r3 cell (cheap, settles the
   hypothesis).
+
+## 8. Harness errors — the tqdm wall, the two failed-status runs, and the exclusion decision
+
+Owner direction 2027-01-02: "Analyse harness errors." The rerun's
+`harness_error` family is six runs, but the scan of the full results JSON
+surfaced a second, different anomaly; both are analysed here, and the
+exclusion decision (item (a) of the bundle) gets a recommendation.
+
+### 8.1 The harness_error family is exactly six runs — all tqdm, all symmetric
+
+A full scan of the rerun results JSON: `harness_error` appears on exactly
+6 runs — tqdm-pr1767, codingagent ×3 and opencode ×3, all scored 0.0. No
+other cell in the 72-run record carries it, and **zero runs carry a
+non-null `grade_error`** — the grading layer itself never errored.
+
+The mechanism (SM-3 §7.6, reproduced offline rather than inferred): tqdm's
+`pyproject.toml` declares `dynamic = ["version"]` with an empty
+`[tool.setuptools_scm]` — the version comes from setuptools-scm alone; the
+codeload tarball carries no `.git`, no archival member and no PKG-INFO; the
+editable install cannot resolve a version, the fail-closed build raises
+`RuntimeError: editable install failed`, and every cell becomes
+`harness_error` **before the agent runs**. Zero agent signal on both sides:
+neither harness was measured. Symmetric by construction — equal dilution,
+no CA-vs-OC bias.
+
+Why it surfaced in this rerun and not earlier: the SM-2 repair (a
+`.git_archival.txt` member in the tqdm tarball) lived in the cache, and
+`fetch_url` short-circuits on a cache hit — the 2027-01-01 04:37 cache
+rebuild started from a fresh download and lost the repair. The pytest
+family survives the same tarball shape because it ships its own processed
+`.git_archival.txt` in the repository. **The lesson is the fix's shape:**
+a repair that lives in the cache is fragile — cache hits hide it, rebuilds
+lose it. The seed belongs in the build code.
+
+The fix (`3b1ee5a5`, verified an ancestor of HEAD): the seed is code — an
+optional per-instance `archival_version` (tqdm: `4.68.3`) written as
+`.git_archival.txt` at build time by `seed_archival_version`, wired into
+`build_workspace` before the editable install (line 301) and into the
+verifier's state-B re-extraction (`verify_instances.py:139` — verified).
+Seven tests, red before the code. A shipped archival, a real `.git`
+checkout, or a missing field keep the seed silent. Live re-verification
+(SM-3 §7.6): `build_workspace` on the real cached tarball installs
+tqdm 4.68.3 and the f2p test is red at the base.
+
+### 8.2 The two failed-status runs — a different animal, not harness_error
+
+`result_status` is read from the agent's own final result event
+(`bench_agent_faceoff.py:1167` takes `status`/`outcome` from the last
+`type=result` JSON line on stdout). Two of the 72 runs report
+`result_status: failed`:
+
+- **pytest-4497 CA r2** — consistent: `completed_unresolved`, score 0.0.
+  The agent said failed; the grading agrees. No anomaly.
+- **markdown-it-pr469 CA r2** — the anomaly: `outcome=resolved`,
+  `resolved=True`, score 1.0 — **the agent self-reported failed while the
+  grader says resolved**. Grading is workspace-state-based (f2p/p2p), not
+  process-status-based, so the 1.0 is real regardless of the self-reported
+  status.
+
+This is the claim/status layer being noisy in the *understating* direction
+— the opposite of F1, where the claim overstated. It is not a harness_error
+(the agent ran, the work was graded); it is evidence for V5 (completion-
+claim binding): the status/claim layer cannot be trusted in either
+direction, and the grading layer is the ground truth. Recorded; no action
+beyond V5.
+
+### 8.3 Forward-looking exposure — the held-out split
+
+The bench cache holds only the 12 dev instances (verified: the cache
+directory lists exactly the dev twelve; the held-out eight are sealed and
+never fetched). Their version sources are unknown until unsealing. The fix
+is generic — any instance can declare `archival_version` — but only tqdm
+declares it (verified: the instances JSON, 20 instances, one
+`archival_version`).
+
+The failure mode is loud, not silent: an unseeded setuptools-scm task dies
+at the editable install (`RuntimeError` → a visible `harness_error` cell,
+or a visible `verify_instances` failure) — it cannot produce a wrong score
+quietly. The unsealing procedure (SM-10) should therefore run
+`verify_instances` over the held-out set first — its state-B path already
+seeds the archival version — so version-source problems surface before the
+bench, not during it.
+
+### 8.4 The exclusion decision (a) — recommendation
+
+`harness_error` is **zero signal**: neither harness was measured on those
+six runs. Counting them as 0.0 says "both harnesses scored zero" —
+misleading, they never played. Excluding them says "this task was not
+measured under this condition" — honest. The §7.1 precedent excluded
+leak-contaminated cells (a *false* signal); harness_error is a *zero*
+signal — a different animal, as SM-3 §7.6 itself notes, but both support
+exclusion on their respective grounds.
+
+**Recommendation:** exclude the six tqdm runs from the CA-vs-OC aggregate;
+report the head-to-head over the 30 agent-participating runs per harness
+and report the tqdm cell separately as a build-infrastructure metric (it
+measured the bench, not the agents). The excluded aggregates, computed
+from the results JSON:
+
+| | CA | OC |
+|---|---|---|
+| mean (11 tasks, 33 runs) | **0.600** | 0.476 |
+| resolved | **16/33** | 12/33 |
+| head-to-head | **wins 4, ties 7, loses 0** | wins 0 |
+
+The exclusion is scoped to this record: the fix (`3b1ee5a5`) means the next
+bench (the 1200 s condition, decisions (e)/(k)) measures tqdm properly.
+The decision is the owner's at summarisation; the recommendation above is
+what the data supports.
