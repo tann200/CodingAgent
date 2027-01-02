@@ -625,11 +625,19 @@ machine (REPORT-3 and REPORT-4 record the practice):
   2 passed).  The failure-specific signal is `asked == []` — the start
   page never rendered the update note inside the 25 s wait.  Alone 3/3
   (5.38 / 5.18 / 5.21 s, two tests per run, both results recorded per
-  the rule).  An e2e-only serial rerun (gate invocation, `tests/e2e`
-  scope) is in flight to discriminate cross-suite in-process state
-  (earlier suites in the same pytest process) from within-e2e ordering;
-  its verdict is recorded here when it lands.  Recorded, not fixed here
-  (other agent's window).
+  the rule).  The e2e-only serial rerun (gate invocation, `tests/e2e` scope)
+  landed: **491 passed, 11 skipped, 18 deselected in 29:03 — zero
+  failures**, both update_note params green.  The discriminator is
+  therefore **cross-suite in-process state**, not parallel load and
+  not within-e2e ordering: the family fails when the e2e suite runs in
+  a process that also ran earlier suites (the full 5-suite serial run;
+  the `-n auto` runs, where one worker runs files from several suites
+  in the same process) and passes when e2e runs alone — the rerun
+  passed even under concurrent load, ruling load out.  Earlier suites
+  leave in-process state (module singletons, cached config,
+  provider-adapter registry or env) that keeps the start page from
+  calling `update_words` (`asked == []`).  Root-cause in `tests/e2e/` /
+  `tui/` (the other agent's window); recorded, not fixed here.
 
 Give the timing-sensitive waits a stable form (wait on the event, not the
 clock) or record why each must stay a flake. Most are in `tests/e2e/` and
