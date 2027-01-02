@@ -181,3 +181,49 @@ def test_digest_bound_denial_is_not_visible_to_another_action() -> None:
     assert not ag.is_bash_denied(
         "bd-2", session_id="session-A", action_digest="d-other"
     )
+
+
+def test_denial_feedback_reaches_model_context_and_injection_buffer() -> None:
+    """2026-11-03 roadmap SPEC-P2.4 (Nov 3 TUI audit §4): operator denial
+    feedback must be routed into the model context (msg_mgr) and into the
+    mid-run injection buffer — not dropped on a nonexistent orch.state.
+    Added under the Nov 3/Nov 9 DP-10 revalidation (2027-01-02): the
+    mechanism carried an explicit ``# SPEC-P2.4`` tag but had no dedicated
+    regression test.
+    """
+
+    class _RecordingMsgMgr:
+        def __init__(self) -> None:
+            self.appended: list[tuple[str, str]] = []
+
+        def append(self, role: str, content: str) -> None:
+            self.appended.append((role, content))
+
+    class _InjectionSource:
+        def __init__(self) -> None:
+            self._pending_injections: list[str] = []
+
+    class _FakeOrchWithMsgMgr:
+        def __init__(self) -> None:
+            self.event_bus = _CapturingBus()
+            self._permission_gate: Any = None
+            self._permission_granted = False
+            self.msg_mgr = _RecordingMsgMgr()
+            self._injection_source = _InjectionSource()
+
+    orch = _FakeOrchWithMsgMgr()
+    _register_permission_gate_subscriptions(orch)
+
+    orch.event_bus.handlers["tool.denial_feedback"](
+        {"tool_id": "write_file", "feedback": "prefer the sandboxed path"}
+    )
+
+    expected = "Tool permission denied. Reason: prefer the sandboxed path"
+    assert ("user", expected) in orch.msg_mgr.appended
+    assert expected in orch._injection_source._pending_injections
+
+    # Empty feedback is a no-op — the model is not notified.
+    orch.event_bus.handlers["tool.denial_feedback"](
+        {"tool_id": "write_file", "feedback": ""}
+    )
+    assert orch.msg_mgr.appended == [("user", expected)]

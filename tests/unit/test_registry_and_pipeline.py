@@ -108,3 +108,38 @@ def test_pipeline_modules_under_400_loc_and_stage_unit_tests(tmp_path):
 
     truncated = _truncate_result_strings({"output": "a" * 500}, max_chars=50)
     assert "truncated" in truncated["output"]
+
+
+def test_dispatch_awaitable_tool_preserves_running_thread_loop(tmp_path):
+    """2026-11-03 tools audit §4 / 2026-11-09 roadmap: an awaitable tool
+    dispatched from a thread that already has a running event loop must run
+    to completion without destroying that loop.  The historical bug
+    overwrote the thread loop and closed it; the current code runs the
+    coroutine on a fresh single-worker pool (or the MCP transport loop via
+    ``run_coroutine_threadsafe``) and leaves the caller's loop intact.
+    ``timeout_seconds=0`` forces the inline dispatch path so the running
+    loop is the caller's.  Added under the Nov 3/Nov 9 DP-10 revalidation
+    (2027-01-02).
+    """
+    import asyncio
+
+    from src.core.orchestration.pipeline.dispatch import _dispatch_tool_call
+
+    async def _scenario():
+        loop_before = asyncio.get_running_loop()
+
+        async def atool(note: str = "") -> dict:
+            return {"ok": True, "note": note}
+
+        disp_orch = SimpleNamespace(working_dir=str(tmp_path))
+        out = _dispatch_tool_call(
+            disp_orch, "atool", {"note": "x"}, {"fn": atool}, "tc-loop", 0
+        )
+        assert out["ok"] is True
+        assert out["note"] == "x"
+        # The running loop must survive dispatch and remain the thread loop.
+        loop_after = asyncio.get_running_loop()
+        assert loop_after is loop_before
+        assert not loop_after.is_closed()
+
+    asyncio.run(_scenario())

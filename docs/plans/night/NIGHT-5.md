@@ -1272,3 +1272,46 @@ Oct 9 row and the preamble are updated in TASKLIST.  The remaining
 open crosswalk families (Nov 3 / Nov 9 audits, leftover Nov 16/28
 HIGH/med/low, Dec 7 unsampled IDs) stay open under DP-10 for later
 slices.
+
+## DP-10j — Nov 3 / Nov 9 audit families revalidation (closed 2027-01-02)
+
+With the Oct 9 family closed (DP-10i) and the e2e-rerun verdict recorded
+(`2e7841fe`), the next DP-10 slice came from the crosswalk: the Nov 3 +
+Nov 9 tools/TUI audits and consolidated remediation roadmaps — the next
+"remains required" rows.  Six audit files (1118 lines); the Nov 9
+roadmap's "Implemented & Verified in CI (Run `42895238948`)" status line
+was not accepted as closure evidence (authority rule).
+
+**Verification**: every roadmap item (`SPEC-P1.*`–`SPEC-P4.*` in both
+roadmaps), every Nov 9 audit ID (`TOOL-C1/C2`, `TOOL-H1/H2`,
+`TUI-C1/C2`, `TUI-H1/H2`) and the Nov 3 tools/TUI audit additions checked
+against current source and tests; 38 pinning files run as a focused
+gate — **245 passed / 7 skipped** (platform-conditional skips).
+Dispositions: 31 mechanisms pinned (28 by existing current tests — the
+Nov 3 audits cited *proposed* test names that the implementations
+replaced, the same pattern as the Oct 9 family; 3 by new in-slice named
+tests below), 4 fixed with current source receipts and recorded as
+residuals (worktree rebind, role-tool fallback, undo surface superseded
+by `_SlashUndoMixin`, revert safety partial), 2 scoped residuals (TS
+end-to-end suite → DP-5; revert safety-branch → DP-9).  Prose-section
+observations superseded/absorbed by later architecture (vector_store /
+batch / subagent retirements, `analysis_node` restructure, the P1.4
+replacement-decode fix).
+
+**In-slice test-only fixes (3)**, per the DP-10e/h precedent (mechanism
+carried an explicit source tag but no dedicated regression test):
+1. SPEC-P2.4 denial-feedback routing (`# SPEC-P2.4` tag) →
+   `test_denial_feedback_reaches_model_context_and_injection_buffer`
+   (`test_approval_gate_event_binding.py`).
+2. Dispatch running-loop protection (TASK-21 + fresh-pool branch) →
+   `test_dispatch_awaitable_tool_preserves_running_thread_loop`
+   (`test_registry_and_pipeline.py`).
+3. TOOL-H1 bwrap mount isolation (`/opt`, `sys.prefix`/`base_prefix`,
+   `--dir`-before-`--bind`) → `tests/unit/test_sandbox_bwrap_mounts.py`
+   (3 pins; the ordering pin is POSIX-gated).
+
+**Records**: the DP-10j evidence block, the DP-10 row, the crosswalk
+Nov 3/Nov 9 rows and the preamble are updated in TASKLIST.  Test-only
+slice — no production code changed.  The remaining open crosswalk
+families (leftover Nov 16/28 HIGH/med/low, Dec 7 unsampled IDs) stay
+open under DP-10 for later slices.
