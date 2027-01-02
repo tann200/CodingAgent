@@ -305,6 +305,10 @@ class SchemaManager:
             self._migrate_v5(conn)
             current_version = 5  # noqa: F841
 
+        if current_version < 6 <= self.schema_version:
+            self._migrate_v6(conn)
+            current_version = 6  # noqa: F841
+
         conn.execute(
             "UPDATE schema_meta SET value = ? WHERE key = 'schema_version'",
             (str(self.schema_version),),
@@ -397,6 +401,19 @@ class SchemaManager:
             logger.debug("SchemaManager: v5 migration complete (durable step/revision/evidence)")
         except Exception as e:
             logger.warning("SchemaManager: v5 migration failed: %s", e)
+
+    def _migrate_v6(self, conn: sqlite3.Connection) -> None:
+        """AU-10: Add the decisions details_json column (grill decision schema)."""
+        try:
+            cols = {row[1] for row in conn.execute("PRAGMA table_info(decisions)")}
+            if "details_json" not in cols:
+                conn.execute(
+                    "ALTER TABLE decisions ADD COLUMN details_json TEXT NOT NULL DEFAULT '{}'"
+                )
+                conn.commit()
+            logger.debug("SchemaManager: v6 migration complete (decisions details_json)")
+        except Exception as e:
+            logger.warning("SchemaManager: v6 migration failed: %s", e)
 
 
 # ---------------------------------------------------------------------------

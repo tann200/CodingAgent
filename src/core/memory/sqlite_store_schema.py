@@ -41,6 +41,7 @@ def schema_creation_script() -> str:
                     session_id TEXT NOT NULL,
                     decision TEXT NOT NULL,
                     rationale TEXT,
+                    details_json TEXT NOT NULL DEFAULT '{}',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 );
                 CREATE TABLE IF NOT EXISTS mistakes (

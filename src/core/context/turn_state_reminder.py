@@ -31,6 +31,7 @@ closer inside the reminder is escaped like every other structural tag.
 
 from __future__ import annotations
 
+import re
 from typing import Callable, List, Optional, Sequence, Tuple
 
 # Dynamic context blocks that change turn-to-turn; they must NOT live in the
@@ -116,3 +117,68 @@ def build_turn_state_reminder(volatile_parts: Sequence[str]) -> str:
     if not volatile_parts:
         return ""
     return "<turn_state>\n" + "\n\n".join(volatile_parts) + "\n</turn_state>"
+
+
+# ---------------------------------------------------------------------------
+# AU-10: small-tier requirements-grill trigger (TG-27 lesson, TG-9 route)
+# ---------------------------------------------------------------------------
+
+# Deterministic multi-part detection: small tiers collapse the bundled skill
+# catalog to one line (TG-27), so catalog-only guidance under-fires on 9-15B
+# models.  The harness itself detects multi-part task text and injects a
+# compact, self-contained grill contract on the trailing <turn_state> route
+# (TG-9): it never touches the system message (TG-23 ceilings stay green),
+# and its text is turn-invariant for keep_sent_notes (FA26-F4).
+
+_LIST_ITEM_RE = re.compile(r"^[ \t]*(?:\d+[.)]|[-*])[ \t]+\S", re.M)
+_CHANGE_VERB_RE = re.compile(
+    r"\b(?:add|fix|create|update|remove|delete|replace|implement|rewrite|"
+    r"split|move|extend|refactor|rename|convert|migrate|build|write|change|improve)\b",
+    re.IGNORECASE,
+)
+
+_GRILL_TRIGGER_TEMPLATE = (
+    "<grill_trigger>\n"
+    "MULTI-PART TASK DETECTED ({parts} parts). Requirements grill before executing:\n"
+    "- Ask only behavior-changing questions the codebase cannot answer, one at a "
+    "time, each with a recommended answer.\n"
+    "- No user available? Pre-answer every qualifying question yourself with a "
+    "documented assumption - never stall mid-run.\n"
+    "- Record each decision (question, answer, rationale, assumed defaults, open "
+    "risks) in the session decision store; secrets never enter.\n"
+    "- Then churn away: work the small focused tickets in order.\n"
+    "</grill_trigger>"
+)
+
+
+def count_task_parts(task_description: Optional[str]) -> int:
+    """Count the actionable parts of a task description (AU-10 trigger input).
+
+    Numbered/bulleted list items are explicit parts.  Otherwise the count is
+    the number of change-verb occurrences: two or more distinct asks make a
+    prompt multi-part.  A single-focus task ("Fix the bug in app.py") counts 1.
+    """
+    text = task_description or ""
+    items = len(_LIST_ITEM_RE.findall(text))
+    if items >= 2:
+        return items
+    return len(_CHANGE_VERB_RE.findall(text))
+
+
+def select_grill_trigger(
+    task_description: Optional[str],
+    model_tier: Optional[str],
+) -> str:
+    """Return the ``<grill_trigger>`` block for this turn (``""`` when it must not fire).
+
+    AU-10 (owner decision 2026-12-25): fires only on the SMALL tier — the
+    deterministic trigger for the tier-differentiated grill contract.
+    MEDIUM/FRONTIER keep leanness and reach the grill through the skill
+    catalog.  Single-focus tasks never fire.
+    """
+    if (model_tier or "").strip().lower() != "small":
+        return ""
+    parts = count_task_parts(task_description)
+    if parts < 2:
+        return ""
+    return _GRILL_TRIGGER_TEMPLATE.format(parts=parts)

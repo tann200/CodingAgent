@@ -55,7 +55,7 @@ class SqliteSessionStore:
     - ``_snap`` (SnapshotManager):   Snapshot save/get/revert.
     """
 
-    _SCHEMA_VERSION = 5  # DP-6a: bumped from 4 for durable step/revision/evidence tables
+    _SCHEMA_VERSION = 6  # AU-10: bumped from 5 for the decisions details_json column
 
     def __init__(self, workdir: Optional[str] = None):
         self.workdir = Path(workdir) if workdir else Path.cwd()
@@ -584,14 +584,67 @@ class SqliteSessionStore:
                 traceback.format_exc(),
             )
 
+    def add_grill_decision(
+        self,
+        session_id: str,
+        *,
+        question: str,
+        answer: str,
+        rationale: Optional[str] = None,
+        assumed_defaults: Optional[List[str]] = None,
+        open_risks: Optional[List[str]] = None,
+    ) -> None:
+        """AU-10: record a requirements-grill decision (five-field schema).
+
+        REDACTION-PINNED: every text field is redacted at the sink, before it
+        reaches the DB or the decisions.json sidecar — secrets never enter.
+        The legacy ``decision`` column carries the chosen answer so old
+        readers stay meaningful; the grill-specific fields (question,
+        assumed defaults, open risks) live in ``details_json``.
+        """
+
+        def _clean(value: Optional[str]) -> Optional[str]:
+            return redact_secrets(str(value)) if value is not None else None
+
+        def _clean_list(values: Optional[List[str]]) -> List[str]:
+            return [redact_secrets(str(v)) for v in (values or [])]
+
+        details = {
+            "question": _clean(question) or "",
+            "assumed_defaults": _clean_list(assumed_defaults),
+            "open_risks": _clean_list(open_risks),
+        }
+        self._execute_write(
+            "INSERT INTO decisions (session_id, decision, rationale, details_json) "
+            "VALUES (?, ?, ?, ?)",
+            (
+                resolve_session_id(session_id, context="sqlite-session-store"),
+                _clean(answer) or "",
+                _clean(rationale),
+                json.dumps(details),
+            ),
+        )
+        # Same best-effort sidecar flush as add_decision: callers that expect
+        # an immediate on-disk decisions file observe the new record.
+        try:
+            self.write_decisions_json()
+        except Exception:
+            logger.debug(
+                "SqliteSessionStore: write_decisions_json failed\n%s",
+                traceback.format_exc(),
+            )
+
     def get_decisions(self, session_id: str) -> List[Dict[str, Any]]:
         conn = self._get_connection()
         rows = conn.execute(
-            "SELECT decision, rationale, created_at FROM decisions WHERE session_id=? ORDER BY created_at, id",
+            "SELECT decision, rationale, details_json, created_at FROM decisions WHERE session_id=? ORDER BY created_at, id",
             (resolve_session_id(session_id, context="sqlite-session-store"),),
         ).fetchall()
-        return [
-            {
+        from src.core.memory.sqlite_store_sidecar import parse_details_payload
+
+        records: List[Dict[str, Any]] = []
+        for r in rows:
+            record: Dict[str, Any] = {
                 "decision": r["decision"],
                 "rationale": r["rationale"],
                 "ts": r["created_at"],
@@ -601,8 +654,17 @@ class SqliteSessionStore:
                     "sanitized": True,
                 },
             }
-            for r in rows
-        ]
+            # AU-10: grill decision schema — project the details_json fields
+            # when present (redacted at insert; redaction is idempotent).
+            details = parse_details_payload(r["details_json"])
+            if details.get("question"):
+                record["question"] = details["question"]
+                record["answer"] = record["decision"]
+            for key in ("assumed_defaults", "open_risks"):
+                if details.get(key):
+                    record[key] = details[key]
+            records.append(record)
+        return records
 
     # ------------------------------------------------------------------
     # Mistake retrieval (learning loop — FTS5 BM25)

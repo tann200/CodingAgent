@@ -112,6 +112,12 @@ paths = ['tests/unit/test_dp10_session_state_persistence\.py']
 regexes = ['sk\-[0-9]{10}[a-z]{22}']
 
 [[allowlists]]
+description = 'synthetic sk- key fixture for AU-10 grill decision tests'
+condition = "and"
+paths = ['tests/unit/test_au10_requirements_grill\.py']
+regexes = ['sk\-[0-9]{10}[a-z]{22}']
+
+[[allowlists]]
 description = 'synthetic hyphenated token fixture for DP-4 init-failure tests'
 condition = "and"
 paths = ['tests/unit/test_dp4_init_failure\.py']

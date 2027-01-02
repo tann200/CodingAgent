@@ -9,6 +9,17 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 
+def parse_details_payload(raw: Any) -> Dict[str, Any]:
+    """AU-10: parse a ``decisions.details_json`` payload (``{}`` when absent)."""
+    if not raw:
+        return {}
+    try:
+        details = json.loads(str(raw))
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return {}
+    return details if isinstance(details, dict) else {}
+
+
 def build_decision_records(rows: Iterable[Any]) -> List[Dict[str, Any]]:
     from src.core.memory.security import scan_memory_content
     from src.core.security.redaction import redact_secrets
@@ -19,14 +30,25 @@ def build_decision_records(rows: Iterable[Any]) -> List[Dict[str, Any]]:
         rat = str(row["rationale"] or "") if row["rationale"] else None
         if scan_memory_content(dec) is not None or (rat and scan_memory_content(rat) is not None):
             continue
-        records.append(
-            {
-                "session_id": row["session_id"],
-                "decision": redact_secrets(dec),
-                "rationale": redact_secrets(rat) if rat else None,
-                "ts": row["created_at"],
-            }
+        record: Dict[str, Any] = {
+            "session_id": row["session_id"],
+            "decision": redact_secrets(dec),
+            "rationale": redact_secrets(rat) if rat else None,
+            "ts": row["created_at"],
+        }
+        # AU-10: grill decision schema — project the details_json fields when
+        # present (redacted again at the sink; the insert already redacted).
+        details = parse_details_payload(
+            row["details_json"] if "details_json" in row.keys() else None
         )
+        if details.get("question"):
+            record["question"] = redact_secrets(str(details["question"]))
+            record["answer"] = record["decision"]
+        for key in ("assumed_defaults", "open_risks"):
+            values = details.get(key)
+            if isinstance(values, list) and values:
+                record[key] = [redact_secrets(str(v)) for v in values]
+        records.append(record)
     return records
 
 

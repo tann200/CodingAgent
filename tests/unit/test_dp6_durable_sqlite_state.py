@@ -16,7 +16,7 @@ SECRET = "sk-1234567890abcdefghijklmnopqrstuv"
 
 
 def _create_legacy_v4_db(db_path: Path) -> None:
-    """Create a realistic v4 SQLite database before opening it with v5 code."""
+    """Create a realistic v4 SQLite database before opening it with the current schema."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path))
     try:
@@ -59,31 +59,33 @@ def _create_legacy_v4_db(db_path: Path) -> None:
         conn.close()
 
 
-def test_fresh_store_creates_v5_schema_and_tables(tmp_path: Path) -> None:
+def test_fresh_store_creates_v6_schema_and_tables(tmp_path: Path) -> None:
     store = SqliteSessionStore(workdir=str(tmp_path))
     try:
-        assert store.get_schema_version() == 5
+        assert store.get_schema_version() == 6
         conn = store._get_connection()
         tables = {
             r["name"]
             for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
         }
         assert {"step_dispositions", "action_revisions", "verification_evidence"} <= tables
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(decisions)").fetchall()}
+        assert "details_json" in cols  # AU-10 grill decision schema
         meta = conn.execute(
             "SELECT value FROM schema_meta WHERE key='schema_version'"
         ).fetchone()
-        assert meta is not None and int(meta["value"]) == 5
+        assert meta is not None and int(meta["value"]) == 6
     finally:
         store.close()
 
 
-def test_migrate_v4_to_v5_preserves_existing_rows_and_survives_reopen(tmp_path: Path) -> None:
+def test_migrate_v4_to_v6_preserves_existing_rows_and_survives_reopen(tmp_path: Path) -> None:
     db_path = tmp_path / ".codingAgent" / "session.db"
     _create_legacy_v4_db(db_path)
 
     store = SqliteSessionStore(workdir=str(tmp_path))
     try:
-        assert store.get_schema_version() == 5
+        assert store.get_schema_version() == 6
         # Legacy data survived intact
         msgs = store.get_messages("legacy-s1")
         assert msgs == [{"role": "user", "content": "keep me"}]
@@ -103,13 +105,19 @@ def test_migrate_v4_to_v5_preserves_existing_rows_and_survives_reopen(tmp_path: 
             target_paths=["foo.py"],
             workspace_fingerprint="fp-1",
         )
+        # AU-10: the v6 migration made the grill decision column available.
+        cols = {
+            r[1]
+            for r in store._get_connection().execute("PRAGMA table_info(decisions)").fetchall()
+        }
+        assert "details_json" in cols
     finally:
         store.close()
 
     # Reopen (simulated restart) is idempotent and retains v5 rows
     reopened = SqliteSessionStore(workdir=str(tmp_path))
     try:
-        assert reopened.get_schema_version() == 5
+        assert reopened.get_schema_version() == 6
         disp = reopened.get_step_disposition("step_1")
         assert disp is not None and disp["status"] == "open"
         assert reopened.get_latest_revision("legacy-s1") == 1
@@ -117,7 +125,7 @@ def test_migrate_v4_to_v5_preserves_existing_rows_and_survives_reopen(tmp_path: 
         reopened.close()
 
 
-def test_migrate_v1_through_v5(tmp_path: Path) -> None:
+def test_migrate_v1_through_v6(tmp_path: Path) -> None:
     db_path = tmp_path / ".codingAgent" / "session.db"
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path))
@@ -141,11 +149,11 @@ def test_migrate_v1_through_v5(tmp_path: Path) -> None:
 
     store = SqliteSessionStore(workdir=str(tmp_path))
     try:
-        assert store.get_schema_version() == 5
+        assert store.get_schema_version() == 6
         row = store._get_connection().execute(
             "SELECT value FROM schema_meta WHERE key='schema_version'"
         ).fetchone()
-        assert row is not None and int(row["value"]) == 5
+        assert row is not None and int(row["value"]) == 6
         store.record_step_disposition("s-v1", "st-1", "st-1", "committed", revision=2)
         assert store.get_step_disposition("st-1")["status"] == "committed"
     finally:
@@ -343,7 +351,7 @@ def test_redaction_and_fail_closed_corrupted_rows(tmp_path: Path) -> None:
 def test_private_mode_durable_state_stays_strictly_in_memory(tmp_path: Path) -> None:
     store = get_session_store(workdir=str(tmp_path), private=True)
     assert isinstance(store, NullSessionStore)
-    assert store.get_schema_version() == 5
+    assert store.get_schema_version() == 6
 
     store.record_step_disposition(
         "priv-1", "step_p1", "step_p1", "edited", revision=1, modified_files=["secret.py"]

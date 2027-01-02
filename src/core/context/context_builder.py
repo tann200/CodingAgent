@@ -44,6 +44,7 @@ from src.core.context.context_prompt_sections_mixin import (
 )
 from src.core.context.turn_state_reminder import (
     build_turn_state_reminder,
+    select_grill_trigger,
     select_phase_card,
     split_stable_volatile,
 )
@@ -659,10 +660,11 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
         )
 
         # PREFIX-CACHE STABILITY (TG-9): volatile dynamic blocks (todo
-        # progress, session summary, past mistakes) and the per-turn phase
-        # card move to a trailing <turn_state> reminder appended AFTER the
-        # history (below), keeping msg[0] (system) and msg[1] (task)
-        # byte-stable so the provider prefix/KV cache survives every turn.
+        # progress, session summary, past mistakes), the per-turn phase card,
+        # and the AU-10 grill trigger move to a trailing <turn_state> reminder
+        # appended AFTER the history (below), keeping msg[0] (system) and
+        # msg[1] (task) byte-stable so the provider prefix/KV cache survives
+        # every turn.
         # See the turn_state_reminder module docstring for the full rationale.
         stable_parts, volatile_parts = split_stable_volatile(dynamic_parts)
 
@@ -682,6 +684,9 @@ class ContextBuilder(_ContextMemoryMixin, _ContextPromptSectionsMixin):
         )
         if phase_card:
             volatile_parts.append(phase_card)
+        grill_trigger = select_grill_trigger(task_description, model_tier)
+        if grill_trigger:
+            volatile_parts.append(grill_trigger)
         turn_state_reminder = build_turn_state_reminder(volatile_parts)
 
         # TASK-13 / P-M2: Compute actual system token cost after assembly so

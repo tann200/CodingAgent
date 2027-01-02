@@ -1114,3 +1114,67 @@ it stays regardless).
   blocked by the SM-5 audit's open items — the audit's hard-block
   false-alarm check on the dev set decides that wording; the default
   log-only path (the F-1 shape) is fixed by this ticket.
+
+## AU-10 — tier-differentiated grill + churn-away contract (closed 2027-01-02)
+
+**Delivered** on `feat/night-5` (owner decision 2026-12-25; Phase B lands
+first per owner ordering). The grill is now a three-part contract:
+
+1. **`requirements_grill` skill** (`src/config/agent-brain/skills/`): the
+   full grill discipline — CONTRA-filtered behavior-changing questions one
+   at a time with recommended answers (interactive); unattended mode
+   pre-answers every qualifying question into documented assumptions (the
+   ticket `assumptions` field + `acceptance_criteria`/`verify`), records
+   each decision in `.codingAgent/decisions.json`, and churns away on small
+   focused tickets with no mid-run stalls. Tier differentiation: SMALL
+   exhaustive front-load, MEDIUM leaner verbal clarification (leanness
+   preserved).
+2. **Small-tier deterministic trigger** (TG-27 lesson — catalog-only
+   under-fires on small tiers because the bundled catalog collapses to one
+   line there): `select_grill_trigger` in `turn_state_reminder.py` detects
+   multi-part task text (2+ numbered/bulleted list items, or 2+
+   change-verb occurrences) and injects a compact, self-contained grill
+   contract. It fires only on the SMALL tier and rides the trailing
+   `<turn_state>` route (TG-9): never the system message, so the TG-23
+   ceilings stay green (the ceilings-test tasks are single-focus and never
+   fire anyway); the text is turn-invariant for FA26-F4 keep_sent_notes.
+   Registered in `_STRUCTURAL_PROMPT_TAGS` so forged closers are escaped.
+3. **Grill decision schema** (REDACTION-PINNED): `add_grill_decision` on
+   the session store records question/answer/rationale/assumed-defaults/
+   open-risks; every field is redacted at the sink before it reaches the DB
+   or the sidecar. Storage: schema v6 — the `decisions` table gains a
+   `details_json` column (new DDL + `_migrate_v6` PRAGMA-checked ALTER;
+   version bumped 5→6; the four DP-6 version pins updated to v6 with the
+   column pinned in the fresh-store and v4-migration tests). The legacy
+   `decision` column carries the chosen answer, so `get_decisions`, the
+   sidecar projection, and old readers stay backward-compatible
+   (`test_legacy_decisions_keep_their_shape_after_grill_schema`). The JSONL
+   export/import round-trips the five fields through the production facade
+   (`test_grill_decision_jsonl_export_import_roundtrip`).
+
+**Test-first**: 14 named tests in `tests/unit/test_au10_requirements_grill.py`
+(red first — collection ImportError on the missing named surface; green
+after implementation): trigger fires/no-ops/tier-gating/stability, TG-9
+route pins (trigger in the trailing reminder, never msg[0]), decisions
+schema + redaction pins (the raw `SECRET` fixture never reaches the
+sidecar or the DB row), the v5→v6 migration path, the export/import
+round-trip, skill front matter, and the unattended-never-asks contract
+phrases. `submit_plan_for_review` stays reserved — grill output lands in
+ticket `acceptance_criteria` + `verify` as the card requires.
+
+**Gates**: 380 changed-area + invariant tests green; lint + both mypy
+gates green; sizes context_builder 793/800, sqlite_session_store
+858/875, collaborators 719/800. Gitleaks: the reused `SECRET` fixture
+required the two-file edit (`.gitleaks.toml` path-and-shape entry +
+frozen inventory pin) per the synthetic-secret rule.
+
+**Recorded, not solved**: the live unattended grill E2E (a real qwen4 run
+with a multi-part goal) stays owner-gated (AU-8 family — no benchmark or
+provider run without the owner). The SM-5 audit interaction under the
+hard block remains TG-34 territory (AU-9 recorded the same boundary).
+
+**Full-run bookkeeping**: the definitive full-suite run started on
+`20cc117e` was killed at 50% (AU-9 edits landed mid-run — mixed tree, the
+AU-9 tests uncollected); the restart on `4d52ed2d` was killed at 4% (the
+tree would not be stable until AU-10 lands). The definitive run restarts
+after the AU-10 commit on the stable post-AU-10 tree.

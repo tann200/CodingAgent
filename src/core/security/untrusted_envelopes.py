@@ -54,6 +54,9 @@ _STRUCTURAL_PROMPT_TAGS: frozenset[str] = frozenset(
         # blocks relocated out of the system prompt for prefix-cache
         # stability; forged closers/openers must be escaped like the rest.
         "turn_state",
+        # AU-10: the small-tier requirements-grill trigger rides inside the
+        # <turn_state> reminder; forged closers must be escaped like the rest.
+        "grill_trigger",
         # SEC-16 (Nov28 audit): LSP context blocks carry language-server output
         # (workspace-derived) into the prompt; forged closers/openers of these
         # blocks must be escaped like other structural tags.

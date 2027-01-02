@@ -683,6 +683,7 @@ _PINNED_GITLEAKS_ALLOWLIST_PATHS = frozenset(
         r"tests/integration/test_pipeline_mock\.py",
         r"tests/unit/orchestration/test_pipeline_orchestration\.py",
         r"tests/unit/test_advanced_memory\.py",
+        r"tests/unit/test_au10_requirements_grill\.py",
         r"tests/unit/test_audit_2026_12_02_remediation\.py",
         r"tests/unit/test_audit_phase0_security\.py",
         r"tests/unit/test_dp10_headless_redaction_sinks\.py",

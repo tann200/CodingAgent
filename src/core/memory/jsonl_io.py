@@ -54,14 +54,21 @@ def export_session_jsonl(
         )
 
     for dec in store.get_decisions(session_id) or []:
-        records.append(
-            {
-                "type": "decision",
-                "session_id": session_id,
-                "decision": redact_secrets(str(dec.get("decision", ""))),
-                "rationale": redact_secrets(str(dec.get("rationale", ""))),
-            }
-        )
+        rec: dict[str, Any] = {
+            "type": "decision",
+            "session_id": session_id,
+            "decision": redact_secrets(str(dec.get("decision", ""))),
+            "rationale": redact_secrets(str(dec.get("rationale", ""))),
+        }
+        # AU-10: grill decision records round-trip their five fields.
+        if dec.get("question"):
+            rec["question"] = redact_secrets(str(dec["question"]))
+            rec["answer"] = redact_secrets(str(dec.get("answer", "")))
+            for key in ("assumed_defaults", "open_risks"):
+                values = dec.get(key)
+                if isinstance(values, list) and values:
+                    rec[key] = [redact_secrets(str(v)) for v in values]
+        records.append(rec)
 
     for err in store.get_errors(session_id) or []:
         records.append(
@@ -117,11 +124,25 @@ def import_session_jsonl(
                 bool(rec.get("success", True)),
             )
         elif rec_type == "decision":
-            store.add_decision(
-                target_sid,
-                str(rec.get("decision") or ""),
-                str(rec.get("rationale") or ""),
-            )
+            question = rec.get("question")
+            if question:
+                # AU-10: grill decision records round-trip their five fields.
+                store.add_grill_decision(
+                    target_sid,
+                    question=str(question),
+                    answer=str(rec.get("answer") or rec.get("decision") or ""),
+                    rationale=str(rec["rationale"]) if rec.get("rationale") else None,
+                    assumed_defaults=(
+                        [str(v) for v in rec.get("assumed_defaults") or []] or None
+                    ),
+                    open_risks=[str(v) for v in rec.get("open_risks") or []] or None,
+                )
+            else:
+                store.add_decision(
+                    target_sid,
+                    str(rec.get("decision") or ""),
+                    str(rec.get("rationale") or ""),
+                )
         elif rec_type == "error":
             store.add_error(
                 target_sid,

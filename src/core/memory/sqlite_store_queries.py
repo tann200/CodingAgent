@@ -105,7 +105,7 @@ def build_mistake_like_search_params(*, query: str, limit: int) -> tuple:
 
 def build_recent_decisions_sql() -> str:
     return (
-        "SELECT session_id, decision, rationale, created_at FROM decisions "
+        "SELECT session_id, decision, rationale, details_json, created_at FROM decisions "
         "ORDER BY created_at DESC, id DESC LIMIT ?"
     )
 
