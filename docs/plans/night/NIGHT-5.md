@@ -614,6 +614,22 @@ machine (REPORT-3 and REPORT-4 record the practice):
   discovery failing when the app starts under parallel load), not
   random contention — root-cause it in `tests/e2e/` / `tui/` (the
   other agent's window); recorded, not fixed here.
+  **Refined 2027-01-02 (the definitive post-AU-10 run,
+  `full_run_au10b`).**  The same two parameters failed again — 2 failed
+  / 8902 passed — this time under the **serial** canonical gate
+  invocation (`scripts/gates.py pytest`, no `-n auto`), so parallel
+  load alone does not explain the family.  The identical stderr is
+  **not** the discriminator: "Provider unavailable: No adapter selected
+  — no active provider found" also appears in the stderr of alone runs
+  that pass (a `-s` run showed it once per param; the matching run was
+  2 passed).  The failure-specific signal is `asked == []` — the start
+  page never rendered the update note inside the 25 s wait.  Alone 3/3
+  (5.38 / 5.18 / 5.21 s, two tests per run, both results recorded per
+  the rule).  An e2e-only serial rerun (gate invocation, `tests/e2e`
+  scope) is in flight to discriminate cross-suite in-process state
+  (earlier suites in the same pytest process) from within-e2e ordering;
+  its verdict is recorded here when it lands.  Recorded, not fixed here
+  (other agent's window).
 
 Give the timing-sensitive waits a stable form (wait on the event, not the
 clock) or record why each must stay a flake. Most are in `tests/e2e/` and
@@ -1178,6 +1194,14 @@ hard block remains TG-34 territory (AU-9 recorded the same boundary).
 AU-9 tests uncollected); the restart on `4d52ed2d` was killed at 4% (the
 tree would not be stable until AU-10 lands). The definitive run restarts
 after the AU-10 commit on the stable post-AU-10 tree.
+The first post-AU-10 attempt (`full_run_au10.log`) was killed at 38% by
+the harness's own 600 s background timeout (SIGTERM/143 — a harness
+parameter, not a tree fault; the tree was stable at `c2f723f8`).  The
+restart without a timeout (`full_run_au10b.log`) ran to natural
+completion on the stable post-AU-10 tree: **2 failed, 8902 passed, 96
+skipped, 43 deselected in 47:56** — both failures are the
+`test_tui_update_note` parameters (the N4 flake entry; refined there
+with the alone runs and the serial-run evidence).  No other failure.
 
 ## AU-11 — shim-consumer migration (closed 2027-01-02)
 
