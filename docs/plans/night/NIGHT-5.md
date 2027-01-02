@@ -734,3 +734,20 @@ Owner direction: "Try some of the official benches with local qwen."
   `tests/unit/test_authored_content_credit.py::test_write_knowledge_outlives_one_message`.
   Nothing to send.
 - The TASKLIST statuses: set by the review of night 4, not by this file.
+
+## Owner decisions, 2027-01-02 (night-shift continuation)
+
+- **Model switch**: "Syick to qwen35b now, the small models will br
+  postponed." Basalt 8081 verified via `/v1/models`: serves
+  `qwen4-35b-a3b-abliterated` (loaded, 300k ctx). Consequences: SM-3's
+  qwen3.5-9b / gemma-12b cells and SM-8's 9B/12B tuning are postponed
+  (decision (l) resolved); the served model for any future bench is the
+  35B above.
+- **Playwright MCP support requested** ("I want playwright mcp support"):
+  the catalog's `browser` preset (`npx -y @playwright/mcp`, stdio,
+  workspace scope) is the entry point — MCP-6's first real server.
+  Constraint from the owner in the same breath: **CodingAgent must still
+  have web search capability** — the Playwright-MCP work may not drop or
+  shadow `web_search` (TG-7's deprecated-path risk is now load-bearing).
+- AU chain resumed on this shift: AU-2 implemented and closed (TASKLIST);
+  the next ticket is AU-3 (the optional import seam).
