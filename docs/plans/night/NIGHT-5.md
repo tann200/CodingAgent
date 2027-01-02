@@ -1509,3 +1509,61 @@ Queue state after DP-10m: nothing self-directed remains. Next:
 (g)/(k) outcomes as the background jobs report; when (b) completes —
 launch (k), restore ruff 0.12.0 (N4 rule), one full gate run; then
 the FA26 queue (FA26-87–94).
+
+### FA26 test-first slice + bench observations (2027-01-02, ~16:10)
+
+Owner direction: proceed with tickets. The src/ freeze holds while
+(b) runs, so the FA26 queue was advanced test-first: the P1 verifier
+tickets' named tests were written, verified red for the right reason,
+and red-landed (tests-only commit):
+
+- **FA26-88 (V2)** — `tests/unit/test_fa26_88_revert_check.py::
+  test_mirror_test_receipt_fails_the_revert_check`. Red for the right
+  reason: `src/core/orchestration/graph/revert_check.py` does not exist
+  yet (ModuleNotFoundError under `--runxfail`). Pins the decision rule:
+  a receipt passing with AND without the patch is rejected as
+  tautological; the genuine case (pass→fail) is accepted; a patch that
+  fails its own tests is a plain mutation failure, not a tautology.
+- **FA26-89 (V3)** — `tests/unit/test_fa26_89_shape_evidence.py::
+  test_4497_shape_is_checked_not_the_mirror_test`. Red for the right
+  reason: `shape_evidence.py` does not exist yet. Pins the 4497 shape
+  (quoted error message + `errors=1`): parsed from the requirement
+  text, matched evidence accepted, mirror-test evidence rejected.
+- **FA26-91 (V5)** — `tests/unit/test_fa26_91_claim_debt_binding.py::
+  test_4497_claim_downgrades_to_debt_not_success`. Behavioral red
+  against the existing API: the 4497 scenario (right file modified,
+  scratch-test receipt ok, outcome-shape requirements undemonstrated)
+  currently returns a bare `is_complete=True` MUTATING verdict — the
+  false-success shape itself. V5 must downgrade it to explicit debt.
+
+All three are `xfail(strict=True)`-pinned (0 xfails in use before this
+slice, budget ceiling 10): the offline baseline stays green, and the
+marker must be removed in the same commit as the code (an unexpected
+XPASS fails). Gates for the tests-only commit: 42 invariant/doc
+tests, ruff E,F,W + F821 + scoped gates, mypy both gates — all green.
+TASKLIST named-test cells now point at the landed files.
+
+Bench observations (SM-9, cell 1 `pytest-4497-runxfail-crash` complete
+on the CA side, OC side in progress):
+
+- CA runs 1–3: `score=0.00 resolved=False outcome=completed_unresolved
+  exit=0` at 734.92 s / 1125.55 s / 659.97 s — all inside the 1200 s
+  cap. The F1 family reproduces on the 1200 s condition too: claimed
+  completion, graded zero.
+- OC run 1: **timeout at the 1200 s cap** (`exit=-2`, 1200.0 s) — the
+  F2 timeout-burn family appearing on the OC side of this cell. OC
+  run 2 in progress at slice time.
+- **Ruff drift (recorded)**: system ruff flipped 0.12.0 → 0.14.10 at
+  15:19:50, mid-task-1 (during CA run 3; earlier than the expected
+  pr14987-cell flip, source not attributable from the host log).
+  Restored to 0.12.0 at ~16:10 per the N4 rule (mid-bench this time,
+  to keep the remaining cells on the frozen condition). The drift
+  window touches the tail of 4497 CA-r3, OC-r1, and the start of
+  OC-r2; grading is outcome-based (pytest), so the recorded scores are
+  unaffected. Re-verify `python -m ruff --version` at every status
+  check; the pr14987 cell may flip it again (expected — restore after
+  (b) per N4).
+
+Queue state: FA26-88/89/91 named tests landed (red, pinned). Code for
+those three + the remaining FA26 tickets waits for (b). (g) install
+jobs still running at slice time.
