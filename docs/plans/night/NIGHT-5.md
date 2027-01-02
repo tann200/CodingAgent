@@ -603,14 +603,17 @@ machine (REPORT-3 and REPORT-4 record the practice):
   expectation, not the loop.
 
 - `tests/e2e/test_tui_update_note.py::test_the_start_page_says_it`
-  (both parameters) — failed in the 2027-01-02 confirmation full run
-  (`scripts/gates.py pytest`: 3 failed / 8813 passed); **3/3 pass
-  alone** (5.32 / 5.12 / 5.11 s, two tests per run, both results
-  recorded per the rule). Parallel-contention flake: the test starts
-  the TUI app and waits up to 25 s for the update note; under
-  `-n auto` load the app's update check does not complete in time
-  (stderr: "Provider unavailable: No adapter selected"). In
-  `tests/e2e/` — the other agent's window; recorded, not fixed.
+  (both parameters) — failed in **both** 2027-01-02 full runs (the
+  01:20 run: 3 failed / 8813 passed; the 02:06 confirmation rerun:
+  2 failed / 8814 passed — the +1 is the dead-code baseline fix,
+  commit `40d02b00`) with the **identical stderr** ("Provider
+  unavailable: No adapter selected — no active provider found");
+  **3/3 pass alone** (5.32 / 5.12 / 5.11 s, two tests per run, both
+  results recorded per the rule). The identical stderr across two
+  runs points at a shared-state mechanism under `-n auto` (provider
+  discovery failing when the app starts under parallel load), not
+  random contention — root-cause it in `tests/e2e/` / `tui/` (the
+  other agent's window); recorded, not fixed here.
 
 Give the timing-sensitive waits a stable form (wait on the event, not the
 clock) or record why each must stay a flake. Most are in `tests/e2e/` and
