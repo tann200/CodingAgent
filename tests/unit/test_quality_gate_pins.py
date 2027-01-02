@@ -370,7 +370,6 @@ _PINNED_S603_S607_FILE_IGNORES: dict[str, set[str]] = {
     "src/cli/diff_cmd.py": {"S603", "S607"},
     "src/cli/headless_stream.py": {"S603", "S607"},
     "src/cli/local_launch_cmd.py": {"S603"},
-    "src/cli/ticket_loop.py": {"S603", "S607"},
     "src/core/evaluation/comparison_protocol.py": {"S603", "S607"},
     "src/core/evaluation/swebench.py": {"S603", "S607"},
     "src/core/inference/hardware_capability_profile.py": {"S603", "S607"},
@@ -379,6 +378,9 @@ _PINNED_S603_S607_FILE_IGNORES: dict[str, set[str]] = {
     "src/core/orchestration/session_manager.py": {"S603", "S607"},
     "src/core/orchestration/tool_hooks.py": {"S603"},
     "src/core/orchestration/work_summary.py": {"S603", "S607"},
+    # AU-4: the driver moved from src/cli/ticket_loop.py to the plugin;
+    # its inherited S603/S607 deferral moves with it.
+    "src/plugins/ticketing/driver.py": {"S603", "S607"},
     "src/tools/_bash_exec.py": {"S603"},
     "src/tools/_file_io.py": {"S603", "S607"},
     "src/tools/_sandbox_macos.py": {"S603"},

@@ -792,6 +792,53 @@ Owner direction: "Try some of the official benches with local qwen."
   plugin configured gets the correction loop on dict planning — the CLI
   gate on plugin-loaded is AU-4's slice.
 
+## AU-4 — driver migration + CLI gate (closed 2027-01-02)
+
+The ticket-loop driver moved into the plugin; the CLI is a gated boundary:
+
+- **The move**: `src/cli/ticket_loop.py` (798 LOC) →
+  `src/plugins/ticketing/driver.py`.  The move's classic trap —
+  `_repo_root()` computes the repo root from `__file__`, and the plugin
+  package sits one directory deeper — caught and pinned
+  (`parents[2]` → `parents[3]`, test asserts `src/main.py` resolves from
+  the result).  The driver now imports only the public `src.tools`
+  surface plus public CLI/core modules; the two stray `_load_todo_json`
+  reads became `read_todo`, and `_planning_rejection`'s schema import
+  comes from the plugin's own package.
+- **The public read surface** (AU-4's "public `read_todo(workdir)`"):
+  `read_todo` (best-effort), `load_todo_json_strict`, `read_goal_sidecar`,
+  the four `TODO_ARTIFACT_*` statuses and `manage_todo` are exported from
+  `src.tools` (with `__all__`).  `read_todo` lives in `_todo_tickets`
+  (todo_tools sits at its 815-LOC cap) and wraps `_load_todo_json`
+  through the existing lazy-import cycle.
+- **The gate**: `src/cli/ticket_loop.py` is now the dispatch boundary —
+  `ticketing_plugin_enabled()` (the AU-3 config-level check, named for
+  the caller) decides: without the plugin, guidance + exit 1; with it,
+  the driver runs as before.  The gate re-exports the historical import
+  paths (including `ticket_loop.os` and the private test hooks) so
+  callers and tests keep working, and forwards kwargs (`spawn_fn`) to
+  the driver.  One config decides both the tool vocabulary (AU-3) and
+  the driver (AU-4).
+- **The rule, pinned**: AU-1's contract ("a plugin imports the public
+  `src.tools` surface, never another subsystem's underscore modules —
+  AU-4 pins this rule for the driver migration") is now an AST walk in
+  `tests/unit/test_ticket_loop_driver_migration.py`: no `src.*` import
+  path with an underscore segment, no underscore name pulled from a
+  public module.  The walk found two stragglers during the migration
+  itself (the `_read_goal` sidecar import and a missed `_load_todo_json`
+  read) — the pin earns its keep on the first run.
+- **Deferrals that moved**: the inherited S603/S607 scoped-ruff
+  deferral followed the file (`src/cli/ticket_loop.py` →
+  `src/plugins/ticketing/driver.py`) — a deliberate two-file edit
+  (pyproject + the frozen pin in test_quality_gate_pins.py), per the
+  DP-14 item 6 contract.
+- **Records**: ARCHITECTURE.md's CLI section updated (component boundary
+  changed); 241 changed-area + invariant tests green; lint + both mypy
+  gates green.
+- **Still open in the chain**: AU-6 (evidence-driven closure — plugin
+  `evidence.py`; the driver rejects closure without an artifact) is the
+  next ticket and builds on this surface.
+
 ## MCP-6 Playwright slice — owner direction 2027-01-02
 
 "I want playwright mcp support" + "And codong agent must still have web

@@ -84,6 +84,20 @@ from src.tools._security import (  # noqa: F401
     add_dangerous_pattern,
 )
 
+# --- Todo read surface (AU-4: the public face for plugin drivers) ---------
+# The ticketing driver (src.plugins.ticketing.driver) imports only this
+# public surface — never an underscore module across the boundary.
+from src.tools._todo_tickets import (  # noqa: F401
+    TODO_ARTIFACT_CORRUPT,
+    TODO_ARTIFACT_MISSING,
+    TODO_ARTIFACT_OK,
+    TODO_ARTIFACT_UNREADABLE,
+    load_todo_json_strict,
+    read_goal_sidecar,
+    read_todo,
+)
+from src.tools.todo_tools import manage_todo  # noqa: F401
+
 __all__ = [
     # decorator + type
     "tool",
@@ -105,4 +119,13 @@ __all__ = [
     "TEST_COMPILE_COMMANDS",
     "RESTRICTED_COMMANDS",
     "add_dangerous_pattern",
+    # todo read surface (AU-4: public for plugin drivers)
+    "manage_todo",
+    "read_todo",
+    "read_goal_sidecar",
+    "load_todo_json_strict",
+    "TODO_ARTIFACT_OK",
+    "TODO_ARTIFACT_MISSING",
+    "TODO_ARTIFACT_UNREADABLE",
+    "TODO_ARTIFACT_CORRUPT",
 ]

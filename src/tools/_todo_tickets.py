@@ -291,6 +291,32 @@ def assign_todo_ids(steps: List[Dict[str, Any]]) -> None:
             step["ticket_id"] = f"T-{i + 1:03d}"
 
 
+def read_todo(workdir: str) -> List[Dict[str, Any]]:
+    """Public best-effort read of the durable todo artifact (AU-4).
+
+    Returns the parsed step list, or ``[]`` when the artifact is missing,
+    unreadable, or corrupt (the interactive best-effort contract — the
+    public face of ``todo_tools._load_todo_json``).  The unattended
+    contract is the strict read: :func:`load_todo_json_strict`, which
+    never collapses a failure into an empty list.  This public name
+    replaces the private ``_load_todo_json`` import in the ticketing
+    driver; it lives here (not in ``todo_tools``) because that module
+    sits at its 815-LOC ratchet cap.
+    """
+    from src.tools.todo_tools import _load_todo_json
+
+    return _load_todo_json(workdir)
+
+
+def ticketing_plugin_enabled() -> bool:
+    """True when the ticketing plugin is enabled via ``plugin_tools``.
+
+    AU-4 gate predicate for the ``ticket-loop`` subcommand: the same
+    config-level check the AU-3 seam uses, named for the caller.
+    """
+    return ticket_schema_module() is not None
+
+
 def _render_step_subfields(step: Dict[str, Any]) -> List[str]:
     """Render indented sub-bullets for ticket metadata (empty for plain steps)."""
     sub: List[str] = []

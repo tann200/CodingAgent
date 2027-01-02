@@ -575,12 +575,13 @@ def test_loop_manage_todo_next_error_exits_1(tmp_path, monkeypatch, capsys):
         str(tmp_path),
         steps=[{"description": "a", "verify": ["python -c print(1)"]}],
     )
-    import src.cli.ticket_loop as ticket_loop_module
+    import src.plugins.ticketing.driver as driver_module
 
     def broken_next(action, workdir, **kwargs):
         return {"status": "error", "error": "simulated todo failure"}
 
-    monkeypatch.setattr(ticket_loop_module, "manage_todo", broken_next)
+    # AU-4: the driver lives in the plugin; patch where the code runs.
+    monkeypatch.setattr(driver_module, "manage_todo", broken_next)
     rc = run_ticket_loop(_args(tmp_path), spawn_fn=lambda *a: 0)
     assert rc == 1
     assert "simulated todo failure" in capsys.readouterr().out
